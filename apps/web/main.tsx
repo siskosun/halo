@@ -1,3 +1,4 @@
+import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
 import React, { Component, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
@@ -575,19 +576,11 @@ function useDesk() {
       return;
     }
     if (page === "topics" && topic?.title)
-      document.title = `${topic.title} · 议题 · ${suffix}`;
+      document.title = `${topicName(topic.title)} · 议题 · ${suffix}`;
     else if (page === "knowledge" && pageView?.subject)
-      document.title = `${pageView.subject} · 经验 · ${suffix}`;
+      document.title = `${topicName(pageView.subject)} · 经验 · ${suffix}`;
     else document.title = `${pageTitles[page] || "星图"} · ${suffix}`;
   }, [session.identity, home, page, topic?.title, pageView?.subject]);
-  useEffect(() => {
-    if (!drawer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") show(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawer]);
   useEffect(() => {
     if (!session.identity) return;
     const tick = () => {
@@ -758,7 +751,7 @@ function useDesk() {
     .map((r) => [r.id, r.name + " · " + r.role]);
   const refs: [string, string][] = (topic?.evidence || []).map((e) => [
     e.id,
-    e.source + " · " + e.locator,
+    sourceName(e),
   ]);
   function form(
     title: string,
@@ -840,8 +833,8 @@ function useDesk() {
               [
                 x.product,
                 x.spaceKind === "commons"
-                  ? `${x.product} · ${x.name || x.product}（公共工坊）`
-                  : `${x.product} · ${x.name || "产品" + x.product}`,
+                  ? `${spaceName(home, x.product)}（公共工坊）`
+                  : spaceName(home, x.product),
               ] as [string, string],
           ),
           t?.product ?? writableCatalog[0]?.product ?? home.user.products[0],
@@ -1232,7 +1225,7 @@ function useDesk() {
             .slice(0, 16)
         : undefined;
     const material: [string, string][] =
-      base?.sources?.map((x) => [x.id, x.source + " · " + x.locator]) || refs;
+      base?.sources?.map((x) => [x.id, sourceName(x)]) || refs;
     const knownClaims = [
       ...found.map((x) => x.id),
       ...(review?.items.filter((x) => x.state === "active").map((x) => x.id) ||
@@ -1522,6 +1515,7 @@ function useDesk() {
     if (turn !== seq.current) return;
     setCard(item);
     if (item.can_cite) {
+      toast("核验成功，可登记引用");
       try {
         const pv = await read("inspect_knowledge", {
           id: item.card.id,
@@ -1563,9 +1557,9 @@ function useDesk() {
           {who(x.owner).slice(-1)}
         </span>
         <span className="flex">
-          <strong>{x.title}</strong>
+          <strong>{topicName(x.title)}</strong>
           <span className="meta">
-            {who(x.owner)} <i /> {x.product} · {x.release} <i />{" "}
+            {who(x.owner)} <i /> {spaceName(home, x.product)} · {x.release} <i />{" "}
             {x.functions.join(" / ")}
           </span>
         </span>
@@ -1585,11 +1579,11 @@ function useDesk() {
           )
         }
       >
-        <strong>{x.summary}</strong>
+        <strong>{topicName(x.summary)}</strong>
         <small>
           {[
             label(x.kind),
-            x.product,
+            spaceName(home, x.product),
             x.release,
             x.linkedState && label(x.linkedState),
             date(x.at),
@@ -1701,7 +1695,7 @@ function useDesk() {
     [
       "products",
       "全部产品",
-      home.user.products.map((v) => [v, v]),
+      home.user.products.map((v) => [v, spaceName(home, v)]),
     ],
     [
       "depts",
@@ -1924,26 +1918,17 @@ function useDesk() {
           allowedKinds.map((k) => [k, label(k)] as [string, string]),
           defaultKind,
         ),
-        memo(
-          "body",
-          "一句话核心经验 / 避坑结论（如：R7 退出事件未验收，统计退出率不能将缺失值填零）",
-        ),
-        memo(
-          "limits",
-          "适用前提与边界（什么产品/版本/场景适用，什么情况不能直接套用）",
-        ),
-        memo(
-          "verify",
-          "本地核实 / 操作步骤（同事在本地系统如何自验或执行）",
-        ),
+        { ...memo("body", "核心经验"), hint: "只写一句可核实的结论，步骤另填。" },
+        { ...memo("limits", "适用边界"), hint: "适用哪些版本和场景？哪些情况不能照用？" },
+        { ...memo("verify", "核实步骤"), hint: "别人可以怎样操作、观察或复算？" },
         ...(spaceMeta?.spaceKind==="commons" ? [
           pick("subtopic","锦囊子专题",spaceMeta.subtopics || []),
           f("stack","环境和版本（最多 80 字）"),
           memo("symptom","场景或复现症状"),
           memo("details","详细说明与操作步骤"),
-          f("deadEnds","排障时填写已排除方向，方法可留空",undefined,true),
+          {...f("deadEnds","排除方向",undefined,true),hint:"排障时必填，方法技巧可留空。"},
           f("beforeAfter","实测前后对比（选填）",undefined,true),
-          f("guide","中性核查项（不带句号或感叹号）"),
+          {...f("guide","核查项"),hint:"填写一个核查动作，不含结论、句号或感叹号。"},
           yes("clean","已移除项目、人员、密钥、内部地址与业务明细")
         ]:[]),
         adv(memo("counter", "已知坑点 / 反例（选填）", undefined, true)),
@@ -1963,7 +1948,7 @@ function useDesk() {
         await jump("knowledge", undefined, q, task, filters);
       },
       isLight
-        ? "本人确认脱敏（无密钥、无本机路径与个人明细）后立即公开为「个人分享」，跨部门同事和 Agent 立即可搜直读；如流程后续变化，任何人可一键标记过时。"
+        ? "提交后，同事和 Agent 可立即查看这条个人分享。请先删去密钥、本机路径和个人明细。"
         : "提交后将自动登记依据与议题并进入复核台，经另一位复核人确认后正式生效。",
       isLight ? "确认脱敏并立即分享" : "提交复核",
       "补充反例、例外条件与复查触发",
@@ -2052,6 +2037,28 @@ function useDesk() {
   return { desk, loginPage: null };
 }
 export type Desk = NonNullable<ReturnType<typeof useDesk>["desk"]>;
+function NavigationDrawer({close, children}: {close: () => void; children: React.ReactNode}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 761px)");
+    const resize = () => { if (wide.matches) close(); };
+    wide.addEventListener("change", resize);
+    return () => wide.removeEventListener("change", resize);
+  }, [close]);
+  return (
+    <dialog ref={ref} className="navigationDrawer" aria-label="导航菜单"
+      onCancel={(event) => { event.preventDefault(); close(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      {children}
+    </dialog>
+  );
+}
+
 function App() {
   const { desk, loginPage } = useDesk();
   if (!desk) return loginPage;
@@ -2116,14 +2123,19 @@ function App() {
           x.release.toLowerCase().includes(taskQuery.trim().toLowerCase()),
       )
     : home.tasks;
-  return (
-    <>
-      <a href="#main-content" className="skip-link">
-        跳到正文内容
-      </a>
-      <div className={"shell" + (drawer ? " expanded" : "")}>
+  const rail = (
         <aside className="rail">
+          {drawer && (
+            <button type="button" className="closeMenu" onClick={() => show(false)}>
+              <X size={16} /> 关闭菜单
+            </button>
+          )}
           <Brand />
+          {drawer && <div className="mobileShortcuts">
+            <button type="button" onClick={toggleTheme}>{theme==="dark"?<Sun/>:<Moon/>}切换主题</button>
+            <button type="button" onClick={()=>{show(false);doIt(refresh)}}><RefreshCw/>刷新</button>
+            <button type="button" onClick={()=>{show(false);ask()}}><Plus/>发起议题</button>
+          </div>}
           <nav aria-label="主导航">
             {uiMode === "pilot" ? (
               <>
@@ -2284,19 +2296,23 @@ function App() {
             </div>
           </div>
         </aside>
-        {drawer && (
-          <button
-            className="shade"
-            aria-label="收起菜单"
-            title="收起菜单"
-            onClick={() => show(false)}
-          />
-        )}
+  );
+  return (
+    <>
+      <a href="#main-content" className="skip-link">
+        跳到正文内容
+      </a>
+      <div className={"shell" + (drawer ? " expanded" : "")}>
+        {drawer ? (
+          <NavigationDrawer close={() => show(false)}>{rail}</NavigationDrawer>
+        ) : rail}
         <div className="stage">
           <div className="top">
             <button
               className="icon mobile"
               aria-label="展开菜单"
+              aria-haspopup="dialog"
+              aria-expanded={drawer}
               title="展开菜单"
               onClick={() => show(!drawer)}
             >
@@ -2333,7 +2349,7 @@ function App() {
               <option value="new">＋ 新建任务</option>
             </select>
             <button
-              className="icon"
+              className="icon wideShortcut"
               aria-label="切换深浅色主题"
               title={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"}
               onClick={toggleTheme}
@@ -2341,7 +2357,7 @@ function App() {
               {theme === "dark" ? <Sun /> : <Moon />}
             </button>
             <button
-              className="icon"
+              className="icon wideShortcut"
               aria-label="刷新"
               title="刷新当前页面"
               onClick={() => doIt(refresh)}

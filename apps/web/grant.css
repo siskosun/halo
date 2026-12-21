@@ -1,0 +1,220 @@
+.login.grantLogin {
+  max-width: 760px;
+  margin: 0 auto;
+  padding-block: 22px;
+}
+.grantLogin .loginBox {
+  max-width: none;
+  gap: 12px;
+}
+.grantLogin .brand,
+.grantLogin h1,
+.manualGrant h2 {
+  margin: 0;
+}
+.grantLogin .oauthCard {
+  background: var(--hc-bg-base);
+  overflow-wrap: anywhere;
+}
+dialog.manualGrant {
+  width: min(680px, 96vw);
+  padding: 22px;
+  max-height: 94dvh;
+  background: var(--hc-bg-surface);
+}
+.manualGrant header {
+  margin-bottom: 14px;
+  padding: 0;
+  border: none;
+}
+.grantEditor,
+.grantEditor fieldset,
+.grantField,
+.customActions {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+.grantEditor fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.grantEditor .grantFields {
+  gap: 16px;
+}
+.grantEditor legend {
+  font-size: 15px;
+  padding: 0;
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+.grantChoices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.grantChoices button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  gap: 10px;
+  padding: 12px;
+  white-space: normal;
+  line-height: 1.4;
+}
+.grantChoices svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--hc-primary);
+}
+.grantChoices span {
+  flex: 1;
+}
+.grantChoices small,
+.grantCheck small {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.grantSegments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.grantSegments button,
+.grantSegments select {
+  flex: 1 1 auto;
+  min-height: 38px;
+  padding: 6px 12px;
+  width: auto;
+  font-size: 14px;
+}
+.grantEditor button[aria-pressed="true"] {
+  border-color: var(--hc-primary);
+  color: var(--hc-primary);
+  background: var(--hc-pill-active-bg);
+  box-shadow: inset 0 0 0 1px var(--hc-primary);
+}
+.grantEditor select,
+.grantField input {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.grantField {
+  font-size: 14px;
+  gap: 5px;
+}
+.grantCheck,
+.grantChecks label {
+  display: flex;
+  gap: 9px;
+  align-items: start;
+  font-size: 14px;
+  cursor: pointer;
+}
+.grantEditor input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--hc-primary);
+  flex-shrink: 0;
+}
+.publishOption {
+  padding: 12px;
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: 10px;
+}
+.publishOption:has(:checked) {
+  background: var(--hc-amber-bg);
+  color: var(--hc-amber-ink);
+}
+.grantSummary {
+  background: var(--hc-pill-active-bg);
+  padding: 13px 16px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.grantSummary p {
+  margin: 4px 0;
+  line-height: 1.6;
+}
+.grantChecks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 8px;
+  padding: 10px 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.grantChecks label {
+  font-size: 13px;
+}
+.grantEditor summary,
+.accessDetails summary {
+  color: var(--hc-primary);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.grantSummary ul,
+.accessDetails ul {
+  margin: 0;
+  padding-left: 21px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.grantActions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.grantActions button {
+  min-height: 42px;
+  min-width: 96px;
+}
+@media (max-width: 540px) {
+  .login.grantLogin {
+    padding: 8px;
+  }
+  .grantLogin .loginBox,
+  dialog.manualGrant {
+    padding: 16px;
+  }
+  .grantChoices button {
+    padding: 9px;
+    gap: 4px;
+  }
+  .grantChoices svg:first-child {
+    display: none;
+  }
+  .grantChoices b {
+    font-size: 14px;
+  }
+  .grantSegments button,
+  .grantSegments select {
+    padding: 6px;
+    font-size: 13px;
+  }
+  .grantActions button {
+    flex: 1;
+  }
+}
+
+.connectionGroup {
+  border-top: 1px solid var(--hc-border-subtle);
+  padding-block: 14px;
+  overflow-wrap: anywhere;
+}
+.connectionGroup .flex {
+  min-width: 0;
+}
+.grantEditor button[aria-pressed] {
+  transition: none;
+}

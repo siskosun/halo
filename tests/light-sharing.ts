@@ -645,15 +645,21 @@ try {
             .click();
           const dlg = devPage.getByRole("dialog");
           await dlg.waitFor({ timeout: 5000 });
+          const progress=dlg.getByRole("progressbar",{name:"必填项填写进度"});
+          await progress.waitFor();
+          const before=await progress.evaluate(el=>(el as HTMLProgressElement).value);
           await dlg
-            .getByLabel(/一句话核心经验/)
+            .getByLabel(/核心经验/)
             .fill("提数计算次日留存时须过滤未激活灰度测试账号，否则留存偏高");
           await dlg
-            .getByLabel(/适用前提与边界/)
+            .getByLabel(/适用边界/)
             .fill("适用于产品 A 的 R7 留存分析流程，不适用于实时在线监控");
           await dlg
-            .getByLabel(/本地核实/)
+            .getByLabel(/核实步骤/)
             .fill("在本地 SQL 中加 is_test_account = 0 并核对分母行数");
+          const [done,total]=await progress.evaluate(el=>[(el as HTMLProgressElement).value,(el as HTMLProgressElement).max]);
+          eq(done,before+3);
+          eq(done,total);
           await dlg
             .getByRole("button", { name: /确认脱敏并立即分享/ })
             .click();

@@ -1,10 +1,11 @@
+import { spaceName, grantTaskName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
 import { useEffect, useState } from "react";
 import { TrafficPanel } from "./TrafficPanel.tsx";
 import { date } from "./shared.tsx";
 import { pick, yes, multi, f, memo, adv } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
-import { abilities, delegatePresets } from "./abilities.ts";
+import { AccessSummary, ManualGrant } from "./GrantEditor.tsx";
 import { go, type OAuthConnection } from "./client.ts";
 function BitanInstall() {
   const [info, setInfo] = useState<{ version: string; sha256: string }>();
@@ -60,7 +61,7 @@ function BitanInstall() {
         </li>
         <li>
           新建会话，输入 <code>$bitan 请只读检查星环的空间和草稿权限</code>
-          。若缺少工具，在授权页选择「仅公共经验共享」重新授权。直接发布需另外勾选委托。
+          。若缺少工具，在授权页选择「公共经验分享」重新授权。要直接发布，还需勾选「委托发布和撤回个人分享」。
         </li>
       </ol>
       {info && (
@@ -100,21 +101,31 @@ export function SettingsPage({
   session,
 }: Desk) {
   const [connections, setConnections] = useState<OAuthConnection[]>([]);
+  const [connectionError, setConnectionError] = useState(false);
+  const clients = new Map<string, OAuthConnection[]>();
+  for (const c of connections) {
+    const list = clients.get(c.clientId) ?? [];
+    list.push(c);
+    clients.set(c.clientId, list);
+  }
   const [guideTab, setGuideTab] = useState<
     "codex" | "workbuddy" | "cursor" | "doubao"
   >("codex");
   const loadConnections = () => {
     void go<OAuthConnection[]>("/oauth/connections")
-      .then(setConnections)
-      .catch(() => {});
+      .then((rows) => {
+        setConnectionError(false);
+        setConnections(rows);
+      })
+      .catch(() => setConnectionError(true));
   };
   useEffect(() => {
     if (page === "settings") loadConnections();
   }, [page, home.grants.length]);
-  const activeAgents = (home.myAgents ?? []).filter((a) => a.active);
+  const [manual, setManual] = useState(false);
   const agentName = (aid?: string) =>
     aid
-      ? home.myAgents?.find((a) => a.id === aid)?.nickname || aid
+      ? home.myAgents?.find((a) => a.id === aid)?.nickname || "原身份不可见"
       : undefined;
   const mcpUrl = location.origin + "/mcp";
   const clientGuides = {
@@ -156,9 +167,6 @@ export function SettingsPage({
     },
   } as const;
   const activeGuide = clientGuides[guideTab];
-  const fullCollabPreset =
-    delegatePresets.find((p) => p.label === "常规协作与补证") ||
-    delegatePresets[0];
   const commonsSpaces = (home.spaces ?? []).filter(
     (sp) => sp.spaceKind === "commons",
   );
@@ -167,11 +175,11 @@ export function SettingsPage({
       .split(/[，,\n]+/)
       .map((x) => x.trim())
       .filter(Boolean);
-  const openSpaceForm = (
-    existing?: (typeof commonsSpaces)[number],
-  ) =>
+  const openSpaceForm = (existing?: (typeof commonsSpaces)[number]) =>
     form(
-      existing ? "编辑公共经验主题 · " + existing.name : "新增可扩展公共经验主题",
+      existing
+        ? "编辑公共经验主题 · " + existing.name
+        : "新增可扩展公共经验主题",
       "configure_space",
       [
         ...(!existing
@@ -216,7 +224,9 @@ export function SettingsPage({
         multi(
           "reviewers",
           "指定主题复核人（可选，除管理员外由谁审核该主题锦囊）",
-          home.directory.map((u) => [u.id, `${u.name} · ${u.role}`] as [string, string]),
+          home.directory.map(
+            (u) => [u.id, `${u.name} · ${u.role}`] as [string, string],
+          ),
           true,
           existing?.reviewers,
         ),
@@ -228,14 +238,19 @@ export function SettingsPage({
           value: existing ? existing.requireCapsule : true,
         },
         {
-          ...yes("openToAll", "对全员在职同事开放（关闭后仅指定成员与复核人可见）"),
+          ...yes(
+            "openToAll",
+            "对全员在职同事开放（关闭后仅指定成员与复核人可见）",
+          ),
           value: existing ? existing.openToAll : true,
         },
         adv(
           multi(
             "members",
             "受限公共主题成员白名单（仅关闭全员开放时生效）",
-            home.directory.map((u) => [u.id, `${u.name} · ${u.role}`] as [string, string]),
+            home.directory.map(
+              (u) => [u.id, `${u.name} · ${u.role}`] as [string, string],
+            ),
             true,
             (existing as any)?.members,
           ),
@@ -260,7 +275,11 @@ export function SettingsPage({
         openToAll: Boolean(d.openToAll),
       }),
       async () => {
-        toast(existing ? "公共经验主题已更新" : "新公共经验主题已创建，所有 Agent 可立即通过 list_spaces 发现");
+        toast(
+          existing
+            ? "公共经验主题已更新"
+            : "新公共经验主题已创建，所有 Agent 可立即通过 list_spaces 发现",
+        );
         await refresh();
       },
       existing
@@ -272,9 +291,7 @@ export function SettingsPage({
       <>
         <section className="sheet pad">
           <h2>当前任务</h2>
-          <p>
-            {t?.title}　{t?.id}
-          </p>
+          <p>{t?.title}</p>
           <div className="actions">
             <button onClick={newTask}>新建任务</button>
             <button
@@ -283,7 +300,12 @@ export function SettingsPage({
                   "订阅议题",
                   "subscribe",
                   [
-                    pick("product", "产品", home.user.products, t?.product),
+                    pick(
+                      "product",
+                      "产品",
+                      home.user.products.map((p) => [p, spaceName(home, p)]),
+                      t?.product,
+                    ),
                     pick("fn", "职能", fields, undefined, true),
                     pick(
                       "dept",
@@ -337,7 +359,8 @@ export function SettingsPage({
           {home.subscriptions.map((x) => (
             <div className="row" key={x.id}>
               <span className="flex">
-                {x.product} · {x.dept || "全部部门"} · {x.fn || "全部职能"}
+                {spaceName(home, x.product)} · {x.dept || "全部部门"} ·{" "}
+                {x.fn || "全部职能"}
               </span>
               <button
                 onClick={() =>
@@ -361,11 +384,15 @@ export function SettingsPage({
         <section className="sheet pad">
           <h2>{webOnly ? "Agent 授权管理" : "连接 Agent"}</h2>
           {webOnly ? (
-            <p>当前内网 HTTP 站点仅支持网页操作。可撤销已有授权，连接远程 MCP 或签发任务令牌需使用 HTTPS 站点。</p>
+            <p>
+              当前内网 HTTP 站点仅支持网页操作。可撤销已有授权，连接远程 MCP
+              或签发任务令牌需使用 HTTPS 站点。
+            </p>
           ) : (
             <>
               <p>
-                Codex、WorkBuddy、Cursor、豆包工作均支持远程 HTTP MCP，填入下方地址后自动跳转飞书/公司账号确认授权（全部默认按外部客户端拦截受限内部资料）。
+                Codex、WorkBuddy、Cursor、豆包工作均支持远程 HTTP
+                MCP，填入下方地址后自动跳转飞书/公司账号确认授权（全部默认按外部客户端拦截受限内部资料）。
               </p>
               <div className="row oauthEndpoint">
                 <code className="flex">{mcpUrl}</code>
@@ -377,19 +404,25 @@ export function SettingsPage({
                 </button>
               </div>
               <div className="guideBox">
-                <div className="actions guideTabs" role="tablist" aria-label="客户端配置">
-                  {(["codex", "workbuddy", "cursor", "doubao"] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="tab"
-                      aria-selected={guideTab === k}
-                      className={guideTab === k ? "primary" : ""}
-                      onClick={() => setGuideTab(k)}
-                    >
-                      {clientGuides[k].name}
-                    </button>
-                  ))}
+                <div
+                  className="actions guideTabs"
+                  role="tablist"
+                  aria-label="客户端配置"
+                >
+                  {(["codex", "workbuddy", "cursor", "doubao"] as const).map(
+                    (k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        role="tab"
+                        aria-selected={guideTab === k}
+                        className={guideTab === k ? "primary" : ""}
+                        onClick={() => setGuideTab(k)}
+                      >
+                        {clientGuides[k].name}
+                      </button>
+                    ),
+                  )}
                 </div>
                 <small>{activeGuide.note}</small>
                 <pre>{activeGuide.code}</pre>
@@ -397,7 +430,10 @@ export function SettingsPage({
                   <button
                     type="button"
                     onClick={() =>
-                      void copyText(activeGuide.code, "已复制 " + activeGuide.name + " 接入配置")
+                      void copyText(
+                        activeGuide.code,
+                        "已复制 " + activeGuide.name + " 接入配置",
+                      )
                     }
                   >
                     复制 {activeGuide.name} 配置
@@ -407,6 +443,12 @@ export function SettingsPage({
             </>
           )}
           {!webOnly && <BitanInstall />}
+          {connectionError && (
+            <p role="alert">
+              连接列表暂时无法更新。
+              <button onClick={loadConnections}>重新加载</button>
+            </p>
+          )}
           {connections.length > 0 && (
             <>
               <div className="row">
@@ -415,6 +457,12 @@ export function SettingsPage({
                   type="button"
                   onClick={() =>
                     doIt(async () => {
+                      if (
+                        !window.confirm(
+                          "断开全部远程连接后，各客户端都需要重新授权。确认全部断开？",
+                        )
+                      )
+                        return;
                       const r = await go<{ count: number }>(
                         "/oauth/connections/revoke_all",
                         {},
@@ -428,143 +476,116 @@ export function SettingsPage({
                   全部断开
                 </button>
               </div>
-              {connections.map((c) => (
-                <div className="row" key={c.id}>
-                  <span className="flex">
-                    <b>{c.clientName}</b>
-                    {c.agentProfileId && (
-                      <> · 身份 <b>{agentName(c.agentProfileId)}</b></>
-                    )}{" "}
-                    · {c.commonsOnly ? "仅公共经验域隔离" : c.external ? "外部客户端" : "内部客户端"} ·{" "}
-                    {c.task ? "锁定任务 " + c.task : c.commonsOnly ? "全部开放公共主题域" : "本人有权限任务"} ·{" "}
-                    {c.actions.length} 项权限 · {date(c.expires)} 到期
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      doIt(async () => {
-                        await go(
-                          "/oauth/connections/revoke",
-                          { id: c.id },
-                          session.identity?.csrf || "",
-                        );
-                        loadConnections();
-                        toast("已断开 " + c.clientName);
-                      })
-                    }
-                  >
-                    断开连接
-                  </button>
-                </div>
+              {Array.from(clients, ([id, list]) => (
+                <section className="connectionGroup" key={id}>
+                  <strong>{list[0].clientName}</strong> ·{" "}
+                  {list[0].external ? "外部客户端" : "内部客户端"} ·{" "}
+                  {list.length} 项授权
+                  {list.map((c) => (
+                    <div className="row" key={c.id}>
+                      <div className="flex">
+                        <b>
+                          {c.actions.includes("share_experience")
+                            ? "已委托发布个人分享"
+                            : "未授权直接发布"}
+                        </b>
+                        {c.agentProfileId && (
+                          <>
+                            {" "}
+                            · 身份 <b>{agentName(c.agentProfileId)}</b>
+                          </>
+                        )}{" "}
+                        ·{" "}
+                        {c.task
+                          ? "锁定任务 · " + grantTaskName(home, c.task)
+                          : c.commonsOnly
+                            ? "全部开放公共主题域"
+                            : "本人有权限任务"}{" "}
+                        · {date(c.expires)} 到期
+                        {c.autonomous && <b> · 自动协作已开启</b>}
+                        {c.includeCommons && <b> · 联查公共工坊</b>}
+                        <div>
+                          <small>
+                            {date(c.createdAt)} 授权 ·{" "}
+                            {c.lastUsedAt
+                              ? "最近使用 " + date(c.lastUsedAt)
+                              : "尚未使用"}
+                          </small>
+                        </div>
+                        <AccessSummary actions={c.actions} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          doIt(async () => {
+                            await go(
+                              "/oauth/connections/revoke",
+                              { id: c.id },
+                              session.identity?.csrf || "",
+                            );
+                            loadConnections();
+                            toast("已断开 " + c.clientName);
+                          })
+                        }
+                      >
+                        断开连接
+                      </button>
+                    </div>
+                  ))}
+                </section>
               ))}
             </>
           )}
           {!webOnly && (
-            <>
-              <h3>本地 stdio / 无浏览器手工任务令牌</h3>
+            <details className="technicalDetails">
+              <summary>高级接入 · 手动生成令牌</summary>
               <p>
-                无浏览器环境或本地 stdio 适配器可在此为当前任务签发短期一次性令牌。
+                仅在客户端无法通过浏览器授权时使用。已连接的客户端无需重复创建令牌。
               </p>
-              <button
-                className="primary"
-                onClick={() =>
-                  form(
-                    "为当前任务授权",
-                    "delegate",
-                    [
-                      f("agent", "客户端名称"),
-                      ...(activeAgents.length
-                        ? [
-                            pick(
-                              "agentProfileId",
-                              "绑定 Agent 社区身份",
-                              activeAgents.map(
-                                (a) => [a.id, `${a.nickname}（${a.domains.join("/") || "通用"}）`] as [string, string],
-                              ),
-                              undefined,
-                              true,
-                            ),
-                          ]
-                        : []),
-                      yes(
-                        "commonsOnly",
-                        "仅公共经验域安全隔离（彻底隔离公司业务产品，适合个人游戏开发等非业务工作区）",
-                      ),
-                      yes(
-                        "includeCommons",
-                        "允许业务任务联查公共经验工坊（仅用于显式跨查通用技术方法）",
-                      ),
-                      yes(
-                        "autonomous",
-                        "允许此委托执行协作广场中我明确启用的自动动作",
-                      ),
-                      pick(
-                        "duration",
-                        "授权有效期",
-                        [
-                          ["1", "一小时"],
-                          ["8", "八小时"],
-                          ["24", "一天"],
-                          ["72", "三天"],
-                          ["168", "七天"],
-                        ],
-                        "24",
-                      ),
-                      multi(
-                        "abilities",
-                        "可用操作",
-                        Object.entries(abilities),
-                        false,
-                        fullCollabPreset.values,
-                        delegatePresets,
-                      ),
-                    ],
-                    { task },
-                    ({ duration, commonsOnly, ...d }) => {
-                      const chosen = Array.isArray(d.abilities) ? d.abilities : [];
-                      const commonsPreset = delegatePresets.find(
-                        (p) => "commonsOnly" in p && p.commonsOnly,
-                      );
-                      const presetMatched =
-                        Boolean(commonsPreset) &&
-                        chosen.length === commonsPreset!.values.length &&
-                        commonsPreset!.values.every((v) => chosen.includes(v));
-                      const isolated = Boolean(commonsOnly || presetMatched);
-                      return {
-                        ...d,
-                        ...(isolated
-                          ? {
-                              commonsOnly: true,
-                              task: t?.spaceKind === "commons" ? task : undefined,
-                            }
-                          : { task }),
-                        expires: Date.now() + Number(duration) * 3600000,
-                      };
-                    },
-                    async (r) => {
-                      await refresh();
-                      setView({
-                        created: Date.now(),
-                        expires: r.expires!,
-                        WB_URL: location.origin,
-                        WB_TOKEN: r.token!,
-                      });
-                    },
-                  )
-                }
-              >
-                新建授权
+              <button className="primary" onClick={() => setManual(true)}>
+                生成接入令牌
               </button>
-            </>
+            </details>
           )}
+          {!webOnly && manual && (
+            <ManualGrant
+              home={home}
+              task={task}
+              csrf={session.identity!.csrf}
+              close={() => setManual(false)}
+              issued={(token, expires) => {
+                setManual(false);
+                doIt(refresh);
+                setView({
+                  created: Date.now(),
+                  expires,
+                  WB_URL: location.origin,
+                  WB_TOKEN: token,
+                });
+              }}
+            />
+          )}
+          {home.grants.length > 0 && <h3>手动签发的令牌</h3>}
           {home.grants.map((x) => (
             <div className="row" key={x.id}>
-              <span className="flex">
+              <div className="flex">
                 {x.agentProfileId ? `${agentName(x.agentProfileId)} · ` : ""}
                 {x.agent}
                 {x.commonsOnly ? " · 仅公共经验域隔离" : ""}
-                {x.includeCommons ? " · 可联查公共工坊" : ""} · {date(x.exp)} 到期
-              </span>
+                {x.includeCommons ? " · 可联查公共工坊" : ""} · {date(x.exp)}{" "}
+                {x.exp <= Date.now() ? "已过期" : "到期"}
+                <p>
+                  {x.task
+                    ? "锁定任务 · " + grantTaskName(home, x.task)
+                    : "公共工坊"}{" "}
+                  ·{" "}
+                  {x.actions?.includes("share_experience")
+                    ? "已委托发布个人分享"
+                    : "未授权直接发布"}
+                  {x.autonomous ? " · 自动协作已开启" : ""}
+                </p>
+                {x.actions && <AccessSummary actions={x.actions} />}
+              </div>
               <button
                 onClick={() =>
                   doIt(async () => {
@@ -582,7 +603,12 @@ export function SettingsPage({
           <section key={d.id} className="sheet pad">
             <h3>私有草稿 · {d.why}</h3>
             <p>{d.body}</p>
-            {d.action==="propose" && cardIssues(d.body).map(issue=><p role="status" key={issue.code}>{issue.hint}</p>)}
+            {d.action === "propose" &&
+              cardIssues(d.body).map((issue) => (
+                <p role="status" key={issue.code}>
+                  {issue.hint}
+                </p>
+              ))}
             <button onClick={() => editDraft(d)}>修改后发布</button>
           </section>
         ))}
@@ -596,7 +622,8 @@ export function SettingsPage({
               <div>
                 <h2>公共经验主题域（可扩展）</h2>
                 <p>
-                  除公司业务产品外，管理员可按需注册游戏开发、通用工程、AI 工程、设计工具链等任意合理主题；通过受控子专题词表与排障锦囊契约防止话题散漫。
+                  除公司业务产品外，管理员可按需注册游戏开发、通用工程、AI
+                  工程、设计工具链等任意合理主题；通过受控子专题词表与排障锦囊契约防止话题散漫。
                 </p>
               </div>
               <button
@@ -610,15 +637,17 @@ export function SettingsPage({
             {commonsSpaces.map((sp) => (
               <div className="row" key={sp.id}>
                 <span className="flex">
-                  <b>
-                    {sp.name}（{sp.id}）
-                  </b>{" "}
+                  <b>{sp.name}</b>{" "}
                   {sp.archived && <span className="chip paused">已归档</span>}
-                  {sp.requireCapsule && <span className="chip ok">排障锦囊门控</span>}
+                  {sp.requireCapsule && (
+                    <span className="chip ok">排障锦囊门控</span>
+                  )}
                   <br />
                   <small>
                     子专题：{sp.subtopics.join(" / ") || "—"} · 技术栈：
-                    {sp.releases.join(" / ") || "—"} · 有效锦囊 {sp.stats.activeClaims} 条 · 开放悬赏 {sp.stats.openNeeds} 条
+                    {sp.releases.join(" / ") || "—"} · 有效锦囊{" "}
+                    {sp.stats.activeClaims} 条 · 开放悬赏 {sp.stats.openNeeds}{" "}
+                    条
                   </small>
                 </span>
                 <div className="actions">
@@ -633,7 +662,11 @@ export function SettingsPage({
                           id: sp.id,
                           action: sp.archived ? "restore" : "archive",
                         });
-                        toast(sp.archived ? "主题已恢复启用" : "主题已归档（历史只读可查）");
+                        toast(
+                          sp.archived
+                            ? "主题已恢复启用"
+                            : "主题已归档（历史只读可查）",
+                        );
                         await refresh();
                       })
                     }
@@ -648,7 +681,7 @@ export function SettingsPage({
         {home.user.admin &&
           home.user.review.map((p: string) => (
             <section className="sheet pad" key={p}>
-              <h3>产品 {p} · 运营管理</h3>
+              <h3>{spaceName(home, p)} · 运营管理</h3>
               <div className="actions">
                 <button
                   onClick={() =>
@@ -703,8 +736,14 @@ export function SettingsPage({
                           "shareMode",
                           "经验共享模式",
                           [
-                            ["strict", "严格核验模式（须他人复核签认且取用前登记）"],
-                            ["light", "轻量跨部门分享模式（本人确认直发、搜索直读正文）"],
+                            [
+                              "strict",
+                              "严格核验模式（须他人复核签认且取用前登记）",
+                            ],
+                            [
+                              "light",
+                              "轻量跨部门分享模式（本人确认直发、搜索直读正文）",
+                            ],
                           ],
                           cfg.shareMode || home.config?.shareMode || "light",
                         ),
@@ -759,7 +798,11 @@ export function SettingsPage({
                           ],
                           "ratio",
                         ),
-                        f("formula", "白名单公式（如 back / total）", "back / total"),
+                        f(
+                          "formula",
+                          "白名单公式（如 back / total）",
+                          "back / total",
+                        ),
                         f("roles", "必填输入角色，逗号分隔", "back，total"),
                         pick(
                           "contractMode",
@@ -788,7 +831,12 @@ export function SettingsPage({
                         }),
                         adv(f("dedupKey", "去重键", undefined, true)),
                         adv({
-                          ...f("requiredWindowDays", "最小观察天数", undefined, true),
+                          ...f(
+                            "requiredWindowDays",
+                            "最小观察天数",
+                            undefined,
+                            true,
+                          ),
                           type: "number",
                         }),
                         adv(yes("deprecated", "标记该版本已废弃")),
@@ -801,7 +849,9 @@ export function SettingsPage({
                           .filter(Boolean)
                           .map((role) => ({
                             role,
-                            allowedAggregations: [String(aggregation || "count_distinct")],
+                            allowedAggregations: [
+                              String(aggregation || "count_distinct"),
+                            ],
                             ...(dedupKey ? { dedupKey: String(dedupKey) } : {}),
                           })),
                       }),

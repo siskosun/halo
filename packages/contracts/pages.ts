@@ -1,3 +1,4 @@
+import { defaultSpaceName, sourceName, topicName } from "./display.ts";
 import type { ContractCheckResult } from "../domain/metrics.ts";
 import type { VoucherStatus } from "../domain/vouchers.ts";
 import type { TextDiffResult } from "../domain/diff.ts";
@@ -41,6 +42,11 @@ export type KnowledgePeerSignals = {
   notApplicable: number;
   openDisputes: number;
 };
+
+export function peerFeedback(signals: KnowledgePeerSignals): string {
+  if (!Object.values(signals).some(Boolean)) return "暂无独立复验反馈";
+  return `验证有效 ${signals.independentSuccess} 次（人工复验确认 ${signals.reviewerVerified} 次） · 失败/反例 ${signals.refuted} 次 · 不适用 ${signals.notApplicable} 次 · 未结异议 ${signals.openDisputes} 条（按独立任务去重，不含作者自证）`;
+}
 
 export type KnowledgeRevisionLink = {
   id: string;
@@ -515,7 +521,7 @@ export function renderKnowledgeHtml(
 ): string {
   const c = view.content;
   const dc = !view.authorized ? view.directContent : undefined;
-  const heading = view.authorized && c ? c.body : dc ? dc.body : view.subject;
+  const heading = view.authorized && c ? c.body : dc ? dc.body : topicName(view.subject);
   const spaHash =
     view.routeKind === "revision"
       ? `/#k/${encodeURIComponent(view.series)}/revisions/${view.version}`
@@ -533,12 +539,12 @@ export function renderKnowledgeHtml(
     );
   }
   if (view.supersededBy) {
-    const html = `<div class="banner warn"><strong>该版本已被第 ${view.supersededBy.version} 版替代</strong>（本页不自动跳转）：<a href="${escHtml(view.supersededBy.currentUrl)}">前往最新现行版（${escHtml(view.supersededBy.currentUrl)}）</a> · <a href="${escHtml(view.supersededBy.revisionUrl)}">第 ${view.supersededBy.version} 版固化地址</a></div>`;
+    const html = `<div class="banner warn"><strong>该版本已被第 ${view.supersededBy.version} 版替代</strong>（本页不自动跳转）：<a href="${escHtml(view.supersededBy.currentUrl)}">前往最新现行版</a> · <a href="${escHtml(view.supersededBy.revisionUrl)}">第 ${view.supersededBy.version} 版固化地址</a></div>`;
     if (!view.usable) topBanners.push(html);
     else bannerParts.push(html);
   }
   if (view.deprecatedTo) {
-    const html = `<div class="banner warn"><strong>该系列已废弃</strong>（本页不自动跳转）：替代系列为 ${escHtml(view.deprecatedTo.product)} · ${escHtml(view.deprecatedTo.release)}「${escHtml(view.deprecatedTo.subject)}」——<a href="${escHtml(view.deprecatedTo.currentUrl)}">手动前往替代系列（${escHtml(view.deprecatedTo.currentUrl)}）</a></div>`;
+    const html = `<div class="banner warn"><strong>该系列已废弃</strong>（本页不自动跳转）：替代系列为 ${escHtml(defaultSpaceName(view.deprecatedTo.product))} · ${escHtml(view.deprecatedTo.release)}「${escHtml(topicName(view.deprecatedTo.subject))}」——<a href="${escHtml(view.deprecatedTo.currentUrl)}">手动前往替代系列</a></div>`;
     if (!view.usable) topBanners.push(html);
     else bannerParts.push(html);
   }
@@ -562,7 +568,7 @@ export function renderKnowledgeHtml(
     );
   } else if (c) {
     bannerParts.push(
-      `<div class="banner ok"><strong>已按任务核验通过：</strong>任务 <code>${escHtml(c.task)}</code>（${escHtml(c.taskTitle)}） · 发放凭证 <code>${escHtml(c.issueId)}</code> · 本固化版可正式引用。</div>`,
+      `<div class="banner ok"><strong>已按任务核验通过：</strong>${escHtml(c.taskTitle)} · 本固化版可正式引用。</div>`,
     );
   }
 
@@ -601,20 +607,17 @@ export function renderKnowledgeHtml(
             ...knowledgeScopeRows(view),
           ];
 
-  const peerSummary = `验证有效 ${view.peerSignals.independentSuccess} 次（人工复验确认 ${view.peerSignals.reviewerVerified} 次） · 失败/反例 ${view.peerSignals.refuted} 次 · 不适用 ${view.peerSignals.notApplicable} 次 · 未结异议 ${view.peerSignals.openDisputes} 条`;
   const sec2Rows: [string, string][] = [
-    ["当前状态", `${view.statusLabel}（${view.state}）`],
+    ["当前状态", view.statusLabel],
     ["最后核验日期", fmtKnowledgeTime(view.reviewedAt)],
     ["复核人", view.reviewedByName],
-    ["独立任务反馈", `${peerSummary}（不含作者自证）`],
+    ["独立任务反馈", peerFeedback(view.peerSignals)],
     ...(view.authorized && c
       ? ([
           ["复查条件", c.trigger],
           ...(c.maintainer ? [["维护部门", c.maintainer]] : []),
           ...(c.voucherStatus ? [["凭证状态", c.voucherStatus]] : []),
-          ...(c.integrityHash
-            ? [["完整性清单", `sha256:${c.integrityHash}`]]
-            : []),
+
         ] as [string, string][])
       : []),
   ];
@@ -644,19 +647,19 @@ export function renderKnowledgeHtml(
       ? `<p class="prose">${escHtml(c.verify)}</p>
 ${capsuleHtml}
 ${assetsHtml}
-<p class="muted">后续操作可在工作台或 API 完成：登记引用（<code>cite</code>）、关联交付物（<code>bind_artifact</code>）或报告反例（<code>challenge</code>），对应发放凭证 <code>${escHtml(c.issueId)}</code>。</p>`
+<p class="muted">可在工作台登记引用、关联交付物或报告反例。</p>`
       : dc
         ? `<p class="prose">${escHtml(dc.verify)}</p>
 ${dc.capsule?.details ? "<h3>锦囊步骤 · " + (dc.capsule.methodLevel === "practice" ? "实践建议" : dc.capsule.methodLevel === "tested" ? "作者实测" : "排障记录") + '</h3><p class="prose">' + escHtml(dc.capsule.details) + "</p>" : ""}
 <p class="muted">本经验为轻量跨部门流程分享，请在本地系统复验；如流程已变更或有反例，请在 <a href="${escHtml(spaHash)}">星环茶室工作台</a> 一键标记过时/反例。</p>`
         : `${
             view.taskCheck
-              ? `<div class="banner ${view.taskCheck.canCheckout ? "ok" : "warn"}"><strong>当前任务预检（${escHtml(view.taskCheck.task)} · ${escHtml(view.taskCheck.product)} · ${escHtml(view.taskCheck.release)}）：</strong>${escHtml(view.taskCheck.message)}</div>`
+              ? `<div class="banner ${view.taskCheck.canCheckout ? "ok" : "warn"}"><strong>当前任务预检（${escHtml(defaultSpaceName(view.taskCheck.product))} · ${escHtml(view.taskCheck.release)}）：</strong>${escHtml(view.taskCheck.message)}</div>`
               : ""
           }${guideHtml}${
             view.usable
-              ? `<p>正式获取正文前，请先绑定具体任务并显式执行核验取用（<code>POST /api/checkout_knowledge</code>，参数 <code>id=${escHtml(view.id)}</code>），或在 <a href="${escHtml(spaHash)}">星环茶室工作台</a> 中点击「按当前任务核验取用」。</p>`
-              : `<p>当前固化版本不可取用，不能通过 <code>checkout_knowledge</code> 签发正文。</p>`
+              ? `<p>请先选择工作任务，在 <a href="${escHtml(spaHash)}">星环茶室工作台</a> 中点击「按当前任务核验取用」。</p>`
+              : `<p>当前固化版本不可取用。</p>`
           }`;
 
   const sourcesHtml =
@@ -665,7 +668,7 @@ ${dc.capsule?.details ? "<h3>锦囊步骤 · " + (dc.capsule.methodLevel === "pr
         ? c.sources
             .map(
               (src) =>
-                `<div class="ev"><div class="ev-head"><strong>${escHtml(src.source)} · 版本 ${escHtml(src.revision)} · ${escHtml(src.locator)}</strong><span>${src.live ? "来源有效" : "已撤回"}</span></div><p>${escHtml(src.excerpt)}</p><small>依据编号：<code>${escHtml(src.id)}</code></small></div>`,
+                `<div class="ev"><div class="ev-head"><strong>${escHtml(sourceName(src))}</strong><span>${src.live ? "来源有效" : "已撤回"}</span></div><p>${escHtml(src.excerpt)}</p><details><summary>来源详情</summary><p>${escHtml(src.source)} · ${escHtml(src.revision)} · ${escHtml(src.locator)}</p><code>${escHtml(src.id)}</code></details></div>`,
             )
             .join("")
         : `<p class="muted">暂无可展示的原始依据。</p>`
@@ -673,7 +676,7 @@ ${dc.capsule?.details ? "<h3>锦囊步骤 · " + (dc.capsule.methodLevel === "pr
         ? dc.sources
             .map(
               (src) =>
-                `<div class="ev"><div class="ev-head"><strong>${escHtml(src.source)} · 版本 ${escHtml(src.revision)} · ${escHtml(src.locator)}</strong><span>${src.live ? "来源有效" : "已撤回"}</span></div><p>${escHtml(src.excerpt)}</p><small>依据编号：<code>${escHtml(src.id)}</code></small></div>`,
+                `<div class="ev"><div class="ev-head"><strong>${escHtml(sourceName(src))}</strong><span>${src.live ? "来源有效" : "已撤回"}</span></div><p>${escHtml(src.excerpt)}</p><details><summary>来源详情</summary><p>${escHtml(src.source)} · ${escHtml(src.revision)} · ${escHtml(src.locator)}</p><code>${escHtml(src.id)}</code></details></div>`,
             )
             .join("")
         : `<p class="muted">原始依据摘录仅在任务核验取用后展示。</p>`;
@@ -780,7 +783,7 @@ a{color:#523EE8}
   ${topBanners.join("")}
   <div class="meta">
     <span class="badge ${view.usable ? "ok" : "warn"}">${escHtml(view.statusLabel)}</span>
-    <code>${escHtml(view.id)}</code> · 第 ${view.version} 版 · 最后核验 ${escHtml(fmtKnowledgeTime(view.reviewedAt))}
+    第 ${view.version} 版 · 最后核验 ${escHtml(fmtKnowledgeTime(view.reviewedAt))}
   </div>
   <h1>${escHtml(heading)}</h1>
   ${bannerParts.join("")}
@@ -788,24 +791,28 @@ a{color:#523EE8}
 <section class="card">
   <h2>${view.authorized && c ? "1. 结论与适用条件" : "1. 适用条件（未核验）"}</h2>
   ${contractWarn}
-  ${kvHtml(sec1Rows)}
+  ${kvHtml(sec1Rows.map(([key, value]) => [key, key === "产品" || key === "公共主题域" ? defaultSpaceName(value) : value]))}
 </section>
 <section class="card">
   <h2>2. 状态与核验日期</h2>
   ${kvHtml(sec2Rows)}
 </section>
 <section class="card">
-  <h2>${view.authorized && c ? "3. 操作与验收" : "3. 如何核验并获取正文"}</h2>
+  <h2>${view.authorized && c ? "3. 操作与验收" : dc ? "3. 核实步骤" : "3. 核验取用"}</h2>
   ${sec3Html}
 </section>
 <section class="card">
   <h2>4. 依据与变更</h2>
   ${versionDiffHtml}
   ${sourcesHtml}
+  <details><summary>技术详情 · 版本与地址</summary>
+  <code>${escHtml(view.id)}</code>
+  ${view.authorized && c ? `<p>任务 ${escHtml(c.task)} · 发放凭证 ${escHtml(c.issueId)}</p>${c.integrityHash ? `<p>sha256:${escHtml(c.integrityHash)}</p>` : ""}` : ""}
   <dl class="kv">
     <dt>当前版地址</dt><dd><a href="${escHtml(view.currentUrl)}">${escHtml(fullUrl(origin, view.currentUrl))}</a></dd>
     <dt>固化版地址</dt><dd><a href="${escHtml(view.revisionUrl)}">${escHtml(fullUrl(origin, view.revisionUrl))}</a></dd>
   </dl>
+  </details>
   <ul>${revisionsHtml}</ul>
 </section>
 ${auditHtml}

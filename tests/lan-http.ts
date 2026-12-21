@@ -96,7 +96,7 @@ export async function checkLanBrowser(
       await page.goto(origin + "/#settings");
       await page.getByRole("heading", { name: "Agent 授权管理" }).waitFor();
       assert.equal(
-        await page.getByText("新建授权", { exact: true }).count(),
+        await page.getByText("生成接入令牌", { exact: true }).count(),
         0,
       );
       await page.getByRole("button", { name: "添加订阅" }).click();
@@ -104,6 +104,7 @@ export async function checkLanBrowser(
       await page.getByRole("button", { name: "确认提交" }).click();
       assert.equal((await saved).status(), 200);
       await page.goto(origin + "/#k/" + series);
+      await page.getByText("更多操作", { exact: true }).click();
       await page.getByRole("button", { name: "复制地址" }).click();
       const manual = page.getByRole("textbox", { name: "手动复制内容" });
       assert.equal(await manual.inputValue(), origin + "/k/" + series);

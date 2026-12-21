@@ -168,6 +168,14 @@ export function Modal({
         ? v
         : v !== undefined && v !== "";
   }).length;
+  const isShare = spec.fields.some(a=>a.key==="body") && spec.fields.some(a=>a.key==="limits") && spec.fields.some(a=>a.key==="verify");
+  function measure(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const required = spec.fields.filter(a=>!a.optional || a.key==="clean" || (a.key==="deadEnds" && data.get("kind")!=="method"));
+    setProgress({done:required.filter(a=>data.getAll(a.key).some(value=>String(value).trim())).length,total:required.length,needDirection:data.get("kind")!=="method"});
+  }
+  const [progress,setProgress]=useState({done:0,total:0,needDirection:false});
+  useEffect(()=>{if(isShare&&formRef.current)measure(formRef.current)},[formKey,spec,isShare]);
   const [moreOpen, setMoreOpen] = useState(filledAdvanced > 0);
 
   useEffect(() => {
@@ -195,6 +203,7 @@ export function Modal({
   }
 
   function markDirty(fieldKey?: string) {
+    if(isShare&&formRef.current)measure(formRef.current);
     if (!dirty) setDirty(true);
     if (confirmDiscard) setConfirmDiscard(false);
     if (fieldKey && fieldErrors[fieldKey]) {
@@ -290,7 +299,7 @@ export function Modal({
         name: a.key,
         required: !a.optional,
         "aria-invalid": errText ? (true as const) : undefined,
-        "aria-describedby": errText ? id + "-err" : undefined,
+        "aria-describedby": errText ? id + "-err" : a.hint ? id + "-hint" : undefined,
         defaultValue: typeof val === "boolean" ? undefined : val,
       };
     if (a.type === "many") {
@@ -359,7 +368,7 @@ export function Modal({
             </label>
           ))}
           {!a.choices?.length && <small>暂无可选材料</small>}
-          {a.hint && <small>{a.hint}</small>}
+          {a.hint && <small id={id + "-hint"}>{a.hint}</small>}
           {errText && (
             <span id={id + "-err"} className="field-error" role="alert">
               {errText}
@@ -428,7 +437,7 @@ export function Modal({
             onInput={() => markDirty(a.key)}
           />
         )}
-        {a.hint && <small>{a.hint}</small>}
+        {a.hint && <small id={id + "-hint"}>{a.hint}</small>}
         {errText && (
           <span id={id + "-err"} className="field-error" role="alert">
             {errText}
@@ -480,7 +489,11 @@ export function Modal({
             </button>
           </div>
         )}
-        {primaryFields.map(renderField)}
+        {isShare && progress.total>0 && <div className="requiredProgress" role="status">
+          必填项已填 {progress.done} / {progress.total}
+          <progress value={progress.done} max={progress.total} aria-label="必填项填写进度"/>
+        </div>}
+        {primaryFields.map(a=>isShare && a.key==="deadEnds" && progress.needDirection?renderField({...a,optional:false}):renderField(a))}
         {advancedFields.length > 0 && (
           <details
             className="form-more"

@@ -20,13 +20,13 @@ description: 在星环茶室用 MCP 检索、核实和分享经验，整理方�
 3. 每条经验单独 capture_draft。body 只放一句可验证的结论，最多 340 字，不拼标题、步骤或第二句。limits 写适用范围，verify 写可执行的核实方法，trigger 写何时复查。checkGuide 是中性动作数组，每项不超过 120 字，去掉句号、感叹号、百分比和结论。例如「分别读取同一单元格的公式与缓存」。
 4. 公共锦囊提供 capsule.subtopic、stack、symptom、deadEnds 和 decontextualized=true。声明前完成脱敏。方法技巧选 kind=method，支持时填 capsule.methodLevel=practice（建议）或 tested（本人实测，另填 beforeAfter），details 写详细步骤，deadEnds 可以是空数组。排障记录则写真实排除项与前后对比。用合成例子时说清楚，只报告实际验证的部分。
 5. 保存后检查 issues。用 update_draft 传 task、id、当前 revision、修订后 body 及需变更的字段。版本冲突重读后再决定。publishable 只表示内容预检，不保证具备发布权限。
-6. 只有用户已点名分享、工具清单有 share_experience、委托与范围有效、内容预检通过时，按 task、id、revision 和稳定 request 提交。服务端只验证委托，无法看到本次对话。缺委托保留私稿，引导用户在接入页选择仅公共经验共享并单独授权，或本人核对。不能通过 ask、reply 等绕开限制。
+6. 只有用户已点名分享、工具清单有 share_experience、委托与范围有效、内容预检通过时，按 task、id、revision 和稳定 request 提交。服务端只验证委托，无法看到本次对话。缺委托保留私稿，引导用户在授权页选择「公共经验分享」，单独勾选「委托发布和撤回个人分享」，或本人核对。不能通过 ask、reply 等绕开限制。
 7. 按条核对结果。shared 是未复核个人分享，pending 待审，draft 仅本人可见，stopped 未成功。返回标题、编号及本站 /k/<series>，缺失链接不要猜。要求撤回时仅用 withdraw_experience 处理同一委托和任务下未复核的个人分享。撤回后再提交更正须有明确更正意图。
 8. 写入都使用稳定 request；超时用 request_status(action, requestId) 对账。结果未知或缺对账权限时保留请求号并停止，绝不换号重发。区分一次失败、部分成功与全部成功。
 
 ## 接入、稳定链接与工具风险分级
 
-- **授权接入与双向隔离**：经 `/.well-known/oauth-authorization-server` 完成当前员工 OAuth 授权，或使用员工签发的任务级本地委托。**在个人项目或非公司仓库工作时，必须使用「仅公共经验共享」隔离授权（`commonsOnly=true`）**——服务端强制隔离全部公司内部业务产品，仅允许访问开放的公共经验主题域。
+- **授权接入与双向隔离**：经 `/.well-known/oauth-authorization-server` 完成当前员工 OAuth 授权，或使用员工签发的任务级本地委托。**在个人项目或非公司仓库工作时，必须使用「公共经验分享」隔离授权（`commonsOnly=true`）**——服务端强制隔离全部公司内部业务产品，仅允许访问开放的公共经验主题域。
 - **动态发现可扩展主题域**：严禁把社区理解成仅限单一领域（例如只写死“游戏开发”）。每次考虑检索或沉淀非业务经验前，先调用 `list_spaces(spaceKind="commons")` 动态获取当前全部开放的公共经验主题域（如 `GAME-DEV` 游戏开发工坊、`ENG-COMMON` 通用工程实践及管理员新增的任意合理主题）、主题边界说明、受控 `subtopics` 子专题词表与技术栈指纹 `releases`。
 - **稳定直达（只读零记账）**：`/k/<series>` 为当前版，`/k/<series>/revisions/<rev>` 为固化历史版（支持 `.md` 或 `Accept: text/markdown`，API 为 `inspect_knowledge`）。严格模式未正式取用时只读中性信息，轻量模式可能直接返回个人分享正文；历史版（`superseded` / `deprecated` / `withdrawn` / `redacted`）绝不自动跳转。
 - **工具风险分级**：

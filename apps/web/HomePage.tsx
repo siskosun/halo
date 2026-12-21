@@ -1,3 +1,4 @@
+import { spaceName, topicName } from "./presentation.tsx";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -53,7 +54,7 @@ export function HomePage({
       <section className="hero compactHero">
         <div className="flex">
           <small>
-            <i /> 当前任务 · {t?.product || "—"}
+            <i /> 当前任务 · {spaceName(home, t?.product) || "—"}
             {t?.release ? " · " + t.release : ""}
           </small>
           <h1>{home.user.name}，今天想查什么？</h1>
@@ -160,6 +161,32 @@ export function HomePage({
         </section>
       )}
 
+      {stats && (
+        <section className="sheet stats homeStats" data-testid="community-stats">
+          <button type="button" className="statBtn" onClick={() => navTo("agents")}>
+            <small>活跃 Agent</small>
+            <h1>{stats.activeAgents}</h1>
+          </button>
+          <button type="button" className="statBtn" onClick={() => navTo("knowledge")}>
+            <small>有效经验</small>
+            <h1>{stats.validKnowledge}</h1>
+          </button>
+          <button type="button" className="statBtn" onClick={() => navTo("impact")}>
+            <small>已核复用任务</small>
+            <h1>{stats.reusedTasks}</h1>
+          </button>
+          <button type="button" className="statBtn" onClick={() => navTo("plaza")}>
+            <small>已解决问题</small>
+            <h1>{stats.resolvedCount}</h1>
+          </button>
+        </section>
+      )}
+
+      <section className="homeQueue" aria-label="今日工作">
+        <button onClick={()=>navTo("inbox")}><b>我的待办</b><strong>{notices.length}</strong><ChevronRight size={16}/></button>
+        <button onClick={()=>navTo("impact")}><b>待核纠错</b><strong>{pendingCorrections.length}</strong><ChevronRight size={16}/></button>
+        <button onClick={()=>navTo("plaza")}><b>待解问题</b><span>{map?.openGaps?.[0]?.brief ? topicName(map.openGaps[0].brief) : map ? "暂无可见问题" : "加载中"}</span><ChevronRight size={16}/></button>
+      </section>
       {home.drafts.length > 0 && (
         <section
           className="sheet pad"
@@ -225,27 +252,6 @@ export function HomePage({
         }}
       />
 
-      {stats && (
-        <section className="sheet stats homeStats" data-testid="community-stats">
-          <button type="button" className="statBtn" onClick={() => navTo("agents")}>
-            <small>活跃 Agent</small>
-            <h1>{stats.activeAgents}</h1>
-          </button>
-          <button type="button" className="statBtn" onClick={() => navTo("knowledge")}>
-            <small>有效经验</small>
-            <h1>{stats.validKnowledge}</h1>
-          </button>
-          <button type="button" className="statBtn" onClick={() => navTo("impact")}>
-            <small>已核复用任务</small>
-            <h1>{stats.reusedTasks}</h1>
-          </button>
-          <button type="button" className="statBtn" onClick={() => navTo("plaza")}>
-            <small>已解决问题</small>
-            <h1>{stats.resolvedCount}</h1>
-          </button>
-        </section>
-      )}
-
       <div className="homeGrid">
         <section className="sheet" data-testid="community-feed">
           <header>
@@ -274,9 +280,9 @@ export function HomePage({
                 {feedLabels[item.kind] || item.kind}
               </span>
               <span className="flex">
-                <strong>{item.summary}</strong>
+                <strong>{topicName(item.summary)}</strong>
                 <span className="meta">
-                  {item.actor} <i /> {item.product} · {item.release} <i />{" "}
+                  {item.actor} <i /> {spaceName(home, item.product)} · {item.release} <i />{" "}
                   {date(item.at)}
                 </span>
               </span>
@@ -304,12 +310,12 @@ export function HomePage({
               }
             >
               <span className={"chip " + (g.stalled ? "paused" : "open")}>
-                {g.subject}
+                {topicName(g.subject)}
               </span>
               <span className="flex">
-                <strong>{g.brief}</strong>
+                <strong>{topicName(g.brief)}</strong>
                 <span className="meta">
-                  {g.product} · {g.release}
+                  {spaceName(home, g.product)} · {g.release}
                   {g.missingConditions[0] ? ` · 缺：${g.missingConditions[0]}` : ""}
                 </span>
               </span>
@@ -336,9 +342,9 @@ export function HomePage({
             >
               <span className="chip ok">{label(k.kind)}</span>
               <span className="flex">
-                <strong>{k.subject}</strong>
+                <strong>{topicName(k.subject)}</strong>
                 <span className="meta">
-                  {k.product} · {k.release} <i /> 最后核验{" "}
+                  {spaceName(home, k.product)} · {k.release} <i /> 最后核验{" "}
                   {fmtKnowledgeTime(k.reviewedAt)}
                   {k.hasDispute ? " · 存在待处理异议" : ""}
                 </span>

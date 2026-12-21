@@ -1,3 +1,4 @@
+import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { useState } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Responses } from "../../packages/contracts/responses.ts";
@@ -77,7 +78,7 @@ export function VerificationPage({
   const { pref, offers, limited, audit, metrics } = reviewData;
   const scopeLabel = t.title.startsWith(t.product)
     ? t.title
-    : t.product + " · " + t.release + "　" + t.title;
+    : spaceName(home, t.product) + " · " + t.release + "　" + t.title;
   const setup = () => {
     let cached: Record<string, any> = {};
     try {
@@ -181,7 +182,7 @@ export function VerificationPage({
             "共同原件",
             x.evidence.map((e) => [
               e.id,
-              e.source + " · " + e.revision + " · " + e.locator,
+              sourceName(e),
             ]),
           ),
           f("extra", "新增证据编号", undefined, true),
@@ -205,9 +206,7 @@ export function VerificationPage({
           ...x.checks,
           ...x.evidence.map(
             (e) =>
-              e.source +
-              " · " +
-              e.locator +
+              sourceName(e) +
               " " +
               (e.body || "请在获准原系统独立复算"),
           ),
@@ -298,12 +297,15 @@ export function VerificationPage({
               <small>
                 {x.reason} · 第 {x.round} 轮　截止 {date(x.until || x.deadline)}
               </small>
-              <h3>{x.title}</h3>
+              <h3>{topicName(x.title)}</h3>
               <dl className="kv">
                 {!!x.sources?.length && (
                   <>
                     <dt>核对来源</dt>
-                    <dd>{x.sources.join(" / ")}</dd>
+                    <dd>{x.sources.map((value: string) => {
+                      const [source, ...parts] = value.split(" · ");
+                      return sourceName({source, locator:parts.join(" · ")});
+                    }).join(" / ")}</dd>
                   </>
                 )}
                 {x.scope && (
@@ -496,14 +498,14 @@ export function VerificationPage({
             .map((x) => (
               <section className="sheet pad" key={x.id}>
                 <small>
-                  {x.title} · 第 {x.round} 轮 · {names[x.state] || "待核对"}
+                  {topicName(x.title)} · 第 {x.round} 轮 · {names[x.state] || "待核对"}
                 </small>
                 <h3>{x.sentence}</h3>
                 <p>
                   {x.refs
                     .map(
                       (k: { source: string; locator: string }) =>
-                        k.source + " · " + k.locator,
+                        sourceName(k),
                     )
                     .join("　")}
                 </p>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { spaceName, topicName, sourceName } from "./presentation.tsx";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -15,13 +16,14 @@ import {
 } from "lucide-react";
 import {
   fmtKnowledgeTime,
+  peerFeedback,
   knowledgeScopeRows,
   pageStateNames,
   renderKnowledgeMarkdown,
   type KnowledgeVersionDiff,
 } from "../../packages/contracts/pages.ts";
 import { parseClaimId } from "./client.ts";
-import { label, date, ident, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import { label, date, Empty, Pagination, SkeletonList } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 
 export function KnowledgePage({
@@ -59,6 +61,14 @@ export function KnowledgePage({
   useEffect(() => {
     setListPage(1);
   }, [found, sortBy]);
+  const checkedTitle = useRef<HTMLHeadingElement>(null);
+  const checkoutId = card?.can_cite ? card.issue_id : undefined;
+  useEffect(() => {
+    if (!checkoutId || page !== "knowledge") return;
+    const heading = checkedTitle.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [checkoutId, page]);
   if (page !== "knowledge") return null;
   const isLightMode =
     ((t && home.config?.productShareModes?.[t.product]) ||
@@ -187,11 +197,11 @@ export function KnowledgePage({
       <section className="sheet pad focus kpage" data-testid="checkout">
         <header>
           <div className="line">
-            <h2>
+            <h2 ref={checkedTitle} tabIndex={-1}>
               <ShieldCheck />
               本次可引用
             </h2>
-            <span className="chip ok">现行已验证 · 已按当前任务核验</span>
+            <span className="chip ok">核验成功 · 已绑定当前任务</span>
           </div>
           <button
             onClick={() => {
@@ -206,6 +216,22 @@ export function KnowledgePage({
           </button>
         </header>
 
+        <div className="actions">
+            <button className="primary" onClick={() => bind(card.issue_id)}>
+              关联交付物
+            </button>
+            <button
+              onClick={() =>
+                doIt(async () => {
+                  await api("cite", { id: card.issue_id, task });
+                  toast("已登记引用");
+                })
+              }
+            >
+              登记引用
+            </button>
+        </div>
+        <small>关联交付物时会自动登记引用。暂时没有交付物时，可单独登记引用。</small>
         <div className="ksec">
           <h3>1. 结论与适用条件</h3>
           <h2>{card.card.body}</h2>
@@ -214,7 +240,7 @@ export function KnowledgePage({
             <dd>{card.card.limits}</dd>
             <dt>{card.card.spaceKind === "commons" ? "公共主题域与技术栈" : "产品与版本"}</dt>
             <dd>
-              {card.card.product} · {card.card.release}
+              {spaceName(home, card.card.product)} · {card.card.release}
               {card.card.subtopic ? ` · 子专题 ${card.card.subtopic}` : ""}
               {pv?.scope.channel ? ` · 渠道 ${pv.scope.channel}` : ""}
               {pv?.scope.metric ? ` · 口径 ${pv.scope.metric}` : ""}
@@ -264,7 +290,7 @@ export function KnowledgePage({
           <h3>2. 状态与核验日期</h3>
           <dl className="kv">
             <dt>当前状态</dt>
-            <dd>{pv?.statusLabel || "现行已验证"}（已绑定任务 {t?.title || task}）</dd>
+            <dd>{pv?.statusLabel || "现行已验证"}（已绑定任务 {t?.title || "当前任务"}）</dd>
             <dt>最后核验</dt>
             <dd>
               {date(card.card.reviewedAt)} · 复核人{" "}
@@ -273,14 +299,7 @@ export function KnowledgePage({
             {pv && (
               <>
                 <dt>独立反馈</dt>
-                <dd data-testid="peer-signals">
-                  验证有效 <b>{pv.peerSignals.independentSuccess}</b> 次（人工复验确认{" "}
-                  {pv.peerSignals.reviewerVerified} 次） · 失败/反例{" "}
-                  <b>{pv.peerSignals.refuted}</b> 次 · 不适用{" "}
-                  {pv.peerSignals.notApplicable} 次 · 未结异议{" "}
-                  {pv.peerSignals.openDisputes} 条
-                  <small>（按独立任务去重，不含作者自证）</small>
-                </dd>
+                <dd data-testid="peer-signals">{peerFeedback(pv.peerSignals)}</dd>
               </>
             )}
             <dt>复查条件</dt>
@@ -296,21 +315,9 @@ export function KnowledgePage({
                 </dd>
               </>
             )}
-            <dt>版本与凭证</dt>
-            <dd>
-              <code>{ident(card.card.id)}</code> · 发放凭证{" "}
-              <code>{ident(card.issue_id)}</code>
-              {pv?.content?.integrityHash && (
-                <>
-                  {" "}
-                  · 完整性{" "}
-                  <code>sha256:{pv.content.integrityHash.slice(0, 12)}</code>
-                </>
-              )}
-            </dd>
           </dl>
           <details>
-            <summary>完整版本、凭证与完整性清单摘要</summary>
+            <summary>技术详情 · 版本、取用凭证与校验值</summary>
             <code>
               {card.card.id} · {card.issue_id}
               {pv?.content?.integrityHash
@@ -339,19 +346,6 @@ export function KnowledgePage({
             </div>
           )}
           <div className="actions">
-            <button className="primary" onClick={() => bind(card.issue_id)}>
-              关联交付物
-            </button>
-            <button
-              onClick={() =>
-                doIt(async () => {
-                  await api("cite", { id: card.issue_id, task });
-                  toast("已登记引用");
-                })
-              }
-            >
-              登记引用
-            </button>
             <button onClick={() => challenge(card.card.id)}>提出反例</button>
             <button
               onClick={() =>
@@ -421,7 +415,7 @@ export function KnowledgePage({
                 <div className="ev" key={r.id}>
                   <div className="between">
                     <strong>
-                      {r.source} · 版本 {r.revision} · {r.locator}
+                      {sourceName(r)}
                     </strong>
                     <span className={"chip " + (r.live ? "ok" : "paused")}>
                       {r.live ? "来源有效" : "已撤回"}
@@ -450,21 +444,21 @@ export function KnowledgePage({
                     )
                   }
                 >
-                  {r.source} · {r.locator} ↗
+                  {sourceName(r)} ↗
                 </button>
               ))}
           <dl className="kv">
             <dt>分享当前版</dt>
             <dd>
               <a href={currentUrl} target="_blank" rel="noreferrer">
-                {currentUrl}
+                打开当前版
               </a>{" "}
-              <small>（不含正文，接收方须按自身任务核验取用）</small>
+              <small>（接收方按自己的权限查看）</small>
             </dd>
             <dt>分享固化版</dt>
             <dd>
               <a href={revisionUrl} target="_blank" rel="noreferrer">
-                {revisionUrl}
+                打开此版本
               </a>
             </dd>
           </dl>
@@ -501,15 +495,60 @@ export function KnowledgePage({
         {card && renderCheckedOut()}
         {pageView && (!card || !card.can_cite) && (
           <section className="sheet pad kpage" data-testid="knowledge-landing">
+            {!pageView.usable && (
+              <div
+                className="warn"
+                role="alert"
+                data-testid="history-top-warning"
+              >
+                <strong>不可取用 · {pageView.statusLabel}</strong>
+                {pageView.stopNotice && <p>{pageView.stopNotice}</p>}
+                {pageView.supersededBy && (
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      onClick={() => openClaim(pageView.series)}
+                    >
+                      前往最新现行版（第 {pageView.supersededBy.version} 版）
+                      <ArrowRight size={15} />
+                    </button>
+                    <button
+                      onClick={() =>
+                        openClaim(
+                          pageView.series,
+                          pageView.supersededBy!.version,
+                        )
+                      }
+                    >
+                      查看第 {pageView.supersededBy.version} 版固化地址
+                    </button>
+                  </div>
+                )}
+                {pageView.deprecatedTo && (
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      onClick={() => openClaim(pageView.deprecatedTo!.series)}
+                    >
+                      前往替代系列（{spaceName(home, pageView.deprecatedTo.product)} ·{" "}
+                      {pageView.deprecatedTo.release}）
+                      <ArrowRight size={15} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <h1>{pageView.directContent?.body || topicName(pageView.subject)}</h1>
             <header>
               <div className="line">
                 <span className={"chip " + (pageView.usable ? "ok" : "paused")}>
                   {pageView.statusLabel}
                 </span>
-                <code>{pageView.id}</code>
                 <small>第 {pageView.version} 版</small>
               </div>
-              <div className="line">
+              <details className="technicalDetails secondaryActions">
+                <summary>更多操作</summary>
+                <div className="line">
                 <button
                   onClick={() =>
                     doIt(async () =>
@@ -569,54 +608,9 @@ export function KnowledgePage({
                 >
                   直达页 <ExternalLink size={14} />
                 </a>
-              </div>
+                </div>
+              </details>
             </header>
-
-            {!pageView.usable && (
-              <div
-                className="warn"
-                role="alert"
-                data-testid="history-top-warning"
-              >
-                <strong>不可取用 · {pageView.statusLabel}</strong>
-                {pageView.stopNotice && <p>{pageView.stopNotice}</p>}
-                {pageView.supersededBy && (
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      onClick={() => openClaim(pageView.series)}
-                    >
-                      前往最新现行版（第 {pageView.supersededBy.version} 版）
-                      <ArrowRight size={15} />
-                    </button>
-                    <button
-                      onClick={() =>
-                        openClaim(
-                          pageView.series,
-                          pageView.supersededBy!.version,
-                        )
-                      }
-                    >
-                      查看第 {pageView.supersededBy.version} 版固化地址
-                    </button>
-                  </div>
-                )}
-                {pageView.deprecatedTo && (
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      onClick={() => openClaim(pageView.deprecatedTo!.series)}
-                    >
-                      前往替代系列（{pageView.deprecatedTo.product} ·{" "}
-                      {pageView.deprecatedTo.release}）
-                      <ArrowRight size={15} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <h1>{pageView.directContent ? pageView.directContent.body : pageView.subject}</h1>
 
             {pageView.directContent ? (
               <div
@@ -686,7 +680,7 @@ export function KnowledgePage({
                 {knowledgeScopeRows(pageView).map(([k, v]) => (
                   <div className="kv-pair" key={k}>
                     <dt>{k}</dt>
-                    <dd>{v}</dd>
+                    <dd>{k === "公共主题域" || k === "产品" ? spaceName(home, v) : v}</dd>
                   </div>
                 ))}
               </dl>
@@ -714,26 +708,19 @@ export function KnowledgePage({
               <dl className="kv">
                 <dt>当前状态</dt>
                 <dd>
-                  {pageView.statusLabel}（{pageView.state}）
+                  {pageView.statusLabel}
                 </dd>
                 <dt>最后核验</dt>
                 <dd>{fmtKnowledgeTime(pageView.reviewedAt)}</dd>
                 <dt>复核人</dt>
                 <dd>{pageView.reviewedByName}</dd>
                 <dt>独立反馈</dt>
-                <dd data-testid="peer-signals">
-                  验证有效 <b>{pageView.peerSignals.independentSuccess}</b>{" "}
-                  次（人工复验确认 {pageView.peerSignals.reviewerVerified} 次） ·
-                  失败/反例 <b>{pageView.peerSignals.refuted}</b> 次 · 不适用{" "}
-                  {pageView.peerSignals.notApplicable} 次 · 未结异议{" "}
-                  {pageView.peerSignals.openDisputes} 条
-                  <small>（不含作者自证）</small>
-                </dd>
+                <dd data-testid="peer-signals">{peerFeedback(pageView.peerSignals)}</dd>
               </dl>
             </div>
 
             <div className="ksec">
-              <h3>3. 核验并获取正文</h3>
+              <h3>3. 核验取用</h3>
               {pageView.taskCheck && (
                 <div
                   className={
@@ -741,7 +728,7 @@ export function KnowledgePage({
                   }
                 >
                   <strong>
-                    当前任务预检（{pageView.taskCheck.product} ·{" "}
+                    当前任务预检（{spaceName(home, pageView.taskCheck.product)} ·{" "}
                     {pageView.taskCheck.release}）：
                   </strong>
                   {pageView.taskCheck.message}
@@ -812,12 +799,18 @@ export function KnowledgePage({
             </div>
 
             <div className="ksec">
-              <h3>4. 稳定地址与历史版本</h3>
+              <h3>4. 版本与链接</h3>
+              <details className="technicalDetails">
+                <summary>技术详情 · 编号与地址</summary>
+                <code>{pageView.id}</code>
+                <p>{pageView.currentUrl}</p>
+                <p>{pageView.revisionUrl}</p>
+              </details>
               <dl className="kv">
                 <dt>当前版地址</dt>
                 <dd>
                   <a href={pageView.currentUrl} target="_blank" rel="noreferrer">
-                    {pageView.currentUrl}
+                    打开当前版
                   </a>
                 </dd>
                 <dt>固化版地址</dt>
@@ -827,7 +820,7 @@ export function KnowledgePage({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {pageView.revisionUrl}
+                    打开此版本
                   </a>
                 </dd>
               </dl>
@@ -882,7 +875,7 @@ export function KnowledgePage({
             </h2>
             {isLightMode && t && (
               <span className="chip shared">
-                {t.product} · {t.release} · 直读正文
+                {spaceName(home, t.product)} · {t.release} · 直读正文
               </span>
             )}
           </div>
@@ -928,7 +921,7 @@ export function KnowledgePage({
                 ? "shared"
                 : "ok";
             const scopeBits = [
-              x.product,
+              spaceName(home, x.product),
               x.release,
               x.channel && "渠道 " + x.channel,
               x.metric && "口径 " + x.metric,
@@ -1033,7 +1026,7 @@ export function KnowledgePage({
                         type="button"
                         onClick={() => openClaim(parsed.series, parsed.rev)}
                       >
-                        详情与版本
+                        查看详情
                       </button>
                       <button
                         type="button"
@@ -1057,7 +1050,7 @@ export function KnowledgePage({
                           type="button"
                           onClick={() => doIt(() => take(x.id))}
                         >
-                          登记正式引用 <ArrowRight size={14} />
+                          核验取用 <ArrowRight size={14} />
                         </button>
                       )}
                     </div>
@@ -1095,7 +1088,7 @@ export function KnowledgePage({
                     {x.hasCounter && (
                       <span className="chip counter">含已知反例边界</span>
                     )}
-                    <strong>{x.subject}</strong>
+                    <strong>{topicName(x.subject)}</strong>
                   </div>
                   {x.scenario && <p>{x.scenario}</p>}
                   <div className="metaBar">
@@ -1129,7 +1122,7 @@ export function KnowledgePage({
           <Empty
             text={
               task
-                ? `当前范围（${t?.product || ""} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
+                ? `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
                 : "请先新建任务"
             }
           />

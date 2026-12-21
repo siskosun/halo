@@ -1,6 +1,7 @@
+import { SourceDetails, spaceName, topicName, sourceName } from "./presentation.tsx";
 import { useEffect, useState } from "react";
 import { History } from "lucide-react";
-import { label, date, ident, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import { label, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
 import { pick, yes, f } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 import type { BaseSnapshot, ReviewItem } from "../../packages/contracts/responses.ts";
@@ -159,9 +160,9 @@ export function ReviewPage({
     return (
       <>
         {info.budgets.map((v) => (
-          <section className="sheet pad" key={v.product}>
+          <section className="sheet pad" key={spaceName(home, v.product)}>
             <div className="between">
-              <h3>产品 {v.product} · 审核容量</h3>
+              <h3>{spaceName(home, v.product)} · 审核容量</h3>
               <small>
                 剩余 {v.remaining} 分钟　预留纠错 {v.reserved} 分钟
               </small>
@@ -180,7 +181,7 @@ export function ReviewPage({
         {info.shares.map((x) => (
           <section key={x.id} className="sheet pad">
             <h3>
-              核实分享范围 · {x.product} {x.release}
+              核实分享范围 · {spaceName(home, x.product)} {x.release}
             </h3>
             <p>{x.body}</p>
             <p>{x.limits}</p>
@@ -221,7 +222,7 @@ export function ReviewPage({
         ))}
         {info.moderation.map((x) => (
           <section key={x.id} className="sheet pad">
-            <h3>发帖审核 · {x.title}</h3>
+            <h3>发帖审核 · {topicName(x.title)}</h3>
             <div className="actions">
               <button onClick={() => navTo("topics", x.id)}>阅读原帖</button>
               {["publish", "reject"].map((d) => (
@@ -245,9 +246,10 @@ export function ReviewPage({
           .map((x) => (
             <section className="sheet pad" key={x.id}>
               <State v={x.state} />
-              <h3>争议 · {ident(x.claim)}</h3>
+              <h3>待处理争议</h3>
+              <details className="technicalDetails"><summary>关联经验编号</summary>{x.claim}</details>
               <p>{x.reason}</p>
-              <small>{x.locator}</small>
+              <details className="technicalDetails"><summary>争议来源</summary>{x.locator}</details>
               <div className="actions">
                 <button
                   onClick={() =>
@@ -333,8 +335,8 @@ export function ReviewPage({
             <div className="line">
               <State v={x.state} />
               <small>
-                {x.product} · {x.release} · {label(x.kind)} · {who(x.owner)}{" "}
-                提交 · {ident(x.id)}
+                {spaceName(home, x.product)} · {x.release} · {label(x.kind)} · {who(x.owner)}{" "}
+                提交
               </small>
             </div>
             <h2>{x.body}</h2>
@@ -443,9 +445,10 @@ export function ReviewPage({
             {x.sources.map((e) => (
               <div className="ev" key={e.id}>
                 <b>
-                  {e.source} / {e.locator}
+                  {sourceName(e)}
                 </b>
                 <p>{e.body}</p>
+                <SourceDetails item={e} />
               </div>
             ))}
             {x.reviewReason && <div className="warn">{x.reviewReason}</div>}

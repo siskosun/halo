@@ -1,3 +1,4 @@
+import { SourceDetails, spaceName, topicName, sourceName } from "./presentation.tsx";
 import { useState } from "react";
 import {
   Binoculars,
@@ -135,14 +136,14 @@ export function CooperationPage({
     cfg = b.permissions;
   const refChoices = b.eligibleSources.map((e): [string, string] => [
     e.id,
-    e.source + " · " + e.revision + " · " + e.locator,
+    sourceName(e),
   ]);
   const tags = fields.map((v): [string, string] => [v, v]);
   const topics = home.topics
     .filter(
       (x) => x.release === t.release && x.product === t.product && !x.blind,
     )
-    .map((x): [string, string] => [x.id, x.title]);
+    .map((x): [string, string] => [x.id, topicName(x.title)]);
   const cond = (items: string[]) =>
     multi(
       "checks",
@@ -445,7 +446,7 @@ export function CooperationPage({
   ];
   const scopeLabel = t.title.startsWith(t.product)
     ? t.title
-    : t.product + " · " + t.release + "　" + t.title;
+    : spaceName(home, t.product) + " · " + t.release + "　" + t.title;
   return (
     <div className="tea">
       <section className="sheet tea-intro">
@@ -508,7 +509,7 @@ export function CooperationPage({
               <div className="line">
                 <span className="tea-badge">{lbl(n.state)}</span>
                 <small>
-                  {n.subject} · {n.necessary ? "必要依赖" : "可选补充"}{" "}
+                  {topicName(n.subject)} · {n.necessary ? "必要依赖" : "可选补充"}{" "}
                   {n.due ? " · 截止 " + date(n.due) : ""}
                 </small>
               </div>
@@ -653,8 +654,8 @@ export function CooperationPage({
               先说清核实路径，认领后只提交有依据的新发现。签认仍由具备资格的同事完成。
             </p>
             {p?.history.map((x) => (
-              <small key={x.subject}>
-                {x.subject}　当前环境独立验证 {x.tasks} 项 · 反转 {x.reversed}{" "}
+              <small key={topicName(x.subject)}>
+                {topicName(x.subject)}　当前环境独立验证 {x.tasks} 项 · 反转 {x.reversed}{" "}
                 项　
               </small>
             ))}
@@ -662,7 +663,7 @@ export function CooperationPage({
           {offers.map((n) => (
             <section className="sheet pad" key={n.id}>
               <small>
-                {n.subject} · {n.why} {n.myState && " · " + lbl(n.myState)}
+                {topicName(n.subject)} · {n.why} {n.myState && " · " + lbl(n.myState)}
               </small>
               <h3>{n.brief}</h3>
               <p>{n.conditions.join("　")}</p>
@@ -747,7 +748,7 @@ export function CooperationPage({
               <small>
                 {m.question}　·　{m.why}　·　{lbl(m.grade || m.state)}
               </small>
-              <h3>{m.subject}</h3>
+              <h3>{topicName(m.subject)}</h3>
               <p>{m.body}</p>
               <p>适用范围　{m.limits}</p>
               <p>复核方法　{m.verify}</p>
@@ -757,9 +758,10 @@ export function CooperationPage({
                 </summary>
                 {m.evidence.map((x, i) => (
                   <blockquote key={i}>
-                    {x.source} · {x.revision} · {x.locator}
+                    {sourceName(x)}
                     <br />
                     {x.body}
+                    <SourceDetails item={x} />
                   </blockquote>
                 ))}
               </details>
@@ -876,7 +878,7 @@ export function CooperationPage({
               return (
                 <div className="tea-row" key={w.id}>
                   <div>
-                    {w.subject}
+                    {topicName(w.subject)}
                     <p>
                       {w.disputed
                         ? "待纠错"
@@ -929,7 +931,7 @@ export function CooperationPage({
         <>
           <section className="sheet pad">
             <div className="line">
-              <h3>{t.product} · 效果与治理</h3>
+              <h3>{spaceName(home, t.product)} · 效果与治理</h3>
               {b.canConfigure && (
                 <button
                   onClick={() =>
@@ -958,8 +960,8 @@ export function CooperationPage({
               　争议任务 {analytics.disputed}　待纠正 {analytics.correctionOpen}
             </p>
             {analytics.gaps.map((x) => (
-              <p key={x.subject}>
-                {x.subject}　{x.independentTasks} 个任务等待证据，最早{" "}
+              <p key={topicName(x.subject)}>
+                {topicName(x.subject)}　{x.independentTasks} 个任务等待证据，最早{" "}
                 {date(x.oldest)}
               </p>
             ))}
@@ -967,7 +969,7 @@ export function CooperationPage({
               <p key={x.id}>待安排移交　{x.brief}</p>
             ))}
             {analytics.singleRoot.map((x) => (
-              <p key={x.id}>多次使用但仅一项原始来源　{x.subject}</p>
+              <p key={x.id}>多次使用但仅一项原始来源　{topicName(x.subject)}</p>
             ))}
           </section>
           <details className="sheet pad">

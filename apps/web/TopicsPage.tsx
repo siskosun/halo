@@ -1,3 +1,4 @@
+import { spaceName, topicName, sourceName, SourceDetails } from "./presentation.tsx";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { avatarTone, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
@@ -89,15 +90,15 @@ export function TopicsPage({
           <div className="line">
             <State v={topic.state} />
             <small>
-              {topic.product} · {topic.release}　{topic.depts.join(" / ")}
+              {spaceName(home, topic.product)} · {topic.release}　{topic.depts.join(" / ")}
             </small>
           </div>
-          <h1>{topic.title}</h1>
+          <h1>{topicName(topic.title)}</h1>
           <button
             className="link"
             onClick={() => navTo("knowledge", undefined, topic.id)}
           >
-            查看本议题已签认的经验 <ArrowRight size={15} />
+            查看关联经验 <ArrowRight size={15} />
           </button>
           {topic.blind && (
             <div className="warn">请根据原始材料提交独立初判。</div>
@@ -191,17 +192,10 @@ export function TopicsPage({
             <h2>原始材料</h2>
             {topic.evidence.map((e) => (
               <div className="ev" key={e.id}>
-                <b>
-                  {e.source} · {e.revision}
-                </b>
+                <b>{sourceName(e)}</b>
+                {!e.live && <span className="chip withdrawn">已撤回</span>}
                 <p>{e.body}</p>
-                <small>
-                  {e.locator}　{e.live ? "" : "已撤回"}
-                </small>
-                <details>
-                  <summary>查看来源编号</summary>
-                  <code>{e.id}</code>
-                </details>
+                <SourceDetails item={e} />
                 {e.canWithdraw && (
                   <button
                     className="link"

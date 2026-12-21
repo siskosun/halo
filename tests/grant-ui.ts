@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { sandbox } from "./sandbox.ts";
+import { reads, agentOps } from "../packages/contracts/actions.ts";
+import { commonsOnlyPreset, delegatePresets } from "../apps/web/abilities.ts";
+import { grantPlan, initialChoice, readPreset } from "../apps/web/grantPlan.ts";
+import type { Home } from "../packages/contracts/responses.ts";
+
+for (const k of readPreset.values) assert.ok(reads.includes(k), k);
+for (const p of delegatePresets)
+  for (const k of p.values) assert.ok(agentOps.includes(k), k);
+
+const s = await sandbox({ shareMode: "light" });
+const { origin } = s;
+try {
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const t = await s.api("ops", "create_task", {
+      product: "ENG-COMMON",
+      release: "Node.js",
+      title: "工程排障经验",
+    });
+    ids.push(t.id);
+  }
+  const home = (await s.api("ops", "home")) as Home;
+  const selected = {
+    ...initialChoice(true, ids[1]),
+    purpose: "public" as const,
+    publish: true,
+  };
+  assert.ok(grantPlan(home, selected, true).direct);
+  const closed = structuredClone(home);
+  closed.tasks.find((t) => t.id === ids[1])!.workState = "done";
+  assert.ok(!grantPlan(closed, selected, true).direct);
+  const strict = structuredClone(home);
+  strict.config!.productShareModes = {
+    "ENG-COMMON": "strict",
+    "GAME-DEV": "strict",
+  };
+  assert.ok(
+    !grantPlan(strict, { ...selected, scope: "commons", task: "" }, false)
+      .direct,
+  );
+  const blocked = structuredClone(home);
+  blocked.spaces!.find((x) => x.id === "ENG-COMMON")!.canWrite = false;
+  assert.ok(!grantPlan(blocked, selected, true).direct);
+  const redirect_uri = "http://127.0.0.1:52777/callback";
+  const registered = await fetch(origin + "/oauth/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Codex",
+      redirect_uris: [redirect_uri],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+  const { client_id } = await registered.json();
+  assert.ok(client_id);
+  const page = await s.browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+  });
+  page.setDefaultTimeout(7000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(origin + "/")
+      ? route.continue()
+      : route.fulfill({ body: "captured" }),
+  );
+  const button = (name: string | RegExp) =>
+    page.getByRole("button", { name, exact: typeof name === "string" });
+  const summary = page.getByTestId("grant-summary");
+  const publish = page.getByRole("checkbox", { name: /委托发布和撤回/ });
+  const task = page.getByLabel("任务范围");
+  const fit = async () =>
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  for (const direct of [false, true]) {
+    const verifier = randomBytes(32).toString("base64url");
+    const code_challenge = createHash("sha256")
+      .update(verifier)
+      .digest("base64url");
+    const resource = origin + "/mcp";
+    const state = randomBytes(20).toString("hex");
+    await page.goto(
+      origin +
+        "/oauth/authorize?" +
+        new URLSearchParams({
+          client_id,
+          redirect_uri,
+          resource,
+          state,
+          response_type: "code",
+          code_challenge,
+          code_challenge_method: "S256",
+        }),
+    );
+    if (!direct) await button(new RegExp(s.base.people.ops.name)).click();
+    await summary.waitFor();
+    assert.equal(await button(/仅查阅/).getAttribute("aria-pressed"), "true");
+    assert.match(await summary.innerText(), /不能直接发布/);
+    if (direct) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await button("指定任务").click();
+      assert.ok(await button("确认授权").isDisabled());
+      await task.selectOption(ids[1]);
+      await button("指定任务").click();
+      await button(/公共经验分享/).click();
+      assert.equal(await task.inputValue(), ids[1]);
+      const labels = await task.locator("option").allTextContents();
+      assert.equal(new Set(labels).size, labels.length);
+      await publish.check();
+      await button(/自定义权限/).click();
+      await page
+        .getByLabel("从常用组合开始")
+        .selectOption({ label: commonsOnlyPreset.label });
+      assert.equal(await task.inputValue(), ids[1]);
+      assert.ok(!(await publish.isChecked()));
+      await button(/公共经验分享/).click();
+      await publish.check();
+      await button("仅公共工坊").click();
+      assert.ok(!(await publish.isChecked()));
+      await publish.check();
+      await button("1 天").click();
+      assert.match(await summary.innerText(), /允许直接发布/);
+    }
+    await fit();
+    await page.mouse.move(0, 0);
+    await s.shot(page, direct ? "grant-auth-390" : "grant-auth-1440");
+    const sent = page.waitForRequest(
+      (r) => r.url() === origin + "/oauth/authorize" && r.method() === "POST",
+    );
+    await button("确认授权").click();
+    const payload = (await sent).postDataJSON();
+    assert.deepEqual(
+      payload.abilities.sort(),
+      (direct
+        ? [
+            ...commonsOnlyPreset.values,
+            "share_experience",
+            "withdraw_experience",
+          ]
+        : [...readPreset.values]
+      ).sort(),
+    );
+    assert.equal(payload.commonsOnly, direct);
+    assert.equal(payload.durationHours, direct ? 24 : 168);
+    assert.equal(payload.autonomous, false);
+    await page.waitForURL(redirect_uri + "*");
+    const result = new URL(page.url());
+    assert.equal(result.searchParams.get("state"), state);
+    const code = result.searchParams.get("code")!;
+    assert.ok(code);
+    const token = await fetch(origin + "/oauth/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id,
+        redirect_uri,
+        code_verifier: verifier,
+        resource,
+      }),
+    });
+    assert.equal(token.status, 200);
+    const { access_token } = await token.json();
+    assert.deepEqual(
+      (await s.mcp(access_token, "tools")).sort(),
+      payload.abilities,
+    );
+  }
+  await page.goto(origin + "/#settings");
+  const clientGroup = page
+    .locator(".connectionGroup")
+    .filter({ hasText: "Codex" });
+  await clientGroup.getByText("已委托发布个人分享", { exact: true }).waitFor();
+  await fit();
+  await page.getByText("高级接入 · 手动生成令牌").click();
+  await button("生成接入令牌").click();
+  await page.getByRole("textbox", { name: "客户端名称" }).fill("本地助手");
+  await task.selectOption(ids[1]);
+  await button("指定任务").click();
+  await button(/公共经验分享/).click();
+  assert.equal(await task.inputValue(), ids[1]);
+  await publish.check();
+  await fit();
+  const sent = page.waitForResponse(
+    (r) => r.url() === origin + "/api/delegate",
+  );
+  await button("确认生成令牌").click();
+  const response = await sent;
+  assert.ok(response.ok());
+  const data = response.request().postDataJSON();
+  assert.equal(data.task, ids[1]);
+  assert.ok(!data.abilities.includes("create_task"));
+  assert.ok(data.commonsOnly && data.abilities.includes("share_experience"));
+  await page.getByRole("heading", { name: "连接你的 Agent" }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(
+    "OK read-only and publishing OAuth scopes, issued MCP tools, task lock, manual grant and mobile layout",
+  );
+} finally {
+  await s.stop();
+}

@@ -277,7 +277,12 @@ test(4, async () => {
     kind: "answer",
   });
   eq(r.id, q.id);
-  await p.getByRole("button", { name: "刷新" }).click();
+  const menu = p.getByRole("button", { name: "展开菜单" });
+  await menu.click();
+  const drawer = p.getByRole("dialog", { name: "导航菜单" });
+  await drawer.getByRole("button", { name: "刷新" }).click();
+  await drawer.waitFor({ state: "detached" });
+  eq(await menu.getAttribute("aria-expanded"), "false");
   await p.getByText("已核实原始记录，请参照测试证据。").waitFor();
   await shot(p, "mobile-thread");
   const u = await web(p, "checkout_knowledge", req);

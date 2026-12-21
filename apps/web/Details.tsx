@@ -1,3 +1,4 @@
+import { defaultSpaceName, sourceName, SourceDetails } from "./presentation.tsx";
 import { useState, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type {
@@ -5,7 +6,7 @@ import type {
   HistoryData,
   Responses,
 } from "../../packages/contracts/responses.ts";
-import { date, ident, label } from "./shared.tsx";
+import { date, label } from "./shared.tsx";
 import { ImpactGraphCanvas } from "./ImpactGraphCanvas.tsx";
 type Grant = {
   WB_URL: string;
@@ -131,7 +132,7 @@ function PatrolView({ data }: { data: Responses["patrol_health"] }) {
   return (
     <>
       <h2>
-        产品 {data.product} · 只读健康巡检
+        {defaultSpaceName(data.product)} · 只读健康巡检
       </h2>
       <div className="metrics">
         <div>
@@ -164,13 +165,18 @@ function PatrolView({ data }: { data: Responses["patrol_health"] }) {
               </span>
             ))}
             <small>
-              版本 {a.version} · 根因 {ident(a.rootCause)} · 影响{" "}
+              版本 {a.version} · 影响{" "}
               {a.impactedClaims.length} 条主张
             </small>
           </div>
+          <details className="technicalDetails">
+            <summary>根因与关联经验编号</summary>
+            <code>{a.rootCause}</code>
+            {a.findings.map((f, i) => <p key={i}>{f.claimId}</p>)}
+          </details>
           {a.findings.map((f, i) => (
             <p key={i}>
-              {f.detail}（{ident(f.claimId)}）
+              {f.detail}
             </p>
           ))}
         </article>
@@ -317,15 +323,10 @@ export function Details({
           </>
         ) : (
           <>
-            <h2>
-              {value.source} · 版本 {value.revision}
-            </h2>
-            <small>
-              {value.locator} · {value.live ? "来源有效" : "已撤回"}
-            </small>
+            <h2>{sourceName(value)}</h2>
+            <small>{value.live ? "来源有效" : "已撤回"}</small>
             <blockquote>{value.body}</blockquote>
-            <small>证据编号</small>
-            <code>{value.id}</code>
+            <SourceDetails item={value} />
           </>
         )}
       </section>

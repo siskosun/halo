@@ -1,0 +1,479 @@
+import { useRef, useState, useEffect } from "react";
+import {
+  BookOpen,
+  MessagesSquare,
+  Share2,
+  SlidersHorizontal,
+  Check,
+} from "lucide-react";
+import { abilities, delegatePresets } from "./abilities.ts";
+import {
+  grantPlan,
+  initialChoice,
+  publicScope,
+  publicTask,
+  publishKeys,
+  purposes,
+  type Purpose,
+  type Choice,
+} from "./grantPlan.ts";
+import type { Home } from "../../packages/contracts/responses.ts";
+import { grantTaskName } from "./presentation.tsx";
+import { go, newId, type Result } from "./client.ts";
+import "./grant.css";
+
+type Payload = ReturnType<typeof grantPlan>["payload"];
+const icons = {
+  read: BookOpen,
+  daily: MessagesSquare,
+  public: Share2,
+  custom: SlidersHorizontal,
+};
+const dates: Record<number, string> = {
+  1: "1 小时",
+  8: "8 小时",
+  24: "1 天",
+  72: "3 天",
+  168: "7 天",
+};
+const commonHours = [24, 72, 168];
+export function AccessSummary({ actions }: { actions: string[] }) {
+  return (
+    <details className="accessDetails">
+      <summary>查看权限明细（{actions.length} 项）</summary>
+      <ul>
+        {actions.map((key) => (
+          <li key={key}>{abilities[key] || key}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+export function GrantEditor({
+  home,
+  manual = false,
+  task = "",
+  client = "",
+  approve,
+  decline,
+}: {
+  home: Home;
+  manual?: boolean;
+  task?: string;
+  client?: string;
+  approve: (data: Payload, name: string) => Promise<void>;
+  decline: () => Promise<void> | void;
+}) {
+  const [v, set] = useState(() => initialChoice(manual, task));
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submitting = useRef(false);
+  const plan = grantPlan(home, v, manual);
+  const data = plan.payload;
+  const update = (patch: Partial<Choice>) => {
+    setError("");
+    set((old) => ({ ...old, ...patch }));
+  };
+  const reset = (patch: Partial<Choice>) =>
+    update({
+      publish: false,
+      autonomous: false,
+      includeCommons: false,
+      ...patch,
+    });
+  const profiles = home.myAgents?.filter((a) => a.active) ?? [];
+  const tasks = home.tasks.filter(
+    (t) => v.purpose !== "public" || publicTask(home, t),
+  );
+  const choose = (purpose: Purpose) => {
+    if (purpose === v.purpose) return;
+    reset({
+      purpose,
+      ...(purpose === "public" ? publicScope(home, v) : {}),
+      custom: initialChoice(false, "").custom,
+    });
+  };
+  const changeScope = (scope: Choice["scope"]) =>
+    scope !== v.scope &&
+    reset({
+      scope,
+      task: scope === "task" && tasks.some((t) => t.id === task) ? task : "",
+    });
+  const scopeText = plan.task
+    ? "仅限任务「" + grantTaskName(home, plan.task.id) + "」"
+    : v.scope === "task"
+      ? "尚未选择任务"
+      : data.commonsOnly
+        ? "仅开放的公共经验工坊"
+        : "本人有权限的任务";
+  const valid = !plan.error && (!manual || !!name.trim());
+  async function submit(yes: boolean) {
+    if (submitting.current || (yes && !valid)) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      if (yes) await approve(data, name.trim());
+      else await decline();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "授权失败，请检查连接。");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="grantEditor" aria-busy={busy}>
+      <fieldset disabled={busy} className="grantFields">
+        {manual && (
+          <label className="grantField">
+            客户端名称
+            <input
+              autoComplete="off"
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="例如 Codex"
+            />
+          </label>
+        )}
+        <fieldset className="grantStep">
+          <legend>1　允许做什么？</legend>
+          <div className="grantChoices">
+            {(Object.keys(purposes) as Purpose[]).map((p) => {
+              const Icon = icons[p];
+              const selected = p === v.purpose;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => choose(p)}
+                >
+                  <Icon size={18} />
+                  <span>
+                    <b>{purposes[p][0]}</b>
+                    <small>{purposes[p][1]}</small>
+                  </span>
+                  {selected && <Check size={17} />}
+                </button>
+              );
+            })}
+          </div>
+          {v.purpose === "custom" && (
+            <div className="customActions">
+              <label className="grantField">
+                从常用组合开始
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const preset = delegatePresets.find(
+                      (p) => p.label === e.target.value,
+                    );
+                    if (preset)
+                      reset({
+                        custom: preset.values,
+                        ...("commonsOnly" in preset
+                          ? publicScope(home, v)
+                          : {}),
+                      });
+                  }}
+                >
+                  <option value="" disabled>
+                    选择组合后可逐项调整
+                  </option>
+                  {delegatePresets.map((p) => (
+                    <option key={p.label}>{p.label}</option>
+                  ))}
+                </select>
+              </label>
+              <details open>
+                <summary>逐项调整</summary>
+                <div className="grantChecks">
+                  {Object.entries(abilities)
+                    .filter(([k]) => !publishKeys.includes(k))
+                    .map(([k, text]) => (
+                      <label key={k}>
+                        <input
+                          type="checkbox"
+                          checked={data.abilities.includes(k)}
+                          disabled={
+                            plan.dependencies.includes(k) ||
+                            (v.scope === "task" && k === "create_task")
+                          }
+                          onChange={(e) =>
+                            update({
+                              custom: e.target.checked
+                                ? [...v.custom, k]
+                                : v.custom.filter((x) => x !== k),
+                            })
+                          }
+                        />
+                        {text}
+                      </label>
+                    ))}
+                </div>
+              </details>
+            </div>
+          )}
+        </fieldset>
+        <fieldset className="grantStep">
+          <legend>2　允许访问哪里？</legend>
+          <div className="grantSegments">
+            {v.purpose !== "public" && !manual && (
+              <button
+                type="button"
+                aria-pressed={v.scope === "all"}
+                onClick={() => changeScope("all")}
+              >
+                本人有权限的任务
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={v.scope === "task"}
+              onClick={() => changeScope("task")}
+            >
+              指定任务
+            </button>
+            <button
+              type="button"
+              aria-pressed={v.scope === "commons"}
+              onClick={() => changeScope("commons")}
+            >
+              仅公共工坊
+            </button>
+          </div>
+          {v.scope === "task" && (
+            <label className="grantField">
+              任务范围
+              <select
+                value={v.task}
+                onChange={(e) => reset({ task: e.target.value })}
+              >
+                <option value="">请选择任务</option>
+                {tasks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {grantTaskName(home, t.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {data.commonsOnly && <small>不允许访问公司内部业务产品。</small>}
+          {plan.task && !data.commonsOnly && (
+            <label className="grantCheck">
+              <input
+                type="checkbox"
+                checked={v.includeCommons}
+                onChange={(e) => update({ includeCommons: e.target.checked })}
+              />
+              允许该业务任务联查公共工坊
+            </label>
+          )}
+          {plan.canPublish && (
+            <label className="grantCheck publishOption">
+              <input
+                type="checkbox"
+                checked={plan.direct}
+                onChange={(e) => update({ publish: e.target.checked })}
+              />
+              <span>
+                <b>委托发布和撤回个人分享</b>
+                <small>
+                  仅限通用工程实践和游戏开发工坊的轻量空间。有效期内无需逐次网页确认，服务端无法核对聊天指令。只能撤回本次委托发布且尚未复核的分享。
+                </small>
+              </span>
+            </label>
+          )}
+          {v.purpose === "public" && !plan.error && !plan.canPublish && (
+            <small>当前范围不支持委托直发，可以整理草稿。</small>
+          )}
+        </fieldset>
+        <fieldset className="grantStep">
+          <legend>3　授权多久？</legend>
+          <div className="grantSegments">
+            {commonHours.map((h) => (
+              <button
+                type="button"
+                key={h}
+                aria-pressed={v.hours === h}
+                onClick={() => update({ hours: h })}
+              >
+                {dates[h]}
+              </button>
+            ))}
+            <select
+              aria-label="更短期限"
+              value={commonHours.includes(v.hours) ? "" : v.hours}
+              onChange={(e) => update({ hours: Number(e.target.value) })}
+            >
+              <option value="" disabled>
+                更短
+              </option>
+              <option value="1">1 小时</option>
+              <option value="8">8 小时</option>
+            </select>
+          </div>
+        </fieldset>
+        {(profiles.length > 0 || plan.canAuto) && (
+          <details className="grantAdvanced">
+            <summary>更多设置</summary>
+            {profiles.length > 0 && (
+              <label className="grantField">
+                绑定 Agent 社区身份
+                <select
+                  value={v.profile}
+                  onChange={(e) => update({ profile: e.target.value })}
+                >
+                  <option value="">仅显示客户端名称</option>
+                  {profiles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nickname} · {a.domains.join(" / ") || "通用"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {plan.canAuto && (
+              <label className="grantCheck">
+                <input
+                  type="checkbox"
+                  checked={v.autonomous}
+                  onChange={(e) =>
+                    update({ autonomous: e.target.checked, publish: false })
+                  }
+                />
+                允许协作广场自动动作，开启后关闭个人分享直发
+              </label>
+            )}
+          </details>
+        )}
+      </fieldset>
+      <div className="grantSummary" data-testid="grant-summary">
+        <div aria-live="polite">
+          <strong>
+            {(manual ? name.trim() : client) || "该客户端"} · {dates[v.hours]}
+          </strong>
+          <p>
+            {scopeText}
+            {data.includeCommons ? "，可联查公共工坊" : ""}。
+            {plan.profile ? "使用身份「" + plan.profile.nickname + "」。" : ""}
+            {v.purpose === "read"
+              ? "只可查阅，不会登记取用。"
+              : v.purpose === "daily"
+                ? "可参与讨论和保存私稿。"
+                : v.purpose === "public"
+                  ? "可核验取用、讨论和整理私稿。"
+                  : "按下方明细执行。"}
+            {plan.direct
+              ? "允许直接发布和撤回个人分享。"
+              : "不能直接发布个人分享。"}
+            {data.autonomous ? "已开启协作广场自动动作。" : ""}
+            {data.abilities.includes("create_task") ? "可创建个人任务。" : ""}
+            不能代替本人签认。
+          </p>
+        </div>
+        {v.purpose === "custom" ? (
+          <ul>
+            {data.abilities.map((k) => (
+              <li key={k}>{abilities[k]}</li>
+            ))}
+          </ul>
+        ) : (
+          <AccessSummary actions={data.abilities} />
+        )}
+      </div>
+      {(error || plan.error) && (
+        <div className="warn" role="alert">
+          {error || plan.error}
+        </div>
+      )}
+      <div className="grantActions">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void submit(false)}
+        >
+          {manual ? "取消" : "拒绝"}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={!valid || busy}
+          onClick={() => void submit(true)}
+        >
+          {busy ? "正在处理…" : manual ? "确认生成令牌" : "确认授权"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ManualGrant({
+  home,
+  task,
+  csrf,
+  close,
+  issued,
+}: {
+  home: Home;
+  task: string;
+  csrf: string;
+  close: () => void;
+  issued: (token: string, expires: number) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pending = useRef<{
+    signature: string;
+    body: Record<string, unknown>;
+  } | null>(null);
+  useEffect(() => {
+    const d = dialog.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="manualGrant"
+      aria-labelledby="manual-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!dialog.current?.querySelector('[aria-busy="true"]')) close();
+      }}
+    >
+      <header>
+        <h2 id="manual-title">手动授权</h2>
+      </header>
+      <GrantEditor
+        home={home}
+        manual
+        task={task}
+        decline={close}
+        approve={async ({ durationHours, ...p }, agent) => {
+          const signature = JSON.stringify({ p, agent, durationHours });
+          if (pending.current?.signature !== signature)
+            pending.current = {
+              signature,
+              body: {
+                ...p,
+                agent,
+                expires: Date.now() + durationHours * 3600000,
+                request: newId(),
+              },
+            };
+          const result = await go<Result>(
+            "/api/delegate",
+            pending.current.body,
+            csrf,
+          );
+          if (!result.token || !result.expires)
+            throw Error("未收到令牌，请核对已有授权。");
+          issued(result.token, result.expires);
+        }}
+      />
+    </dialog>
+  );
+}

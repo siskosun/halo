@@ -1,3 +1,4 @@
+import { spaceName, topicName } from "./presentation.tsx";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -14,6 +15,7 @@ import type { Desk } from "./main.tsx";
 type BucketKey = "open" | "recurring" | "partial" | "stalled" | "recentlySolved";
 
 export function HelpPlazaPage({
+  home,
   page,
   plaza,
   navTo,
@@ -97,13 +99,13 @@ export function HelpPlazaPage({
                 ? "长期未决"
                 : "待解决"}
           </span>
-          <span className="chip">{g.subject}</span>
+          <span className="chip">{topicName(g.subject)}</span>
           {g.spaceKind === "commons" && <span className="chip ok">公共工坊</span>}
           {g.subtopic && <span className="chip">{g.subtopic}</span>}
           {g.recurring && <span className="chip paused">反复出现</span>}
           {g.partial && <span className="chip ok">已有部分依据</span>}
           <span className="scopeTag">
-            {g.product} · {g.release}
+            {spaceName(home, g.product)} · {g.release}
           </span>
           <small>
             {g.ownerName} · {date(g.at)}
@@ -116,7 +118,7 @@ export function HelpPlazaPage({
         )}
       </div>
 
-      <h3>{g.brief}</h3>
+      <h3>{topicName(g.brief)}</h3>
       {g.decision && (
         <p className="gapMetaLine">
           <b>待定决策：</b>

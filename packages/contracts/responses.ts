@@ -39,6 +39,8 @@ export type SpaceSummary = {
 };
 export type Address = { id: string; product: string; release: string };
 export type Task = Address & {
+  workState?: string | null;
+  at?: number;
   title: string;
   group?: string;
   spaceKind?: SpaceKind;
@@ -218,6 +220,8 @@ export type Home = {
   notices: Notice[];
   grants: {
     id: string;
+    actions?: string[];
+    autonomous?: boolean;
     agent: string;
     agentProfileId?: string;
     commonsOnly?: boolean;

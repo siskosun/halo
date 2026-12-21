@@ -597,6 +597,8 @@ try {
       );
       await s.shot(page, "knowledge-landing");
 
+      await page.setViewportSize({width:390,height:844});
+      ok(!landingText.includes(v1.id));
       // Explicit checkout inside browser
       await page
         .getByRole("button", { name: /按当前任务核验取用/ })
@@ -605,7 +607,14 @@ try {
       const checkout = page.getByTestId("checkout");
       await checkout.waitFor({ timeout: 6000 });
       await checkout.getByText(EXCERPT).waitFor({ timeout: 6000 });
+      const title = checkout.getByRole("heading",{name:/本次可引用/});
+      ok(await title.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+      ok(await checkout.getByRole("button",{name:"关联交付物"}).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
       const outText = await checkout.innerText();
+      ok(!outText.includes(v1.id));
+      ok(outText.includes("暂无独立复验反馈"));
+      await s.shot(page,"knowledge-mobile-success");
+      await page.setViewportSize({width:1440,height:900});
       ok(outText.includes("1. 结论与适用条件"));
       ok(outText.includes("2. 状态与核验日期"));
       ok(outText.includes("3. 操作与验收"));

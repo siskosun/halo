@@ -284,8 +284,12 @@ async function approveViaBrowser(
     }
     await heading.waitFor();
     await page.getByText("外部客户端（拦截受限内部资料）").waitFor();
-    if (opts.preset)
-      await page.getByRole("button", { name: opts.preset, exact: true }).click();
+    // The initial grant is now read-only. Exercise the legacy verification bundle explicitly.
+    if (!opts.deny) {
+      await page.getByRole("button", {name:/自定义权限/}).click();
+      await page.getByLabel("从常用组合开始").selectOption({label: opts.preset || "业务口径核验 · 精简（12 工具）"});
+    }
+    if(opts.lockTask) await page.getByRole("button",{name:"指定任务"}).click();
     if (opts.lockTask)
       await page.getByLabel("任务范围").selectOption(opts.lockTask);
     if (opts.deny) {
@@ -484,7 +488,7 @@ try {
       }),
     );
     try {
-      // Verify server instructions, lean default toolset (12 tools), prompts & read-only resources!
+      // Verify server instructions, selected verification toolset (12 tools), prompts & read-only resources!
       assert.ok(mcpClient.getInstructions()?.includes("笔谈"));
       const toolNames = (await mcpClient.listTools()).tools.map((t) => t.name);
       eq(toolNames.length, 12);

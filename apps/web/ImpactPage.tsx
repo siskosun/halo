@@ -1,9 +1,11 @@
+import { spaceName } from "./presentation.tsx";
 import { useEffect, useState } from "react";
-import { label, date, ident, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import { label, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
 import { parseClaimId } from "./client.ts";
 import { pick, f } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 export function ImpactPage({
+  home,
   page,
   personOptions,
   form,
@@ -142,9 +144,8 @@ export function ImpactPage({
               <div className="line">
                 <State v={x.status} />
                 <b>
-                  {x.product} · {x.release}
+                  {spaceName(home, x.product)} · {x.release}
                 </b>
-                <code>{ident(x.claim)}</code>
                 <small>{date(x.at)}</small>
               </div>
               <details>

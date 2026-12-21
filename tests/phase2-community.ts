@@ -368,7 +368,10 @@ try {
 
         // Test 7-day activity mode & dark theme visual render
         await starMap.getByRole("button", { name: "近 7 天动态" }).click();
-        await starMap.getByRole("button", { name: "全量存量" }).click();
+        const allTime = starMap.getByRole("button", { name: "全部时间" });
+        eq(await allTime.getAttribute("aria-pressed"), "false");
+        await allTime.click();
+        eq(await allTime.getAttribute("aria-pressed"), "true");
 
         // Enter Level-2 sub-domain star map & capture screenshot
         const inspector = page.getByTestId("starmap-inspector");
@@ -397,6 +400,7 @@ try {
         // Open first knowledge card and inspect Lineage & Impact Graph Canvas
         await page.getByRole("button", { name: "范围与状态" }).first().click();
         await page.getByTestId("knowledge-landing").waitFor({ timeout: 6000 });
+        await page.getByText("更多操作", { exact: true }).click();
         await page.getByRole("button", { name: /影响链图谱/ }).click();
         await page.getByTestId("impact-graph-view").waitFor({ timeout: 6000 });
         await page.waitForTimeout(220);

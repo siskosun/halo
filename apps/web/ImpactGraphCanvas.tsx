@@ -10,7 +10,8 @@ import type {
   ImpactGraphNodeDetail,
   Responses,
 } from "../../packages/contracts/responses.ts";
-import { ident, label } from "./shared.tsx";
+import { defaultSpaceName, sourceName, topicName } from "./presentation.tsx";
+import { label } from "./shared.tsx";
 
 type ImpactGraphData = Responses["impact_graph"];
 type FlowEdge = ImpactGraphData["edges"][number];
@@ -57,14 +58,24 @@ function inferNodeMeta(
   id: string,
   details?: Record<string, ImpactGraphNodeDetail>,
 ): ImpactGraphNodeDetail {
-  if (details?.[id]) return details[id];
+  const node = details?.[id];
+  if (node) {
+    if (node.kind === "evidence") {
+      const [source, revision] = node.label.split(" · v");
+      return { ...node, label: sourceName({source, revision, locator: node.sublabel}), sublabel: "原始依据" };
+    }
+    const scope = (text: string) => node.product && text.startsWith(node.product + " · ")
+      ? defaultSpaceName(node.product) + text.slice(node.product.length)
+      : text;
+    return {...node, label: scope(topicName(node.label)), sublabel: scope(node.sublabel || "")};
+  }
   if (id.startsWith("E-")) {
-    return { id, kind: "evidence", label: ident(id), sublabel: "原始依据" };
+    return { id, kind: "evidence", label: "原始依据", sublabel: "" };
   }
   if (id.startsWith("IS-") || id.startsWith("I-")) {
-    return { id, kind: "issue", label: ident(id), sublabel: "发放记录" };
+    return { id, kind: "issue", label: "发放记录", sublabel: "" };
   }
-  return { id, kind: "claim", label: ident(id), sublabel: "经验主张" };
+  return { id, kind: "claim", label: "经验主张", sublabel: "" };
 }
 
 export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
@@ -262,7 +273,7 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
     <div className="igraphWrap" data-testid="impact-graph-view">
       <div className="igraphHead">
         <div>
-          <h2>血缘与影响链图谱 · {ident(data.root)}</h2>
+          <h2>血缘与影响链图谱</h2>
           <small>
             仅展示当前权限可见的证据来源、上下游依赖与发放记录（不含未授权正文）
           </small>
@@ -329,7 +340,7 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
                 height={layout.svgH}
                 className="igraphSvg"
                 role="img"
-                aria-label={`节点 ${ident(data.root)} 的上下游血缘影响图`}
+                aria-label={`上下游血缘影响图`}
               >
                 <defs>
                   {Object.entries(relationMeta).map(([rel, cfg]) => (
@@ -491,7 +502,7 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
                       }}
                     >
                       <title>
-                        {meta.label}（{id}）
+                        {meta.label}
                         {meta.sublabel ? ` · ${meta.sublabel}` : ""}
                       </title>
                       {isRoot && (
@@ -576,7 +587,7 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
                         y={p.y + 49}
                         className="igraphNodeSub"
                       >
-                        {clipText(meta.sublabel || ident(id), 18)}
+                        {clipText(meta.sublabel || kindBadge, 18)}
                       </text>
                     </g>
                   );
@@ -611,9 +622,9 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
               const cfg = relationMeta[e.relation] || relationMeta.mention;
               return (
                 <p key={i}>
-                  <code>{ident(e.from)}</code>（{fm.label}） →{" "}
+                  {fm.label} →{" "}
                   <span className="chip">{cfg.name}</span> →{" "}
-                  <code>{ident(e.to)}</code>（{tm.label}）
+                  {tm.label}
                 </p>
               );
             })
@@ -653,10 +664,12 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
               </button>
             )}
         </div>
-        <small>
-          编号 <code>{pickedMeta.id}</code>
-          {pickedMeta.sublabel ? ` · ${pickedMeta.sublabel}` : ""}
-        </small>
+        <small>{pickedMeta.sublabel}</small>
+        <details className="technicalDetails">
+          <summary>节点详情</summary>
+          <code>{pickedMeta.id}</code>
+          {pickedMeta.kind === "evidence" && <p>{data.nodeDetails?.[pickedMeta.id]?.label} · {data.nodeDetails?.[pickedMeta.id]?.sublabel}</p>}
+        </details>
       </div>
     </div>
   );
