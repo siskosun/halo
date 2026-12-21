@@ -1,0 +1,19 @@
+{
+  "inputs": "edf43f2df9ef8053e8ade30428fdde7449e76708721fa350b6ecd6ff3e276131",
+  "truth": "801d10ff252611754bf5c920f6965a3f16886b9adfd7e02d8b60813b7cd84489",
+  "families": 250,
+  "types": [
+    100,
+    50,
+    50,
+    50,
+    50,
+    50,
+    30,
+    30,
+    50,
+    40
+  ],
+  "source": "synthetic-v1",
+  "rules": "f25ec1f3452b6fa90f148763355e24352a6cc44707f109b159912e30b9ad4609"
+}

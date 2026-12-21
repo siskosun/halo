@@ -1,0 +1,33 @@
+{
+  "frozen_at": "2026-12-20T09:16:34.630559+08:00",
+  "design": "Source and scoring frozen before requesting unseen queries. Original: 7 docs, 5 in A, 20 target + 10 unanswerable. Extra: 10 new docs (8 A, 2 B) added to original corpus, 24 new targets + 12 unanswerable. No resampling. One target per positive. Search product A only. Same score tie by increasing ID. Round 3 is the final evaluation. Rounds 1 and 2 are now regression sets. Fixes include parsing of acronym boundaries and calendar durations. All 66 final questions and 10 new documents authored after freeze. Report all three initial results separately, regardless of final scores. No tuning on the final set.",
+  "primary": "Top1 on positive questions. Also report Top3, recall at all, MRR, negative queries returning candidates, extra candidates, gains/losses, actual Service checkout of every question and incorrect issues. Compare old version and single-factor removals.",
+  "hash_format": "SHA-256 UTF-8 LF",
+  "files": {
+    "packages/domain/chinese.ts": "58a2d50a26c16fa5951f701472721e903bd6ebd9d348494696b936b8da2db299",
+    "packages/domain/knowledge.ts": "e1a88754acd649343c827bb7562201c52ae3d69fbf928007dd4400fec64cedf1",
+    "packages/domain/community.ts": "4bd0570715c6d84a8c11bfa1d3b33c001fd8409d00d4f23f0cb82e6e05d45d96",
+    "packages/domain/model.ts": "8e591c71c6592f14e124e3f05a504180c0c4e89478594d6bf2de2037f3c125e9",
+    "packages/domain/service.ts": "3561c18330749690fca5ba42932118c22d7f50924179bfc01ad372b98c6b80cd",
+    "packages/domain/review.ts": "2ac48fc96d1de5d4a2b1e9b23ddbc29ac63d567706075ad9b5e07bfc3d06b993",
+    "packages/contracts/actions.ts": "d64a9b5f21fe81fdafa0bd5d94c4b25a6a7dbfc7c70b4fcba34dc8a8f44bfe54",
+    "ops/retrieval.ts": "c43f60517948c7707686dcbe06c371260946b790c9f1376091a87654a35f05bb",
+    "ops/seed.ts": "9e6c67a6ee9eaaa2638819e51a1bd1a9302b43de68454f578c1f585f84de5d7e",
+    "tests/blind.ts": "1721db532cd0cabdba03ae5a199022efbc36e7367ef43e21db2435e2dcd2e77c",
+    "tests/search-guards.ts": "2e0484d7924feaf501268e983fee37d6d8ea9eebaac2de08ae7e86a8eb854efa",
+    "tests/fixtures/documents.json": "80046a92f613662f8890998799db1bf7513bac99350900ca2c1bbfd897e532f2",
+    "tests/fixtures/fixed.json": "b6d6f6a1ac8e625db1ca8b60c7d181ec08524c30434b040d9171706961270a4d",
+    "tests/fixtures/holdout.json": "357b73bf424abedc2f3eb314442f96f550afca80010405a73d7acce2dc471677",
+    "package-lock.json": "063ef3c50099903185c2a40da7c4f4567cd1baaef313e7cda5401f3ee3024acb",
+    "tests/fixtures/search-freeze.json": "43f7029e5153da5da7b1aebf96aa73da19270360d3d66fff369661e9cdeec795",
+    "tests/fixtures/blind-20261220.json": "cfa0b6c5e0b89d36130142d617a7b73b2f835a44f8b4b7f9fdf9ea8d5e421fac",
+    "tests/fixtures/blind-seal.json": "42afff648bb0b02bfe7d9eff98cbd3263780be4642ee59e29e5ce213994752d2",
+    "tests/run.ts": "343aa3d11b5c4f5e0f17b08887f5a3dd5c5b22d6806ac228bc2bee90a88ad958",
+    "tests/evidence.ts": "db0107da30ea8eadc54c017650c4e874d16d5486ad5343f9f31a24f2ce69317a",
+    "package.json": "60e664e169fb43acb282d527f830077e6618f9250cd694adcf8a83c868810d1f",
+    "tests/fixtures/search-freeze-2.json": "3d525a0367747cc3ca250dfff6f71827ff2ec9eae0f2c0244181ceb370c9a280",
+    "tests/fixtures/blind-20261220-2.json": "ffa03f6c6b52cacd91736e410ebc5eb2a4d45a0bd5ef3fb0151a98d340a30fbd",
+    "tests/fixtures/blind-seal-2.json": "8cbd1a4e5311b884dae71b05809cd16162443bb6cdcdbca10b6cee2bf48a6cb7"
+  },
+  "round": 3
+}

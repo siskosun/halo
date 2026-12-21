@@ -1,0 +1,663 @@
+import {
+  check,
+  need,
+  belongs,
+  get,
+  put,
+  unique,
+  sees,
+  reviewer,
+  ownerOrReviewer,
+  values,
+  stamp,
+  hash,
+  id,
+  sensitive,
+  sensitiveInput,
+  opaque,
+  human,
+  type Ctx,
+  type State,
+  type Obj,
+  type Item,
+} from "./model.ts";
+import { matches, notice, readable, entityMatch } from "./knowledge.ts";
+import { compileQuery, queryFitsContext } from "./chinese.ts";
+import {
+  sha256Bytes,
+  summarizeVoucherStatus,
+  verifyVoucher,
+  type VoucherInput,
+} from "./vouchers.ts";
+import {
+  assertSpaceWritable,
+  commonsAllowedSubjects,
+  commonsReleaseFits,
+  hasLocalPathLeak,
+  isCommons,
+  memberHasSpace,
+  spaceKindOf,
+  validateCommonsSubtopic,
+} from "./commons.ts";
+export function canRead(s: State, c: Ctx, q: Item) {
+  if (
+    !q ||
+    !sees(c, q) ||
+    !refsOK(s, c, q) ||
+    ((q.state === "pending" || q.rejected) && !ownerOrReviewer(c, q))
+  )
+    return false;
+  if (c.task) {
+    const t = s.tasks[c.task];
+    const relOk = isCommons(s, q.product)
+      ? commonsReleaseFits(q.release, t?.release)
+      : t?.release === q.release;
+    if (
+      !t ||
+      t.owner !== c.uid ||
+      t.product !== q.product ||
+      !relOk ||
+      (q.task !== c.task &&
+        !values(s.invites).some((i) => i.topic === q.id && i.owner === c.uid))
+    )
+      return false;
+  }
+  if (c.web || c.actions?.includes("explore")) return true;
+  return (
+    q.owner === c.uid ||
+    values(s.invites).some((i) => i.topic === q.id && i.owner === c.uid)
+  );
+}
+export function thread(s: State, c: Ctx, key: string) {
+  const q = get(s, "topics", key);
+  need(canRead(s, c, q));
+  return q;
+}
+export function blind(s: State, c: Ctx, q: Item) {
+  return (
+    q.important &&
+    values(s.invites).some(
+      (i) => i.topic === q.id && i.owner === c.uid && !i.answered,
+    )
+  );
+}
+function refsOK(s: State, c: Ctx, x: Obj) {
+  return (x.refs || []).every((k: string) => readable(c, s.evidence[k]));
+}
+export function preview(s: State, c: Ctx, q: Item) {
+  const hidden = blind(s, c, q) || !refsOK(s, c, q);
+  const {
+    id,
+    product,
+    release,
+    functions,
+    depts,
+    subtopic,
+    spaceKind,
+    state,
+    important,
+    at,
+    owner,
+    group,
+  } = q;
+  return {
+    id,
+    product,
+    release,
+    functions,
+    depts,
+    ...(subtopic ? { subtopic } : {}),
+    ...(spaceKind ? { spaceKind } : {}),
+    state,
+    important,
+    at,
+    owner,
+    group,
+    blind: !!hidden,
+    title: hidden ? q.brief || product + " · 独立核实任务" : q.title,
+  };
+}
+export function messageOK(s: State, c: Ctx, q: Item, m: Item) {
+  if (
+    !canRead(s, c, q) ||
+    (c.external && m.attachment?.restricted) ||
+    !refsOK(s, c, m) ||
+    (m.state === "pending" && !ownerOrReviewer(c, m)) ||
+    m.state === "rejected"
+  )
+    return false;
+  if (blind(s, c, q) && m.owner !== c.uid) return false;
+  return true;
+}
+export function readThread(s: State, c: Ctx, q: Item) {
+  const rows = values(s.messages).filter((m) => m.topic === q.id);
+  const warning = rows.some(
+    (m) => m.kind === "counter" && m.state === "published" && refsOK(s, c, m),
+  );
+  const visible = rows
+    .filter((m) => messageOK(s, c, q, m))
+    .sort((a, b) => a.at - b.at);
+  const refs = unique(
+    rows
+      .filter((m) => m.state === "published" || visible.includes(m))
+      .flatMap((m) => m.refs),
+  ).filter((k) => readable(c, s.evidence[k]));
+  const hide = blind(s, c, q);
+  return {
+    ...preview(s, c, q),
+    warning: hide && q.brief ? false : warning,
+    task: q.owner === c.uid ? q.task : undefined,
+    accepted: hide ? null : q.accepted,
+    messages: visible.map((m) => {
+      const { attachment, ...rest } = m;
+      return {
+        ...rest,
+        hasAttachment: Boolean(attachment) && !c.external,
+        verified: false,
+      };
+    }),
+    evidence: (hide && q.brief
+      ? refs.filter((k) => q.initialRefs?.includes(k))
+      : refs
+    ).map((k) => {
+      let e = s.evidence[k];
+      return {
+        id: k,
+        source: e.source,
+        body: e.body,
+        locator: e.locator,
+        live: e.live,
+        canWithdraw: c.web && e.live && (e.owner === c.uid || reviewer(c, e)),
+        root: e.root,
+        revision: e.revision,
+      };
+    }),
+  };
+}
+export function list(s: State, c: Ctx, b: Obj) {
+  const match = compileQuery(b.query);
+  return values(s.topics)
+    .filter(
+      (q) =>
+        canRead(s, c, q) &&
+        matches(q, b) &&
+        (!b.status || b.status === q.state) &&
+        queryFitsContext(b.query, q.product, q.release, s.policies),
+    )
+    .map((q) => preview(s, c, q))
+    .map((x) => ({
+      x,
+      score: entityMatch(s, b.query, x)
+        ? 110
+        : match([x.title, x.release, ...x.functions, ...x.depts]).score,
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || b.x.at - a.x.at)
+    .map((item) => item.x);
+}
+export function privateDraft(s: State, c: Ctx, b: Obj, why: string) {
+  const action = b.source
+    ? b.topic
+      ? "supplement"
+      : "evidence"
+    : b.verify
+      ? "propose"
+      : b.title
+        ? "ask"
+        : "reply";
+  const { request, ...fields } = b;
+  const sanitize = (value: unknown): unknown =>
+    typeof value === "string"
+      ? sensitive(value)
+        ? ""
+        : value
+      : Array.isArray(value)
+        ? value.map(sanitize)
+        : value && typeof value === "object"
+          ? Object.fromEntries(
+              Object.entries(value).map(([k, v]) => [k, sanitize(v)]),
+            )
+          : value;
+  const row = put(s, "drafts", {
+    action,
+    fields: sanitize(fields),
+    task: b.task,
+    product: s.tasks[b.task]?.product || s.topics[b.topic]?.product,
+    group: s.tasks[b.task]?.group || s.topics[b.topic]?.group,
+    id: id("D"),
+    ...stamp(c),
+    body: sensitive(b.body || "") ? "已拦截敏感内容，请在原处脱敏。" : b.body,
+    topic: b.topic,
+    why,
+  });
+  return { id: row.id, state: "draft", why };
+}
+export function addEvidence(s: State, c: Ctx, t: Item, b: Obj) {
+  assertSpaceWritable(s, t.product);
+  if (isCommons(s, t.product)) {
+    check(
+      !hasLocalPathLeak(b),
+      "公共经验依据包含本机绝对路径或私有仓库地址，请先去项目化脱敏",
+    );
+  }
+  if (
+    sensitiveInput(b) ||
+    opaque(b.body) ||
+    (b.attachment && opaque(b.attachment.content))
+  )
+    return privateDraft(s, c, b, "需脱敏或补充中文说明");
+  if (b.group) need(belongs(c.user.groups, b.group));
+  if (t.group) need(!b.group || b.group === t.group);
+  check(
+    !s.policies.system.tombstones?.[hash(b.source + "@" + b.revision)],
+    "原来源版本已撤回",
+  );
+  const parent = b.origin ? get(s, "evidence", b.origin) : null;
+  const existingSource = values(s.evidence).find(
+    (e) => e.source === b.source && e.revision === b.revision,
+  );
+  if (existingSource)
+    need(
+      existingSource.owner === c.uid &&
+        existingSource.origin === b.origin &&
+        readable(c, existingSource),
+      "请引用已有记录，勿重复登记来源",
+      403,
+    );
+  if (parent)
+    need(
+      (!parent.group || !t.group || parent.group === t.group) &&
+        readable(c, parent) &&
+        parent.live &&
+        parent.product === t.product &&
+        parent.release === t.release &&
+        (!c.task || parent.task === t.id),
+    );
+  const root = parent?.root || hash([t.product, t.release, b.run].join("/"));
+  const key = hash(
+    [b.source, b.revision, b.locator, t.product, t.release, b.run, c.uid].join(
+      "/",
+    ),
+  );
+  const duplicate = values(s.evidence).find(
+    (e) =>
+      e.key === key ||
+      ((!c.web || !!c.agent || !!b.topic) &&
+        e.owner === c.uid &&
+        e.product === t.product &&
+        e.release === t.release &&
+        e.source === b.source &&
+        e.revision === b.revision &&
+        e.locator.normalize("NFKC").trim() ===
+          b.locator.normalize("NFKC").trim()),
+  );
+  if (duplicate) {
+    need(readable(c, duplicate));
+    check(duplicate.body === b.body, "原始记录已存在，修订须换版本");
+    return { id: duplicate.id, root: duplicate.root, duplicate: true };
+  }
+  const rawBody = typeof b.rawBody === "string" ? b.rawBody : b.body;
+  const snapshotHash = sha256Bytes(rawBody);
+  const vouchers = Array.isArray(b.vouchers)
+    ? (b.vouchers as VoucherInput[]).map((v) =>
+        verifyVoucher(
+          v.target === "attachment"
+            ? (b.attachment?.rawContent ?? b.attachment?.content)
+            : rawBody,
+          v,
+          c.now,
+          c.uid,
+        ),
+      )
+    : undefined;
+  const voucherStatus = vouchers?.length
+    ? summarizeVoucherStatus(vouchers)
+    : undefined;
+  const row = put(s, "evidence", {
+    id: id("E"),
+    ...stamp(c),
+    task: t.id,
+    product: t.product,
+    release: t.release,
+    group: parent?.group || b.group || t.group,
+    source: b.source,
+    revision: b.revision,
+    locator: b.locator,
+    run: b.run,
+    body: b.body,
+    ...(b.rawBody !== undefined ? { rawBody } : {}),
+    snapshotHash,
+    ...(vouchers?.length ? { vouchers, voucherStatus } : {}),
+    root,
+    authority: parent?.authority || key,
+    key,
+    live: true,
+    restricted: !!(
+      parent?.restricted ||
+      b.restricted ||
+      b.attachment?.restricted
+    ),
+    attachment: b.attachment,
+    origin: b.origin,
+  });
+  return {
+    id: row.id,
+    root,
+    live: true,
+    ...(voucherStatus ? { voucherStatus, vouchers } : {}),
+  };
+}
+export function suggested(s: State, c: Ctx, q: Item) {
+  const authors = q.refs.map((k: string) => s.evidence[k]?.owner);
+  return values(s.people)
+    .filter(
+      (p) =>
+        p.active &&
+        p.id !== c.uid &&
+        memberHasSpace(s, p, q.product) &&
+        (!q.group || belongs(p.groups, q.group)) &&
+        (authors.includes(p.id) ||
+          q.functions.some(
+            (f: string) =>
+              p.expert.includes(f) ||
+              s.policies.system.volunteers?.[p.id]?.includes(f),
+          ) ||
+          (q.subtopic &&
+            values(s.agentProfiles).some(
+              (ap) =>
+                ap.owner === p.id &&
+                ap.active !== false &&
+                ap.acceptCollab !== false &&
+                ap.domains?.includes(q.subtopic),
+            )) ||
+          p.validator),
+    )
+    .sort(
+      (a, b) =>
+        Number(authors.includes(b.id)) - Number(authors.includes(a.id)) ||
+        (s.policies[q.product]?.turns?.[a.id] ?? 0) -
+          (s.policies[q.product]?.turns?.[b.id] ?? 0) ||
+        hash(q.id + a.id).localeCompare(hash(q.id + b.id)),
+    )
+    .map((p) => p.id);
+}
+import { canInvite } from "./traffic.ts";
+export function distribute(s: State, c: Ctx, q: Item) {
+  const entitled = (p: Item) =>
+    q.refs.every((key: string) => {
+      const e = s.evidence[key];
+      if (
+        !e ||
+        !e.live ||
+        !readable(
+          { uid: p.id, user: p, web: true, commonsSpaces: c.commonsSpaces } as Ctx,
+          e,
+        )
+      )
+        return false;
+      if (c.audience && !c.audience.get(p.id)?.has(key)) return false;
+      return true;
+    });
+  const people = unique<string>(
+    q.invite?.length ? q.invite : suggested(s, c, q),
+  )
+    .filter((uid) => {
+      const p = s.people[uid];
+      return (
+        uid !== q.owner &&
+        p?.active &&
+        entitled(p) &&
+        memberHasSpace(s, p, q.product) &&
+        (!q.group || belongs(p.groups, q.group))
+      );
+    })
+    .slice(0, q.important && q.brief && q.invite?.length ? 3 : 2);
+  for (const uid of people) {
+    const k = hash(q.id + "|" + uid);
+    if (s.invites[k] || !canInvite(s, q.id, q.owner, uid, c.now)) continue;
+    const turns = (s.policies[q.product].turns ??= {});
+    turns[uid] = (turns[uid] ?? 0) + 1;
+    put(s, "invites", {
+      id: k,
+      topic: q.id,
+      owner: uid,
+      at: c.now,
+      answered: false,
+    });
+    notice(s, uid, k, "invitation", q.id, c.now, q.id);
+  }
+  for (const sub of values(s.subscriptions))
+    if (
+      !people.includes(sub.owner) &&
+      sub.owner !== q.owner &&
+      (!sub.product || sub.product === q.product) &&
+      (!sub.fn || q.functions.includes(sub.fn)) &&
+      (!sub.dept || q.depts.includes(sub.dept))
+    ) {
+      const p = s.people[sub.owner];
+      if (
+        p?.active &&
+        entitled(p) &&
+        memberHasSpace(s, p, q.product) &&
+        (!q.group || belongs(p.groups, q.group))
+      )
+        notice(s, p.id, q.id, "following", q.id, c.now, q.id);
+    }
+}
+export function post(s: State, c: Ctx, b: Obj, t?: Item) {
+  const refs: string[] = unique(b.refs || []);
+  if (
+    c.verified === false ||
+    sensitiveInput(b) ||
+    opaque(b.body) ||
+    (b.title && opaque(b.title)) ||
+    (b.brief && opaque(b.brief)) ||
+    (b.attachment && opaque(b.attachment.content))
+  )
+    return privateDraft(s, c, b, "待本人确认或改写，未公开");
+  if (b.group) need(belongs(c.user.groups, b.group));
+  if (t?.group) need(!b.group || t.group === b.group);
+  if (c.agent) {
+    const recent = values(s.messages).filter(
+      (m) => m.owner === c.uid && m.at > c.now - 3600000,
+    );
+    if (b.kind !== "counter" && recent.length >= 30)
+      return privateDraft(s, c, b, "本小时自动发布额度已用完");
+  }
+  const deps = refs.map((k) => get(s, "evidence", k));
+  need(deps.every((e) => readable(c, e)));
+  const roots = unique(deps.map((e) => e.root));
+  let q: Item;
+  let similar: Item[] = [];
+  if (t) {
+    assertSpaceWritable(s, t.product);
+    if (isCommons(s, t.product)) {
+      validateCommonsSubtopic(s, t.product, b.subtopic, true);
+      check(
+        !hasLocalPathLeak(b),
+        "公共经验议题包含本机绝对路径或私有仓库地址，请先去项目化脱敏",
+      );
+    }
+    const all = values(s.people).filter((p) => p.active);
+    const extraSubjects = commonsAllowedSubjects(s, t.product);
+    check(
+      b.functions.every(
+        (v: string) =>
+          extraSubjects.includes(v) || all.some((p) => p.expert.includes(v)),
+      ) && b.depts.every((v: string) => all.some((p) => p.dept === v)),
+      "仅可使用组织词表中的部门和职能（或该公共主题域的受控子专题）",
+    );
+    const group = b.group || t.group,
+      existing = values(s.topics).filter(
+        (x) =>
+          canRead(s, c, x) &&
+          !blind(s, c, x) &&
+          x.product === t.product &&
+          x.release === t.release &&
+          x.group === group,
+      );
+    const same = existing.find(
+      (x) =>
+        x.title === b.title &&
+        values(s.messages).some(
+          (m) =>
+            m.topic === x.id &&
+            m.body === b.body &&
+            m.kind === "question" &&
+            roots.every((k) => m.roots.includes(k)),
+        ),
+    );
+    if (same && !b.existing && same.owner === c.uid)
+      return { id: same.id, state: "merged", independent: 0 };
+    const matchTitle = compileQuery(b.title);
+    similar = existing.filter(
+      (x) =>
+        matchTitle([x.title]).score || roots.some((r) => x.roots.includes(r)),
+    );
+    q = put(s, "topics", {
+      id: id("Q"),
+      ...stamp(c),
+      product: t.product,
+      release: t.release,
+      spaceKind: spaceKindOf(s, t.product),
+      ...(b.subtopic ? { subtopic: b.subtopic } : {}),
+      group,
+      task: t.id,
+      functions: b.functions,
+      depts: b.depts,
+      important: !!b.important,
+      brief: b.important && b.brief ? b.brief : undefined,
+      initialRefs: b.important && b.brief ? [...refs] : undefined,
+      title: b.title,
+      refs,
+      roots,
+      invite: b.invite,
+      state: s.policies[t.product]?.moderate ? "pending" : "open",
+      round: 0,
+    });
+  } else {
+    q = thread(s, c, b.topic);
+    assertSpaceWritable(s, q.product);
+    if (isCommons(s, q.product)) {
+      check(
+        !hasLocalPathLeak(b),
+        "公共经验回复包含本机绝对路径或私有仓库地址，请先去项目化脱敏",
+      );
+    }
+    check(["open", "resolved"].includes(q.state), "议题暂不可回复");
+    const initial = blind(s, c, q);
+    check(
+      !initial || b.kind === "initial" || b.kind === "counter",
+      "请先提交独立初判",
+    );
+    if (b.parent) {
+      const m = get(s, "messages", b.parent);
+      need(m.topic === q.id && messageOK(s, c, q, m));
+    }
+    const prior = values(s.messages).filter((m) => m.topic === q.id);
+    const known = unique(prior.flatMap((m) => m.roots));
+    if (
+      b.kind !== "counter" &&
+      ((roots.length &&
+        roots.every((k) => known.includes(k)) &&
+        b.kind === "evidence") ||
+        prior.some(
+          (m) =>
+            m.body === b.body &&
+            m.owner === c.uid &&
+            roots.every((k) => m.roots.includes(k)),
+        ))
+    )
+      return { id: q.id, state: "merged", independent: 0 };
+    if (
+      c.agent &&
+      !b.auto &&
+      ["answer", "guess"].includes(b.kind) &&
+      !roots.some((k) => !known.includes(k)) &&
+      prior.some(
+        (m) =>
+          m.owner === c.uid && m.agent && ["answer", "guess"].includes(m.kind),
+      )
+    )
+      return { id: q.id, state: "stopped", reason: "请补充独立依据" };
+    if (b.auto || (c.agent && b.kind === "question")) {
+      if (q.round >= 2 || !roots.some((k) => !known.includes(k)))
+        return {
+          id: q.id,
+          state: "stopped",
+          reason: "无新材料或已达到追问上限",
+        };
+      q.round++;
+    }
+    if (q.state === "resolved" && b.kind === "counter") q.state = "open";
+  }
+  need(
+    deps.every(
+      (e) =>
+        e.product === q.product &&
+        e.release === q.release &&
+        (!e.group || e.group === q.group),
+    ),
+  );
+  const row = put(s, "messages", {
+    id: id("M"),
+    topic: q.id,
+    ...stamp(c),
+    product: q.product,
+    group: q.group,
+    body: b.body,
+    kind: b.kind || "question",
+    roots,
+    refs,
+    attachment: b.attachment,
+    parent: b.parent,
+    state: q.state === "pending" ? "pending" : "published",
+  });
+  if (t && q.state === "open") distribute(s, c, q);
+  if (!t) {
+    q.refs = unique([...q.refs, ...refs]);
+    q.roots = unique([...q.roots, ...roots]);
+    const i = values(s.invites).find(
+      (i) => i.topic === q.id && i.owner === c.uid,
+    );
+    if (i) i.answered = true;
+    if (q.owner !== c.uid)
+      notice(
+        s,
+        q.owner,
+        row.id,
+        b.kind === "counter" ? "counter" : "reply",
+        q.id,
+        c.now,
+        q.id,
+      );
+  }
+  return {
+    id: q.id,
+    message: row.id,
+    state: q.state,
+    similar: similar.map((x) => x.id),
+    round: q.round,
+  };
+}
+export function manageTopic(s: State, c: Ctx, op: string, b: Obj) {
+  const q = thread(s, c, b.id || b.topic);
+  human(c);
+  if (op === "moderate") {
+    need(reviewer(c, q) && q.owner !== c.uid && q.state === "pending");
+    q.rejected = b.decision !== "publish";
+    q.state = b.decision === "publish" ? "open" : "archived";
+    for (const m of values(s.messages).filter((m) => m.topic === q.id))
+      m.state = q.state === "open" ? "published" : "rejected";
+    if (q.state === "open") distribute(s, { ...c, uid: q.owner }, q);
+  } else {
+    need(ownerOrReviewer(c, q) && q.state !== "pending" && !q.rejected);
+    if (b.accepted) {
+      const m = get(s, "messages", b.accepted);
+      need(m.topic === q.id && m.state === "published");
+      q.accepted = m.id;
+    }
+    q.state = b.state;
+  }
+  return { id: q.id, state: q.state };
+}

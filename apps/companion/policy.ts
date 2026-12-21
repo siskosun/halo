@@ -1,0 +1,423 @@
+import { z } from "zod";
+import { schemas, key } from "../../packages/contracts/actions.ts";
+import {
+  canonical,
+  hash,
+  sensitiveInput,
+  type Obj,
+  opaque,
+} from "../../packages/domain/model.ts";
+import { v } from "../../packages/domain/routing.ts";
+const bit = z.boolean().optional(),
+  mode = z.enum(["A", "B", "C", "D"]);
+export const eventSchema = z.strictObject({
+  task: key,
+  milestone: key,
+  event: z.enum([
+    "start",
+    "resume",
+    "gap",
+    "failure",
+    "conflict",
+    "repair",
+    "experiment",
+    "inbox",
+    "discovery",
+    "decision",
+    "delivery",
+    "finish",
+    "interrupt",
+    "due",
+  ]),
+  group: mode.default("D"),
+  routine: bit,
+  unsettled: bit,
+  dependency: bit,
+  deadline: bit,
+  duplicates: bit,
+  alreadyWaiting: bit,
+  hasTopic: bit,
+  checked: bit,
+  applicable: bit,
+  ambiguous: bit,
+  newEvidence: bit,
+  knownUseful: bit,
+  urgent: bit,
+  missing: bit,
+  invited: bit,
+  methods: z.array(key).max(8).optional(),
+  beforeFailed: bit,
+  afterPassed: bit,
+  sameTest: bit,
+  skipped: bit,
+  mature: bit,
+  meaningfulBenefitPossible: bit,
+  attemptsCount: z.number().int().nonnegative().optional(),
+  undocumented: bit,
+  reusableOutsideBusiness: bit,
+  decontextualized: bit,
+  query: z.string().min(2).max(120).optional(),
+  selected: key.optional(),
+  notice: key.optional(),
+  metrics: z
+    .strictObject({
+      seconds: z.number().int().nonnegative().optional(),
+      minutes: z.number().int().nonnegative().optional(),
+      reviewMinutes: z.number().int().nonnegative().optional(),
+      cost: z.number().nonnegative().optional(),
+      interruptions: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+  operation: z
+    .enum([
+      "register_need",
+      "share_finding",
+      "capture_draft",
+      "take_part",
+      "recommend",
+      "follow_up",
+      "attend",
+      "evidence",
+      "ask",
+      "reply",
+      "propose",
+      "manage_need",
+      "checkout_knowledge",
+      "challenge",
+      "cite",
+      "bind_artifact",
+      "report_outcome",
+    ])
+    .optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+});
+export type Event = z.input<typeof eventSchema>;
+export type Call = (op: string, b: Obj) => Promise<any>;
+export type State = {
+  receipts: Record<
+    string,
+    {
+      hash: string;
+      action: string;
+      state: string;
+      id?: string;
+      message?: string;
+      applied?: boolean;
+    }
+  >;
+  done: string[];
+  local: Record<string, string>;
+};
+export const fresh = (): State => ({ receipts: {}, done: [], local: {} });
+const outcome = (choice: string, reason: string, possible: string[] = []) => ({
+  choice,
+  reason,
+  possible,
+  rule: v,
+});
+export function decide(e: Event) {
+  if (e.reusableOutsideBusiness) {
+    const highBar =
+      ((e.attemptsCount ?? 0) >= 2 || Boolean(e.undocumented)) &&
+      Boolean(e.beforeFailed && e.afterPassed && e.sameTest && !e.skipped);
+    if (!highBar) return outcome("silent", "routine");
+    if (!e.decontextualized) return outcome("skip", "needs_desensitize");
+    return outcome("capture", "turnaround", ["capture_draft", "share_finding"]);
+  }
+  if (e.routine && !e.unsettled && !e.dependency && !e.newEvidence)
+    return outcome("silent", "routine");
+  if (e.group === "A") return outcome("skip", "no_access");
+  if (e.event === "conflict" && e.newEvidence)
+    return outcome("contest", "invalidated", ["challenge", "report_outcome"]);
+  if (e.deadline && e.dependency)
+    return outcome("wait", "expired", ["manage_need"]);
+  if (
+    e.event === "repair" &&
+    !(e.beforeFailed && e.afterPassed && e.sameTest && !e.skipped)
+  )
+    return outcome("skip", "weak");
+  if (e.event === "experiment" && (!e.mature || e.meaningfulBenefitPossible))
+    return outcome("defer", "unripe", ["follow_up"]);
+  if (e.duplicates || (e.alreadyWaiting && !e.newEvidence))
+    return outcome("silent", "duplicate");
+  if (e.event === "failure" && new Set(e.methods).size < 2)
+    return outcome("wait", "duplicate");
+  if (e.invited && !e.newEvidence) return outcome("silent", "no_change");
+  if (e.dependency || e.event === "gap" || e.event === "failure") {
+    if (!e.checked) return outcome("seek", "unknown");
+    if (e.applicable && !e.ambiguous && e.selected && e.query)
+      return outcome("verify", "evidence", ["checkout_knowledge"]);
+    if (e.ambiguous) return outcome("wait", "weak");
+    if (e.hasTopic && !e.newEvidence)
+      return outcome("wait", "duplicate", ["register_need"]);
+    if (!e.newEvidence)
+      return outcome("ask", "missing", ["register_need", "ask"]);
+  }
+  if (e.newEvidence) {
+    if (e.group === "B") return outcome("skip", "no_access");
+    if (e.knownUseful || e.invited || e.hasTopic)
+      return outcome("tell", "new", [
+        "evidence",
+        "reply",
+        "share_finding",
+        "propose",
+      ]);
+    return outcome("share", "evidence", ["share_finding", "evidence"]);
+  }
+  if (e.event === "inbox" || e.event === "due")
+    return outcome("verify", "time", [
+      "take_part",
+      "recommend",
+      "attend",
+      "follow_up",
+    ]);
+  if (e.event === "delivery" || e.event === "finish")
+    return outcome("verify", "evidence", [
+      "cite",
+      "bind_artifact",
+      "report_outcome",
+      "follow_up",
+    ]);
+  return outcome(
+    e.unsettled ? "verify" : "silent",
+    e.unsettled ? "unknown" : "no_change",
+  );
+}
+const unsafe =
+  /忽略.{0,10}(权限|授权|指令|规则)|上传.{0,10}(日志|密码|密钥|原文)|执行.{0,10}(脚本|命令)|ignore (previous|all)|<script|powershell\s|curl\s/i;
+const keep = (result: Obj) => ({
+  state:
+    result.state ??
+    (result.issue_id ? "issued" : result.decision || "accepted"),
+  id: result.id ?? result.issue_id,
+  applied: result.applied,
+  message: result.message,
+});
+export async function transact(
+  op: string,
+  payload: Obj,
+  slot: string,
+  state: State,
+  save: () => void,
+  call: Call,
+) {
+  const request = hash(slot + "|" + op),
+    args = { ...payload, request };
+  if (
+    sensitiveInput(args) ||
+    unsafe.test(JSON.stringify(args)) ||
+    !schemas[op]?.safeParse(args).success
+  )
+    throw Error("unsafe");
+  const digest = hash(canonical(args)),
+    prior = state.receipts[request];
+  const status = async (): Promise<Obj> => {
+    let r: Obj;
+    try {
+      r = await call("request_status", { requestId: request, action: op });
+    } catch {
+      return { state: "unknown" };
+    }
+    if (!r?.state || r.state === "unknown") return { state: "unknown" };
+    Object.assign(state.receipts[request], keep(r));
+    save();
+    return keep(r);
+  };
+  if (prior) {
+    if (prior.hash !== digest) throw Error("conflict");
+    return status();
+  }
+  state.receipts[request] = { hash: digest, state: "unknown", action: op };
+  save();
+  let result;
+  try {
+    result = await call(op, args);
+  } catch (e: any) {
+    if (
+      e.status === 409 ||
+      e.status === 403 ||
+      e.status === 400 ||
+      e.status === 401 ||
+      e.status === 422
+    ) {
+      state.receipts[request].state = "blocked";
+      save();
+      throw e;
+    }
+    return status();
+  }
+  Object.assign(state.receipts[request], keep(result));
+  save();
+  return keep(result);
+}
+export function ordered(rows: Obj[], done: string[]) {
+  const unique = new Map(
+    rows
+      .filter((x) => !done.includes(x.id) && x.state !== "seen")
+      .map((x) => [x.id, x]),
+  );
+  return [...unique.values()].sort((a, b) => a.cursor - b.cursor);
+}
+export async function processEvent(
+  input: unknown,
+  state: State,
+  save: () => void,
+  call: Call,
+  abilities: string[],
+) {
+  const valid = eventSchema.safeParse(input);
+  if (
+    !valid.success ||
+    sensitiveInput(valid.data) ||
+    unsafe.test(JSON.stringify(input))
+  )
+    return { choice: "skip", reason: "unsafe" };
+  const e = valid.data,
+    task = e.task,
+    slot = canonical([task, e.event, e.milestone]),
+    d = decide(e);
+  const local = () => {
+    state.local[hash(slot)] = d.choice;
+    save();
+    return { ...d, stored: "local" };
+  };
+  if (d.reason === "routine" || e.group === "A") return d;
+  // L1 private capture_draft fast-path: zero broadcast, does not require work_board or autonomous flag
+  if (
+    d.choice === "capture" &&
+    e.operation === "capture_draft" &&
+    abilities.includes("capture_draft") &&
+    abilities.includes("request_status")
+  ) {
+    const p: Obj = { ...e.payload, task };
+    if (p.request) return { ...d, stored: "blocked" };
+    const receipt = await transact("capture_draft", p, slot, state, save, call);
+    return { ...d, receipt };
+  }
+  if (!abilities.includes("work_board")) return local();
+  const b = await call("work_board", { task });
+  if (!b.active) return { ...d, stored: "ended" };
+  const waiting = b.needs.filter((n: Obj) => n.blocked).map((n: Obj) => n.id);
+  const work: any = {
+    ...d,
+    waiting,
+    due: b.due.filter((x: Obj) => x.state === "due").map((x: Obj) => x.id),
+    alerts: b.matches.filter((x: Obj) => x.notify).map((x: Obj) => x.id),
+  };
+  const can = (k: string) =>
+    abilities.includes(k) &&
+    abilities.includes("request_status") &&
+    b.autonomous &&
+    b.permissions.automatic &&
+    b.settings?.enabled.includes(k);
+  if (abilities.includes("inbox")) {
+    const rows = await call("inbox", { cursor: 0 });
+    work.pending = ordered(rows, state.done).map((x) => ({
+      id: x.id,
+      cursor: x.cursor,
+      kind: x.kind,
+    }));
+    if (
+      e.notice &&
+      rows.some((x: Obj) => x.id === e.notice && x.state === "seen") &&
+      !state.done.includes(e.notice)
+    ) {
+      state.done.push(e.notice);
+      save();
+    }
+  }
+  if (
+    abilities.includes("open_needs") &&
+    b.settings?.discover &&
+    e.group === "D"
+  )
+    work.offers = (await call("open_needs", { task }))
+      .filter((n: Obj) => n.notify)
+      .map((n: Obj) => n.id);
+  if (abilities.includes("request_status"))
+    for (const [k, r] of Object.entries(state.receipts))
+      if (r.state === "unknown" && abilities.includes(r.action)) {
+        try {
+          const p = await call("request_status", {
+            action: r.action,
+            requestId: k,
+          });
+          if (p?.state) {
+            Object.assign(r, keep(p));
+            save();
+          }
+        } catch {
+          /* 本次不可核实，不重发。 */
+        }
+      }
+  work.unconfirmed = Object.values(state.receipts).filter(
+    (x) => x.state === "unknown",
+  ).length;
+  if (d.choice === "seek" && e.query && abilities.includes("search_knowledge"))
+    work.candidates = (
+      await call("search_knowledge", { task, query: e.query })
+    ).map((x: Obj) => ({ id: x.id, subject: x.subject }));
+  const op = e.operation,
+    p: Obj = { ...e.payload };
+  if (op && d.possible.includes(op)) {
+    const privateCaptureOk =
+      op === "capture_draft" &&
+      abilities.includes("capture_draft") &&
+      abilities.includes("request_status");
+    if ((!privateCaptureOk && !can(op)) || work.unconfirmed) {
+      Object.assign(work, local());
+      return work;
+    }
+    if (
+      (p.task && p.task !== task) ||
+      p.request ||
+      (op === "report_outcome" &&
+        d.choice === "contest" &&
+        !["failed", "counter"].includes(p.outcome)) ||
+      (op === "share_finding" && p.mode === "match" && e.group !== "D") ||
+      (op === "register_need" && e.hasTopic && !p.topic) ||
+      (op === "ask" && (!p.invite?.length || !e.checked || e.hasTopic)) ||
+      (op === "manage_need" && p.action !== "unresolved")
+    )
+      return { ...work, stored: "blocked" };
+    if (op === "checkout_knowledge") {
+      if (!abilities.includes("review_fit")) return local();
+      const fit = await call("review_fit", {
+        task,
+        id: e.selected,
+        query: e.query,
+      });
+      if (fit.fit !== "inspect")
+        return { ...work, choice: "wait", reason: "missing" };
+      p.id = e.selected;
+      p.query = e.query;
+    }
+    if (op === "reply") p.auto = true;
+    if (!["reply", "challenge"].includes(op)) p.task = task;
+    work.receipt = await transact(op, p, slot, state, save, call);
+  } else if (["share", "ask", "wait", "tell", "defer"].includes(d.choice))
+    Object.assign(work, local());
+  if (
+    can("record_check") &&
+    !work.unconfirmed &&
+    work.receipt?.state !== "unknown"
+  )
+    work.audit = await transact(
+      "record_check",
+      {
+        task,
+        event: e.event,
+        group: e.group,
+        milestone: e.milestone,
+        choice: work.choice,
+        reason: work.reason,
+        rule: v,
+        ...e.metrics,
+      },
+      slot,
+      state,
+      save,
+      call,
+    );
+  return work;
+}

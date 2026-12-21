@@ -1,0 +1,613 @@
+import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
+import cookies from "@fastify/cookie";
+import serveStatic from "@fastify/static";
+import { fileURLToPath } from "node:url";
+import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+import { observe, measuresText, report } from "../../packages/db/telemetry.ts";
+const equal = (a: unknown, b: string) =>
+  typeof a === "string" &&
+  Buffer.byteLength(a) === Buffer.byteLength(b) &&
+  timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
+import { existsSync } from "node:fs";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import {
+  type Auth,
+  Problem,
+  need,
+  hash,
+  values,
+  get,
+  check,
+} from "../../packages/domain/model.ts";
+import { agentOps } from "../../packages/contracts/actions.ts";
+import { Service } from "../../packages/domain/service.ts";
+import { Store } from "../../packages/db/store.ts";
+import {
+  type IdentityProvider,
+  adminIdSet,
+  randomKey,
+  safeReturnTo,
+  syncLoginIdentity,
+} from "../../packages/adapters/identity.ts";
+import {
+  OAuthError,
+  oauthBroker,
+} from "../../packages/adapters/oauth-broker.ts";
+import { tools } from "./mcp.ts";
+import { mountKnowledgePages } from "./pages.ts";
+import {
+  envRateLimitMode,
+  envShareMode,
+  envUiMode,
+  type RateLimitMode,
+} from "../../packages/domain/share-mode.ts";
+type Options = {
+  db: Store;
+  origin: string;
+  demo?: boolean;
+  jit?: boolean;
+  adminIds?: string[];
+  tokens?: Map<string, Auth>;
+  provider?: IdentityProvider;
+  rateLimitMode?: RateLimitMode;
+  rateLimitMax?: number;
+  oauth?: {
+    internalClients?: string[];
+    redirectAllowlist?: string[];
+    accessTtlMs?: number;
+  };
+};
+export async function application({
+  db,
+  origin,
+  demo = false,
+  jit = false,
+  adminIds,
+  tokens,
+  provider,
+  rateLimitMode,
+  rateLimitMax,
+  oauth,
+}: Options) {
+  const effectiveRateMode = rateLimitMode ?? envRateLimitMode();
+  envShareMode();
+  envUiMode();
+  const maxPerMinute = rateLimitMax ?? (demo ? 10000 : 900);
+  const base = new URL(origin);
+  if (demo) {
+    check(base.hostname === "127.0.0.1" && !provider, "演示仅允许回环地址");
+  } else
+    check(
+      provider && !tokens && base.protocol === "https:" && db.flags.sourceCheck,
+      "生产配置缺失",
+    );
+  const proxies = demo
+    ? []
+    : (process.env.WB_TRUSTED_PROXIES || "")
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean);
+  check(
+    proxies.every((p) => {
+      const [ip, width, ...rest] = p.split("/");
+      return (
+        !rest.length &&
+        isIP(ip) &&
+        (!width ||
+          (/^\d+$/.test(width) &&
+            Number(width) > 0 &&
+            Number(width) <= (isIP(ip) === 6 ? 128 : 32)))
+      );
+    }),
+    "反代只接受具体 IP 或非全网 CIDR",
+  );
+  const app = Fastify({
+    trustProxy: proxies.length ? proxies : false,
+    logger: false,
+    bodyLimit: 65536,
+    requestTimeout: 15000,
+  });
+  const service = new Service(db);
+  const broker = oauthBroker({
+    db,
+    origin,
+    demo,
+    externalIssuer: provider?.issuer,
+    ...oauth,
+  });
+  await app.register(cookies);
+  app.addContentTypeParser(
+    "application/x-www-form-urlencoded",
+    { parseAs: "string" },
+    (_, body, done) => {
+      try {
+        done(null, Object.fromEntries(new URLSearchParams(String(body || ""))));
+      } catch (err) {
+        done(err as Error);
+      }
+    },
+  );
+  const cookie = {
+    path: "/",
+    secure: !demo,
+    httpOnly: true,
+    sameSite: "strict" as const,
+  };
+  const csrf = (token: string) => hash("csrf|" + token);
+  async function login(
+    reply: FastifyReply,
+    uid: string,
+    exp = Date.now() + 8 * 3600000,
+  ) {
+    const token = randomKey(),
+      p: Auth = { uid, client: "browser", web: true, exp, verified: true };
+    const u = await db.profile(p);
+    p.epoch = u.epoch;
+    await db.saveSession(token, p, exp);
+    reply.setCookie("wb_session", token, {
+      ...cookie,
+      maxAge: Math.floor((exp - Date.now()) / 1000),
+    });
+    return { name: u.name, uid, csrf: csrf(token) };
+  }
+  const reqIds = new WeakMap<FastifyRequest, string>();
+  const getRequestId = (req: FastifyRequest) => {
+    const existing = reqIds.get(req);
+    if (existing) return existing;
+    const raw = req.headers["x-request-id"];
+    const incoming = Array.isArray(raw) ? raw[0] : raw;
+    const idVal =
+      typeof incoming === "string" && /^[A-Za-z0-9._-]{4,64}$/.test(incoming.trim())
+        ? incoming.trim()
+        : "req_" + randomKey().slice(0, 12);
+    reqIds.set(req, idVal);
+    return idVal;
+  };
+  const scrubText = (input: unknown) =>
+    String(input || "")
+      .replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]")
+      .replace(/\b(?:wb|wbo_at|wbo_rt|wbc|oar)_[A-Za-z0-9_-]{6,}\b/g, "[redacted_token]")
+      .replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, "postgresql://[redacted]")
+      .replace(/(?:password|secret|token|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi, "[redacted_kv]")
+      .replace(/[A-Za-z]:\\[^\s:)]+[/\\]/g, "")
+      .replace(/\/(?:Users|home)\/[^\s:)]+\//g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 160);
+  const topFrame = (e: any) => {
+    const stack = typeof e?.stack === "string" ? e.stack.split("\n") : [];
+    const hit = stack.slice(1).find((line: string) => !line.includes("node:internal")) || stack[1] || "";
+    return scrubText(hit);
+  };
+  const rates = new Map<string, { at: number; n: number }>();
+  const sweep = setInterval(() => {
+    for (const [ip, v] of rates)
+      if (v.at <= Date.now() - 60000) rates.delete(ip);
+  }, 60000);
+  sweep.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(sweep);
+  });
+  app.addHook("onResponse", async (req, rep) => {
+    observe("request_ms", rep.elapsedTime);
+    observe("status_" + Math.floor(rep.statusCode / 100) + "xx");
+    if (!demo)
+      report("request", {
+        requestId: getRequestId(req),
+        method: req.method,
+        route: req.routeOptions.url || "unknown",
+        status: rep.statusCode,
+        ms: Math.round(rep.elapsedTime),
+      });
+  });
+  app.addHook("onRequest", async (req, reply) => {
+    const requestId = getRequestId(req);
+    reply.headers({
+      "X-Request-Id": requestId,
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy":
+        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
+    });
+    const path = req.url.split("?")[0];
+    const oauthPublicPost =
+      path === "/mcp" ||
+      path === "/oauth/register" ||
+      path === "/oauth/token" ||
+      path === "/oauth/revoke";
+    need(req.headers.host === base.host, "入口不可用", 403);
+    if (req.headers.origin)
+      need(req.headers.origin === origin, "来源不允许", 403);
+    if (req.method === "POST" && !req.headers.authorization && !oauthPublicPost)
+      need(req.headers.origin === origin, "来源不允许", 403);
+    const k = req.ip;
+    if (effectiveRateMode === "memory") {
+      let x = rates.get(k);
+      if (!x || Date.now() - x.at > 60000) {
+        x = { n: 0, at: Date.now() };
+        need(rates.size < 50000 || rates.has(k), "请求繁忙", 429);
+        rates.set(k, x);
+      }
+      need(++x.n <= maxPerMinute, "稍后再试", 429);
+    } else if (effectiveRateMode === "postgres") {
+      const ok = await db.checkRateLimit(k, maxPerMinute, 60000);
+      need(ok, "稍后再试", 429);
+    }
+    // effectiveRateMode === "gateway": delegate IP rate limiting to trusted reverse proxy/WAF.
+    if (
+      !demo &&
+      ["/mcp", "/tools", "/api/", "/oauth/token", "/k/"].some((p) =>
+        path.startsWith(p),
+      )
+    ) {
+      const sync = (await db.point("policies", "system"))?.lastSync;
+      need(sync > Date.now() - 60000, "目录状态不可核实", 503);
+    }
+  });
+  app.setErrorHandler((e: any, req, reply) => {
+    const requestId = getRequestId(req);
+    reply.header("X-Request-Id", requestId);
+    if (e instanceof OAuthError) {
+      reply.header("Pragma", "no-cache");
+      return reply
+        .code(e.status)
+        .send({ error: e.error, error_description: e.description });
+    }
+    const p = e instanceof Problem;
+    if (!p && !e.statusCode)
+      report("error", {
+        requestId,
+        method: req.method,
+        route: req.routeOptions?.url || req.url.split("?")[0] || "unknown",
+        code: String(e?.code ?? e?.constructor?.name ?? "Error"),
+        summary: scrubText(e?.message || e?.name || "unexpected error"),
+        frame: topFrame(e),
+      });
+    if (p && e.status === 401)
+      reply.header(
+        "WWW-Authenticate",
+        'Bearer resource_metadata="' +
+          origin +
+          "/.well-known/oauth-protected-resource" +
+          (req.url.split("?")[0] === "/mcp" ? "/mcp" : "/api") +
+          '"',
+      );
+    return reply.code(p ? e.status : e.statusCode === 400 ? 400 : 503).send({
+      error: p ? e.code : "unavailable",
+      message: p ? e.message : "请求未完成，请核对状态后再试",
+      requestId,
+    });
+  });
+  async function authenticate(
+    r: FastifyRequest,
+    remote = false,
+  ): Promise<Auth> {
+    const value = r.headers.authorization;
+    if (value) {
+      need(/^Bearer [^\s]+$/.test(value), "请重新授权", 401);
+      const raw = value.slice(7);
+      if (tokens?.has(raw)) return tokens.get(raw)!;
+      if (raw.startsWith("wb_") && !remote) {
+        const digest = hash(raw);
+        const g = await db.point("grants", digest, true);
+        need(
+          g && equal(g.digest, digest) && g.exp > Date.now(),
+          "请重新授权",
+          401,
+        );
+        return {
+          uid: g.owner,
+          agent: g.agent,
+          ...(g.agentProfileId ? { agentProfileId: g.agentProfileId } : {}),
+          autonomous: g.autonomous === true,
+          ...(g.commonsOnly === true ? { commonsOnly: true } : {}),
+          ...(g.includeCommons === true ? { includeCommons: true } : {}),
+          actions: g.actions,
+          client: "grant:" + g.id,
+          task: g.task,
+          web: false,
+          epoch: g.epoch,
+          exp: g.exp,
+          verified: true,
+          external: true,
+        } as Auth;
+      }
+      if (raw.startsWith("wbo_at_")) {
+        const oauthUser = await broker.authenticate(raw);
+        if (oauthUser) return oauthUser;
+      }
+      if (provider?.token)
+        try {
+          return await provider.token(raw, remote ? "/mcp" : "/api");
+        } catch {}
+      throw new Problem(401, "请重新授权", "unauthorized");
+    }
+    need(!remote, "请重新授权", 401);
+    const key = r.cookies.wb_session;
+    need(key && equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
+    const user = await db.loadSession(key);
+    need(user, "请登录", 401);
+    return user;
+  }
+  async function sessionUser(r: FastifyRequest, requireCsrf = false) {
+    const key = r.cookies.wb_session;
+    need(key, "请登录", 401);
+    if (requireCsrf) need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
+    const user = await db.loadSession(key);
+    need(user, "请登录", 401);
+    await db.profile(user);
+    return user;
+  }
+  function oauthBody(r: FastifyRequest): Record<string, unknown> {
+    const body =
+      r.body && typeof r.body === "object"
+        ? ({ ...(r.body as Record<string, unknown>) } as Record<string, unknown>)
+        : {};
+    if (!body.client_id && typeof r.headers.authorization === "string") {
+      const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(r.headers.authorization);
+      if (m) {
+        const decoded = Buffer.from(m[1], "base64").toString("utf8");
+        const sep = decoded.indexOf(":");
+        const cid = sep === -1 ? decoded : decoded.slice(0, sep);
+        if (cid) body.client_id = cid;
+      }
+    }
+    return body;
+  }
+  app.get("/metrics", async (req, reply) => {
+    const expected = process.env.WB_METRICS_TOKEN;
+    need(
+      expected &&
+        expected.length >= 24 &&
+        equal(req.headers.authorization, "Bearer " + expected),
+    );
+    return reply.type("text/plain; version=0.0.4").send(measuresText());
+  });
+  app.get("/auth/session", async (r) => {
+    const key = r.cookies.wb_session,
+      u = key && (await db.loadSession(key));
+    let identity;
+    if (u)
+      try {
+        const person = await db.profile(u);
+        identity = { uid: u.uid, name: person.name, csrf: csrf(key!) };
+      } catch {}
+    const accounts = demo
+      ? await db.tx(
+          "accounts",
+          (s) =>
+            values(s.people)
+              .filter((x) => x.active)
+              .map((u) => ({ id: u.id, name: u.name, role: u.role })),
+          true,
+        )
+      : [];
+    return {
+      demo,
+      accounts,
+      identity,
+      authMode: provider?.mode,
+      authLabel: provider?.label,
+    };
+  });
+  if (demo)
+    app.post("/auth/demo", async (r, reply) => {
+      const user = (r.body as any)?.uid;
+      need(typeof user === "string");
+      return login(reply, user);
+    });
+  if (provider) {
+    app.get("/auth/login", async (r, reply) => {
+      const next = safeReturnTo((r.query as any)?.next);
+      const p = await provider.login(next);
+      reply.setCookie("oidc_state", p.state, {
+        ...cookie,
+        sameSite: "lax",
+        maxAge: 300,
+      });
+      return reply.redirect(p.url);
+    });
+    app.get("/auth/callback", async (r, reply) => {
+      const state = r.cookies.oidc_state;
+      need(state, "登录已失效", 401);
+      const result = await provider.finish(new URL(r.url, origin), state);
+      await syncLoginIdentity(db, result, {
+        jit,
+        adminIds: adminIdSet(adminIds),
+      });
+      await login(reply, result.uid, result.exp);
+      reply.clearCookie("oidc_state", { path: "/" });
+      return reply.redirect(safeReturnTo(result.returnTo) || "/");
+    });
+  }
+  app.get("/.well-known/oauth-authorization-server", async () =>
+    broker.authorizationServerMetadata(),
+  );
+  app.get("/.well-known/oauth-protected-resource", async () =>
+    broker.protectedResourceMetadata("/mcp"),
+  );
+  for (const path of ["/mcp", "/api"] as const)
+    app.get("/.well-known/oauth-protected-resource" + path, async () =>
+      broker.protectedResourceMetadata(path),
+    );
+  app.post("/oauth/register", async (r, reply) => {
+    const client = await broker.registerClient(oauthBody(r));
+    reply.header("Pragma", "no-cache");
+    return reply.code(201).send(client);
+  });
+  app.get("/oauth/authorize", async (r, reply) => {
+    const { reqId } = await broker.beginAuthorize(
+      (r.query || {}) as Record<string, unknown>,
+    );
+    const target = "/#authorize?req=" + encodeURIComponent(reqId);
+    const key = r.cookies.wb_session;
+    const u = key ? await db.loadSession(key) : undefined;
+    let active = false;
+    if (u)
+      try {
+        await db.profile(u);
+        active = true;
+      } catch {}
+    if (!active && provider)
+      return reply.redirect("/auth/login?next=" + encodeURIComponent(target));
+    return reply.redirect(target);
+  });
+  app.get("/oauth/request", async (r) => {
+    await sessionUser(r, false);
+    return broker.inspectAuthorize(String((r.query as any)?.req || ""));
+  });
+  app.post("/oauth/authorize", async (r) => {
+    const user = await sessionUser(r, true);
+    const b = (r.body || {}) as any;
+    return broker.decideAuthorize(user, {
+      req: b.req,
+      decision: b.decision === "approve" ? "approve" : "deny",
+      abilities: Array.isArray(b.abilities) ? b.abilities : undefined,
+      task: typeof b.task === "string" ? b.task : undefined,
+      autonomous: b.autonomous === true,
+      commonsOnly: b.commonsOnly === true,
+      includeCommons: b.includeCommons === true,
+      durationHours:
+        b.durationHours !== undefined ? Number(b.durationHours) : undefined,
+      agentProfileId:
+        typeof b.agentProfileId === "string" ? b.agentProfileId : undefined,
+    });
+  });
+  app.post("/oauth/token", async (r, reply) => {
+    const issued = await broker.exchangeToken(oauthBody(r));
+    reply.header("Pragma", "no-cache");
+    return issued;
+  });
+  app.post("/oauth/revoke", async (r, reply) => {
+    reply.header("Pragma", "no-cache");
+    return broker.revokeToken(oauthBody(r));
+  });
+  app.get("/oauth/connections", async (r) => {
+    const user = await sessionUser(r, false);
+    return db.listOAuthConnections(user.uid);
+  });
+  app.post("/oauth/connections/revoke", async (r) => {
+    const user = await sessionUser(r, true);
+    const tokenId = String((r.body as any)?.id || "");
+    need(tokenId, "缺少连接标识", 400);
+    const revoked = await db.revokeOAuthConnection(user.uid, tokenId);
+    if (revoked)
+      await db.recordAuthAudit({
+        op: "oauth_revoke",
+        uid: user.uid,
+        client: "browser",
+        target: tokenId,
+        reason: "员工在接入与设置手动断开连接",
+      });
+    return { revoked };
+  });
+  app.post("/oauth/connections/revoke_all", async (r) => {
+    const user = await sessionUser(r, true);
+    const count = await db.revokeAllUserOAuthTokens(user.uid);
+    if (count > 0)
+      await db.recordAuthAudit({
+        op: "oauth_revoke_all",
+        uid: user.uid,
+        client: "browser",
+        reason: `员工一键断开全部 ${count} 个远程 MCP 客户端`,
+      });
+    return { count };
+  });
+  app.post("/auth/logout", async (r, reply) => {
+    if (r.cookies.wb_session) {
+      if ((r.body as any)?.revokeOAuth === true) {
+        const u = await db.loadSession(r.cookies.wb_session);
+        if (u) {
+          const count = await db.revokeAllUserOAuthTokens(u.uid);
+          if (count > 0)
+            await db.recordAuthAudit({
+              op: "oauth_revoke_all",
+              uid: u.uid,
+              client: "browser",
+              reason: `退出登录联动断开 ${count} 个远程 MCP 客户端`,
+            });
+        }
+      }
+      await db.logout(r.cookies.wb_session);
+    }
+    reply.clearCookie("wb_session", { path: "/" });
+    return { ok: true };
+  });
+  app.post("/api/:op", async (r) => {
+    const auth = await authenticate(r);
+    const op = (r.params as any).op as string;
+    const out = await service.execute(auth, op, r.body);
+    if (
+      op === "traffic_decide" &&
+      out?.state === "disabled" &&
+      typeof (r.body as any)?.employee === "string"
+    ) {
+      const targetUid = String((r.body as any).employee);
+      const count = await db.revokeAllUserOAuthTokens(targetUid);
+      if (count > 0)
+        await db.recordAuthAudit({
+          op: "oauth_revoke_disabled",
+          uid: auth.uid,
+          client: auth.client,
+          target: targetUid,
+          reason: `流控停用联动断开 ${count} 个远程 MCP 客户端`,
+        });
+    }
+    return out;
+  });
+  app.get("/tools", async (r) => {
+    const u = await authenticate(r);
+    await db.profile(u);
+    return agentOps.filter((o) => !u.actions || u.actions.includes(o));
+  });
+  app.post("/mcp", async (r, reply) => {
+    const u = await authenticate(r, true);
+    await db.profile(u);
+    const srv = tools((op, input) => service.execute(u, op, input), u.actions);
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    await srv.connect(transport);
+    for (const [k, v] of Object.entries(reply.getHeaders()))
+      if (v !== undefined) reply.raw.setHeader(k, v);
+    reply.hijack();
+    reply.raw.setHeader("Cache-Control", "no-store");
+    reply.raw.once("close", () => {
+      void srv.close();
+    });
+    await transport.handleRequest(r.raw, reply.raw, r.body);
+  });
+  for (const method of ["GET", "DELETE"] as const)
+    app.route({
+      method,
+      url: "/mcp",
+      handler: (_, rep) => rep.code(405).send(),
+    });
+  mountKnowledgePages(app, {
+    db,
+    service,
+    origin,
+    authenticateBearer: (r) => authenticate(r, false),
+  });
+  if (existsSync(dist + "/index.html"))
+    await app.register(serveStatic, {
+      root: dist,
+      setHeaders: (res, path) => {
+        if (
+          /[\\/]assets[\\/][^/\\]+-[a-zA-Z0-9_-]{8,}\.(js|css|woff2|svg|png)$/.test(
+            path,
+          )
+        )
+          res.header("Cache-Control", "public, max-age=31536000, immutable");
+        else if (/[\\/]brand[\\/][^/\\]+\.png$/.test(path))
+          res.header("Cache-Control", "public, max-age=86400");
+      },
+      wildcard: true,
+      cacheControl: false,
+    });
+  return app;
+}

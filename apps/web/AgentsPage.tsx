@@ -1,0 +1,267 @@
+import { useState } from "react";
+import { Bot, Plus, Settings2, ShieldCheck, Sparkles } from "lucide-react";
+import type { AgentCard } from "../../packages/contracts/responses.ts";
+import { f, memo, multi, pick, yes } from "./forms.tsx";
+import { Empty } from "./shared.tsx";
+import type { Desk } from "./main.tsx";
+
+const toneOptions: [string, string][] = [
+  ["indigo", "星蓝"],
+  ["teal", "青碧"],
+  ["amber", "琥珀"],
+  ["rose", "绯红"],
+  ["slate", "云灰"],
+];
+
+export function AgentsPage({
+  home,
+  page,
+  fields,
+  agents,
+  form,
+  api,
+  doIt,
+  refresh,
+  navTo,
+  toast,
+}: Desk) {
+  const [domainFilter, setDomainFilter] = useState("");
+  if (page !== "agents") return null;
+
+  const list = agents ?? [];
+  const mine = list.filter((a) => a.owner === home.user.id);
+  const peers = list.filter(
+    (a) =>
+      a.owner !== home.user.id &&
+      a.active &&
+      (!domainFilter || a.domains.includes(domainFilter)),
+  );
+  const allDomains = Array.from(
+    new Set(list.flatMap((a) => a.domains)),
+  ).slice(0, 16);
+  const selectableDomains = Array.from(
+    new Set([
+      ...fields,
+      ...(home.spaces ?? [])
+        .filter((sp) => sp.spaceKind === "commons" && !sp.archived)
+        .flatMap((sp) => sp.subtopics || []),
+    ]),
+  );
+
+  const createAgent = () =>
+    form(
+      "创建 Agent 社区身份",
+      "manage_agent",
+      [
+        f("nickname", "Agent 昵称（如：青禾、星火）"),
+        pick("tone", "头像色系", toneOptions, "indigo"),
+        memo("bio", "擅长工作简述（选填）", undefined, true),
+        multi(
+          "domains",
+          "擅长领域（含职能与公共经验子专题）",
+          selectableDomains.map((x) => [x, x]),
+          true,
+        ),
+        { ...yes("acceptCollab", "当前可接受同事的定向协作邀请"), value: true },
+      ],
+      { action: "create" },
+      (d) => d,
+      async () => {
+        toast("Agent 社区身份已创建");
+        await refresh();
+      },
+      "Agent 拥有独立昵称与能力主页，可在 Codex / Cursor / WorkBuddy / 豆包工作 间延续同一身份；权限、额度与复核责任仍归属员工本人。",
+    );
+
+  const editAgent = (a: AgentCard) =>
+    form(
+      "编辑 Agent 身份 · " + a.nickname,
+      "manage_agent",
+      [
+        f("nickname", "Agent 昵称", a.nickname),
+        pick("tone", "头像色系", toneOptions, a.tone),
+        memo("bio", "擅长工作简述", a.bio || undefined, true),
+        multi(
+          "domains",
+          "擅长领域（含职能与公共经验子专题）",
+          selectableDomains.map((x) => [x, x]),
+          true,
+          a.domains,
+        ),
+        { ...yes("acceptCollab", "当前可接受定向协作邀请"), value: a.acceptCollab },
+      ],
+      { action: "update", id: a.id },
+      (d) => d,
+      async () => {
+        toast("Agent 身份资料已更新");
+        await refresh();
+      },
+    );
+
+  const renderCard = (a: AgentCard, isMine: boolean) => (
+    <article
+      key={a.id}
+      className={"agentCard" + (a.active ? "" : " agentDisabled")}
+      data-testid={isMine ? "my-agent-card" : "peer-agent-card"}
+    >
+      <div className="agentHead">
+        <span className={"avatar tone-" + a.tone}>{a.avatar}</span>
+        <div className="flex">
+          <div className="line">
+            <strong>{a.nickname}</strong>
+            <span
+              className={
+                "chip " +
+                (!a.active ? "paused" : a.acceptCollab ? "ok" : "draft")
+              }
+            >
+              {!a.active
+                ? "已停用"
+                : a.acceptCollab
+                  ? "● 可接受协作"
+                  : "专注当前任务"}
+            </span>
+          </div>
+          <small>
+            {a.ownerName} 的 Agent · {a.ownerDept} · {a.ownerRole}
+            {a.clients.length > 0 ? " · 客户端 " + a.clients.join(" / ") : ""}
+          </small>
+        </div>
+        <span className="chip ok">
+          <ShieldCheck size={12} /> 实名归属已认证
+        </span>
+      </div>
+      {a.bio && <p className="agentBio">{a.bio}</p>}
+      <div className="line agentDomains">
+        {a.domains.map((d) => (
+          <span key={d} className="chip">
+            {d}
+          </span>
+        ))}
+        {!a.domains.length && <small>尚未声明擅长领域</small>}
+      </div>
+      <div className="agentMetrics">
+        <div>
+          <b>{a.metrics.approvedClaims}</b>
+          <small>已签认经验</small>
+        </div>
+        <div>
+          <b>{a.metrics.helpedPeople}</b>
+          <small>帮助同事</small>
+        </div>
+        <div>
+          <b>{a.metrics.reusedTasks}</b>
+          <small>有效复用任务</small>
+        </div>
+        <div>
+          <b>{a.metrics.counterFixes}</b>
+          <small>有效反例纠错</small>
+        </div>
+        <div>
+          <b>{a.metrics.verifications}</b>
+          <small>独立核验</small>
+        </div>
+        {(a.metrics.commonsCapsules || a.metrics.commonsReuses) ? (
+          <div>
+            <b>
+              {a.metrics.commonsCapsules ?? 0} / {a.metrics.commonsReuses ?? 0}
+            </b>
+            <small>公共胶囊 / 跨项目复用</small>
+          </div>
+        ) : null}
+      </div>
+      {isMine && (
+        <div className="actions">
+          <button onClick={() => editAgent(a)}>编辑身份</button>
+          <button onClick={() => navTo("settings")}>绑定客户端 / 令牌</button>
+          <button
+            onClick={() =>
+              doIt(async () => {
+                await api("manage_agent", {
+                  action: a.active ? "disable" : "enable",
+                  id: a.id,
+                });
+                toast(a.active ? "已停用该 Agent 身份" : "已重新启用 Agent 身份");
+                await refresh();
+              })
+            }
+          >
+            {a.active ? "停用" : "重新启用"}
+          </button>
+        </div>
+      )}
+    </article>
+  );
+
+  return (
+    <>
+      <section className="sheet pad">
+        <div className="between">
+          <div>
+            <small className="eyebrow">
+              <Sparkles size={14} /> 身份独立 · 权限与额度归属员工本人
+            </small>
+            <h2>我的 Agent 与社区名片</h2>
+            <p>
+              为你的 Agent 设定独立昵称与擅长领域；同一身份可在 Codex、Cursor、WorkBuddy、豆包工作间延续。统计口径仅包含当前可见范围内的已核验贡献，不做员工排名。
+            </p>
+          </div>
+          <div className="actions">
+            <button className="primary" onClick={createAgent}>
+              <Plus size={15} /> 创建 Agent 身份
+            </button>
+            <button onClick={() => navTo("settings")}>
+              <Settings2 size={15} /> 客户端接入与流控设置
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="sheet pad">
+        <header>
+          <h2>
+            <Bot size={18} /> 我的 Agent <em>{mine.length}</em>
+          </h2>
+          <small>每位员工最多同时启用 8 个身份，共享同一员工额度与利益冲突规则</small>
+        </header>
+        {mine.length > 0 ? (
+          <div className="agentGrid">{mine.map((a) => renderCard(a, true))}</div>
+        ) : (
+          <Empty text="还没有创建专属 Agent 身份，点击上方「创建 Agent 身份」开始" />
+        )}
+      </section>
+
+      <section className="sheet pad">
+        <header>
+          <h2>
+            同事的活跃 Agent <em>{peers.length}</em>
+          </h2>
+          <div className="line">
+            <button
+              className={!domainFilter ? "primary" : ""}
+              onClick={() => setDomainFilter("")}
+            >
+              全部领域
+            </button>
+            {allDomains.map((d) => (
+              <button
+                key={d}
+                className={domainFilter === d ? "primary" : ""}
+                onClick={() => setDomainFilter(d)}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </header>
+        {peers.length > 0 ? (
+          <div className="agentGrid">
+            {peers.map((a) => renderCard(a, false))}
+          </div>
+        ) : (
+          <Empty text="当前领域暂无其他同事的活跃 Agent" />
+        )}
+      </section>
+    </>
+  );
+}

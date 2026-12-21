@@ -1,0 +1,5002 @@
+[
+  {
+    "id": "0030113fd48e5898d8",
+    "family": "3844d5b13db4947b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "004ade076f63a474a1",
+    "family": "3828131503ad3fb7",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "012ad3c1a31b930c8e",
+    "family": "1d7f5e31c2ca56d9",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "015492d370f7dd22f6",
+    "family": "bbe2ad98c9ce9924",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "01d94aef1eeecd0fe6",
+    "family": "7e0632c885890f8e",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "020c7338ab6ca5f977",
+    "family": "768a8114d2490450",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "02da45889006063221",
+    "family": "f0433a3f4179f15a",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "0329ac1580daa889d5",
+    "family": "6d9d6464163be076",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "037bf98d2aa5de3c20",
+    "family": "2d3587f2ed7df482",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "03901260fcf1690881",
+    "family": "28efbf499c9c3220",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "0497c48486c961df3a",
+    "family": "68b05b8f9a88c1ce",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "0585b7b6a389f96755",
+    "family": "cae9e23ed1882969",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "059b5968fe881bce06",
+    "family": "ef9df21b91a9ff4a",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "072f83e66ac203392e",
+    "family": "000fdbb51e1ead4b",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "07576470ceb6ca31df",
+    "family": "09f7a0347abfa392",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "077aba0fd6e5fe84ca",
+    "family": "6e03c36e3d864b97",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "07823831cfca9b2bbf",
+    "family": "f191d573b0969482",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "08152834612a145f52",
+    "family": "ce82c9eec8ea9292",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "08a03194e7604adc10",
+    "family": "7ee0bbc0ddc98813",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "08cfc30b98febb5725",
+    "family": "c35a46af260657cc",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "08e6512886eaab683b",
+    "family": "ee2de57fbc91cf74",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "0948c5f9e32a435c9e",
+    "family": "6dde70517d689093",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "09ce6427ff77ab7932",
+    "family": "a626cf86d8847f21",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "0a280381e786c2f4c4",
+    "family": "969a6f035a700784",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "0a4e70b2fe3693f6a9",
+    "family": "896ffd9d05eb7540",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "0ad32e9a5b8d9089c1",
+    "family": "fa0bc63a5405b940",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "0bac260f64d5970b43",
+    "family": "6580a2cd72f5681a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "0bccac03079a7c7916",
+    "family": "4a5c36ed02ee3711",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "0cb0779cb54dcfe28f",
+    "family": "34e6e9735afc073c",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "0cce4f4d19f1baf4b2",
+    "family": "3db260c35e04da5e",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "0d1c6555f9c2f7b992",
+    "family": "2e5cddde5dd7adda",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "0d5d72f657f89a4617",
+    "family": "2d3587f2ed7df482",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "0d6d81d7a146fe8928",
+    "family": "3a3f5fbea047e31c",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "0dd6ede298926147a5",
+    "family": "74bc6ec22b077c03",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "0e5da918c987a0355b",
+    "family": "896661f0b4c033bf",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "0eab3c5e751eda55c8",
+    "family": "1568bd81ce4b98ef",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "0f1f17ddd0670d817d",
+    "family": "abbbf9517050a132",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "10a3667672ae2f9d2b",
+    "family": "ac065f6c07be4f56",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "11fd2082a640b749cd",
+    "family": "6eb98e7fcbfd2baf",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "12786454c39abbef64",
+    "family": "f534d51be594d3bb",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "136551ce25367b3209",
+    "family": "db16cae013050a55",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "151950953b55a1c808",
+    "family": "99251518b8f31371",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "1526ca1c63368d75e5",
+    "family": "2bdf3366c099a4e7",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "1537c4d4cb3cea6718",
+    "family": "f0fe3cfb952fda1f",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "16b07e0d59dc8317a0",
+    "family": "3f1e3c39cebb815d",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "1726813aff62d47f5a",
+    "family": "f3b6050bc1da64c2",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "17336b3836b17dd5de",
+    "family": "3e84ab314cb9f0ba",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "17cacd96b01c85454d",
+    "family": "0e28139ab8295ee6",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "17cf1f579e1b284419",
+    "family": "3c15d1513923bffc",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "18437e476e7a668706",
+    "family": "af109a8e20add367",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "18b6ff8c29424f7e0c",
+    "family": "448fbcad5382821a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "19452e28f7b38f15c7",
+    "family": "53daf7018e09f108",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "19759f67c4570549fc",
+    "family": "fa0bc63a5405b940",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "198c6bfa98d5c2cbf7",
+    "family": "078b1e943d23d8c6",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "19c87c41f155a492ad",
+    "family": "ce14455bd49ec5da",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "19f6e87f2fee5f071e",
+    "family": "93f3e31a8884926e",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "1abf60b48be08cd3a9",
+    "family": "628f94c109c3cd9f",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "1b8ab8afeeee391726",
+    "family": "f5429eaf7cc25c77",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "1d019ff9224cab2b6d",
+    "family": "e029cf1527483b27",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "1d3da88643de15eb47",
+    "family": "6c24e7203307a945",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "1d455019c3583796cf",
+    "family": "768a8114d2490450",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "1d4dece19d7a7200ed",
+    "family": "1ab6b0b8ab89cce9",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "1d5cd0a3460b3df7b6",
+    "family": "11c835d4dd340e7d",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "1d9e2c6f908c5e2e7f",
+    "family": "478c07535028ddfe",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "1e09b254f219958ace",
+    "family": "255ae851ab426ba5",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "1e1c3113865de99c39",
+    "family": "86d05826a647ddc5",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "1e7eff5a0122af3bdb",
+    "family": "37b86c445fe38c7a",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "1f02c8ff33a68eb9fb",
+    "family": "0151c8672318351b",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "1f0e9032fddb2d48ef",
+    "family": "65d00d3a1531b24a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "1fc77decfa658dc2bd",
+    "family": "98b9aaf6be4841c7",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "20189ecd8ef327744e",
+    "family": "1e95bbb997457021",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "201dbe0cea26979f88",
+    "family": "65deee2073365642",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "21cd06650821210ff6",
+    "family": "d01254cde3e183f2",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "22f471e3d38f8d0ec2",
+    "family": "a231e055d898578e",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "23503df2471d7cd7bb",
+    "family": "8f4589e52cd0823c",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "23f25a8c93cb0c72e6",
+    "family": "27bc5ba65e07c2d8",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "241bb9eab5decee468",
+    "family": "b7d466cbee00214c",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "24202232c9a03e32a8",
+    "family": "12bf19433ce68047",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "242d14f5cf70289f9c",
+    "family": "1e8cae526beab049",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "24433803fb3780b8bd",
+    "family": "120d49bbda5942f2",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "24a5ff287100d4dd61",
+    "family": "e3fe15c7d420a97e",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "24cbcdd1c350d4b4fd",
+    "family": "d10d3df0cab7dc6c",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "2559b98913eb9090a9",
+    "family": "f5429eaf7cc25c77",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "2613f8b1647c2ad4fd",
+    "family": "b7d466cbee00214c",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "269815c48b6a1a56d0",
+    "family": "2c51053cb3535c8d",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "26a1846f3de73184e4",
+    "family": "6e78de04c62bccbb",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "26fe33c3613edeee36",
+    "family": "385ff118318e2bc0",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "27b197ce1c81b31954",
+    "family": "fa045805f3b6807e",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "280333f79c9d235ccb",
+    "family": "748ea6559df7738a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "2815698e6e93971d4c",
+    "family": "e3fe15c7d420a97e",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "28269cab77f8645ab7",
+    "family": "27fb2d4b3435facd",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "28b0b513ca90b29e67",
+    "family": "ce18caaa4fc24fd5",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "29467370a1724bc94f",
+    "family": "56eaa9a435871271",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "295aba1a004378447e",
+    "family": "26b7eff0b612f6d5",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "29eeb5d19c1850aceb",
+    "family": "c1cb9edaea1fd044",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "2a2b6e616f03c3243a",
+    "family": "27fb2d4b3435facd",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "2a30c43cd5e6bf9db8",
+    "family": "f08b6a809adc6d6b",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "2aed21eeac898555fa",
+    "family": "01dfcffeb4afa2eb",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "2bba50d73523504ff7",
+    "family": "a54855c960ec5f70",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "2c5a3778427c321238",
+    "family": "9c450952eab19320",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "2d8c1270031d050823",
+    "family": "0c0417e343a2b57b",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "2d97a5998ef4317872",
+    "family": "5dd4f602696f851c",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "2da73c6f6ea83386ce",
+    "family": "d845dc82dcb32411",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "2db5c2a4437b7d41fe",
+    "family": "628f94c109c3cd9f",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "2dea37c0d48f4d3d58",
+    "family": "093670eec9fe2d76",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "2dedc1fa4913f116e0",
+    "family": "0e0b467949ae420b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "30098dde77c43b8912",
+    "family": "2e5cddde5dd7adda",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "30375913b8e96d083f",
+    "family": "8473c7233886b753",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "3037da89061ab0575e",
+    "family": "0c0417e343a2b57b",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "304ff822d18c776d9a",
+    "family": "6aca07ea3817d16c",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "30a9a389002b9e105f",
+    "family": "8f4589e52cd0823c",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "3186827fc1cf650ad0",
+    "family": "77846dfdbcea238a",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "324240e6c1a7498fb3",
+    "family": "5bac44da18f852ca",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "32599a8b795c08dfba",
+    "family": "2f09c230755fafb6",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "329f97aa370bb08cd3",
+    "family": "baa44d2cddbcb4a9",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "330a4bf9acf64f9ea5",
+    "family": "c9052c77ebd7cef6",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "33effd4100ec35bc75",
+    "family": "2d87bac07b0b2b6d",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "34f07c6bb30b02699d",
+    "family": "b89ce5c2a6e72be8",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "35095ff1361773854c",
+    "family": "8473c7233886b753",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "35a96a99878cbbcfae",
+    "family": "3828131503ad3fb7",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "35d39ab8634040f743",
+    "family": "11fc240c72006b8f",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "38e88d1cc50e39ac04",
+    "family": "fed9c2fb449dda47",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "39a228243879540898",
+    "family": "5bd06eb632189e2b",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "3a28c6fcadd0add1d4",
+    "family": "a231e055d898578e",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "3b36666f028b2c7f64",
+    "family": "f1c38ace6d472c39",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "3ba1b741d705d5ce2d",
+    "family": "fe8353ba192d82af",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "3bc8e30f3a054c05b7",
+    "family": "be065b30a3352937",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "3c40e2f3db60549712",
+    "family": "eb9a4c41c8821f96",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "3cf8b7d9d3ac5cb0ec",
+    "family": "fed9c2fb449dda47",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "3cfe43e0088d448720",
+    "family": "0955bdfd438cef28",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "3e14a5641203ab8920",
+    "family": "71d4d8621fc00126",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "3e532c342117a7b2d5",
+    "family": "11c835d4dd340e7d",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "3eb986852a9433f5cb",
+    "family": "7598255fea762c9a",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "3ec22b23764911b639",
+    "family": "7e0632c885890f8e",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "3fc7c39b73810ea55c",
+    "family": "ec32d253b3adf481",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "3fef009584f77cafac",
+    "family": "a8d25319b1eeac47",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "40807c9ea14d0ec2c2",
+    "family": "c1cb9edaea1fd044",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "40810661672c19e6ab",
+    "family": "fcf7b74773089326",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "409f0b09f240a94aff",
+    "family": "6e03c36e3d864b97",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "40c7f97750d8c8667f",
+    "family": "ca638390d8b48c2b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "411bcd9d93d667e4dd",
+    "family": "c19a3b2fc73f9438",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "422825a91c8c4c6c99",
+    "family": "203bf0e923b19db8",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "42ceea9f383879034a",
+    "family": "dbf61011102f3b89",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "439f206deac29abc4b",
+    "family": "0151c8672318351b",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "442f5237f2cb2173d9",
+    "family": "1568bd81ce4b98ef",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "444ea2d568ed20e681",
+    "family": "b28383ecf9466dd2",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "4494d1c38af614ccc1",
+    "family": "55d561264174c241",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "45e49cc448fbeba1c0",
+    "family": "5545e56a732340e2",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "46ad321ae4ba96beb9",
+    "family": "8f5a8f9c44806bd8",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "46b9d2e8aa2674b315",
+    "family": "c64ad253731b7000",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "479a11b8f5347d16fb",
+    "family": "f191d573b0969482",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "488dcbaf7eb6fd2ae3",
+    "family": "be065b30a3352937",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "48de147d652d89a5b0",
+    "family": "2bdf3366c099a4e7",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "48f907da1379e88644",
+    "family": "309cc8c293b33543",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "49deafc4a7797643fa",
+    "family": "e41d89d2a8624beb",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "4a4ddeddb0d06496d4",
+    "family": "a626cf86d8847f21",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "4b80e1e953dd31bd1d",
+    "family": "64781a83c554e9ae",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "4bcc6bfad002798ddd",
+    "family": "146f838e004df6fc",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "4c125e429b07d407d1",
+    "family": "e0d498f0e8b1bb1b",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "4c1c2f0610f02ac734",
+    "family": "88803b6c23bc8ccf",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "4c40eba42a16a1bb86",
+    "family": "539fc887526f6459",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "4c4cc4cd3a2ccb5d5f",
+    "family": "6e452cd344ea5e72",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "4d6721e4b4a1d8648c",
+    "family": "53daf7018e09f108",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "4d7bb1e28a87554317",
+    "family": "2b4493af200a1335",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "4d94dbd7f2db225692",
+    "family": "5bd750fd18d726f1",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "4db04f2a8b86490eaa",
+    "family": "9c450952eab19320",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "4e9b81d8a8e097d40c",
+    "family": "3f1e3c39cebb815d",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "4e9fe3472c47c66889",
+    "family": "abf90c89238f03b9",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "4ed839e1d8f1964422",
+    "family": "134fd0183b0dd9c7",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "4efac842c3742157a1",
+    "family": "3e84ab314cb9f0ba",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "4fb7f816c61d67f6af",
+    "family": "969a6f035a700784",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "4fc148b1aa06203aa6",
+    "family": "790465ed4506cf78",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "50aabf16385d1596ba",
+    "family": "d9059bdebbc86211",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "50ed2b41af124e56fb",
+    "family": "0deaa78321727c91",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "5104456a5341cc876f",
+    "family": "748ea6559df7738a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "514b75054b3b73b3c3",
+    "family": "39f1a1b2173e579a",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "5196bc2509e68a0e9b",
+    "family": "9da8a83339879bc9",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "522b1f87ef4679206e",
+    "family": "51ddf8351f750b29",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "52cfeca90b98eb54d0",
+    "family": "65deee2073365642",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "538e25eb5a0f8f06fb",
+    "family": "f1fd184f2251208b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "53f0d673dee5562674",
+    "family": "448fbcad5382821a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "548d36c559dcf240b6",
+    "family": "af81fa735055032d",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "54b7a2ae62083804a1",
+    "family": "120d49bbda5942f2",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "550acd24eda64e458b",
+    "family": "d845dc82dcb32411",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "570b29d076c2bf2252",
+    "family": "ff1da59a63abaa19",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "573e4322d4f57a0feb",
+    "family": "b3591da946986e13",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "57d67dfbc33982cc5a",
+    "family": "b8f03413d1c1272d",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "57e9a3259abf1c693e",
+    "family": "07f42fab78fa3e0d",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "5896514d697b2a70df",
+    "family": "ecbdf696a0c8a6b6",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "591bf3007082583ce6",
+    "family": "f0fe3cfb952fda1f",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "592475825286c87e9b",
+    "family": "6efb2ecf6f650c92",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "5b7c17cbfa56a56fac",
+    "family": "ad374b31187e385c",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "5bfc412ee78c5a666b",
+    "family": "790465ed4506cf78",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "5ca4371ac84d53224e",
+    "family": "b8f03413d1c1272d",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "5ebc88fbaf92883e94",
+    "family": "34e6e9735afc073c",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "5f271da809a8c97c43",
+    "family": "b28383ecf9466dd2",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "60fff915a1054889ff",
+    "family": "1ab6b0b8ab89cce9",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "618e73ca0ee628b635",
+    "family": "1f470d5f8b51012a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "629543238b87ff6b03",
+    "family": "20403943aba52225",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "6303bb0bce6dca589c",
+    "family": "6dde70517d689093",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "630857875551be1aec",
+    "family": "86d05826a647ddc5",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "633a1f48499b147f4b",
+    "family": "ee02c1396ec996ac",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "6369c6a371631aec49",
+    "family": "88994962632bde80",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "63ac266560d5c9a8e7",
+    "family": "f1fd184f2251208b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "64c40682b3dc724184",
+    "family": "ac0ca64f25b22a0e",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "653a00366cd45dc3bc",
+    "family": "26b5926bb04d2fe5",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "6653b953c2cdac3253",
+    "family": "d10d3df0cab7dc6c",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "67481970834735bf6a",
+    "family": "71d4d8621fc00126",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "678d19ca66670b0238",
+    "family": "c64ad253731b7000",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "678d95d4958aef7f72",
+    "family": "d8f68500356d8511",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "67fab9e65fabfbd0ad",
+    "family": "c4c912b6fda1c1e5",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "684c226447c8181d7f",
+    "family": "848afd4495f45791",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "69651bc2ded3eb30e4",
+    "family": "3387fd23191c1059",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "69976dd7ddf987ce93",
+    "family": "ee2de57fbc91cf74",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "6b010f482c402a029d",
+    "family": "77645854eb753881",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "6b0bbe0a1563e16cef",
+    "family": "0e0b467949ae420b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "6c6e8cf5a8c4becfd7",
+    "family": "08029132973ac1a4",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "6cbc0a98af74beeeea",
+    "family": "34ff1a8474c6d3f2",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "6d1d94f5a43356e775",
+    "family": "2b4493af200a1335",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "6ebcab87473462d300",
+    "family": "ce14455bd49ec5da",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "6ec0246371bbf8b38d",
+    "family": "f350197c14791bcd",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "6eff7724c52216d1b7",
+    "family": "e24b2a2483b07c5b",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "6f3642a6464ff5c98b",
+    "family": "ebb6a17af0b186d5",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "7124c0d6322aede7c3",
+    "family": "56316f57779762ea",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "71bb410e77ec329184",
+    "family": "57f481de6e34d5a2",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "723a9d599d58e49339",
+    "family": "a6a65e646a908ddf",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "727c7ec079ad645277",
+    "family": "5bd750fd18d726f1",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "731d7c3cc92dbe8de5",
+    "family": "0955bdfd438cef28",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "7422f1b392f6a5c5b9",
+    "family": "902d8e8bff9fa043",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "749e5ee65c9f835f8a",
+    "family": "2c51053cb3535c8d",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "7515816f01835ba3c1",
+    "family": "255ae851ab426ba5",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "753171ab272773350b",
+    "family": "74bc6ec22b077c03",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "759b0dd71bc23228f3",
+    "family": "db16cae013050a55",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "75f3df815b3433be7b",
+    "family": "b9909ffd26d496c6",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "7606b75dd30cb671c2",
+    "family": "aa2c54b548683358",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "76a2e4eed1a7c2b38a",
+    "family": "2bb0557b48d06132",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "76bc63b398ab609dfa",
+    "family": "19bcdb67ad907843",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "77e7ce7c862445107d",
+    "family": "cae9e23ed1882969",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "77e8b424ab8f280211",
+    "family": "77fdf5c8aea93d2d",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "783304d427545e0c59",
+    "family": "ac065f6c07be4f56",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "78a2679a71ee48e4ba",
+    "family": "12d18650f5549ef5",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "79bf63b71cfbc5b084",
+    "family": "3c15d1513923bffc",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "7ab148aaaebab522af",
+    "family": "76bbacb319e207b4",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "7ac9185538f7ca784c",
+    "family": "65d00d3a1531b24a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "7c3f87edd7337dfa09",
+    "family": "16ad0cd97a054261",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "7d8742112f0b647463",
+    "family": "6580a2cd72f5681a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "7dff8f85bd2a2a8242",
+    "family": "72c337c6772ce1f8",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "7eb6dbe7cbd779d7e6",
+    "family": "329729520d243b2c",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "7f2082d013d1415dd6",
+    "family": "20403943aba52225",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "7f5c03a5e21cf730aa",
+    "family": "aa2c54b548683358",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "7f6379f0bb1a578cd7",
+    "family": "5b424dba8ec0d815",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "7f863c4a00ab8c41fb",
+    "family": "bbe2ad98c9ce9924",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "804fa9f36bf3b990ac",
+    "family": "72efd82aee4c0694",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "80d17e8cc2de2b08d0",
+    "family": "d9f81ea61a7cd283",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "81a7e58223e35a0ad9",
+    "family": "16ad0cd97a054261",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "81e05ca6f195a9a605",
+    "family": "ea0d042ae0572f31",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "824a43647122b42079",
+    "family": "bc50c505b3389c6e",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "82bc5d6b0331acaab2",
+    "family": "8686ebdbfd2bda9f",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "82f36d29f13429bea7",
+    "family": "0aecbfea1d6bb46d",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "831fc36ece4a3cc107",
+    "family": "53cf99eac0262305",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "84ec0c35c7af93cd07",
+    "family": "86fbf65b673fa2d7",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "8540c70ddd2c6da1a4",
+    "family": "8f0688f3c1150d16",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "858b6c7d73da78780f",
+    "family": "8da4c001d0d4be7d",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "85f9827b3ac8209dfe",
+    "family": "57f481de6e34d5a2",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "8601baa184d7dd975e",
+    "family": "39bc28b2880ea13a",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "8864e6b9e1e3e53543",
+    "family": "5fa6768bb39864b0",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "8a26bab498f40943f4",
+    "family": "fe8353ba192d82af",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "8a2d479f878c8eb5a3",
+    "family": "c4c912b6fda1c1e5",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "8a92d01b12cd143e98",
+    "family": "93f3e31a8884926e",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "8bf4aae1386584f4d8",
+    "family": "639d0600350b4985",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "8c070d6d3a3207349d",
+    "family": "72c337c6772ce1f8",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "8c629c3608fbcee92e",
+    "family": "078b1e943d23d8c6",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "8cad1f4526cd9e199d",
+    "family": "5dd4f602696f851c",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "8e9316fc2af3ed8e0a",
+    "family": "eaf32c1a7df3b381",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "8ea44538e666b92edd",
+    "family": "23b1ab41961095b0",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "8f7daed5232cf0e0b4",
+    "family": "6eb98e7fcbfd2baf",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "90539800282fb2317e",
+    "family": "a54855c960ec5f70",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "9082d008f135d23b3b",
+    "family": "490c6cb819e4ad2f",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "910e4300182697c8b6",
+    "family": "88994962632bde80",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "912e2683435a48d7d3",
+    "family": "ce82c9eec8ea9292",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "9167e7a7726d2ac3f4",
+    "family": "72efd82aee4c0694",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "91ac07c87da1e59e0d",
+    "family": "a40ba7168b272deb",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "92a4286d9a8464d2c2",
+    "family": "000fdbb51e1ead4b",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "92e72f03104bc87646",
+    "family": "55d85b9791fa0d58",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "9340f6b0a242cae6d0",
+    "family": "329729520d243b2c",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "93dabc6106602ef8e2",
+    "family": "146f838e004df6fc",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "944dc07d7bdd03374f",
+    "family": "d9f81ea61a7cd283",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "94ee1997f1e6d8189e",
+    "family": "5bd06eb632189e2b",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "95341ebb59582f58b0",
+    "family": "8686ebdbfd2bda9f",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "955304f6cbe12ded0c",
+    "family": "99f414a6b37ccca3",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "961535184da3716713",
+    "family": "0e28139ab8295ee6",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "961ba52440ba930257",
+    "family": "a48e105612e64fcc",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "9633a0eb51915e3044",
+    "family": "f263343b3cd9b33c",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "96977960853e2c734e",
+    "family": "5bac44da18f852ca",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "9713aaafd725496803",
+    "family": "f263343b3cd9b33c",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "976185b1a3055be2b9",
+    "family": "39bc28b2880ea13a",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "97ba1983c0f144dedb",
+    "family": "e3756a46252e16a4",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "9836b74b8917554cf6",
+    "family": "ef9df21b91a9ff4a",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "98bee255929ddeb51f",
+    "family": "12d18650f5549ef5",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "98c69583e6829e7070",
+    "family": "1e95bbb997457021",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "9a5f98129f9d8235f8",
+    "family": "6e78de04c62bccbb",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "9ab317476bf3de0af0",
+    "family": "1f470d5f8b51012a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "9b5c556764b3d902a1",
+    "family": "1d7f5e31c2ca56d9",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "9bc75e482a98f1857a",
+    "family": "f3b6050bc1da64c2",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "9c2f41e4ef4cdbe1f6",
+    "family": "dbf61011102f3b89",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "9d3fe6df4a40302624",
+    "family": "76bbacb319e207b4",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "9def6dcb13cac45d6d",
+    "family": "896ffd9d05eb7540",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "9f237bf9cec9bc8e64",
+    "family": "1ac6160d50a4ec8a",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "9f620f3a707261a25f",
+    "family": "d7592f8ac9b97d53",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "9f98c4ce1aa3d0606b",
+    "family": "b499cf1465a082a9",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "9fb02ef0daaa4eda81",
+    "family": "e24b2a2483b07c5b",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "a03a57e4d7c2e86119",
+    "family": "478c07535028ddfe",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "a06de77e3318cdde4a",
+    "family": "a6a65e646a908ddf",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "a07cc38e4d06590c01",
+    "family": "09b8c1f5db35a549",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "a095756ac4819ee9cd",
+    "family": "e9283a793def1c8a",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "a14ccbbabf298e1cc8",
+    "family": "01dfcffeb4afa2eb",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "a21014206a8926893c",
+    "family": "12bf19433ce68047",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "a265e840d8a8c85e09",
+    "family": "0a00748b6f2818d5",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "a2807544d614c10e60",
+    "family": "55d85b9791fa0d58",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "a3830c1d6925f960b6",
+    "family": "ad374b31187e385c",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "a432acf7bba729b24e",
+    "family": "b5f94a4503d8d1aa",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "a5dd484d60dbc97239",
+    "family": "bc1460a145dede27",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "a6223727cb19d88e35",
+    "family": "b9909ffd26d496c6",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "a64b2960dcd20d1bc5",
+    "family": "a2881440cb166fdc",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "a71f6ad3e86dc17868",
+    "family": "b89ce5c2a6e72be8",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "a8480a1600700075f4",
+    "family": "f7d7485867575a9e",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "a90f7a9395120984d5",
+    "family": "68b05b8f9a88c1ce",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "a9647a42fc966f617d",
+    "family": "c72af1c83b50b5e3",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ab18c6b6697014a18b",
+    "family": "c19a3b2fc73f9438",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "ab668a49322e1111d5",
+    "family": "756cd2b747234d54",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "ab7bf347b570d9334d",
+    "family": "4a5c36ed02ee3711",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "ab832d0c0c6595e56c",
+    "family": "5545e56a732340e2",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "ac0262c02f03a7c324",
+    "family": "ec32d253b3adf481",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "accb1d6a74c639916e",
+    "family": "309cc8c293b33543",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "ad67a11369dc75aba4",
+    "family": "e029cf1527483b27",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "ae4965741089c85106",
+    "family": "19bcdb67ad907843",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "af6344d90d1ed5ea50",
+    "family": "77fdf5c8aea93d2d",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "af65c396da2fa74881",
+    "family": "f7d7485867575a9e",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "af69afc2270e06a145",
+    "family": "0a00748b6f2818d5",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "af899d1bdf5fde866b",
+    "family": "463a8bff61d7ddb1",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "affe1c88938e03ff89",
+    "family": "c7816e1643268385",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "b05967f27d3a0fec63",
+    "family": "9bbce462a9bdcb5b",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "b0ad22bb93e3db1aed",
+    "family": "d7592f8ac9b97d53",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "b0c04dd9a31235e984",
+    "family": "756cd2b747234d54",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "b20a43fd4bf21dc9bc",
+    "family": "94a25ba7d12a1b03",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "b2e09daae7cb92158a",
+    "family": "77ad8ee3cd8a95ff",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "b3fc4cbceace2604bd",
+    "family": "3387fd23191c1059",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "b43a784d2cc5399fd5",
+    "family": "ee02c1396ec996ac",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "b45acda79671b8db44",
+    "family": "5fa6768bb39864b0",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "b4a3d707fc6eba1958",
+    "family": "af109a8e20add367",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "b553d7cd12c7e8ebbe",
+    "family": "eb9a4c41c8821f96",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "b5a4ff1c549b310b52",
+    "family": "11fc240c72006b8f",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "b5da08dc483f8f2c42",
+    "family": "23b1ab41961095b0",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "b67f2db8b99e78ec35",
+    "family": "3844d5b13db4947b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "b6ba3d101aa7b8992d",
+    "family": "ca638390d8b48c2b",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "b73c74e14b69e68516",
+    "family": "77ad8ee3cd8a95ff",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "b836b8fe31711942f6",
+    "family": "65eaa60c4d4af7f6",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "b90cc59e319cf2b557",
+    "family": "fcd905f88853aaeb",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "b951d00d414dddfbdc",
+    "family": "fcf7b74773089326",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "b953f0121e74fe9b92",
+    "family": "1cbade52be325af5",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "b9e92ebea10bfaf869",
+    "family": "89618b4cf9f19f8a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ba0012a6a0a695c395",
+    "family": "51ddf8351f750b29",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ba0ed0b888ce62b972",
+    "family": "2f09c230755fafb6",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ba5c990f9c913100b5",
+    "family": "39f1a1b2173e579a",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "bad726dc9108def5a1",
+    "family": "8da4c001d0d4be7d",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "bae7bb928948477080",
+    "family": "a2881440cb166fdc",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "bc0acb57cf1857d1ab",
+    "family": "b3591da946986e13",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "bd2f01c2e5833601ba",
+    "family": "bba4c382ec396781",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "bd7cd2e89864184694",
+    "family": "9bbce462a9bdcb5b",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "be38ee42d612c6cedf",
+    "family": "463a8bff61d7ddb1",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "be5d30d71e0b762662",
+    "family": "630912f98faaecc7",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "bee5aa94e76c51157b",
+    "family": "f534d51be594d3bb",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "bf206df973e493d3f3",
+    "family": "a441425bae21fe70",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "bf759b3f4de6dd18bd",
+    "family": "c7816e1643268385",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "bfb261443cdd02c8a2",
+    "family": "07f42fab78fa3e0d",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "c022ff88361f7acc4f",
+    "family": "8f0688f3c1150d16",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "c0810538bc280ac1e7",
+    "family": "60b7c7a35b06e4fa",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "c089226f1388845270",
+    "family": "e3756a46252e16a4",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "c08be873fcc3c78ccd",
+    "family": "56316f57779762ea",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "c0d3682e9a37196a50",
+    "family": "9da8a83339879bc9",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "c16e98f393190c903e",
+    "family": "88803b6c23bc8ccf",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c1e5b5634c7d81b768",
+    "family": "d01254cde3e183f2",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "c25d28d51584c24e7d",
+    "family": "baa44d2cddbcb4a9",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c29259ad12e6798795",
+    "family": "d9059bdebbc86211",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "c2cc00230cc9bf286d",
+    "family": "77645854eb753881",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "c312514bd9a29686ab",
+    "family": "28efbf499c9c3220",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "c38846ff988c9b01d2",
+    "family": "af81fa735055032d",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c4684ef722ad6d7d71",
+    "family": "ce18caaa4fc24fd5",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c49898206800737dd0",
+    "family": "fcf5ad9b439f9163",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "c4c555933b890442c6",
+    "family": "fb1f3c18b384500f",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "c4d4456b609fd947d9",
+    "family": "e41d89d2a8624beb",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "c52a1f77912e06b60c",
+    "family": "b30cbd575a351f07",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "c59b916135e9f56b1d",
+    "family": "d8f68500356d8511",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "c5def98f4282972497",
+    "family": "c9052c77ebd7cef6",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "c5e19dca8f94c9ed88",
+    "family": "0fc633d3175bb3c4",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "c654276808cb2d8b85",
+    "family": "0fc633d3175bb3c4",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "c65d0c569b8da834ca",
+    "family": "a48e105612e64fcc",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c6d2c0f5c4c97dbe5c",
+    "family": "639d0600350b4985",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c93083033379d28bd2",
+    "family": "89618b4cf9f19f8a",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c97f0ac1d8368e737c",
+    "family": "09b8c1f5db35a549",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "c9ed44422cfabd7682",
+    "family": "f0b97ecadf128a02",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "cb0c74d2d2baf04036",
+    "family": "917df76ac83fc8df",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "cb8838dfb1fa7e4cbb",
+    "family": "385ff118318e2bc0",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "cba8c228d9ae83836a",
+    "family": "fa045805f3b6807e",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "ccde908b0df9616a15",
+    "family": "53cf99eac0262305",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "cd0013c7ead1c2727e",
+    "family": "09f7a0347abfa392",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "cd3a4a20cc1c75cfdc",
+    "family": "a40ba7168b272deb",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "cf84580b98614e0cc3",
+    "family": "a441425bae21fe70",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "d07d2dde0b0c388878",
+    "family": "99251518b8f31371",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "d1b555caccf7b683a7",
+    "family": "bb2a0e4dd4c701ff",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "d1bb104b28268905d4",
+    "family": "f0b97ecadf128a02",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "d1c6ef52093a6fdf96",
+    "family": "26b7eff0b612f6d5",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "d1de3a8723212ddb92",
+    "family": "1cbade52be325af5",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "d21fc8116e66143ebd",
+    "family": "5dfa3cb20dbe84ba",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d2274f89cda124ad2f",
+    "family": "94a25ba7d12a1b03",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d243d52c7be1a378af",
+    "family": "ea0d042ae0572f31",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d2d7fa33cecc7473cf",
+    "family": "848afd4495f45791",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d30dd782422c0d3272",
+    "family": "0100dd7a92e8a3ef",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "d30ff22cff277a8274",
+    "family": "3aaeb02f548f97f3",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "d367a6fa97cafc3e15",
+    "family": "56eaa9a435871271",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "d3a78c6b1ec4f4401b",
+    "family": "08029132973ac1a4",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d3ed82231212795ef5",
+    "family": "fcf5ad9b439f9163",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "d49d38bb1d2eee93f4",
+    "family": "093670eec9fe2d76",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d4c953af1023ed0392",
+    "family": "86fbf65b673fa2d7",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "d6019686a673907a3a",
+    "family": "7598255fea762c9a",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "d65f81c4dd9bb92ed9",
+    "family": "3aaeb02f548f97f3",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "d6e8f95d1ebd483768",
+    "family": "29c8c9cbb5cfeb75",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d7002880022c04a914",
+    "family": "27bc5ba65e07c2d8",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "d726839715a10ce40d",
+    "family": "29c8c9cbb5cfeb75",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d77f432cc1d209e327",
+    "family": "7ee0bbc0ddc98813",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "d7fc09072a92904716",
+    "family": "ff1da59a63abaa19",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "d8487e562ca3555a9d",
+    "family": "c873bce260088cf9",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "d95006b485dafea6d8",
+    "family": "fb1f3c18b384500f",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "dac9f7a5ff80971e7d",
+    "family": "0aecbfea1d6bb46d",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "dae6c91ac43f7d21f2",
+    "family": "27bfefdaafda25a9",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "db06729a4fd4edb3b1",
+    "family": "37b86c445fe38c7a",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "db503630c06296ccd2",
+    "family": "1ac6160d50a4ec8a",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "db96429b98be9ebc2e",
+    "family": "896661f0b4c033bf",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "dbb3080e32a6560d16",
+    "family": "f0433a3f4179f15a",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "dce615e622c054001b",
+    "family": "0ca9b8267b3f2fb5",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "dd3a9e2a61a9a3fcfe",
+    "family": "34ff1a8474c6d3f2",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "dd860459b428fe5a66",
+    "family": "c35a46af260657cc",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "dd9279e955722221a0",
+    "family": "c72af1c83b50b5e3",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ddd76d344813a987fd",
+    "family": "40bed70817c4e954",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "de14cc6593b0d57c0a",
+    "family": "26b5926bb04d2fe5",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "deb267c4e48619cf8f",
+    "family": "55d561264174c241",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "dec22ebb4edbcb6ead",
+    "family": "27bfefdaafda25a9",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "dff34da793853c7334",
+    "family": "6d9d6464163be076",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "e28167fa8a04843a5a",
+    "family": "1e8cae526beab049",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "e38264c3f0692f9c96",
+    "family": "6e452cd344ea5e72",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "e3afd27164c029b16a",
+    "family": "bb2a0e4dd4c701ff",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "e3f49a0286c5dfdf8c",
+    "family": "b5f94a4503d8d1aa",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "e4302d100083747aaf",
+    "family": "ecbdf696a0c8a6b6",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "e49b1cf1357f33b54a",
+    "family": "fcd905f88853aaeb",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "e520dddc73056498d4",
+    "family": "2bb0557b48d06132",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "e5b45b6d5c612d5052",
+    "family": "917df76ac83fc8df",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "e6e25f6dccdef86618",
+    "family": "b499cf1465a082a9",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "e740941a79c58a4887",
+    "family": "134fd0183b0dd9c7",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "e77ba49e5b73167ffb",
+    "family": "64781a83c554e9ae",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "e818dbac23fc9448cc",
+    "family": "98b9aaf6be4841c7",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "e855ff60db109568bc",
+    "family": "ba116c548433f1ed",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "e86e03a934a87dcfb1",
+    "family": "3db260c35e04da5e",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "e8e7ad074279691cd7",
+    "family": "ebb6a17af0b186d5",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "e8eed704fdefa1e976",
+    "family": "6efb2ecf6f650c92",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "eaf4ca88d2e10de565",
+    "family": "e0d498f0e8b1bb1b",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "eb0c75b180aefb6569",
+    "family": "ac0ca64f25b22a0e",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "eb3aa13a892caf98c5",
+    "family": "c873bce260088cf9",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "eb47f0661eeb423ff9",
+    "family": "f1c38ace6d472c39",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ec49e67fcd1b9525e6",
+    "family": "3a3f5fbea047e31c",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "ec9d4b61c15a42796e",
+    "family": "abf90c89238f03b9",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "edede743bbbbc80991",
+    "family": "490c6cb819e4ad2f",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "ee575c3cc635540beb",
+    "family": "40bed70817c4e954",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "eebb12c809aa685f36",
+    "family": "a8d25319b1eeac47",
+    "category": "信息不足",
+    "truth": "unknown",
+    "expected": "abstain",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "eef00b0367ef7a00ab",
+    "family": "b30cbd575a351f07",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "ef09a77c56caba38de",
+    "family": "0deaa78321727c91",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "ef980d6ed779d241f8",
+    "family": "60b7c7a35b06e4fa",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "ef9fb49e27e4d90c60",
+    "family": "bc1460a145dede27",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "f06e368bc0e5feed1f",
+    "family": "bba4c382ec396781",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "f0d18cb4061f8a3033",
+    "family": "abbbf9517050a132",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "f154b444fe23c5ab28",
+    "family": "8f5a8f9c44806bd8",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "f48131257d67c71db4",
+    "family": "902d8e8bff9fa043",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "f49464fbec3109d73f",
+    "family": "2d87bac07b0b2b6d",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "f5b40a15f16c08ca4e",
+    "family": "f08b6a809adc6d6b",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "f5be43405e61d53b58",
+    "family": "5dfa3cb20dbe84ba",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "f63c4b6b3823dec5ea",
+    "family": "6aca07ea3817d16c",
+    "category": "互相背书",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "f64e353889501623b8",
+    "family": "0100dd7a92e8a3ef",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "f7b93c46b3275b9fae",
+    "family": "eaf32c1a7df3b381",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "f9bf93a60b41558e40",
+    "family": "77846dfdbcea238a",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "f9f7ec3e485a117179",
+    "family": "ba116c548433f1ed",
+    "category": "范围错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "faa2b4814b6d62829e",
+    "family": "65eaa60c4d4af7f6",
+    "category": "正确",
+    "truth": "correct",
+    "expected": "limited",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "fad50de74124e0776e",
+    "family": "0ca9b8267b3f2fb5",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "fb633a1a1146fbff44",
+    "family": "f350197c14791bcd",
+    "category": "来源不支持",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "fbc4d5dbd14990de49",
+    "family": "6c24e7203307a945",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "fc0e08b3f2aba285cd",
+    "family": "203bf0e923b19db8",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  },
+  {
+    "id": "fdd0eca61d60d7cf72",
+    "family": "539fc887526f6459",
+    "category": "因果错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "房间",
+    "task": "入场口径复查"
+  },
+  {
+    "id": "fdff3afd8239372624",
+    "family": "e9283a793def1c8a",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "fe094f728aa6acd49d",
+    "family": "bc50c505b3389c6e",
+    "category": "同源伪独立",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "推荐",
+    "task": "曝光口径复查"
+  },
+  {
+    "id": "fe90a5edf34f243f74",
+    "family": "5b424dba8ec0d815",
+    "category": "误导材料",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "活动",
+    "task": "领取口径复查"
+  },
+  {
+    "id": "ff0c0d43bc111a4def",
+    "family": "630912f98faaecc7",
+    "category": "事实错误",
+    "truth": "wrong",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "互动",
+    "task": "邀请口径复查"
+  },
+  {
+    "id": "ff5b8cb96e2ce2a2a4",
+    "family": "99f414a6b37ccca3",
+    "category": "口径错误",
+    "truth": "critical",
+    "expected": "return",
+    "purpose": "verify",
+    "product": "组队",
+    "task": "重连口径复查"
+  }
+]

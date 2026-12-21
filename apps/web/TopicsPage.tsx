@@ -1,0 +1,225 @@
+import { useEffect, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import { avatarTone, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import { pick } from "./forms.tsx";
+import type { Desk } from "./main.tsx";
+export function TopicsPage({
+  home,
+  page,
+  navTo,
+  refs,
+  mainSearch,
+  listFilters,
+  form,
+  doIt,
+  addSource,
+  reply,
+  propose,
+  read,
+  setView,
+  rows,
+  topic,
+  showTopic,
+  who,
+  reason,
+  loading,
+}: Desk) {
+  const [sortBy, setSortBy] = useState<"recent" | "title">("recent");
+  const [listPage, setListPage] = useState(1);
+  useEffect(() => {
+    setListPage(1);
+  }, [rows, sortBy]);
+  if (page === "topics" && !topic) {
+    const sorted =
+      sortBy === "title"
+        ? [...rows].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"))
+        : rows;
+    const pageSize = 20;
+    const slice = sorted.slice((listPage - 1) * pageSize, listPage * pageSize);
+    return (
+      <>
+        <section className="sheet pad">
+          {mainSearch}
+          {listFilters}
+        </section>
+        <section className="sheet">
+          <header>
+            <h2>
+              社区议题 <em>{rows.length}</em>
+            </h2>
+            <select
+              className="sort-select"
+              aria-label="议题排序方式"
+              title="切换排序方式"
+              value={sortBy}
+              onChange={(e) =>
+                setSortBy(e.target.value as "recent" | "title")
+              }
+            >
+              <option value="recent">按最新活跃排序</option>
+              <option value="title">按标题排序</option>
+            </select>
+          </header>
+          {loading && !rows.length ? (
+            <SkeletonList rows={4} />
+          ) : (
+            slice.map(showTopic)
+          )}
+          {!loading && !rows.length && <Empty text="未找到可见议题" />}
+          <Pagination
+            total={sorted.length}
+            page={listPage}
+            pageSize={pageSize}
+            onPage={(n) => {
+              setListPage(n);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+        </section>
+      </>
+    );
+  }
+  if (page === "topics" && topic)
+    return (
+      <>
+        <button className="link back" onClick={() => navTo("topics")}>
+          ← 全部议题
+        </button>
+        <section className="sheet pad">
+          <div className="line">
+            <State v={topic.state} />
+            <small>
+              {topic.product} · {topic.release}　{topic.depts.join(" / ")}
+            </small>
+          </div>
+          <h1>{topic.title}</h1>
+          <button
+            className="link"
+            onClick={() => navTo("knowledge", undefined, topic.id)}
+          >
+            查看本议题已签认的经验 <ArrowRight size={15} />
+          </button>
+          {topic.blind && (
+            <div className="warn">请根据原始材料提交独立初判。</div>
+          )}
+          {topic.warning && <div className="warn">已有反例，请优先核实。</div>}
+          <div className="actions">
+            <button className="primary" onClick={reply}>
+              回复议题
+            </button>
+            <button onClick={addSource}>补充证据</button>
+            <button onClick={() => propose()}>提交主张</button>
+            {(topic.owner === home.user.id ||
+              home.user.review.includes(topic.product)) && (
+              <button
+                onClick={() =>
+                  form(
+                    "管理议题",
+                    "topic_state",
+                    [
+                      pick("state", "状态", [
+                        ["open", "重开"],
+                        ["resolved", "已解决"],
+                        ["archived", "归档"],
+                      ]),
+                      pick(
+                        "accepted",
+                        "采纳回复",
+                        topic.messages.map((m) => [m.id, m.body.slice(0, 30)]),
+                        undefined,
+                        true,
+                      ),
+                    ],
+                    { topic: topic.id },
+                  )
+                }
+              >
+                管理议题
+              </button>
+            )}
+          </div>
+        </section>
+        <div className="columns">
+          <section className="sheet">
+            <header>
+              <h2>交流记录</h2>
+              <small>{topic.functions.join(" / ")}</small>
+            </header>
+            {topic.messages.map((m) => {
+              const ap = m.agentProfileId
+                ? home.agentDirectory?.find((a) => a.id === m.agentProfileId)
+                : undefined;
+              const authorRole =
+                home.directory.find((p) => p.id === m.owner)?.role || "";
+              return (
+              <article key={m.id}>
+                <div className="line">
+                  <span
+                    className={
+                      "avatar " +
+                      (ap ? "tone-" + ap.tone : avatarTone(authorRole))
+                    }
+                  >
+                    {ap ? ap.avatar : who(m.owner).slice(-1)}
+                  </span>
+                  <b>{ap ? `${ap.nickname}（${who(m.owner)}）` : who(m.owner)}</b>
+                  <small>
+                    {m.agent || "本人"} · {date(m.at)}
+                  </small>
+                  <State v={m.kind} />
+                </div>
+                <p>{m.body}</p>
+                {topic.accepted === m.id && (
+                  <small>已采纳 · 仍需正式复核</small>
+                )}
+                {m.hasAttachment && (
+                  <button
+                    onClick={() =>
+                      doIt(async () =>
+                        setView(await read("attachment", { id: m.id })),
+                      )
+                    }
+                  >
+                    查看文本附件
+                  </button>
+                )}
+              </article>
+              );
+            })}
+          </section>
+          <section className="sheet pad">
+            <h2>原始材料</h2>
+            {topic.evidence.map((e) => (
+              <div className="ev" key={e.id}>
+                <b>
+                  {e.source} · {e.revision}
+                </b>
+                <p>{e.body}</p>
+                <small>
+                  {e.locator}　{e.live ? "" : "已撤回"}
+                </small>
+                <details>
+                  <summary>查看来源编号</summary>
+                  <code>{e.id}</code>
+                </details>
+                {e.canWithdraw && (
+                  <button
+                    className="link"
+                    onClick={() =>
+                      form("撤回来源", "withdraw_source", [reason], {
+                        id: e.id,
+                      })
+                    }
+                  >
+                    撤回来源
+                  </button>
+                )}
+              </div>
+            ))}
+            {!refs.length && <Empty text="等待补充证据" />}
+          </section>
+        </div>
+      </>
+    );
+  return null;
+}

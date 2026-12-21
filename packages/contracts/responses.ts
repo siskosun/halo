@@ -1,0 +1,587 @@
+export type TrafficInfo = {
+  uid: string;
+  level: keyof typeof import("./traffic.ts").levelNames;
+  until?: number;
+  appeal?: { at: number; reason: string };
+  review?: { at: number; reason: string };
+  history: {
+    at: number;
+    level: keyof typeof import("./traffic.ts").levelNames;
+    reason: string;
+  }[];
+  summary: { count: number; byReason: Record<string, number> };
+  sent: number;
+  auto: number;
+  urgent: number;
+  received: number;
+};
+export type SpaceKind = "business" | "commons";
+export type CapsuleData = import("../domain/commons.ts").CapsuleData;
+export type SpaceSummary = {
+  id: string;
+  spaceKind: SpaceKind;
+  name: string;
+  description: string;
+  aliases: string[];
+  releases: string[];
+  subtopics: string[];
+  allowedKinds: string[];
+  requireCapsule: boolean;
+  openToAll: boolean;
+  archived: boolean;
+  reviewers: string[];
+  canWrite: boolean;
+  canReview: boolean;
+  stats: {
+    activeClaims: number;
+    openNeeds: number;
+  };
+};
+export type Address = { id: string; product: string; release: string };
+export type Task = Address & {
+  title: string;
+  group?: string;
+  spaceKind?: SpaceKind;
+};
+export type Topic = Address & {
+  title: string;
+  depts: string[];
+  functions: string[];
+  subtopic?: string;
+  spaceKind?: SpaceKind;
+  state: string;
+  at: number;
+  owner: string;
+  important: boolean;
+  blind: boolean;
+  group?: string;
+};
+export type Notice = {
+  cursor?: number;
+  object?: string;
+  id: string;
+  kind: string;
+  topic?: string;
+  state: string;
+  at: number;
+  summary: string;
+  release?: string;
+  product?: string;
+  linkedState?: string;
+};
+export type Evidence = {
+  id: string;
+  source: string;
+  locator: string;
+  body: string;
+  revision: string;
+  live: boolean;
+  canWithdraw: boolean;
+  root: string;
+  voucherStatus?: import("../domain/vouchers.ts").VoucherStatus;
+  vouchers?: import("../domain/vouchers.ts").VoucherResult[];
+};
+export type Thread = Topic & {
+  evidence: Evidence[];
+  warning: boolean;
+  accepted?: string;
+  messages: {
+    id: string;
+    body: string;
+    owner: string;
+    at: number;
+    agent?: string;
+    agentProfileId?: string;
+    kind: string;
+    hasAttachment: boolean;
+  }[];
+};
+export type Candidate = Address & {
+  kind: string;
+  subject: string;
+  scenario?: string;
+  neutralTitle?: string;
+  spaceKind?: SpaceKind;
+  subtopic?: string;
+  stack?: string;
+  depts: string[];
+  functions: string[];
+  reason: string;
+  relation?: string;
+  state?: string;
+  usable?: boolean;
+  taskFit?: string;
+  reviewedAt?: number;
+  hasDispute?: boolean;
+  hasCounter?: boolean;
+  blockedReason?: string;
+  channel?: string;
+  metric?: string;
+  cohort?: string;
+  shareTier?: "verified" | "shared";
+  directRead?: boolean;
+  body?: string;
+  limits?: string;
+  verify?: string;
+  exceptions?: string;
+  counter?: string;
+  owner?: string;
+  ownerName?: string;
+  sharedAt?: number;
+  disputeCount?: number;
+  latestDispute?: string;
+};
+export type Version = Address & {
+  neutralTitle?: string;
+  scenario?: string;
+  spaceKind?: SpaceKind;
+  subtopic?: string;
+  capsule?: CapsuleData;
+  body: string;
+  limits: string;
+  verify: string;
+  trigger: string;
+  counter?: string;
+  exceptions?: string;
+  maintainer?: string;
+  reviewedBy: string;
+  reviewedAt: number;
+  version: number;
+  state: string;
+  voucherStatus?: import("../domain/vouchers.ts").VoucherStatus;
+  contractCheck?: import("../domain/metrics.ts").ContractCheckResult;
+};
+export type Checkout =
+  | {
+      can_cite: true;
+      issue_id: string;
+      card: Version;
+      voucherStatus?: import("../domain/vouchers.ts").VoucherStatus;
+      contractCheck?: import("../domain/metrics.ts").ContractCheckResult;
+      sources: Pick<Evidence, "source" | "locator" | "id" | "voucherStatus">[];
+    }
+  | {
+      can_cite: false;
+      next: string;
+      contractCheck?: import("../domain/metrics.ts").ContractCheckResult;
+    };
+export type Draft = {
+  id: string;
+  body: string;
+  topic?: string;
+  why: string;
+  action?: string;
+  fields?: Record<string, unknown>;
+};
+export type Home = {
+  subjects: string[];
+  user: {
+    id: string;
+    name: string;
+    role: string;
+    products: string[];
+    groups: string[];
+    review: string[];
+    admin: boolean;
+    dept: string;
+  };
+  vocabulary: { functions: string[]; departments: string[] };
+  catalog: {
+    product: string;
+    name?: string;
+    spaceKind?: SpaceKind;
+    description?: string;
+    releases: string[];
+    subtopics?: string[];
+    allowedKinds?: string[];
+    requireCapsule?: boolean;
+    archived?: boolean;
+    reviewers?: string[];
+    shareMode?: "strict" | "light";
+    channels?: {
+      moderate: boolean;
+      pauseAgents: boolean;
+      pauseRelay: boolean;
+      shareMode?: "strict" | "light";
+    };
+  }[];
+  config?: {
+    shareMode: "strict" | "light";
+    uiMode: "full" | "pilot";
+    productShareModes: Record<string, "strict" | "light">;
+  };
+  spaces?: SpaceSummary[];
+  topics: Topic[];
+  directory: { id: string; name: string; role: string }[];
+  tasks: Task[];
+  notices: Notice[];
+  grants: {
+    id: string;
+    agent: string;
+    agentProfileId?: string;
+    commonsOnly?: boolean;
+    includeCommons?: boolean;
+    task?: string;
+    exp: number;
+  }[];
+  drafts: Draft[];
+  subscriptions: { id: string; product?: string; dept?: string; fn?: string }[];
+  myAgents?: AgentProfileSummary[];
+  agentDirectory?: AgentProfileSummary[];
+};
+export type AgentProfileSummary = {
+  id: string;
+  owner: string;
+  ownerName: string;
+  ownerDept: string;
+  nickname: string;
+  avatar: string;
+  tone: string;
+  bio: string;
+  domains: string[];
+  acceptCollab: boolean;
+  active: boolean;
+};
+export type AgentCard = AgentProfileSummary & {
+  ownerRole: string;
+  clients: string[];
+  metrics: {
+    approvedClaims: number;
+    helpedPeople: number;
+    reusedTasks: number;
+    counterFixes: number;
+    verifications: number;
+    commonsCapsules?: number;
+    commonsReuses?: number;
+  };
+  at: number;
+  updatedAt: number;
+};
+export type RecentDelta = {
+  approved: number;
+  reused: number;
+  newNeeds: number;
+  alerts: number;
+};
+export type ImpactGraphNodeDetail = {
+  id: string;
+  kind: "claim" | "evidence" | "issue";
+  label: string;
+  sublabel?: string;
+  state?: string;
+  live?: boolean;
+  product?: string;
+  release?: string;
+  series?: string;
+  version?: number;
+};
+export type CommunityGalaxy = {
+  id: string;
+  label: string;
+  spaceKind?: SpaceKind;
+  dimension: "product" | "dept" | "function";
+  knowledgeCount: number;
+  totalClaimsCount: number;
+  reuseCount: number;
+  openNeedsCount: number;
+  alertCount: number;
+  recent7d: RecentDelta;
+  activeAgents: {
+    id: string;
+    nickname: string;
+    ownerName: string;
+    tone: string;
+    acceptCollab: boolean;
+  }[];
+  planets: {
+    id: string;
+    label: string;
+    product?: string;
+    dept?: string;
+    fn?: string;
+    knowledgeCount: number;
+    reuseCount: number;
+    openNeedsCount: number;
+    alertCount: number;
+    recent7d: RecentDelta;
+  }[];
+};
+export type CommunityLink = {
+  from: string;
+  to: string;
+  weight: number;
+  kind: "reuse" | "collab";
+  active: boolean;
+};
+export type CommunityFeedItem = {
+  id: string;
+  kind: "approved" | "reused" | "alert" | "solved";
+  at: number;
+  actor: string;
+  summary: string;
+  product: string;
+  release: string;
+  series?: string;
+  rev?: number;
+  topicId?: string;
+};
+export type HelpPlazaGap = {
+  id: string;
+  sourceType: "need" | "topic";
+  spaceKind?: SpaceKind;
+  subtopic?: string;
+  brief: string;
+  decision: string;
+  missingSummary: string;
+  product: string;
+  release: string;
+  subject: string;
+  depts: string[];
+  functions: string[];
+  confirmedConditions: string[];
+  missingConditions: string[];
+  evidenceCount: number;
+  helperCount: number;
+  due?: number;
+  at: number;
+  state: string;
+  bucket: "open" | "recurring" | "partial" | "stalled" | "recentlySolved";
+  recurring: boolean;
+  partial: boolean;
+  stalled: boolean;
+  needsAsset: boolean;
+  topicId?: string;
+  ownerName: string;
+};
+export type HelpPlazaView = {
+  counts: {
+    all: number;
+    open: number;
+    recurring: number;
+    partial: number;
+    stalled: number;
+    recentlySolved: number;
+  };
+  items: HelpPlazaGap[];
+};
+export type CommunityMapView = {
+  dimension: "product" | "dept" | "function";
+  windowDays: number;
+  stats: {
+    activeAgents: number;
+    validKnowledge: number;
+    reusedTasks: number;
+    resolvedCount: number;
+    openGapsCount: number;
+    alertsCount: number;
+    recent7d: RecentDelta;
+  };
+  galaxies: CommunityGalaxy[];
+  links: CommunityLink[];
+  feed: CommunityFeedItem[];
+  topKnowledge: {
+    id: string;
+    series: string;
+    version: number;
+    subject: string;
+    scenario?: string;
+    kind: string;
+    product: string;
+    release: string;
+    reviewedAt: number;
+    hasDispute: boolean;
+    reuseCount: number;
+  }[];
+  openGaps: HelpPlazaGap[];
+};
+export type BaseSnapshot = {
+  id: string;
+  version: number;
+  state: string;
+  body: string;
+  limits: string;
+  verify: string;
+  trigger: string;
+  exceptions?: string;
+  counter?: string;
+  from?: number;
+  until?: number;
+  promote?: boolean;
+  product: string;
+  release: string;
+  channel?: string;
+  metric?: string;
+  cohort?: string;
+  capsule?: CapsuleData;
+  refs: string[];
+  sources: {
+    id: string;
+    source: string;
+    revision: string;
+    locator: string;
+    live: boolean;
+  }[];
+};
+export type ReviewItem = Version & {
+  kind: string;
+  topic: string;
+  task: string;
+  owner: string;
+  refs: string[];
+  checkGuide?: string[];
+  baseSnapshot?: BaseSnapshot;
+  authors: string[];
+  parents: string[];
+  mentions: string[];
+  rebuts: string[];
+  aliases: string[];
+  from?: number;
+  until?: number;
+  previous?: string;
+  roots: string[];
+  uses?: number;
+  promote: boolean;
+  shareFrom: string[];
+  shareDecisions: Record<string, { approved: boolean }>;
+  reviewReason?: string;
+  editable: boolean;
+  sources: Evidence[];
+};
+export type ReviewQueue = {
+  items: ReviewItem[];
+  budgets: {
+    product: string;
+    minutes: number;
+    reserved: number;
+    remaining: number;
+    queuedMinutes: number;
+    waiting: number;
+    used: number;
+    oldest: number | null;
+  }[];
+  shares: (Address & {
+    body: string;
+    depts: string[];
+    sources: string[];
+    limits: string;
+  })[];
+  risks: { id: string; body: string; at: number }[];
+  moderation: Topic[];
+  disputes: {
+    id: string;
+    state: string;
+    claim: string;
+    reason: string;
+    locator: string;
+    ref?: string;
+  }[];
+  outcomes: { id: string; reason: string; proof: string }[];
+};
+export type Impact = {
+  current: Record<string, number>;
+  historicalVerified: number;
+  contested: string[];
+  counts: Record<string, number>;
+  rows: (Address & {
+    status: string;
+    at: number;
+    claim: string;
+    task: string;
+    cited: boolean;
+    outcome: string;
+    artifacts: { artifact: string; version: string }[];
+  })[];
+  effects: {
+    id: string;
+    action: string;
+    delivery?: string;
+    due: number;
+    redacted?: boolean;
+    target?: string;
+  }[];
+};
+export type Operations = {
+  minutesToClear: number;
+  capacity: { waiting: number };
+  openCorrections: number;
+  overdue: number;
+  unassigned: number;
+  holds: number;
+  stalled: string[];
+  failed: number;
+  counts: Impact["counts"];
+};
+export type HistoryData = {
+  versions: Version[];
+  actions: { id: string; at: number; decision: string; reason: string }[];
+};
+export type KnowledgePageView = import("./pages.ts").KnowledgePageView;
+export type Responses = {
+  traffic_status: {
+    limits: import("./traffic.ts").Limits;
+    admin: boolean;
+    self: TrafficInfo;
+    team: TrafficInfo[];
+  };
+  review_preferences: ReturnType<
+    typeof import("../domain/governance.ts").preferences
+  >;
+  review_audit: ReturnType<typeof import("../domain/governance.ts").auditRows>;
+  review_offers: ReturnType<typeof import("../domain/governance.ts").screening>;
+  review_packet: {
+    id: string;
+    statement?: string;
+    checks: string[];
+    evidence: {
+      id: string;
+      body?: string;
+      source: string;
+      revision: string;
+      locator: string;
+    }[];
+  };
+  limited_search: {
+    id: string;
+    fact: string;
+    expires_at: number;
+    limitations: string;
+  }[];
+  review_metrics: {
+    domain: string;
+    total: number;
+    pending: number;
+    disagreements: number;
+    paired: number;
+    reopened: number;
+    jobs: number;
+    unassigned: number;
+  }[];
+  work_board: ReturnType<typeof import("../domain/board.ts").board>;
+  open_needs: ReturnType<typeof import("../domain/board.ts").openings>;
+  review_fit: ReturnType<typeof import("../domain/fit.ts").assess>;
+  collaboration_metrics: ReturnType<
+    typeof import("../domain/board.ts").metrics
+  >;
+  home: Home;
+  list_spaces: SpaceSummary[];
+  list_topics: Topic[];
+  read_thread: Thread;
+  search_knowledge: Candidate[];
+  inspect_knowledge: KnowledgePageView;
+  revalidate: Checkout;
+  checkout_knowledge: Checkout;
+  review_queue: ReviewQueue;
+  impact: Impact;
+  agent_directory: AgentCard[];
+  community_map: CommunityMapView;
+  help_plaza: HelpPlazaView;
+  patrol_health: ReturnType<
+    typeof import("../domain/patrol.ts").patrolHealth
+  >;
+  impact_graph: ReturnType<typeof import("../domain/patrol.ts").impactGraph>;
+  evidence_detail: Evidence;
+  history: HistoryData;
+  attachment: { name: string; content: string };
+  operations: Operations;
+  handover: unknown;
+};

@@ -1,0 +1,50 @@
+[
+  {
+    "query": "退出统计",
+    "expected": 0
+  },
+  {
+    "query": "退出事件",
+    "expected": 0
+  },
+  {
+    "query": "接口进度",
+    "expected": 0
+  },
+  {
+    "query": "是否足以确认退出统计可用",
+    "expected": 0
+  },
+  {
+    "query": "活动增量",
+    "expected": 1
+  },
+  {
+    "query": "转化率",
+    "expected": 1
+  },
+  {
+    "query": "新增用户",
+    "expected": 1
+  },
+  {
+    "query": "如何判断活动增量",
+    "expected": 1
+  },
+  {
+    "query": "匹配时长",
+    "expected": 2
+  },
+  {
+    "query": "首局匹配",
+    "expected": 2
+  },
+  {
+    "query": "普通匹配",
+    "expected": 2
+  },
+  {
+    "query": "匹配时长与进入率",
+    "expected": 2
+  }
+]

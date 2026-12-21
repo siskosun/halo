@@ -1,0 +1,644 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { sandbox } from "./sandbox.ts";
+import { values, type Obj } from "../packages/domain/model.ts";
+
+const eq: typeof assert.strictEqual = assert.strictEqual;
+const ok: typeof assert.ok = assert.ok;
+
+const s = await sandbox();
+const { api: a, http, origin, read, reset, seedData } = s;
+const { common, e1 } = seedData;
+const reason = "核对原件、版本范围与复现记录。";
+
+const results: { id: string; name: string; passed: boolean; error?: string }[] =
+  [];
+
+async function check(id: string, name: string, fn: () => Promise<void>) {
+  await reset();
+  try {
+    await fn();
+    results.push({ id, name, passed: true });
+    console.log(`${id} OK ${name}`);
+  } catch (e: any) {
+    results.push({ id, name, passed: false, error: e?.message || String(e) });
+    console.error(`${id} FAIL`, e);
+  }
+}
+
+async function fetchPage(
+  path: string,
+  token?: string,
+  accept?: string,
+  cookie?: string,
+) {
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = "Bearer " + token;
+  if (accept) headers.accept = accept;
+  if (cookie) headers.cookie = cookie;
+  const r = await fetch(origin + path, {
+    method: "GET",
+    headers,
+    redirect: "manual",
+  });
+  return {
+    status: r.status,
+    contentType: r.headers.get("content-type") || "",
+    vary: r.headers.get("vary") || "",
+    cacheControl: r.headers.get("cache-control") || "",
+    location: r.headers.get("location"),
+    text: await r.text(),
+  };
+}
+
+try {
+  await check(
+    "KP-001",
+    "三通道端到端治理闭环：未过核验零正文零记账 -> 显式取用固化版本 -> 撤回三通道停发且可追踪",
+    async () => {
+      const SECRET_BODY = "桌面端 Hook 需先由宿主找到 Node 再读路径_V1正文";
+      const SECRET_LIMITS = "仅限 Windows 桌面端 R7 宿主启动链路_V1限制";
+      const SECRET_VERIFY = "桌面端实测触发 Hook 并核对回执日志_V1验收";
+      const SECRET_EXCERPT = "实测原件记录：GUI 进程未继承终端 PATH_V1摘录";
+      const NEUTRAL_TITLE = "Windows 桌面端启动 Hook 时找不到 Node 的排查";
+      const SCENARIO = "桌面端启动 Hook 触发失败";
+
+      const ev = await a("dev", "evidence", {
+        task: "dev-A-R7",
+        source: "HOOK-LOG-01",
+        revision: "1",
+        run: "run-hook-1",
+        locator: "桌面端启动日志第 12 行",
+        body: SECRET_EXCERPT,
+      });
+      const v1 = await a("dev", "propose", {
+        ...common,
+        refs: [ev.id],
+        body: SECRET_BODY,
+        limits: SECRET_LIMITS,
+        verify: SECRET_VERIFY,
+        trigger: "升级宿主进程启动器后复查",
+        exceptions: "仅命令行手工执行脚本不在此列",
+      });
+      await a("lead", "review", {
+        id: v1.id,
+        decision: "approve",
+        reason,
+        neutralTitle: NEUTRAL_TITLE,
+        scenario: SCENARIO,
+      });
+
+      // Create an out-of-scope task (A·R8) for the same employee (ops)
+      const wrongTask = await a("ops", "create_task", {
+        title: "R8 Hook 排查任务",
+        product: "A",
+        release: "R8",
+      });
+      const rightTask = "ops-A-R7";
+      const series = v1.series as string;
+      const curPath = `/k/${series}`;
+      const revPath = `/k/${series}/revisions/1`;
+
+      // Verify /k/:root cannot accept /k/:id (@v1)
+      const mixedRoute = await fetchPage(`/k/${v1.id}`, "ops", "text/html");
+      eq(mixedRoute.status, 404);
+
+      // Verify task-scoped wb_ grant isolation on /k/*
+      // 1) A grant pinned to A·R8 cannot even see an A·R7 claim (404 at sees() boundary)
+      const wrongGrant = (
+        await a("ops", "delegate", {
+          task: wrongTask.id,
+          agent: "scoped-r8",
+          abilities: ["inspect_knowledge", "checkout_knowledge"],
+          expires: Date.now() + 3600000,
+        })
+      ).token as string;
+      const wrongGrantRes = await fetchPage(
+        `${revPath}?format=json`,
+        wrongGrant,
+      );
+      eq(wrongGrantRes.status, 404);
+      ok(!wrongGrantRes.text.includes(NEUTRAL_TITLE));
+      ok(!wrongGrantRes.text.includes(SECRET_BODY));
+
+      // 2) A grant pinned to A·R7 auto-runs taskCheck against its bound task (still zero body before checkout)
+      const rightGrant = (
+        await a("ops", "delegate", {
+          task: rightTask,
+          agent: "scoped-r7",
+          abilities: ["inspect_knowledge", "checkout_knowledge"],
+          expires: Date.now() + 3600000,
+        })
+      ).token as string;
+      const grantAutoCheck = await fetchPage(
+        `${revPath}?format=json`,
+        rightGrant,
+      );
+      eq(grantAutoCheck.status, 200);
+      const grantJson = JSON.parse(grantAutoCheck.text);
+      eq(grantJson.authorized, false);
+      eq(grantJson.taskCheck.task, rightTask);
+      eq(grantJson.taskCheck.status, "ok");
+      ok(!grantAutoCheck.text.includes(SECRET_BODY));
+      // Task-scoped grant CANNOT override ?task= to escape its bound task
+      const grantEscape = await fetchPage(
+        `${revPath}?task=${wrongTask.id}`,
+        rightGrant,
+        "text/html",
+      );
+      eq(grantEscape.status, 403);
+      // Grant without inspect_knowledge ability is rejected on /k/*
+      const limitedGrant = (
+        await a("ops", "delegate", {
+          task: rightTask,
+          agent: "no-inspect",
+          abilities: ["home"],
+          expires: Date.now() + 3600000,
+        })
+      ).token as string;
+      const deniedGrant = await fetchPage(revPath, limitedGrant, "text/html");
+      eq(deniedGrant.status, 403);
+
+      // Stage 1: Authenticated Agent (ops) WITHOUT passing task scope checkout
+      // Test HTML, Markdown (.md & Accept header), and API — ALL 3 must hide body/limits/verify/excerpt & write ZERO issues!
+      const htmlPre = await fetchPage(
+        `${revPath}?task=${wrongTask.id}`,
+        "ops",
+        "text/html",
+      );
+      const mdPreSuffix = await fetchPage(
+        `${revPath}.md?task=${wrongTask.id}`,
+        "ops",
+      );
+      const mdPreAccept = await fetchPage(
+        `${curPath}?task=${wrongTask.id}`,
+        "ops",
+        "text/markdown",
+      );
+      const apiPre = await http("ops", "inspect_knowledge", {
+        series,
+        rev: 1,
+        task: wrongTask.id,
+      });
+
+      eq(htmlPre.status, 200);
+      ok(htmlPre.contentType.includes("text/html"));
+      ok(!htmlPre.text.includes("<script"));
+      ok(htmlPre.cacheControl.includes("no-store"));
+      eq(mdPreSuffix.status, 200);
+      ok(mdPreSuffix.contentType.includes("text/markdown"));
+      eq(mdPreAccept.status, 200);
+      ok(mdPreAccept.contentType.includes("text/markdown"));
+      eq(apiPre.status, 200);
+      eq(apiPre.body.authorized, false);
+      eq(apiPre.body.can_cite, false);
+      eq(apiPre.body.content, undefined);
+      eq(apiPre.body.taskCheck.status, "outside");
+      eq(apiPre.body.taskCheck.canCheckout, false);
+
+      for (const payload of [
+        htmlPre.text,
+        mdPreSuffix.text,
+        mdPreAccept.text,
+        JSON.stringify(apiPre.body),
+      ]) {
+        ok(payload.includes(NEUTRAL_TITLE), "应展示中性题面");
+        for (const forbidden of [
+          SECRET_BODY,
+          SECRET_LIMITS,
+          SECRET_VERIFY,
+          SECRET_EXCERPT,
+        ]) {
+          ok(!payload.includes(forbidden), "未核验通道不得泄露: " + forbidden);
+        }
+      }
+
+      // Opening links / inspecting MUST NOT create any issues record
+      const issuesBefore = await read((st) =>
+        values(st.issues).filter((r) => r.owner === "ops" && r.claim === v1.id),
+      );
+      eq(issuesBefore.length, 0);
+
+      // Attempting checkout with out-of-scope task (A·R8) MUST be refused with ZERO issues written
+      const badCheckout = await http("ops", "checkout_knowledge", {
+        task: wrongTask.id,
+        id: v1.id,
+      });
+      eq(badCheckout.status, 200);
+      eq(badCheckout.body.can_cite, false);
+      eq(badCheckout.body.issue_id, null);
+      ok(!JSON.stringify(badCheckout.body).includes(SECRET_BODY));
+      const issuesAfterBad = await read((st) =>
+        values(st.issues).filter((r) => r.owner === "ops" && r.claim === v1.id),
+      );
+      eq(issuesAfterBad.length, 0);
+
+      // Stage 2: Explicit checkout on matching task (A·R7) records fixed version v1.id
+      const goodCheckout = await http("ops", "checkout_knowledge", {
+        task: rightTask,
+        id: v1.id,
+      });
+      eq(goodCheckout.status, 200);
+      eq(goodCheckout.body.can_cite, true);
+      const issueId = goodCheckout.body.issue_id as string;
+      ok(issueId);
+
+      const recorded = await read((st) => st.issues[issueId]);
+      eq(recorded.claim, v1.id);
+      eq(recorded.task, rightTask);
+      eq(recorded.owner, "ops");
+
+      // Same Agent reads HTML (no JS needed!), Markdown, and API with issue_id -> all 3 match & include authorized 4-part content
+      const htmlAuth = await fetchPage(
+        `${revPath}?issue=${issueId}`,
+        "ops",
+        "text/html",
+      );
+      const mdAuth = await fetchPage(
+        `${revPath}.md?issue=${issueId}`,
+        "ops",
+      );
+      const apiAuth = await http("ops", "inspect_knowledge", {
+        series,
+        rev: 1,
+        issue: issueId,
+      });
+      eq(htmlAuth.status, 200);
+      ok(!htmlAuth.text.includes("<script"));
+      eq(mdAuth.status, 200);
+      eq(apiAuth.status, 200);
+      eq(apiAuth.body.authorized, true);
+      eq(apiAuth.body.content.issueId, issueId);
+
+      for (const payload of [htmlAuth.text, mdAuth.text]) {
+        for (const required of [
+          SECRET_BODY,
+          SECRET_LIMITS,
+          SECRET_VERIFY,
+          SECRET_EXCERPT,
+          "1. 结论与适用条件",
+          "2. 状态与核验日期",
+          "3. 操作与验收",
+          "4. 依据与变更",
+        ]) {
+          ok(payload.includes(required), "获准同源视图应包含: " + required);
+        }
+      }
+
+      // Another Agent (qa) stealing ops's issue_id MUST NOT receive body in any channel
+      const stolenHtml = await fetchPage(
+        `${revPath}?issue=${issueId}`,
+        "qa",
+        "text/html",
+      );
+      const stolenMd = await fetchPage(`${revPath}.md?issue=${issueId}`, "qa");
+      const stolenApi = await http("qa", "inspect_knowledge", {
+        series,
+        rev: 1,
+        issue: issueId,
+      });
+      eq(stolenApi.body.authorized, false);
+      for (const payload of [
+        stolenHtml.text,
+        stolenMd.text,
+        JSON.stringify(stolenApi.body),
+      ]) {
+        ok(!payload.includes(SECRET_BODY));
+        ok(!payload.includes(SECRET_EXCERPT));
+      }
+
+      // Stage 3: Withdraw v1 -> old links & old issue_id CANNOT re-issue body across HTML/Markdown/API; impact locates ops-A-R7
+      await a("lead", "review", {
+        id: v1.id,
+        decision: "withdraw",
+        reason: "复测发现新版本已变更启动机制，撤回旧结论。",
+      });
+
+      const htmlAfterWithdraw = await fetchPage(
+        `${revPath}?issue=${issueId}`,
+        "ops",
+        "text/html",
+      );
+      const mdAfterWithdraw = await fetchPage(
+        `${revPath}.md?issue=${issueId}`,
+        "ops",
+      );
+      const curAfterWithdraw = await fetchPage(
+        `${curPath}.md?issue=${issueId}`,
+        "ops",
+      );
+      const apiAfterWithdraw = await http("ops", "inspect_knowledge", {
+        series,
+        rev: 1,
+        issue: issueId,
+      });
+
+      eq(apiAfterWithdraw.body.authorized, false);
+      eq(apiAfterWithdraw.body.state, "withdrawn");
+      ok(apiAfterWithdraw.body.statusLabel.includes("已撤回"));
+      for (const payload of [
+        htmlAfterWithdraw.text,
+        mdAfterWithdraw.text,
+        curAfterWithdraw.text,
+        JSON.stringify(apiAfterWithdraw.body),
+      ]) {
+        ok(payload.includes("已撤回"));
+        for (const forbidden of [
+          SECRET_BODY,
+          SECRET_LIMITS,
+          SECRET_VERIFY,
+          SECRET_EXCERPT,
+        ]) {
+          ok(!payload.includes(forbidden), "撤回后不得继续发放: " + forbidden);
+        }
+      }
+
+      // Re-checkout after withdraw MUST fail
+      const reCheckout = await http("ops", "checkout_knowledge", {
+        task: rightTask,
+        id: v1.id,
+      });
+      eq(reCheckout.body.can_cite, false);
+
+      // Recorded task MUST remain traceable in impact with stopped status
+      const impact = await http("ops", "impact");
+      const hit = (impact.body.rows as Obj[]).find(
+        (row) => row.id === issueId && row.task === rightTask,
+      );
+      ok(hit, "已登记取用任务必须可在 impact 中定位");
+      eq(hit.claim, v1.id);
+      eq(hit.status, "stopped");
+    },
+  );
+
+  await check(
+    "KP-002",
+    "固定历史链接不自动跳转、跨版本凭证不互通、仅人工复核/作者可显式审计被替代版本",
+    async () => {
+      const BODY_V1 = "旧版第一版结论正文_SUP_V1";
+      const BODY_V2 = "新版第二版结论正文_SUP_V2";
+      const v1 = await a("dev", "propose", {
+        ...common,
+        refs: [e1],
+        body: BODY_V1,
+        limits: "R7 主渠道范围_V1",
+        verify: "核实方法_V1",
+        trigger: "发版后复查",
+      });
+      await a("lead", "review", {
+        id: v1.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "退出上报口径核查",
+        scenario: "版本验收",
+      });
+      const v1Issue = (
+        await http("ops", "checkout_knowledge", { task: "ops-A-R7", id: v1.id })
+      ).body.issue_id as string;
+
+      // Publish & approve v2 in the same series -> v1 becomes superseded
+      const v2 = await a("dev", "propose", {
+        ...common,
+        base: v1.id,
+        refs: [e1],
+        body: BODY_V2,
+        limits: "R7 主渠道范围_V2",
+        verify: "核实方法_V2",
+        trigger: "发版后复查",
+      });
+      await a("lead", "review", {
+        id: v2.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "退出上报口径核查",
+        scenario: "版本验收",
+      });
+      eq(v2.series, v1.series);
+      const series = v1.series as string;
+
+      // Old revision URL MUST return 200 (NO 301/302 auto-redirect!), show superseded status + manual link to v2
+      const oldHtml = await fetchPage(
+        `/k/${series}/revisions/1`,
+        "ops",
+        "text/html",
+      );
+      eq(oldHtml.status, 200);
+      eq(oldHtml.location, null);
+      ok(oldHtml.text.includes("已被第 2 版替代"));
+      ok(oldHtml.text.includes(`/k/${series}`));
+      ok(oldHtml.text.includes(`/k/${series}/revisions/2`));
+      ok(!oldHtml.text.includes(BODY_V1));
+      ok(!oldHtml.text.includes(BODY_V2));
+
+      // v1 old issue_id cannot unlock v1 (superseded) NOR v2 (/k/:series)
+      const oldWithV1Issue = await http("ops", "inspect_knowledge", {
+        series,
+        rev: 1,
+        issue: v1Issue,
+      });
+      eq(oldWithV1Issue.body.authorized, false);
+      const curWithV1Issue = await http("ops", "inspect_knowledge", {
+        series,
+        issue: v1Issue,
+      });
+      eq(curWithV1Issue.body.authorized, false);
+      ok(!JSON.stringify(curWithV1Issue.body).includes(BODY_V2));
+
+      // v2 issue_id unlocks v2, but CANNOT cross-unlock v1
+      const v2Issue = (
+        await http("ops", "checkout_knowledge", { task: "ops-A-R7", id: v2.id })
+      ).body.issue_id as string;
+      const v2Md = await fetchPage(
+        `/k/${series}/revisions/2.md?issue=${v2Issue}`,
+        "ops",
+      );
+      eq(v2Md.status, 200);
+      ok(v2Md.text.includes(BODY_V2));
+      const crossV1 = await fetchPage(
+        `/k/${series}/revisions/1.md?issue=${v2Issue}`,
+        "ops",
+      );
+      eq(crossV1.status, 200);
+      ok(!crossV1.text.includes(BODY_V1));
+      ok(!crossV1.text.includes(BODY_V2));
+
+      // Automated agent (even reviewer's leadbot) requesting ?audit=1 MUST NOT get superseded body
+      const botAudit = await fetchPage(
+        `/k/${series}/revisions/1.md?audit=1`,
+        "leadbot",
+      );
+      eq(botAudit.status, 200);
+      ok(!botAudit.text.includes(BODY_V1));
+
+      // Human reviewer on web explicitly auditing superseded v1 CAN inspect auditArchive marked non-citable
+      const humanAudit = await a("lead", "inspect_knowledge", {
+        series,
+        rev: 1,
+        audit: true,
+      });
+      eq(humanAudit.authorized, false);
+      eq(humanAudit.can_cite, false);
+      eq(humanAudit.canAuditArchive, true);
+      eq(humanAudit.auditArchive.body, BODY_V1);
+      ok(humanAudit.auditArchive.notice.includes("仅供审计"));
+
+      // Regular employee on web CANNOT audit superseded body
+      const opsAudit = await a("ops", "inspect_knowledge", {
+        series,
+        rev: 1,
+        audit: true,
+      });
+      eq(opsAudit.canAuditArchive, false);
+      eq(opsAudit.auditArchive, undefined);
+    },
+  );
+
+  await check(
+    "KP-003",
+    "未登录返回 401、无权产品方与受限原件外部客户端三通道均返回 404 零泄露",
+    async () => {
+      const restrictedEv = await a("dev", "evidence", {
+        task: "dev-A-R7",
+        source: "PRIV-01",
+        revision: "1",
+        run: "priv-run",
+        locator: "受控环境日志",
+        body: "受控环境敏感原文_RESTRICTED",
+        restricted: true,
+      });
+      const claim = await a("dev", "propose", {
+        ...common,
+        refs: [restrictedEv.id],
+        body: "受控正文绝不可对无权方或外部泄露",
+        limits: "仅限受控内部环境",
+        verify: "核对受控日志",
+        trigger: "季度复查",
+      });
+      await a("lead", "review", {
+        id: claim.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "受控环境日志异常排查",
+        scenario: "内部排查",
+      });
+      const series = claim.series as string;
+
+      // Unauthenticated HTML & Markdown -> 401
+      const unauthHtml = await fetchPage(`/k/${series}`, undefined, "text/html");
+      const unauthMd = await fetchPage(`/k/${series}.md`);
+      eq(unauthHtml.status, 401);
+      eq(unauthMd.status, 401);
+      ok(!unauthHtml.text.includes("受控环境日志异常排查"));
+      ok(!unauthMd.text.includes("受控环境日志异常排查"));
+
+      // Product-B-only user (other) -> 404 across all 3 channels
+      const otherHtml = await fetchPage(`/k/${series}`, "other", "text/html");
+      const otherMd = await fetchPage(`/k/${series}.md`, "other");
+      const otherApi = await http("other", "inspect_knowledge", { series });
+      eq(otherHtml.status, 404);
+      eq(otherMd.status, 404);
+      eq(otherApi.status, 404);
+      ok(!otherHtml.text.includes("受控环境日志异常排查"));
+      ok(!otherMd.text.includes("受控环境日志异常排查"));
+
+      // External client on restricted claim -> 404 across all 3 channels
+      const extHtml = await fetchPage(`/k/${series}`, "external", "text/html");
+      const extMd = await fetchPage(`/k/${series}.md`, "external");
+      const extApi = await http("external", "inspect_knowledge", { series });
+      eq(extHtml.status, 404);
+      eq(extMd.status, 404);
+      eq(extApi.status, 404);
+    },
+  );
+
+  await check(
+    "KP-004",
+    "浏览器端单条经验落地页、显式核验取用四段式展示与无 JS 服务端语义页截图验收",
+    async () => {
+      const BODY = "Windows 桌面端设置路径环境变量不能替代宿主查找 Node。";
+      const EXCERPT = "宿主进程直接读取系统 PATH，不会先加载工具子进程配置。";
+      const ev = await a("dev", "evidence", {
+        task: "dev-A-R7",
+        source: "WIN-HOOK-02",
+        revision: "1",
+        run: "win-run-2",
+        locator: "桌面端启动追踪第 8 行",
+        body: EXCERPT,
+      });
+      const v1 = await a("dev", "propose", {
+        ...common,
+        refs: [ev.id],
+        body: BODY,
+        limits: "仅限 Windows 桌面端 GUI 触发 Hook 场景",
+        verify: "检查宿主启动环境后在桌面端实际触发一次 Hook，确认收到执行回执。",
+        trigger: "宿主升级打包或更换启动脚本时复查",
+        exceptions: "终端内直接手动跑脚本不受此限制",
+      });
+      await a("lead", "review", {
+        id: v1.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "Windows 桌面端启动 Hook 时找不到 Node",
+        scenario: "桌面端 Hook 启动排查",
+      });
+
+      const page = await s.login("ops");
+      await page.goto(`${origin}/#k/${v1.series}/revisions/1`);
+      const landing = page.getByTestId("knowledge-landing");
+      await landing.waitFor({ timeout: 6000 });
+      const landingText = await landing.innerText();
+      ok(landingText.includes("Windows 桌面端启动 Hook 时找不到 Node"));
+      ok(landingText.includes("未核验预览"));
+      ok(!landingText.includes(BODY));
+      ok(!landingText.includes(EXCERPT));
+      eq(
+        await page.getByRole("button", { name: /复制同源 Markdown/ }).count(),
+        0,
+      );
+      await s.shot(page, "knowledge-landing");
+
+      // Explicit checkout inside browser
+      await page
+        .getByRole("button", { name: /按当前任务核验取用/ })
+        .first()
+        .click();
+      const checkout = page.getByTestId("checkout");
+      await checkout.waitFor({ timeout: 6000 });
+      await checkout.getByText(EXCERPT).waitFor({ timeout: 6000 });
+      const outText = await checkout.innerText();
+      ok(outText.includes("1. 结论与适用条件"));
+      ok(outText.includes("2. 状态与核验日期"));
+      ok(outText.includes("3. 操作与验收"));
+      ok(outText.includes("4. 依据与变更"));
+      ok(outText.includes(BODY));
+      ok(
+        (await checkout.getByRole("button", { name: /复制同源 Markdown/ }).count()) ===
+          1,
+      );
+      await s.shot(page, "knowledge-checked-out");
+
+      // Open the server-rendered semantic HTML page directly in the same browser session
+      const ssrHref = await checkout
+        .getByRole("link", { name: /直达 HTML/ })
+        .getAttribute("href");
+      ok(ssrHref && ssrHref.includes("?issue="));
+      await page.goto(origin + ssrHref);
+      const ssrText = await page.locator("body").innerText();
+      ok(ssrText.includes(BODY));
+      ok(ssrText.includes(EXCERPT));
+      ok(ssrText.includes("1. 结论与适用条件"));
+      await s.shot(page, "knowledge-ssr");
+      await page.close();
+    },
+  );
+} finally {
+  await s.stop();
+}
+
+writeFileSync(
+  ".artifacts/knowledge-pages.json",
+  JSON.stringify(results, null, 2),
+);
+const failed = results.filter((r) => !r.passed).map((r) => r.id);
+console.log("knowledge-pages checked", results.length, "failed", failed);
+eq(failed.length, 0);

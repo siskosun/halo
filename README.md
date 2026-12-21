@@ -1,0 +1,90 @@
+# 星环茶室 · 玩吧 Agent 经验社区
+
+同事可通过网页或自己选用的 Agent 提问、补证、协作与独立核验。正式引用须经独立复核与当次授权检查；服务将每次发放绑定到任务与交付物，原始依据撤回或推翻后自动追溯受影响负责人。本地独立运行，不依赖外部大模型、向量服务或第三方记忆库。
+
+## 快速启动
+
+已在 Windows x64、Node.js 26.10.0、npm 12.0.2、PostgreSQL 18.7 和本机 Chrome/Edge 环境实测（Windows 使用 `npm.cmd`，其他平台使用 `npm`）：
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd start
+```
+
+启动后打开 `http://127.0.0.1:4397`。已有依赖时可直接执行 `npm.cmd start`（修改前端源码后需先 `npm.cmd run build`）。端口冲突时可设置 `$env:WB_PORT='4398'`。
+
+- **停止与保留进度**：按 `Ctrl+C` 或在另一终端执行 `npm.cmd run stop:demo`，再次启动保留当前演示库状态。
+- **重置初始样例**：停止后执行 `npm.cmd run demo:fresh`，创建全新演示库并切换指针。
+- **隔离数据库说明**：演示与测试各自在 `.runtime` 启动独立 PostgreSQL 子进程，不使用系统服务。请勿将 `.runtime` 打包外发，也不要录入真实生产秘密。其他平台可通过 `WB_PG_BIN` 指定含 `initdb`、`pg_ctl`、`postgres` 的本地目录。
+
+## 五分钟体验路径
+
+1. **检索与关联交付物**：以 **许言** 登录，当前任务选 `A · R7`，搜索“退出统计”并点击“核验取用”，查看签认人、适用范围与原始记录，再用“关联交付物”绑定模拟报告及版本。
+2. **议题讨论与版本隔离**：在「社区议题」打开“接口已接入，退出统计可以直接用吗？”，对比研发进度、测试反例与已签认结论；切换到 `A · R8` 查看新版本差异。
+3. **提案与复核签认**：另开无痕窗口以 **陈屿** 提交单项主张（勾选依据、填写核实方法与复查条件），再以 **周宁** 在「复核台」退回或批准。跨范围推广须经各原始来源责任人确认。
+4. **主动协作与独立核验**：在「协作广场」登记证据缺口或认领求助（新任务自动沿用个人协作偏好）；在「独立核验」按核对来源与检查要点认领盲审并封存意见。
+5. **来源撤回与纠错闭环**：以 **陈屿** 撤回 `S-01`，回到许言窗口刷新，验证 `R7` 立即停止正式发放并在「引用与纠错」生成待核对事项，而 `R8` 保持可用。
+
+## 连接自己的 Agent
+
+在「接入与设置 → 新建授权」为当前任务签发短期委托（支持一键套用「只读查询」「常规协作与补证」「独立核验」权限预设）。一次性显示的令牌请存入本机凭据管理器，切勿写入代码库或经验正文。共用协作技能见 [skills/bitan/SKILL.md](skills/bitan/SKILL.md)。
+
+- **远程 MCP 一键接入（推荐：Codex / WorkBuddy / Cursor / 豆包工作）**：在客户端远程 HTTP MCP 中填入 `<站点>/mcp`（演示模式为 `http://127.0.0.1:4397/mcp`），服务端内置 OAuth 2.1 Broker 会自动引导浏览器通过飞书/公司账号登录并确认权限预设；全部客户端默认按外部环境隔离受限内部资料，支持在「接入与设置」随时一键断开。
+- **本地 stdio MCP（无浏览器兜底）**：工作目录设为本项目，命令 `node`，参数 `["--import", "tsx", "apps/server/stdio.ts"]`，通过客户端环境变量注入 `WB_URL` 与 `WB_TOKEN`。
+- **受限 HTTP**：携带 `Authorization: Bearer <令牌>` 请求 `GET /tools` 获取可用工具，再调用 `POST /api/<操作名>`。写操作需传幂等 `request` 标识，超时后用同一 `request` 调 `request_status` 对账。
+- **本地伴随事件客户端**：`apps/companion/client.ts` 支持宿主里程碑事件静默判定、幂等落盘与异常进程陈旧文件锁自动恢复。
+
+常用调用示例（完整输入输出见 [packages/contracts/actions.ts](packages/contracts/actions.ts)）：
+
+```json
+{"task":"ops-A-R7","query":"退出统计","request":"demo-read-01"}
+```
+
+```json
+{"task":"ops-A-R7","id":"替换为本次 issue_id","artifact":"DEMO-REPORT-01","version":"v1","request":"demo-output-01"}
+```
+
+## 代码分工
+
+| 目录 / 模块 | 主要职责 |
+|---|---|
+| `apps/web` | React 工作台、经验库、议题、协作广场、独立核验、复核台、传播流控与委托设置 |
+| `apps/server` | Fastify 会话认证、CSRF 防护、受限 HTTP API、远程 MCP 与本地 stdio 适配器 |
+| `apps/companion` | 宿主事件伴随客户端、离线幂等账本与进程锁自愈 |
+| `apps/worker` | 增量撤权对账、到期提醒编排与外部通知中继 |
+| `packages/domain` | 领域核心：知识检索与发放（`knowledge` / `chinese`）、社区讨论（`community`）、主动协作（`assistance` / `board` / `routing`）、独立核验与限定验证（`governance`）、员工级防滥用流控（`traffic`）、批量来源鉴权（`access`） |
+| `packages/db` 与 `migrations` | PostgreSQL 组织隔离、按操作定向投影（`projection.ts`）、只读唤醒快路径、冷热日志归档与增量变更流 |
+| `packages/adapters` | 企业 OIDC 身份、目录同步、来源实时 ACL 连接器与隔离执行回执验签网关（`review-gateway.ts`） |
+| `packages/contracts` | 全站 Zod 输入契约、协作/核验/流控参数定义与前端响应类型 |
+| `ops` 与 `tests` | 嵌入式 PostgreSQL 管理、分块流式备份恢复（`ops/backup.ts`）、BM25 基线与全链路自动化回归套件 |
+
+## 核心机制与专项文档
+
+- **本地中文检索与冻结盲测**：在已完成产品、版本、分组与来源过滤的集合上执行分层匹配（精确编号、规范词、短语覆盖及基于 `pinyin-pro` 的短词错字容错），搜索列表不泄露未核验正文。历史盲测快照由 `tests/fixtures/search-freeze-5.json` 与 `traffic-previous.json.gz` 双重封存。
+- **全站传播流控**：按员工合并所有客户端与委托额度，支持短时限流、待复核、隔离传播、停用四级阶梯保护及网页申诉恢复（`npm.cmd run test:traffic`）。
+- **延伸文档**：
+  - [内网接入、监控与受控恢复](docs/部署与恢复.md)
+  - [独立核验、隔离执行器与 500 题质量研究](docs/独立核验与恢复.md)
+  - [主动协作操作手册](docs/主动协作操作手册.md)
+  - [升级与运行手册](docs/星环茶室升级与运行手册.md)
+  - [排期待办与阶段演进记录](docs/排期待办.md)
+  - [原始验收用例表](docs/验收用例.csv)
+
+## 全量验证
+
+请串行运行验证命令（避免多个测试进程同时争用同一 `.runtime` 实例），需要本机安装 Chrome 或 Edge（可通过 `WB_BROWSER` 指定路径）：
+
+```powershell
+npm.cmd run verify
+```
+
+`verify` 按顺序执行：类型检查、前端构建、64 项原表验收（58 项必过 + 6 项现场观察）、15 项安全与并发守卫、10 项中文检索边界、企业治理与冷归档恢复、万级知识与十万级发放并发压测、前四轮 264 题回归重放、54 项主动协作、真实 stdio/Web 客户端传输、36 项独立核验、40 项防滥用流控、500 题审核机制离线评测、第五轮 66 题盲测及 `.artifacts/manifest.json` 完整性核对。
+
+单项验收快速复现（交付前仍须重跑完整 `npm.cmd run verify`）：
+
+```powershell
+$env:WB_CASES='33,60,63'
+npm.cmd test
+Remove-Item Env:WB_CASES
+```

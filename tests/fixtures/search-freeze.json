@@ -1,0 +1,23 @@
+{
+  "frozen_at": "2026-12-20T09:01:16.132926+08:00",
+  "design": "Source and scoring frozen before requesting unseen queries. Original: 7 docs, 5 in A, 20 target + 10 unanswerable. Extra: 10 new docs (8 A, 2 B) added to original corpus, 24 new targets + 12 unanswerable. No resampling. One target per positive. Search product A only. Same score tie by increasing ID.",
+  "primary": "Top1 on positive questions. Also report Top3, recall at all, MRR, negative queries returning candidates, extra candidates, gains/losses, actual Service checkout of every question and incorrect issues. Compare old version and single-factor removals.",
+  "hash_format": "SHA-256 UTF-8 LF",
+  "files": {
+    "packages/domain/chinese.ts": "9855a8c30269e8ff1e1683a1fe29b7856914327d07683bac358f0db811fbdfd5",
+    "packages/domain/knowledge.ts": "31cf798747d36359e22fdc1b3d75ef5967279fa8d50f03ecc7c3c8b166ffa8dd",
+    "packages/domain/community.ts": "4bd0570715c6d84a8c11bfa1d3b33c001fd8409d00d4f23f0cb82e6e05d45d96",
+    "packages/domain/model.ts": "8e591c71c6592f14e124e3f05a504180c0c4e89478594d6bf2de2037f3c125e9",
+    "packages/domain/service.ts": "3561c18330749690fca5ba42932118c22d7f50924179bfc01ad372b98c6b80cd",
+    "packages/domain/review.ts": "2ac48fc96d1de5d4a2b1e9b23ddbc29ac63d567706075ad9b5e07bfc3d06b993",
+    "packages/contracts/actions.ts": "d64a9b5f21fe81fdafa0bd5d94c4b25a6a7dbfc7c70b4fcba34dc8a8f44bfe54",
+    "ops/retrieval.ts": "c43f60517948c7707686dcbe06c371260946b790c9f1376091a87654a35f05bb",
+    "ops/seed.ts": "9e6c67a6ee9eaaa2638819e51a1bd1a9302b43de68454f578c1f585f84de5d7e",
+    "tests/blind.ts": "543db69cc4831651415f786142659a2e3ddad667b5734a1cd017e3fea072f6d6",
+    "tests/search-guards.ts": "b2277010346c314ac82d8a3e3b423083458e6fd6bac88cdfa7f492222f788383",
+    "tests/fixtures/documents.json": "80046a92f613662f8890998799db1bf7513bac99350900ca2c1bbfd897e532f2",
+    "tests/fixtures/fixed.json": "b6d6f6a1ac8e625db1ca8b60c7d181ec08524c30434b040d9171706961270a4d",
+    "tests/fixtures/holdout.json": "357b73bf424abedc2f3eb314442f96f550afca80010405a73d7acce2dc471677",
+    "package-lock.json": "063ef3c50099903185c2a40da7c4f4567cd1baaef313e7cda5401f3ee3024acb"
+  }
+}

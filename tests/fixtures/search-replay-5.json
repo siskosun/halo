@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-20T04:49:04.876783+00:00",
+  "freeze": "ac52109ffe98e8c853418cf2697c20bd05fd3ac417d8545cac932ce385d57af5",
+  "reason": "Exact id and series are identifiers, not natural-language questions. Restore legacy query-only exact lookup. No task labels or scoring changes.",
+  "files": {
+    "packages/domain/knowledge.ts": "eeb087bae041d9762eaee352c4d525815e5bf3f7c84df36c1a185077c724c899",
+    "tests/blind.ts": "7b1558c1a69559be82d67b27141961ecc64c9c6ecaa5a87a558a301cbe7ac508"
+  }
+}

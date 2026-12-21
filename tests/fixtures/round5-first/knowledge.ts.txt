@@ -1,0 +1,725 @@
+import {
+  type State,
+  type Obj,
+  type Ctx,
+  type Item,
+  check,
+  need,
+  values,
+  sees,
+  dict,
+  unique,
+  put,
+  hash,
+  id,
+  get,
+  stamp,
+  sensitive,
+} from "./model.ts";
+import { assess } from "./fit.ts";
+import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
+export { rank } from "./chinese.ts";
+export const contains = (a: string[], b: string[]) =>
+  !b?.length || b.some((x) => a?.includes(x));
+export const matches = (r: Item, f: Obj) =>
+  contains([r.product], f.products) &&
+  contains(r.depts, f.depts) &&
+  contains(r.functions, f.functions) &&
+  (!f.status || f.status === r.state);
+// 保持旧版逐字匹配判据用于一键取用资格。召回扩展永远不能给一个原本不匹配的查询签发正文。
+const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+export function literalEligibility(query: string | undefined, texts: string[]) {
+  if (!query) return 1;
+  const q = clean(query);
+  const t = texts.map(clean);
+  if (t.includes(q)) return 100;
+  if (t.some((x) => x.includes(q))) return 60;
+  if (t.some((x) => x.length >= 3 && q.includes(x))) return 30;
+  const parts = Array.from(segmenter.segment(q)).filter(
+    (i) => i.isWordLike && i.segment.length > 1,
+  );
+  return parts.length &&
+    parts.every((w) => t.some((x) => x.includes(w.segment)))
+    ? 12
+    : 0;
+}
+export function readable(c: Ctx, e: Item) {
+  return (
+    !!e &&
+    sees(c, e) &&
+    e.access !== false &&
+    !e.unreachable &&
+    (!c.external || (!e.restricted && !sensitive(e.body || "")))
+  );
+}
+export function pathAccess(
+  s: State,
+  c: Ctx,
+  x: Item,
+  seen = new Set<string>(),
+): boolean {
+  if (!x || !sees(c, x) || (x.restricted && c.external)) return false;
+  if (seen.has(x.id)) return true;
+  if (seen.size > 300) return false;
+  seen.add(x.id);
+  if (!x.refs.every((r: string) => readable(c, s.evidence[r]))) return false;
+  return [...x.parents, ...x.mentions, ...x.rebuts].every(
+    (k: string) => !!s.claims[k] && pathAccess(s, c, s.claims[k], seen),
+  );
+}
+export function sourceLive(s: State, e: Item | undefined) {
+  const seen = new Set<string>();
+  while (e) {
+    if (
+      seen.has(e.id) ||
+      !e.live ||
+      !e.root ||
+      s.policies.system.tombstones?.[hash(e.source + "@" + e.revision)]
+    )
+      return false;
+    seen.add(e.id);
+    if (!e.origin) return true;
+    e = s.evidence[e.origin];
+  }
+  return false;
+}
+// 同一原件可以有多个定位。沿转载关系向下停止，不能反向误伤原件或兄弟转载。
+export function withdrawEvidence(
+  s: State,
+  now: number,
+  source: string,
+  revision: string,
+  reason: string,
+) {
+  (s.policies.system.tombstones ??= {})[hash(source + "@" + revision)] = now;
+  const all = values(s.evidence),
+    removed = new Set(
+      all
+        .filter((e) => e.source === source && e.revision === revision)
+        .map((e) => e.id),
+    );
+  const children = new Map<string, string[]>();
+  for (const e of all)
+    if (e.origin) {
+      if (!children.has(e.origin)) children.set(e.origin, []);
+      children.get(e.origin)!.push(e.id);
+    }
+  for (const key of removed)
+    for (const child of children.get(key) ?? []) removed.add(child);
+  const live = Array.from(removed).filter((k) => s.evidence[k].live);
+  for (const key of live) {
+    const r = s.evidence[key];
+    r.live = false;
+    r.withdrawn = now;
+  }
+  if (live.length) invalidate(s, { now }, live[0], reason, live);
+}
+export const scopeFields = [
+  "product",
+  "release",
+  "channel",
+  "metric",
+  "cohort",
+] as const;
+export function fit(x: Obj, t: Obj) {
+  for (const k of scopeFields) {
+    if (!x[k] || x[k] === "*") continue;
+    if (!t[k] || t[k] === "未知") return "missing";
+    if (x[k] !== t[k]) return "outside";
+  }
+  return "ok";
+}
+export function decision(
+  s: State,
+  c: Ctx,
+  x: Item,
+  t: Item,
+  seen = new Set<string>(),
+): string {
+  if (!x || seen.has(x.id) || seen.size >= 128) return "broken";
+  const clone = new Set(seen);
+  clone.add(x.id);
+  if (!pathAccess(s, c, x)) return "hidden";
+  if (
+    x.promote &&
+    (!x.shareFrom?.length ||
+      !x.shareFrom.every((u: string) => x.shareDecisions?.[u]?.approved))
+  )
+    return "stopped";
+  if (
+    x.limitedInputs?.length ||
+    !x.reviewedBy ||
+    x.state !== "active" ||
+    (x.from ?? 0) > c.now ||
+    (x.until ?? Infinity) <= c.now ||
+    s.policies[x.product]?.frozen
+  )
+    return "stopped";
+  const match = fit(x, t);
+  if (match !== "ok") return match;
+  if (
+    !x.refs.length ||
+    x.refs.some((r: string) => !sourceLive(s, s.evidence[r]))
+  )
+    return "stopped";
+  if (values(s.disputes).some((d) => d.claim === x.id && d.state === "hold"))
+    return "stopped";
+  if (
+    x.parents.some(
+      (p: string) => decision(s, c, s.claims[p], t, clone) !== "ok",
+    )
+  )
+    return "broken";
+  return "ok";
+}
+export function entityMatch(s: State, query: string | undefined, x: Item) {
+  if (!query) return false;
+  const product = s.policies[x.product];
+  return [
+    x.id,
+    x.series,
+    x.topic,
+    x.release,
+    x.product,
+    product?.name,
+    ...(product?.aliases || []),
+  ].some((key) => key && clean(key) === clean(query));
+}
+export const unresolved = (s: State, claim: string) =>
+  values(s.disputes).some(
+    (d) => d.claim === claim && !["dismiss", "uphold"].includes(d.state),
+  );
+export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
+  const match = compileQuery(input.query);
+  if (!queryFitsContext(input.query, t.product, t.release, s.policies))
+    return [];
+  const reviewedTerms = new Map<string, Item[]>();
+  for (const alias of values(s.aliases)) {
+    if (!reviewedTerms.has(alias.claim)) reviewedTerms.set(alias.claim, []);
+    reviewedTerms.get(alias.claim)!.push(alias);
+  }
+  const uses = new Map<string, Set<string>>();
+  for (const issue of values(s.issues))
+    if (
+      issue.verified &&
+      issue.independent &&
+      issue.outcome === "success" &&
+      !unresolved(s, issue.claim)
+    ) {
+      if (!uses.has(issue.claim)) uses.set(issue.claim, new Set());
+      uses.get(issue.claim)!.add(issue.task);
+    }
+  return values(s.claims)
+    .filter(
+      (x) =>
+        x.state === "active" &&
+        x.product === t.product &&
+        sees(c, x) &&
+        matches(x, input) &&
+        pathAccess(s, c, x),
+    )
+    .map((x) => ({ x, status: decision(s, c, x, t) }))
+    .filter((i) => !onlyOk || i.status === "ok")
+    .map(({ x, status }) => {
+      const terms = reviewedTerms.get(x.id) || [];
+      const exact = entityMatch(s, input.query, x);
+      const fields = [x.body, x.verify, x.limits, ...x.aliases, ...x.functions];
+      const primary = match(
+        [...fields, x.release, x.neutralTitle, x.scenario].filter(Boolean),
+      );
+      // 症状或已核别名只作为已批准版本的定位线索。搜索列表不回传命中词或原文片段。
+      const linked = terms
+        .map((term) => ({ term, score: match([term.term]).score }))
+        .filter((a) => a.score > 0)
+        .sort(
+          (a, b) => b.score - a.score || a.term.id.localeCompare(b.term.id),
+        )[0];
+      const bestAlias = linked && input.query && linked.score >= primary.score;
+      const score = exact ? 110 : Math.max(primary.score, linked?.score || 0);
+      // 保留所有旧的直接匹配项，避免召回规则变化使原本歧义的问题被自动发放。
+      const eligible =
+        !onlyOk &&
+        (exact ||
+          literalEligibility(input.query, [x.id, x.series, ...fields]) > 0 ||
+          terms.some((a) => literalEligibility(input.query, [a.term]) > 0));
+      const quality =
+        Math.min(3, x.roots.length) + Math.min(3, uses.get(x.id)?.size || 0);
+      return {
+        x,
+        status,
+        score,
+        eligible,
+        quality,
+        reason: exact
+          ? "编号或范围匹配"
+          : bestAlias
+            ? "已核别名相关"
+            : primary.kind === "typo"
+              ? "疑似错字，请核对"
+              : "主题与任务范围匹配",
+        relation: !exact && bestAlias ? linked.term.kind : null,
+      };
+    })
+    .filter((row) => row.score || row.eligible)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.quality - a.quality ||
+        b.x.at - a.x.at ||
+        a.x.id.localeCompare(b.x.id),
+    );
+}
+export function neutral(x: Item) {
+  return {
+    id: x.id,
+    product: x.product,
+    release: x.release,
+    kind: x.kind,
+    functions: x.functions,
+    depts: x.depts,
+    neutralTitle: x.neutralTitle,
+    scenario: x.scenario,
+    subject:
+      x.neutralTitle ||
+      [
+        x.product,
+        x.release,
+        ...x.functions,
+        "历史版本 · " + x.id.slice(-6),
+      ].join(" · "),
+  };
+}
+export const detail = (x: Item) => ({
+  ...neutral(x),
+  body: x.body,
+  limits: x.limits,
+  verify: x.verify,
+  exceptions: x.exceptions,
+  trigger: x.trigger,
+  maintainer: x.maintainer,
+  counter: x.counter,
+  refs: x.refs,
+  reviewedAt: x.reviewedAt,
+  reviewedBy: x.reviewedBy,
+  until: x.until,
+});
+// 业务别名可以找近似候选。一键取用遇到新限定条件或多个答案时先要求选定。
+export function supportsQuestion(query: string, terms: string[]) {
+  const q = clean(query),
+    texts = terms.map(clean);
+  if (!/[\p{L}\p{N}]/u.test(q)) return false;
+  if (texts.some((t) => t.includes(q))) return true;
+  const filler = new Set([
+    "能否",
+    "是否",
+    "怎么",
+    "怎样",
+    "如何",
+    "可以",
+    "请问",
+    "为什么",
+    "需要",
+    "哪个",
+    "什么",
+    "判断",
+    "应该",
+    "可以吗",
+    "的",
+    "吗",
+    "么",
+    "呢",
+    "了",
+    "呀",
+    "啊",
+    "和",
+    "与",
+    "在",
+    "对",
+    "要",
+    "是",
+    "能",
+    "查",
+    "请",
+  ]);
+  // 分词会将单字否定和数字条件抛掉。没有原文直接支持时要求补充说明。
+  if (/[不未非无没别]|[0-9%]/u.test(q)) return false;
+  const tokens = Array.from(segmenter.segment(q)).filter(
+    (x) => x.isWordLike && !filler.has(x.segment),
+  );
+  return (
+    // 至少有一个旧判据认可的实词。单字可以否决发放，不能单独为它增加授权。
+    tokens.some((x) => x.segment.length >= 2) &&
+    tokens.every((x) => texts.some((t) => t.includes(x.segment)))
+  );
+}
+export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
+  const old = values(s.issues).find((r) => r.key === key);
+  if (old)
+    need(
+      old.input === hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
+      "请求号已使用",
+      409,
+    );
+  if (b.query && !queryFitsContext(b.query, t.product, t.release, s.policies))
+    return {
+      decision: "unavailable",
+      can_cite: false,
+      issue_id: null,
+      next: "问题中的产品或版本与当前任务不一致。",
+    };
+  const target = old?.claim || b.id;
+  const items = target ? [] : search(s, c, t, b, false);
+  const chosen = target
+    ? dict(s, "claims", target)
+    : (items.find((i) => i.status === "ok")?.x ?? items[0]?.x);
+  if (
+    !chosen ||
+    !pathAccess(s, c, chosen) ||
+    !chosen.reviewedBy ||
+    chosen.state === "rejected"
+  )
+    return {
+      decision: "unavailable",
+      can_cite: false,
+      issue_id: null,
+      next: "没有可取用的资料，可发起求助",
+    };
+  const d = decision(s, c, chosen, t);
+  if (d === "ok" && b.query && assess(b.query, chosen, s).fit === "gap")
+    return {
+      decision: "needs_evidence",
+      can_cite: false,
+      issue_id: null,
+      next: "所问条件不充分，请补证或保留未决。",
+    };
+  if (!target && d === "ok") {
+    const fields = [
+      chosen.id,
+      chosen.series,
+      chosen.topic,
+      chosen.body,
+      chosen.limits,
+      chosen.verify,
+      chosen.exceptions || "",
+      ...chosen.aliases,
+      ...values(s.aliases)
+        .filter((a) => a.claim === chosen.id && a.kind === "similar")
+        .map((a) => a.term),
+    ];
+    if (
+      [
+        t.product,
+        t.release,
+        s.policies[t.product]?.name,
+        ...(s.policies[t.product]?.aliases || []),
+      ].some((v) => v && clean(v) === clean(b.query)) ||
+      items.filter((x) => x.status === "ok").length > 1 ||
+      !items.some(
+        (i) => i.x.id === chosen.id && i.score > 0 && i.eligible && !i.relation,
+      ) ||
+      !supportsQuestion(b.query, fields)
+    )
+      return {
+        decision: "needs_context",
+        can_cite: false,
+        issue_id: null,
+        next: "请核对问题中的条件，选择确切版本，或发起补证。",
+      };
+  }
+  if (d !== "ok")
+    return {
+      decision:
+        d === "missing"
+          ? "needs_context"
+          : d === "outside"
+            ? "reference_only"
+            : "needs_evidence",
+      can_cite: false,
+      issue_id: null,
+      next:
+        d === "missing"
+          ? "请补充版本、统计口径和渠道"
+          : d === "outside"
+            ? "请在目标产品和版本重新验证指标定义、渠道、样本范围及端到端验收记录，不能直接迁移结论。" +
+              (t.metric ? "目标口径为 " + t.metric + "。" : "")
+            : "请核对原始记录或联系领域复核人。其他独立指标可以继续处理。",
+    };
+  const row =
+    old ||
+    put(s, "issues", {
+      id: id("I"),
+      ...stamp(c),
+      key,
+      claim: chosen.id,
+      task: t.id,
+      product: t.product,
+      release: t.release,
+      scope: { channel: t.channel, metric: t.metric, cohort: t.cohort },
+      purpose: b.purpose ?? t.purpose,
+      input: hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
+      receipt: "unknown",
+      outcome: "unknown",
+      artifacts: [],
+      cited: false,
+    });
+  return {
+    decision: "usable",
+    can_cite: true,
+    issue_id: row.id,
+    card: detail(chosen),
+    sources: chosen.refs.map((r: string) => {
+      const e = s.evidence[r];
+      return {
+        id: r,
+        source: e.source,
+        revision: e.revision,
+        locator: e.locator,
+        root: e.root,
+      };
+    }),
+  };
+}
+export function notice(
+  s: State,
+  owner: string,
+  event: string,
+  kind: string,
+  object: string,
+  now: number,
+  topic?: string,
+) {
+  const k = hash([owner, event, kind, object].join("/"));
+  if (s.notices[k]) {
+    if (!s.outbox[k] && s.notices[k].state !== "seen")
+      put(s, "outbox", { ...s.notices[k], tries: 0, next: now });
+    return;
+  }
+  const cursor = (s.policies.system.cursor += 1);
+  const n = put(s, "notices", {
+    id: k,
+    owner,
+    event,
+    kind,
+    object,
+    at: now,
+    cursor,
+    topic,
+    state: "pending",
+  });
+  put(s, "outbox", { ...n, tries: 0, next: now });
+}
+function walk(s: State, roots: string[]) {
+  const children = new Map<string, string[]>();
+  for (const x of values(s.claims))
+    for (const p of [...x.parents, ...x.refs]) {
+      const edges = children.get(p) ?? [];
+      edges.push(x.id);
+      children.set(p, edges);
+    }
+  const visited = new Set(roots);
+  for (const key of visited)
+    for (const child of children.get(key) ?? []) visited.add(child);
+  return visited;
+}
+export function affected(s: State, root: string) {
+  return walk(s, [root]);
+}
+export function invalidate(
+  s: State,
+  c: Pick<Ctx, "now">,
+  root: string,
+  why: string,
+  roots: string[] = [root],
+) {
+  const incident = id("INC");
+  const ids = walk(s, roots);
+  for (const x of values(s.claims))
+    if (ids.has(x.id) && x.state === "active") {
+      x.state = "paused";
+      x.stopReason = why;
+      x.stoppedAt = c.now;
+      x.reviewKind = x.refs.some(
+        (r: string) => s.evidence[r]?.live && !ids.has(r),
+      )
+        ? "independent"
+        : "required";
+      notice(s, x.owner, incident, "recheck", x.id, c.now);
+    }
+  put(s, "events", {
+    id: incident,
+    root,
+    roots,
+    at: c.now,
+    kind: "invalidation",
+    state: "pending",
+    affected: [...ids],
+  });
+  return incident;
+}
+export function reconcile(s: State, now: number, full = true) {
+  let count = 0;
+  const byClaim = new Map<string, Item[]>(),
+    closed = new Set<string>();
+  const group = (u: Item) => JSON.stringify([u.claim, u.owner, u.task]);
+  for (const u of values(s.issues)) {
+    const rows = byClaim.get(u.claim) ?? [];
+    rows.push(u);
+    byClaim.set(u.claim, rows);
+    if (u.artifacts.length || u.outcome === "unused") closed.add(group(u));
+  }
+  for (const e of values(s.events).filter(
+    (x) => x.kind === "invalidation" && (full || x.state !== "done"),
+  )) {
+    for (const key of e.affected)
+      for (const u of byClaim.get(key) ?? []) {
+        if (
+          u.at > e.at ||
+          u.outcome === "unused" ||
+          (!u.artifacts.length && !u.cited && closed.has(group(u)))
+        )
+          continue;
+        for (const ref of u.artifacts.length ? u.artifacts : [null]) {
+          const target = ref ? ref.artifact + "@" + ref.version : u.task;
+          const k = hash([e.id, u.owner, target].join("|"));
+          if (s.effects[k]) {
+            const effect = s.effects[k];
+            if (effect.delivery === "queued" && effect.action === "pending")
+              notice(
+                s,
+                effect.owner,
+                effect.notificationEvent || e.id,
+                "correction",
+                k,
+                now,
+              );
+            continue;
+          }
+          let responsible = u.owner;
+          const qualifies = (p: Item) =>
+            p?.active && pathAccess(s, { user: p } as Ctx, s.claims[u.claim]);
+          if (!qualifies(s.people[responsible])) {
+            responsible =
+              values(s.people).find(
+                (x) => qualifies(x) && x.review.includes(u.product),
+              )?.id || "unassigned";
+          }
+          put(s, "effects", {
+            id: k,
+            incident: e.id,
+            owner: responsible,
+            issue: u.id,
+            product: u.product,
+            target,
+            at: now,
+            delivery: "queued",
+            action: "pending",
+            due: now + 86400000,
+          });
+          notice(s, responsible, e.id, "correction", k, now);
+          count++;
+        }
+      }
+    e.state = "done";
+  }
+  return count;
+}
+export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
+  let r = get(s, "issues", b.id);
+  need(r.task === t.id && r.owner === c.uid);
+  const x = s.claims[r.claim];
+  need(
+    pathAccess(s, c, x) &&
+      (c.web || (r.client === c.client && r.agent === (c.agent ?? null))),
+  );
+  if (
+    op !== "report_outcome" ||
+    !["unused", "counter", "failed"].includes(b.outcome)
+  ) {
+    need(
+      decision(s, c, x, t) === "ok",
+      "版本或依据已变化，请重新取用",
+      409,
+      "stale",
+    );
+  }
+  if (op === "report_outcome") {
+    if (b.outcome === "counter" || b.outcome === "failed") {
+      const k = hash(r.id + "|" + b.reason);
+      put(s, "feedback", {
+        id: k,
+        issue: r.id,
+        claim: r.claim,
+        reason: b.reason,
+        kind: b.outcome,
+        ...stamp(c),
+      });
+      if (!s.disputes[k])
+        put(s, "disputes", {
+          id: k,
+          claim: r.claim,
+          reason: b.reason,
+          state: "question",
+          ...stamp(c),
+        });
+    } else {
+      if (b.outcome === "unused") check(!r.cited, "已引用的任务不能标为未采用");
+      if (b.outcome === "success")
+        check(r.artifacts.length > 0 && b.proof, "请关联实际产物与验收依据");
+      r.outcome = b.outcome;
+      r.proof = b.proof;
+      r.verified = false;
+      r.reason = b.reason;
+    }
+  } else {
+    r.cited = true;
+    r.citedAt = c.now;
+    if (r.outcome === "unused") r.outcome = "pending";
+    if (
+      op === "bind_artifact" &&
+      !r.artifacts.some(
+        (y: Obj) => y.artifact === b.artifact && y.version === b.version,
+      )
+    ) {
+      r.artifacts.push({ artifact: b.artifact, version: b.version, at: c.now });
+      r.verified = false;
+    }
+  }
+  return {
+    id: r.id,
+    cited: r.cited,
+    artifacts: c.web ? r.artifacts : undefined,
+    outcome: r.outcome,
+    disputed: unresolved(s, r.claim),
+    feedback: op === "report_outcome" ? b.outcome : undefined,
+  };
+}
+export function totals(rows: Item[]) {
+  const n = (test: (r: Item) => boolean) =>
+    unique(rows.filter(test).map((x) => x.task)).length;
+  const groups = new Map<string, Item[]>();
+  for (const x of rows) {
+    const items = groups.get(x.task) ?? [];
+    items.push(x);
+    groups.set(x.task, items);
+  }
+  const grouped = [...groups.values()];
+  return {
+    issued: n(() => true),
+    cited: n((r) => r.cited),
+    bound: n((r) => r.artifacts.length),
+    reused: n(
+      (r) =>
+        r.verified &&
+        r.outcome === "success" &&
+        r.independent &&
+        !r.disputed &&
+        (!r.status || r.status === "ok"),
+    ),
+    unused: grouped.filter(
+      (g) => g.some((x) => x.outcome === "unused") && !g.some((x) => x.cited),
+    ).length,
+    unknown: grouped.filter((g) =>
+      g.every((r) => !r.cited && r.outcome === "unknown"),
+    ).length,
+  };
+}

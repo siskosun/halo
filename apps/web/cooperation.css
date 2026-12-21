@@ -1,0 +1,133 @@
+.tea {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.tea .sheet {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tea-intro,
+.tea-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.tea-intro {
+  padding: 24px 26px;
+  background: var(--hc-bg-hero);
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: var(--hc-radius-lg);
+}
+.tea-intro h2 {
+  margin: 10px 0 6px;
+  font-size: 20px;
+  color: var(--hc-ink-strong);
+}
+.tea small,
+.tea details {
+  font-size: 13px;
+  color: var(--hc-ink-muted);
+  line-height: 1.65;
+}
+.tea small svg {
+  vertical-align: middle;
+  color: var(--hc-primary);
+}
+.tea h3 {
+  font-size: 16px;
+  color: var(--hc-ink-strong);
+  margin: 10px 0;
+}
+.tea p {
+  font-size: 14px;
+  color: var(--hc-ink-body);
+  line-height: 1.75;
+  margin: 6px 0;
+}
+.tea-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tea-tabs button {
+  border: 1px solid var(--hc-border-subtle);
+  color: var(--hc-pill-active-text);
+  background: var(--hc-bg-surface);
+  padding: 8px 14px;
+  border-radius: var(--hc-radius-sm);
+}
+.tea-tabs button[aria-pressed="true"] {
+  background: var(--hc-info-bg);
+  border-color: var(--hc-hover-border);
+  color: var(--hc-primary);
+  font-weight: 600;
+}
+.tea-tabs em {
+  font-size: 11px;
+  font-style: normal;
+  margin-left: 4px;
+}
+.tea .actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.tea-badge {
+  padding: 4px 10px;
+  border-radius: var(--hc-radius-sm);
+  color: var(--hc-primary);
+  background: var(--hc-info-bg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tea .tea-ok {
+  color: var(--hc-mint-ink);
+}
+.tea-empty {
+  text-align: center;
+  padding: 50px 18px;
+}
+.tea-empty svg {
+  color: var(--hc-primary);
+}
+.tea-empty p {
+  margin-bottom: 18px;
+}
+.tea-row {
+  padding: 13px 0;
+  border-top: 1px solid var(--hc-border-subtle);
+  font-size: 14px;
+}
+.tea summary {
+  cursor: pointer;
+  color: var(--hc-ink-strong);
+}
+.tea blockquote {
+  margin: 8px 0;
+  padding: 10px 15px;
+  background: var(--hc-bg-canvas);
+  border-left: 3px solid var(--hc-primary);
+  border-radius: 0 var(--hc-radius-sm) var(--hc-radius-sm) 0;
+}
+@media (max-width: 670px) {
+  .tea-intro {
+    padding: 17px;
+  }
+  .tea-intro h2 {
+    font-size: 18px;
+  }
+  .tea-tabs {
+    gap: 5px;
+  }
+  .tea-tabs button {
+    font-size: 13px;
+    padding: 7px 10px;
+  }
+  .tea .line {
+    flex-wrap: wrap;
+  }
+}

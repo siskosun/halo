@@ -1,0 +1,7 @@
+{
+  "description": "示例：社区管理员飞书 ID 白名单（复制为 config/admins.json 或通过 WB_ADMIN_CONFIG 指定路径）",
+  "adminIds": [
+    "ou_replace_with_admin_open_id",
+    "on_replace_with_admin_union_id"
+  ]
+}

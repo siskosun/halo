@@ -1,0 +1,32 @@
+{
+  "files": {
+    "ops/seed.ts": "5bca5dd5cf1e060c33ab121a86eef5aa09fe8ab4c4a4235f962f2ac10325549f",
+    "packages/contracts/actions.ts": "c9672e53546f489e9425fd4aa7a3ca22ad7caf79cae535cf4e4a767b524db4ca",
+    "packages/contracts/responses.ts": "676e9fb5395fde7709287aadb06d8772bfff56e806e21d94f9964f4ae171a1fc",
+    "packages/db/projection.ts": "52d7347956e37384c6f43644cf7d5b4675e5aea2b0b100830975766b66c5ae33",
+    "packages/db/store.ts": "13ec893603ad7ddd044f02d23e10c8089e73eb173fd65b17da6183427130fc0b",
+    "packages/domain/assistance.ts": "50e6bcc32c0a0049280fac17af648c8a9098aa14d635e921e8a8bf85828fb236",
+    "packages/domain/board.ts": "fe29406c24ac829371bfc4d7fb25f5b75a47444a1d4fa386f6d459cfeff5c24e",
+    "packages/domain/community.ts": "adc1fc99f471ad1f532b1d3cfd9f8981b5e84f27c250ae25472bb995b88e30b8",
+    "packages/domain/governance.ts": "d2071cedf0e8e05dcb9b22d26c0ad0fd6117a709e7ff69ec1214d2539aec1c1e",
+    "packages/domain/knowledge.ts": "5981f3b8150d8acdf29fddcf093f8b2bbe2fb14de9b04f38ae8f24648cd50269",
+    "packages/domain/model.ts": "ac747728234e9788e396d7eb6be241f217f9b8b1c148897462cf5595456df234",
+    "packages/domain/review.ts": "b89317d1ad8404a432bbf97677c0ccf6f0407794992bf9a2b00fd77a0e0958ab",
+    "packages/domain/routing.ts": "3ba0fe78e59f49edbf9c89de3b426b968cd74902272b8a3052a1835ff69ab2ef",
+    "packages/domain/service.ts": "5408074c81fdae952d75d4005b0c25b6fc6b0a58697e51c060bf84b2440f67e2",
+    "tests/blind.ts": "767dd9c37c89f429357858cd2e6b657d21659e5426ba7d551e36f85d3f62d229",
+    "packages/domain/traffic.ts": "97e690cbcfd2f2f4cdddb3880a1a20ef1dfe2660a503a6d7e69c4e1f5b659a0a",
+    "packages/contracts/traffic.ts": "20bd3bd6b5d86e8f93c3bba3300806c366f16e09da53514d6a92c744d1a0eb44",
+    "apps/worker/main.ts": "0b9b20bd26c0189ad1751f569675ba2e8a3c3cc64849070b3f6a4e1f83ebcf07",
+    "migrations/002_index.sql": "549169858ed19661123050078afb2f8cb3645f6cb6db91bc601d98ba4da69115",
+    "packages/domain/access.ts": "a63f454fb87ccbcaba94277ee92024e6aebdd4b70761b37c54403ca078aa7a60",
+    "apps/companion/client.ts": "ec50109c486181e525d49155982d9ca1da38336907804391d5a901b2ea1a029a",
+    "packages/domain/fit.ts": "8a2f3d20ec07677bf01fc120c43b0785bbc2632b19a942cfb56bfbc7fe0bb7ec",
+    "packages/contracts/collaboration.ts": "67334eac90c2bcf13c7350dfab44406378d398626d4b4b9264ded52fe690fd30",
+    "skills/bitan/SKILL.md": "9efbc68a2ee9a5e4517bb4b8ff69cd87eebf83bed2ab53f46b40bae893e740e7",
+    "package-lock.json": "037531bd112562c644e2dc7b89bbb5a8d77d214c55f853c5ce3540bd8732d819",
+    "apps/server/http.ts": "c6a8dd9c34f441b444ec0011c068e3b7705a1324a562a11ec2772e4db8941262",
+    "apps/server/main.ts": "ac90caec0464d176ad5b9d5128b307484d4c88507a3dfa1e839f31bf503a6b3b"
+  },
+  "scope": "Regression only. Archived files used for historical integrity checks, not to execute queries."
+}

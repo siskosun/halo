@@ -1,0 +1,9 @@
+{
+  "sealed_at": "2026-12-20T03:42:22.200Z",
+  "author": "Independent read-only local reviewer, original 7 documents only. No implementation, previous questions or metrics were supplied.",
+  "freeze": "238a2529ff9eb5d5c7f05f82b8d82776894dea5994bb193b5aa05e205d54f239",
+  "corpus": "c759cbb523f08af0f03b17baa971f9ce282e75f45677270e666dd8d2d369dfaf",
+  "first_freeze": "8d27306b82f65d2e7b853afe9dcb1188c692f9cdc4aa8b2e5932670b84e31eca",
+  "first_seal": "b1b4973a2ec67fce6ebdf91ff043ff8e702f72f304457ca639cc16d9fee549af",
+  "branding_replay_at": "2026-12-20T03:47:00.923Z"
+}

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.runtime/
+.artifacts/
+coverage/
+*.log
+.env*
+!.env.example
+.ai/
+*.tsbuildinfo
+
+__pycache__/
+
+/config/admins.json
+/config/dictionary.local.json

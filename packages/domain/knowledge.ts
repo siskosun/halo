@@ -1,0 +1,1162 @@
+import {
+  type State,
+  type Obj,
+  type Ctx,
+  type Item,
+  check,
+  need,
+  values,
+  sees,
+  dict,
+  unique,
+  put,
+  hash,
+  id,
+  get,
+  stamp,
+  sensitive,
+} from "./model.ts";
+import { assess } from "./fit.ts";
+import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
+import {
+  evaluateMetricContract,
+  type ContractCheckResult,
+} from "./metrics.ts";
+import {
+  SAFE_COMMONS_KINDS,
+  commonsReleaseFits,
+  commonsSpaceIdsForMember,
+  isCommons,
+  memberCanReviewSpace,
+  spaceKindOf,
+} from "./commons.ts";
+import { isLightShare } from "./share-mode.ts";
+export { rank } from "./chinese.ts";
+export const contains = (a: string[], b: string[]) =>
+  !b?.length || b.some((x) => a?.includes(x));
+export const matches = (r: Item, f: Obj) =>
+  contains([r.product], f.products) &&
+  contains([r.release], f.releases) &&
+  contains(r.depts, f.depts) &&
+  contains(r.functions, f.functions) &&
+  (!f.kinds?.length || !r.kind || f.kinds.includes(r.kind)) &&
+  (!f.subtopic || r.subtopic === f.subtopic || r.capsule?.subtopic === f.subtopic);
+
+export function isBlindIsolated(
+  s: State,
+  c: Ctx,
+  x: Item | undefined,
+): boolean {
+  if (!x || !c.uid) return false;
+  const topicIds = new Set<string>();
+  if (x.topic) topicIds.add(x.topic);
+  if (x.base && s.claims[x.base]?.topic) topicIds.add(s.claims[x.base].topic);
+  const myPendingInvites = values(s.invites).filter(
+    (inv) =>
+      inv.owner === c.uid && !inv.answered && s.topics[inv.topic]?.important,
+  );
+  if (myPendingInvites.length) {
+    const pendingClaims = values(s.claims).filter(
+      (cl) => cl.state === "pending",
+    );
+    for (const inv of myPendingInvites) {
+      const linkedPending = pendingClaims.some(
+        (cl) =>
+          cl.topic === inv.topic &&
+          (cl.id === x.id ||
+            cl.base === x.id ||
+            (cl.series && cl.series === x.series) ||
+            (x.topic && cl.topic === x.topic)),
+      );
+      if (linkedPending) return true;
+      if (topicIds.has(inv.topic)) {
+        const anyAnswered = values(s.invites).some(
+          (other) => other.topic === inv.topic && other.answered,
+        );
+        if (!anyAnswered) return true;
+      }
+    }
+  }
+  for (const lease of values(s.leases)) {
+    if (
+      lease.owner !== c.uid ||
+      lease.state !== "taken" ||
+      lease.until <= c.now ||
+      s.opinions[lease.id]
+    )
+      continue;
+    const p = s.packets[lease.packet];
+    if (
+      !p ||
+      ["replaced", "closed", "disputed"].includes(p.state) ||
+      p.deadline <= c.now
+    )
+      continue;
+    const pc = s.claims[p.claim];
+    if (!pc) continue;
+    if (
+      pc.id === x.id ||
+      pc.base === x.id ||
+      (pc.series && pc.series === x.series) ||
+      (pc.topic && x.topic && pc.topic === x.topic)
+    )
+      return true;
+  }
+  return false;
+}
+// 保持旧版逐字匹配判据用于一键取用资格。召回扩展永远不能给一个原本不匹配的查询签发正文。
+const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+export function literalEligibility(query: string | undefined, texts: string[]) {
+  if (!query) return 1;
+  const q = clean(query);
+  const t = texts.map(clean);
+  if (t.includes(q)) return 100;
+  if (t.some((x) => x.includes(q))) return 60;
+  if (t.some((x) => x.length >= 3 && q.includes(x))) return 30;
+  const parts = Array.from(segmenter.segment(q)).filter(
+    (i) => i.isWordLike && i.segment.length > 1,
+  );
+  return parts.length &&
+    parts.every((w) => t.some((x) => x.includes(w.segment)))
+    ? 12
+    : 0;
+}
+export function readable(c: Ctx, e: Item) {
+  return (
+    !!e &&
+    sees(c, e) &&
+    e.access !== false &&
+    !e.unreachable &&
+    (!c.external || (!e.restricted && !sensitive(e.body || "")))
+  );
+}
+export function pathAccess(
+  s: State,
+  c: Ctx,
+  x: Item,
+  seen = new Set<string>(),
+): boolean {
+  if (!x || !sees(c, x) || (x.restricted && c.external)) return false;
+  if (seen.has(x.id)) return true;
+  if (seen.size > 300) return false;
+  seen.add(x.id);
+  if (!x.refs.every((r: string) => readable(c, s.evidence[r]))) return false;
+  return [...x.parents, ...x.mentions, ...x.rebuts].every(
+    (k: string) => !!s.claims[k] && pathAccess(s, c, s.claims[k], seen),
+  );
+}
+export function sourceLive(s: State, e: Item | undefined) {
+  const seen = new Set<string>();
+  while (e) {
+    if (
+      seen.has(e.id) ||
+      !e.live ||
+      !e.root ||
+      s.policies.system.tombstones?.[hash(e.source + "@" + e.revision)]
+    )
+      return false;
+    seen.add(e.id);
+    if (!e.origin) return true;
+    e = s.evidence[e.origin];
+  }
+  return false;
+}
+// 同一原件可以有多个定位。沿转载关系向下停止，不能反向误伤原件或兄弟转载。
+export function withdrawEvidence(
+  s: State,
+  now: number,
+  source: string,
+  revision: string,
+  reason: string,
+) {
+  (s.policies.system.tombstones ??= {})[hash(source + "@" + revision)] = now;
+  const all = values(s.evidence),
+    removed = new Set(
+      all
+        .filter((e) => e.source === source && e.revision === revision)
+        .map((e) => e.id),
+    );
+  const children = new Map<string, string[]>();
+  for (const e of all)
+    if (e.origin) {
+      if (!children.has(e.origin)) children.set(e.origin, []);
+      children.get(e.origin)!.push(e.id);
+    }
+  for (const key of removed)
+    for (const child of children.get(key) ?? []) removed.add(child);
+  const live = Array.from(removed).filter((k) => s.evidence[k].live);
+  for (const key of live) {
+    const r = s.evidence[key];
+    r.live = false;
+    r.withdrawn = now;
+  }
+  if (live.length) invalidate(s, { now }, live[0], reason, live);
+}
+export const scopeFields = [
+  "product",
+  "release",
+  "channel",
+  "metric",
+  "cohort",
+] as const;
+export function fit(x: Obj, t: Obj, s?: State) {
+  const commonsItem = s ? isCommons(s, x.product) : x.spaceKind === "commons";
+  for (const k of scopeFields) {
+    if (!x[k] || x[k] === "*") continue;
+    if (k === "release" && commonsItem) {
+      if (commonsReleaseFits(x.release, t.release)) continue;
+      if (!t.release || t.release === "未知") return "missing";
+      return "outside";
+    }
+    if (!t[k] || t[k] === "未知") return "missing";
+    if (x[k] !== t[k]) return "outside";
+  }
+  return "ok";
+}
+export function decision(
+  s: State,
+  c: Ctx,
+  x: Item,
+  t: Item,
+  seen = new Set<string>(),
+  opts: { allowCommons?: boolean } = {},
+): string {
+  if (!x || seen.has(x.id) || seen.size >= 128) return "broken";
+  const clone = new Set(seen);
+  clone.add(x.id);
+  if (!pathAccess(s, c, x) || isBlindIsolated(s, c, x)) return "hidden";
+  if (
+    x.promote &&
+    (!x.shareFrom?.length ||
+      !x.shareFrom.every((u: string) => x.shareDecisions?.[u]?.approved))
+  )
+    return "stopped";
+  if (
+    x.limitedInputs?.length ||
+    !x.reviewedBy ||
+    x.state !== "active" ||
+    (x.from ?? 0) > c.now ||
+    (x.until ?? Infinity) <= c.now ||
+    s.policies[x.product]?.frozen
+  )
+    return "stopped";
+  const crossCommonsOk =
+    opts.allowCommons === true &&
+    isCommons(s, x.product) &&
+    !isCommons(s, t.product) &&
+    !x.restricted &&
+    (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind);
+  const match = crossCommonsOk ? "ok" : fit(x, t, s);
+  if (match !== "ok") return match;
+  if (
+    !x.refs.length ||
+    x.refs.some(
+      (r: string) =>
+        !sourceLive(s, s.evidence[r]) ||
+        s.evidence[r]?.voucherStatus === "mismatch",
+    ) ||
+    x.voucherStatus === "mismatch"
+  )
+    return "stopped";
+  if (values(s.disputes).some((d) => d.claim === x.id && d.state === "hold"))
+    return "stopped";
+  if (
+    x.parents.some(
+      (p: string) => decision(s, c, s.claims[p], t, clone, opts) !== "ok",
+    )
+  )
+    return "broken";
+  return "ok";
+}
+export function entityMatch(s: State, query: string | undefined, x: Item) {
+  if (!query) return false;
+  const product = s.policies[x.product];
+  return [
+    x.id,
+    x.series,
+    x.topic,
+    x.release,
+    x.product,
+    product?.name,
+    ...(product?.aliases || []),
+  ].some((key) => key && clean(key) === clean(query));
+}
+export const unresolved = (s: State, claim: string) =>
+  values(s.disputes).some(
+    (d) => d.claim === claim && !["dismiss", "uphold"].includes(d.state),
+  );
+function blockedReasonFor(
+  s: State,
+  c: Ctx,
+  x: Item,
+  status: string,
+  hasHoldDispute: boolean,
+): string | undefined {
+  if (status === "ok") return undefined;
+  if (x.state === "redacted")
+    return "已按合规要求擦除正文（保留追溯编号，不可引用）";
+  if (x.state === "deprecated")
+    return "该系列已废弃（请手动查看替代系列，不可引用）";
+  if (x.state === "withdrawn") return "已撤回（不可引用）";
+  if (x.state === "superseded") return "已被新版替代（不可引用）";
+  if (hasHoldDispute) return "存在可复现反例争议（已暂停发放）";
+  if (
+    !x.refs.length ||
+    x.refs.some(
+      (r: string) =>
+        !sourceLive(s, s.evidence[r]) ||
+        s.evidence[r]?.voucherStatus === "mismatch",
+    ) ||
+    x.voucherStatus === "mismatch"
+  )
+    return "原始依据已撤回或凭证不符（已暂停发放）";
+  if (x.state === "paused") return "已暂停待重核（不可引用）";
+  if (s.policies[x.product]?.frozen) return "产品交接冻结期（暂停发放）";
+  if ((x.until ?? Infinity) <= c.now) return "已过有效时段（需复查）";
+  if ((x.from ?? 0) > c.now) return "尚未到生效时间";
+  if (status === "outside") return "适用版本或范围与当前任务不符";
+  if (status === "missing") return "当前任务缺少适用维度";
+  if (status === "broken") return "上游依赖结论已失效或暂停";
+  return "当前不可取用，请查看状态说明";
+}
+
+export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
+  const match = compileQuery(input.query);
+  const hasReleaseFilter = Boolean(input.releases?.length);
+  const allowCrossCommons =
+    Boolean(input.includeCommons) &&
+    !isCommons(s, t.product) &&
+    (!c.task || c.includeCommons === true);
+  const extended =
+    onlyOk &&
+    (input.includeBlocked === true ||
+      Boolean(input.status) ||
+      hasReleaseFilter);
+  const contextFits = hasReleaseFilter
+    ? (input.releases as string[]).some((rel) =>
+        queryFitsContext(input.query, t.product, rel, s.policies),
+      )
+    : queryFitsContext(input.query, t.product, t.release, s.policies);
+  if (!contextFits && !allowCrossCommons) return [];
+  const reviewedTerms = new Map<string, Item[]>();
+  for (const alias of values(s.aliases)) {
+    if (!reviewedTerms.has(alias.claim)) reviewedTerms.set(alias.claim, []);
+    reviewedTerms.get(alias.claim)!.push(alias);
+  }
+  const uses = new Map<string, Set<string>>();
+  for (const issue of values(s.issues))
+    if (
+      issue.verified &&
+      issue.independent &&
+      issue.outcome === "success" &&
+      !unresolved(s, issue.claim)
+    ) {
+      if (!uses.has(issue.claim)) uses.set(issue.claim, new Set());
+      uses.get(issue.claim)!.add(issue.task);
+    }
+  const openDisputeClaims = new Set<string>();
+  const holdDisputeClaims = new Set<string>();
+  for (const d of values(s.disputes)) {
+    if (!["dismiss", "uphold"].includes(d.state)) openDisputeClaims.add(d.claim);
+    if (d.state === "hold") holdDisputeClaims.add(d.claim);
+  }
+  const hasBlindInvites =
+    !!c.uid &&
+    values(s.invites).some(
+      (inv) =>
+        inv.owner === c.uid && !inv.answered && s.topics[inv.topic]?.important,
+    );
+  const hasBlindLeases =
+    !!c.uid &&
+    values(s.leases).some(
+      (l) =>
+        l.owner === c.uid &&
+        l.state === "taken" &&
+        l.until > c.now &&
+        !s.opinions[l.id],
+    );
+  const checkBlind = hasBlindInvites || hasBlindLeases;
+  return values(s.claims)
+    .filter((x) => {
+      const sameProduct = x.product === t.product;
+      const light = onlyOk && isLightShare(s, x.product);
+      const isSharedLive = light && x.state === "shared";
+      const crossCommons =
+        !sameProduct &&
+        allowCrossCommons &&
+        isCommons(s, x.product) &&
+        !x.restricted &&
+        (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
+        queryFitsContext(input.query, x.product, "通用", s.policies);
+      if (
+        (!sameProduct && !crossCommons) ||
+        (sameProduct && !contextFits) ||
+        !sees(c, x) ||
+        !matches(x, input) ||
+        !pathAccess(s, c, x) ||
+        (checkBlind && isBlindIsolated(s, c, x))
+      )
+        return false;
+      if (!extended) return x.state === "active" || isSharedLive;
+      if (
+        (!x.reviewedBy && !isSharedLive) ||
+        ["pending", "draft", "rejected"].includes(x.state)
+      )
+        return false;
+      if (!crossCommons && !hasReleaseFilter && fit(x, t, s) !== "ok")
+        return false;
+      if (
+        hasReleaseFilter &&
+        !input.includeBlocked &&
+        !input.status &&
+        x.state !== "active" &&
+        !isSharedLive
+      )
+        return false;
+      return true;
+    })
+    .map((x) => {
+      const isCrossCommons =
+        allowCrossCommons && x.product !== t.product && isCommons(s, x.product);
+      const lightShared =
+        onlyOk && x.state === "shared" && isLightShare(s, x.product);
+      const hasDispute = openDisputeClaims.has(x.id);
+      const hasHoldDispute = holdDisputeClaims.has(x.id);
+      let status: string;
+      if (lightShared) {
+        if (
+          hasHoldDispute ||
+          (x.from ?? 0) > c.now ||
+          (x.until ?? Infinity) <= c.now ||
+          s.policies[x.product]?.frozen ||
+          !x.refs.length ||
+          x.refs.some(
+            (r: string) =>
+              !sourceLive(s, s.evidence[r]) ||
+              s.evidence[r]?.voucherStatus === "mismatch",
+          ) ||
+          x.voucherStatus === "mismatch"
+        ) {
+          status = "stopped";
+        } else {
+          status = isCrossCommons ? "ok" : fit(x, t, s);
+        }
+      } else {
+        status = decision(s, c, x, t, new Set(), {
+          allowCommons: isCrossCommons,
+        });
+      }
+      const usable = status === "ok";
+      const blockedReason = blockedReasonFor(
+        s,
+        c,
+        x,
+        status,
+        hasHoldDispute,
+      );
+      return {
+        x,
+        status,
+        usable,
+        hasDispute,
+        hasHoldDispute,
+        blockedReason,
+        isCrossCommons,
+      };
+    })
+    .filter((i) => {
+      if (!extended) return !onlyOk || i.usable;
+      if (!input.status) return true;
+      if (input.status === "active" || input.status === "usable")
+        return i.usable;
+      if (input.status === "blocked") return !i.usable;
+      if (input.status === "disputed")
+        return i.hasDispute || i.hasHoldDispute;
+      return i.x.state === input.status;
+    })
+    .map(({ x, status, usable, hasDispute, blockedReason, isCrossCommons }) => {
+      const terms = reviewedTerms.get(x.id) || [];
+      const exact = entityMatch(s, input.query, x);
+      const capsuleTerms = x.capsule
+        ? [
+            x.capsule.subtopic,
+            x.capsule.stack,
+            x.capsule.symptom,
+            ...(x.capsule.deadEnds || []),
+          ]
+        : [];
+      const fields = [
+        x.body,
+        x.verify,
+        x.limits,
+        ...x.aliases,
+        ...x.functions,
+        ...capsuleTerms,
+      ];
+      const primary = match(
+        [...fields, x.release, x.neutralTitle, x.scenario, x.subtopic].filter(Boolean),
+      );
+      // 症状或已核别名只作为已批准版本的定位线索。搜索列表不回传命中词或原文片段。
+      const linked = terms
+        .map((term) => ({ term, score: match([term.term]).score }))
+        .filter((a) => a.score > 0)
+        .sort(
+          (a, b) => b.score - a.score || a.term.id.localeCompare(b.term.id),
+        )[0];
+      const bestAlias = linked && input.query && linked.score >= primary.score;
+      const score = exact ? 110 : Math.max(primary.score, linked?.score || 0);
+      // 保留所有旧的直接匹配项，避免召回规则变化使原本歧义的问题被自动发放。
+      const eligible =
+        !onlyOk &&
+        (exact ||
+          literalEligibility(input.query, [x.id, x.series, ...fields]) > 0 ||
+          terms.some((a) => literalEligibility(input.query, [a.term]) > 0));
+      const quality =
+        Math.min(3, x.roots.length) + Math.min(3, uses.get(x.id)?.size || 0);
+      return {
+        x,
+        status,
+        usable,
+        hasDispute,
+        blockedReason,
+        score,
+        eligible,
+        quality,
+        reason: exact
+          ? "编号或范围匹配"
+          : isCrossCommons
+            ? "公共经验主题域通用参考"
+            : bestAlias
+              ? "已核别名相关"
+              : primary.kind === "typo"
+                ? "疑似错字，请核对"
+                : "主题与任务范围匹配",
+        relation: !exact && bestAlias ? linked.term.kind : null,
+      };
+    })
+    .filter((row) => row.score || row.eligible)
+    .sort((a, b) => {
+      if (extended && !input.query) {
+        const uDiff = Number(b.usable) - Number(a.usable);
+        if (uDiff !== 0) return uDiff;
+      }
+      return (
+        b.score - a.score ||
+        b.quality - a.quality ||
+        b.x.at - a.x.at ||
+        a.x.id.localeCompare(b.x.id)
+      );
+    });
+}
+export function neutral(x: Item) {
+  if (x.state === "redacted") {
+    return {
+      id: x.id,
+      product: x.product,
+      release: x.release,
+      kind: x.kind,
+      ...(x.spaceKind ? { spaceKind: x.spaceKind } : {}),
+      functions: x.functions,
+      depts: x.depts,
+      neutralTitle: undefined,
+      scenario: undefined,
+      subject: [
+        x.product,
+        x.release,
+        "合规擦除记录 · " + x.id.slice(-6),
+      ].join(" · "),
+    };
+  }
+  const subtopic = x.subtopic || x.capsule?.subtopic;
+  return {
+    id: x.id,
+    product: x.product,
+    release: x.release,
+    kind: x.kind,
+    ...(x.spaceKind ? { spaceKind: x.spaceKind } : {}),
+    ...(subtopic ? { subtopic } : {}),
+    ...(x.capsule?.stack ? { stack: x.capsule.stack } : {}),
+    functions: x.functions,
+    depts: x.depts,
+    neutralTitle: x.neutralTitle,
+    scenario: x.scenario,
+    subject:
+      x.neutralTitle ||
+      [
+        x.product,
+        x.release,
+        ...(subtopic ? [subtopic] : x.functions),
+        "历史版本 · " + x.id.slice(-6),
+      ].join(" · "),
+  };
+}
+export const detail = (x: Item) => ({
+  ...neutral(x),
+  body: x.body,
+  limits: x.limits,
+  verify: x.verify,
+  exceptions: x.exceptions,
+  trigger: x.trigger,
+  maintainer: x.maintainer,
+  counter: x.counter,
+  refs: x.refs,
+  reviewedAt: x.reviewedAt,
+  reviewedBy: x.reviewedBy,
+  until: x.until,
+  ...(x.capsule ? { capsule: x.capsule } : {}),
+  ...(x.voucherStatus ? { voucherStatus: x.voucherStatus } : {}),
+  ...(x.contractCheck ? { contractCheck: x.contractCheck } : {}),
+});
+// 业务别名可以找近似候选。一键取用遇到新限定条件或多个答案时先要求选定。
+export function supportsQuestion(query: string, terms: string[]) {
+  const q = clean(query),
+    texts = terms.map(clean);
+  if (!/[\p{L}\p{N}]/u.test(q)) return false;
+  if (texts.some((t) => t.includes(q))) return true;
+  const filler = new Set([
+    "能否",
+    "是否",
+    "怎么",
+    "怎样",
+    "如何",
+    "可以",
+    "请问",
+    "为什么",
+    "需要",
+    "哪个",
+    "什么",
+    "判断",
+    "应该",
+    "可以吗",
+    "的",
+    "吗",
+    "么",
+    "呢",
+    "了",
+    "呀",
+    "啊",
+    "和",
+    "与",
+    "在",
+    "对",
+    "要",
+    "是",
+    "能",
+    "查",
+    "请",
+  ]);
+  // 分词会将单字否定和数字条件抛掉。没有原文直接支持时要求补充说明。
+  if (/[不未非无没别]|[0-9%]/u.test(q)) return false;
+  const tokens = Array.from(segmenter.segment(q)).filter(
+    (x) => x.isWordLike && !filler.has(x.segment),
+  );
+  return (
+    // 至少有一个旧判据认可的实词。单字可以否决发放，不能单独为它增加授权。
+    tokens.some((x) => x.segment.length >= 2) &&
+    tokens.every((x) => texts.some((t) => t.includes(x.segment)))
+  );
+}
+export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
+  const old = values(s.issues).find((r) => r.key === key);
+  if (old)
+    need(
+      old.input === hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
+      "请求号已使用",
+      409,
+    );
+  const allowCrossCommons =
+    Boolean(b.includeCommons) &&
+    !isCommons(s, t.product) &&
+    (!c.task || c.includeCommons === true);
+  if (
+    b.query &&
+    !allowCrossCommons &&
+    !queryFitsContext(b.query, t.product, t.release, s.policies)
+  )
+    return {
+      decision: "unavailable",
+      can_cite: false,
+      issue_id: null,
+      next: "问题中的产品或版本与当前任务不一致。",
+    };
+  const target = old?.claim || b.id;
+  const items = target ? [] : search(s, c, t, b, false);
+  const chosen = target
+    ? dict(s, "claims", target)
+    : (items.find((i) => i.status === "ok")?.x ?? items[0]?.x);
+  if (
+    !chosen ||
+    !pathAccess(s, c, chosen) ||
+    !chosen.reviewedBy ||
+    chosen.state === "rejected"
+  )
+    return {
+      decision: "unavailable",
+      can_cite: false,
+      issue_id: null,
+      next: "没有可取用的资料，可发起求助",
+    };
+  const isCrossCommons =
+    allowCrossCommons &&
+    chosen.product !== t.product &&
+    isCommons(s, chosen.product);
+  const d = decision(s, c, chosen, t, new Set(), {
+    allowCommons: isCrossCommons,
+  });
+  if (
+    d === "ok" &&
+    b.query &&
+    b.query !== chosen.id &&
+    b.query !== chosen.series &&
+    assess(b.query, chosen, s).fit === "gap"
+  )
+    return {
+      decision: "needs_evidence",
+      can_cite: false,
+      issue_id: null,
+      next: "所问条件不充分，请补证或保留未决。",
+    };
+  if (!target && d === "ok") {
+    const fields = [
+      chosen.id,
+      chosen.series,
+      chosen.topic,
+      chosen.body,
+      chosen.limits,
+      chosen.verify,
+      chosen.exceptions || "",
+      chosen.subtopic || "",
+      ...(chosen.capsule
+        ? [
+            chosen.capsule.subtopic,
+            chosen.capsule.stack,
+            chosen.capsule.symptom,
+            ...(chosen.capsule.deadEnds || []),
+          ]
+        : []),
+      ...chosen.aliases,
+      ...values(s.aliases)
+        .filter((a) => a.claim === chosen.id && a.kind === "similar")
+        .map((a) => a.term),
+    ];
+    if (
+      [
+        t.product,
+        t.release,
+        s.policies[t.product]?.name,
+        ...(s.policies[t.product]?.aliases || []),
+      ].some((v) => v && clean(v) === clean(b.query)) ||
+      items.filter((x) => x.status === "ok").length > 1 ||
+      !items.some(
+        (i) => i.x.id === chosen.id && i.score > 0 && i.eligible && !i.relation,
+      ) ||
+      !supportsQuestion(b.query, fields)
+    )
+      return {
+        decision: "needs_context",
+        can_cite: false,
+        issue_id: null,
+        next: "请核对问题中的条件，选择确切版本，或发起补证。",
+      };
+  }
+  if (d !== "ok")
+    return {
+      decision:
+        d === "missing"
+          ? "needs_context"
+          : d === "outside"
+            ? "reference_only"
+            : "needs_evidence",
+      can_cite: false,
+      issue_id: null,
+      next:
+        d === "missing"
+          ? "请补充版本、统计口径和渠道"
+          : d === "outside"
+            ? "请在目标产品和版本重新验证指标定义、渠道、样本范围及端到端验收记录，不能直接迁移结论。" +
+              (t.metric ? "目标口径为 " + t.metric + "。" : "")
+            : "请核对原始记录或联系领域复核人。其他独立指标可以继续处理。",
+    };
+  const policy = s.policies[chosen.product];
+  const contractMode = policy?.contractMode ?? "shadow";
+  let contractCheck: ContractCheckResult | undefined;
+  if (b.metricContract || chosen.metricContract) {
+    const claimCheck = chosen.metricContract
+      ? evaluateMetricContract(
+          chosen.metricContract,
+          policy?.metrics,
+          contractMode,
+        )
+      : undefined;
+    const reqCheck = b.metricContract
+      ? evaluateMetricContract(b.metricContract, policy?.metrics, contractMode)
+      : undefined;
+    contractCheck =
+      reqCheck && ["conflict", "unknown_version"].includes(reqCheck.status)
+        ? reqCheck
+        : (claimCheck ?? reqCheck);
+    if (contractCheck && contractCheck.status !== "consistent") {
+      put(s, "audit", {
+        id: id("A"),
+        ...stamp(c),
+        op: "shadow_check",
+        stage: "checkout_knowledge",
+        kind: "metric_contract",
+        target: chosen.id,
+        status: contractCheck.status,
+        issues: contractCheck.issues.map((i) => i.code),
+      });
+    }
+    if (
+      contractCheck &&
+      contractMode === "strict" &&
+      ["conflict", "unknown_version"].includes(contractCheck.status)
+    ) {
+      return {
+        decision: "needs_evidence",
+        can_cite: false,
+        issue_id: null,
+        contractCheck,
+        next: "指标契约存在冲突或未登记版本，请核对指标口径后再取用。",
+      };
+    }
+  }
+  const row =
+    old ||
+    put(s, "issues", {
+      id: id("I"),
+      ...stamp(c),
+      key,
+      claim: chosen.id,
+      task: t.id,
+      product: t.product,
+      release: t.release,
+      ...(isCrossCommons ? { crossCommons: true } : {}),
+      scope: { channel: t.channel, metric: t.metric, cohort: t.cohort },
+      purpose: b.purpose ?? t.purpose,
+      input: hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
+      receipt: "unknown",
+      outcome: "unknown",
+      artifacts: [],
+      cited: false,
+    });
+  return {
+    decision: "usable",
+    can_cite: true,
+    issue_id: row.id,
+    card: detail(chosen),
+    ...(contractCheck ? { contractCheck } : {}),
+    ...(chosen.voucherStatus ? { voucherStatus: chosen.voucherStatus } : {}),
+    sources: chosen.refs.map((r: string) => {
+      const e = s.evidence[r];
+      return {
+        id: r,
+        source: e.source,
+        revision: e.revision,
+        locator: e.locator,
+        root: e.root,
+        ...(e.voucherStatus ? { voucherStatus: e.voucherStatus } : {}),
+      };
+    }),
+  };
+}
+import { reserve, vital } from "./traffic.ts";
+export function notice(
+  s: State,
+  owner: string,
+  event: string,
+  kind: string,
+  object: string,
+  now: number,
+  topic?: string,
+) {
+  const k = hash([owner, event, kind, object].join("/"));
+  if (s.notices[k]) {
+    if (!s.outbox[k] && s.notices[k].state !== "seen")
+      put(s, "outbox", { ...s.notices[k], tries: 0, next: now });
+    return;
+  }
+  const sender =
+    s.messages[event]?.owner ||
+    (topic ? s.topics[topic]?.owner : s.claims[object]?.owner);
+  const root = topic || s.claims[object]?.topic || object;
+  if (!vital(kind) && !reserve(s, owner, root, sender, k, now)) return;
+  const cursor = (s.policies.system.cursor += 1);
+  const n = put(s, "notices", {
+    chain: root,
+    sender,
+    reservedAt: now,
+    id: k,
+    owner,
+    event,
+    kind,
+    object,
+    at: now,
+    cursor,
+    topic,
+    state: "pending",
+  });
+  put(s, "outbox", { ...n, tries: 0, next: now });
+}
+function walk(s: State, roots: string[]) {
+  const children = new Map<string, string[]>();
+  for (const x of values(s.claims))
+    for (const p of [...x.parents, ...x.refs]) {
+      const edges = children.get(p) ?? [];
+      edges.push(x.id);
+      children.set(p, edges);
+    }
+  const visited = new Set(roots);
+  for (const key of visited)
+    for (const child of children.get(key) ?? []) visited.add(child);
+  return visited;
+}
+export function affected(s: State, root: string) {
+  return walk(s, [root]);
+}
+export function invalidate(
+  s: State,
+  c: Pick<Ctx, "now">,
+  root: string,
+  why: string,
+  roots: string[] = [root],
+) {
+  const incident = id("INC");
+  const ids = walk(s, roots);
+  for (const x of values(s.claims))
+    if (ids.has(x.id) && x.state === "active") {
+      x.state = "paused";
+      x.stopReason = why;
+      x.stoppedAt = c.now;
+      x.reviewKind = x.refs.some(
+        (r: string) => s.evidence[r]?.live && !ids.has(r),
+      )
+        ? "independent"
+        : "required";
+      notice(s, x.owner, incident, "recheck", x.id, c.now);
+    }
+  put(s, "events", {
+    id: incident,
+    root,
+    roots,
+    at: c.now,
+    kind: "invalidation",
+    state: "pending",
+    affected: [...ids],
+  });
+  return incident;
+}
+export function reconcile(s: State, now: number, full = true) {
+  let count = 0;
+  const byClaim = new Map<string, Item[]>(),
+    closed = new Set<string>();
+  const group = (u: Item) => JSON.stringify([u.claim, u.owner, u.task]);
+  for (const u of values(s.issues)) {
+    const rows = byClaim.get(u.claim) ?? [];
+    rows.push(u);
+    byClaim.set(u.claim, rows);
+    if (u.artifacts.length || u.outcome === "unused") closed.add(group(u));
+  }
+  for (const e of values(s.events).filter(
+    (x) => x.kind === "invalidation" && (full || x.state !== "done"),
+  )) {
+    for (const key of e.affected)
+      for (const u of byClaim.get(key) ?? []) {
+        if (
+          u.at > e.at ||
+          u.outcome === "unused" ||
+          (!u.artifacts.length && !u.cited && closed.has(group(u)))
+        )
+          continue;
+        for (const ref of u.artifacts.length ? u.artifacts : [null]) {
+          const target = ref ? ref.artifact + "@" + ref.version : u.task;
+          const k = hash([e.id, u.owner, target].join("|"));
+          if (s.effects[k]) {
+            const effect = s.effects[k];
+            if (effect.delivery === "queued" && effect.action === "pending")
+              notice(
+                s,
+                effect.owner,
+                effect.notificationEvent || e.id,
+                "correction",
+                k,
+                now,
+              );
+            continue;
+          }
+          let responsible = u.owner;
+          const qualifies = (p: Item) =>
+            p?.active &&
+            pathAccess(
+              s,
+              {
+                user: p,
+                commonsSpaces: new Set(
+                  commonsSpaceIdsForMember(s, p, { includeArchived: true }),
+                ),
+              } as Ctx,
+              s.claims[u.claim],
+            );
+          if (!qualifies(s.people[responsible])) {
+            responsible =
+              values(s.people).find(
+                (x) => qualifies(x) && memberCanReviewSpace(s, x, u.product),
+              )?.id || "unassigned";
+          }
+          put(s, "effects", {
+            id: k,
+            incident: e.id,
+            owner: responsible,
+            issue: u.id,
+            product: u.product,
+            target,
+            at: now,
+            delivery: "queued",
+            action: "pending",
+            due: now + 86400000,
+          });
+          notice(s, responsible, e.id, "correction", k, now);
+          count++;
+        }
+      }
+    e.state = "done";
+  }
+  return count;
+}
+export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
+  let r = get(s, "issues", b.id);
+  need(r.task === t.id && r.owner === c.uid);
+  const x = s.claims[r.claim];
+  need(
+    pathAccess(s, c, x) &&
+      (c.web || (r.client === c.client && r.agent === (c.agent ?? null))),
+  );
+  if (
+    op !== "report_outcome" ||
+    !["unused", "counter", "failed"].includes(b.outcome)
+  ) {
+    need(
+      decision(s, c, x, t, new Set(), {
+        allowCommons: r.crossCommons === true,
+      }) === "ok",
+      "版本或依据已变化，请重新取用",
+      409,
+      "stale",
+    );
+  }
+  if (op === "report_outcome") {
+    if (b.outcome === "counter" || b.outcome === "failed") {
+      const k = hash(r.id + "|" + b.reason);
+      put(s, "feedback", {
+        id: k,
+        issue: r.id,
+        claim: r.claim,
+        reason: b.reason,
+        kind: b.outcome,
+        ...stamp(c),
+      });
+      if (!s.disputes[k])
+        put(s, "disputes", {
+          id: k,
+          claim: r.claim,
+          reason: b.reason,
+          state: "question",
+          ...stamp(c),
+        });
+    } else {
+      if (b.outcome === "unused") check(!r.cited, "已引用的任务不能标为未采用");
+      if (b.outcome === "success")
+        check(r.artifacts.length > 0 && b.proof, "请关联实际产物与验收依据");
+      r.outcome = b.outcome;
+      r.proof = b.proof;
+      r.verified = false;
+      r.reason = b.reason;
+    }
+  } else {
+    r.cited = true;
+    r.citedAt = c.now;
+    if (r.outcome === "unused") r.outcome = "pending";
+    if (
+      op === "bind_artifact" &&
+      !r.artifacts.some(
+        (y: Obj) => y.artifact === b.artifact && y.version === b.version,
+      )
+    ) {
+      r.artifacts.push({ artifact: b.artifact, version: b.version, at: c.now });
+      r.verified = false;
+    }
+  }
+  let contractCheck: ContractCheckResult | undefined;
+  if ((op === "cite" || op === "bind_artifact") && x.metricContract) {
+    const policy = s.policies[x.product];
+    const mode = policy?.contractMode ?? "shadow";
+    contractCheck = evaluateMetricContract(
+      x.metricContract,
+      policy?.metrics,
+      mode,
+    );
+    if (contractCheck.status !== "consistent") {
+      put(s, "audit", {
+        id: id("A"),
+        ...stamp(c),
+        op: "shadow_check",
+        stage: op,
+        kind: "metric_contract",
+        target: r.id,
+        claim: x.id,
+        status: contractCheck.status,
+        issues: contractCheck.issues.map((i) => i.code),
+      });
+    }
+    if (
+      mode === "strict" &&
+      ["conflict", "unknown_version"].includes(contractCheck.status)
+    ) {
+      need(
+        false,
+        "指标契约存在冲突或已废弃，请重新核对口径",
+        409,
+        "contract_conflict",
+      );
+    }
+  }
+  return {
+    id: r.id,
+    cited: r.cited,
+    artifacts: c.web ? r.artifacts : undefined,
+    outcome: r.outcome,
+    disputed: unresolved(s, r.claim),
+    feedback: op === "report_outcome" ? b.outcome : undefined,
+    ...(contractCheck ? { contractCheck } : {}),
+  };
+}
+export function totals(rows: Item[]) {
+  const n = (test: (r: Item) => boolean) =>
+    unique(rows.filter(test).map((x) => x.task)).length;
+  const groups = new Map<string, Item[]>();
+  for (const x of rows) {
+    const items = groups.get(x.task) ?? [];
+    items.push(x);
+    groups.set(x.task, items);
+  }
+  const grouped = [...groups.values()];
+  return {
+    issued: n(() => true),
+    cited: n((r) => r.cited),
+    bound: n((r) => r.artifacts.length),
+    reused: n(
+      (r) =>
+        r.verified &&
+        r.outcome === "success" &&
+        r.independent &&
+        !r.disputed &&
+        (!r.status || r.status === "ok"),
+    ),
+    unused: grouped.filter(
+      (g) => g.some((x) => x.outcome === "unused") && !g.some((x) => x.cited),
+    ).length,
+    unknown: grouped.filter((g) =>
+      g.every((r) => !r.cited && r.outcome === "unknown"),
+    ).length,
+  };
+}

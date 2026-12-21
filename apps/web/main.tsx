@@ -1,0 +1,2341 @@
+import React, { Component, useState, useEffect, useRef, lazy, Suspense } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BookOpen,
+  Bot,
+  Compass,
+  HelpCircle,
+  ShieldCheck,
+  Plus,
+  Search,
+  Menu,
+  X,
+  ChevronRight,
+  LogOut,
+  Filter,
+  RefreshCw,
+  Network,
+  Moon,
+  Sun,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
+import {
+  Brand,
+  Modal,
+  type Data,
+  type Spec,
+  type Field,
+  f,
+  memo,
+  pick,
+  yes,
+  multi,
+  adv,
+} from "./forms.tsx";
+import "./style.css";
+import {
+  client,
+  go,
+  route,
+  navigate,
+  navigateKnowledge,
+  type ClaimRef,
+  type Payload,
+  type Filters,
+  type Result,
+  type Session,
+} from "./client.ts";
+import { avatarTone, date, label, split, State } from "./shared.tsx";
+import { Details, type Detail } from "./Details.tsx";
+import type {
+  Topic,
+  Thread,
+  Notice,
+  Home,
+  Checkout,
+  Candidate,
+  Impact,
+  ReviewQueue,
+  ReviewItem,
+  Draft,
+  KnowledgePageView,
+  AgentCard,
+  CommunityMapView,
+  HelpPlazaView,
+} from "../../packages/contracts/responses.ts";
+import { HomePage } from "./HomePage.tsx";
+import { KnowledgePage } from "./KnowledgePage.tsx";
+import { TopicsPage } from "./TopicsPage.tsx";
+import { InboxPage } from "./InboxPage.tsx";
+import type { ReviewData } from "./VerificationPage.tsx";
+import type { Responses } from "../../packages/contracts/responses.ts";
+const AgentsPage = lazy(() =>
+  import("./AgentsPage.tsx").then((m) => ({ default: m.AgentsPage })),
+);
+const HelpPlazaPage = lazy(() =>
+  import("./HelpPlazaPage.tsx").then((m) => ({ default: m.HelpPlazaPage })),
+);
+const ReviewPage = lazy(() =>
+  import("./ReviewPage.tsx").then((m) => ({ default: m.ReviewPage })),
+);
+const ImpactPage = lazy(() =>
+  import("./ImpactPage.tsx").then((m) => ({ default: m.ImpactPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./SettingsPage.tsx").then((m) => ({ default: m.SettingsPage })),
+);
+const VerificationPage = lazy(() =>
+  import("./VerificationPage.tsx").then((m) => ({
+    default: m.VerificationPage,
+  })),
+);
+const CooperationPage = lazy(() =>
+  import("./CooperationPage.tsx").then((m) => ({ default: m.CooperationPage })),
+);
+const AuthorizePage = lazy(() =>
+  import("./AuthorizePage.tsx").then((m) => ({ default: m.AuthorizePage })),
+);
+type Cooperation = {
+  board: Responses["work_board"];
+  offers: Responses["open_needs"];
+  analytics?: Responses["collaboration_metrics"];
+};
+const pageTitles: Record<string, string> = {
+  home: "星图",
+  knowledge: "经验库",
+  plaza: "求助广场",
+  topics: "社区议题",
+  coop: "协作广场",
+  inbox: "我的待办",
+  agents: "我的 Agent",
+  settings: "接入与设置",
+  review: "复核台",
+  verify: "独立核验",
+  impact: "引用与纠错",
+};
+type NavSub = { key: string; label: string; reviewOnly?: boolean };
+type NavGroup = {
+  key: string;
+  label: string;
+  icon: typeof Compass;
+  subs: NavSub[];
+};
+const navGroups: NavGroup[] = [
+  { key: "home", label: "星图", icon: Compass, subs: [] },
+  { key: "knowledge", label: "经验库", icon: BookOpen, subs: [] },
+  {
+    key: "plaza",
+    label: "求助广场",
+    icon: HelpCircle,
+    subs: [{ key: "topics", label: "社区议题" }],
+  },
+  {
+    key: "coop",
+    label: "协作",
+    icon: Network,
+    subs: [
+      { key: "coop", label: "协作广场" },
+      { key: "inbox", label: "我的待办" },
+    ],
+  },
+  {
+    key: "agents",
+    label: "我的 Agent",
+    icon: Bot,
+    subs: [{ key: "settings", label: "接入与设置" }],
+  },
+  {
+    key: "governance",
+    label: "治理中心",
+    icon: ShieldCheck,
+    subs: [
+      { key: "review", label: "复核台", reviewOnly: true },
+      { key: "verify", label: "独立核验" },
+      { key: "impact", label: "引用与纠错" },
+    ],
+  },
+];
+type ToastTone = "info" | "ok" | "warn" | "err";
+type ToastItem = { id: string; text: string; tone: ToastTone };
+
+class ErrorBoundary extends Component<
+  { children: React.ReactNode; onHome?: () => void },
+  { err?: Error }
+> {
+  state: { err?: Error } = {};
+  static getDerivedStateFromError(err: Error) {
+    return { err };
+  }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <section className="sheet pad err-boundary" role="alert">
+        <h2>页面渲染出现异常</h2>
+        <p>该模块未能正常显示，你的数据不会丢失。可以重试或返回星图首页。</p>
+        <div className="actions">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => this.setState({ err: undefined })}
+          >
+            重新渲染
+          </button>
+          {this.props.onHome && (
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ err: undefined });
+                this.props.onHome?.();
+              }}
+            >
+              返回星图首页
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+}
+
+function useDesk() {
+  const [session, setSession] = useState<Session>({ demo: false }),
+    [home, setHome] = useState<Home>(),
+    [page, setPage] = useState("home"),
+    [task, setTask] = useState(""),
+    [taskQuery, setTaskQuery] = useState(""),
+    [modal, dialog] = useState<Spec>(),
+    [toasts, setToasts] = useState<ToastItem[]>([]),
+    [error, fail] = useState(""),
+    [theme, setTheme] = useState<"light" | "dark">(() => {
+      try {
+        const saved = localStorage.getItem("wb-theme");
+        if (saved === "dark" || saved === "light") return saved;
+        return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+      } catch {
+        return "light";
+      }
+    }),
+    [uiModeOverride, setUiModeOverride] = useState<"pilot" | "full" | null>(
+      () => {
+        try {
+          const saved = localStorage.getItem("wb-ui-mode");
+          return saved === "pilot" || saved === "full" ? saved : null;
+        } catch {
+          return null;
+        }
+      },
+    );
+  const pilotRedirected = useRef(false);
+  const toast = (text: string, tone: ToastTone = "info") => {
+    if (!text) {
+      setToasts([]);
+      return;
+    }
+    const tid = crypto.randomUUID();
+    setToasts((prev) => [...prev.slice(-2), { id: tid, text, tone }]);
+    setTimeout(
+      () => setToasts((prev) => prev.filter((x) => x.id !== tid)),
+      4500,
+    );
+  };
+  const dismissToast = (tid: string) =>
+    setToasts((prev) => prev.filter((x) => x.id !== tid));
+  const toggleTheme = () =>
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem("wb-theme", next);
+      } catch {}
+      return next;
+    });
+  const uiMode: "pilot" | "full" =
+    uiModeOverride ?? (home?.config?.uiMode || "full");
+  const toggleUiMode = () => {
+    const next: "pilot" | "full" = uiMode === "pilot" ? "full" : "pilot";
+    setUiModeOverride(next);
+    try {
+      localStorage.setItem("wb-ui-mode", next);
+    } catch {}
+    toast(
+      next === "pilot"
+        ? "已切换为精简试点导航（可在「更多功能」展开全部模块）"
+        : "已展开完整导航视图",
+    );
+  };
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  const msg = toasts[toasts.length - 1]?.text || "";
+  const [q, setQ] = useState(""),
+    [found, results] = useState<Candidate[]>([]),
+    [topic, setTopic] = useState<Thread>(),
+    [card, setCard] = useState<Checkout>(),
+    [claimRef, setClaimRef] = useState<ClaimRef>(),
+    [pageView, setPageView] = useState<KnowledgePageView>(),
+    [rows, setRows] = useState<Topic[]>([]),
+    [review, setReview] = useState<ReviewQueue>(),
+    [reviewData, setReviewData] = useState<ReviewData>(),
+    [collab, setCollab] = useState<Cooperation>(),
+    [impact, setImpact] = useState<Impact>(),
+    [map, setMap] = useState<CommunityMapView>(),
+    [mapDim, updateMapDim] = useState<"product" | "dept" | "function">("product"),
+    [agents, setAgents] = useState<AgentCard[]>(),
+    [plaza, setPlaza] = useState<HelpPlazaView>(),
+    [view, setView] = useState<Detail>(),
+    [drawer, show] = useState(false),
+    [filters, filter] = useState<Filters>({}),
+    [panel, updatePanel] = useState("pending"),
+    [showMoreFilters, setShowMoreFilters] = useState(false),
+    [oauthReq, setOauthReq] = useState<string>();
+  const currentTask = useRef("");
+  currentTask.current = task;
+  const [checking, mask] = useState(false),
+    [loading, wait] = useState(false);
+  const seq = useRef(0),
+    lastAction = useRef<(() => Promise<unknown>) | undefined>(undefined),
+    request = () => crypto.randomUUID();
+  const { read, api } = client(session.identity?.csrf || "");
+  function errorOut(e: unknown) {
+    fail(e instanceof Error ? e.message : "连接中断");
+  }
+  const doIt = (fn: () => Promise<unknown>) => {
+    lastAction.current = fn;
+    fail("");
+    void fn().catch(errorOut);
+  };
+  const retryLast = () => {
+    const fn = lastAction.current;
+    if (fn) doIt(fn);
+  };
+  const who = (key: string) =>
+    home?.directory.find((p) => p.id === key)?.name || "团队成员";
+  const whoRole = (key: string) =>
+    home?.directory.find((p) => p.id === key)?.role || "";
+  const t = home?.tasks.find((x) => x.id === task);
+  const open = (spec: Spec) => dialog(spec);
+  const name = pageTitles[page] || "星图";
+  function setMapDim(d: "product" | "dept" | "function") {
+    updateMapDim(d);
+    doIt(async () => {
+      const m = await read("community_map", { dimension: d });
+      setMap(m);
+    });
+  }
+  function setPanel(v: string) {
+    updatePanel(v);
+    navigate(page, topic?.id, q, filters, v);
+  }
+  async function load(
+    target = page,
+    chosen = task,
+    topicKey?: string,
+    query = q,
+    filterValues = filters,
+    force = false,
+    refTarget: ClaimRef | undefined = claimRef,
+  ) {
+    const n = ++seq.current;
+    wait(true);
+    try {
+      const needs =
+        force ||
+        !home ||
+        ["home", "inbox", "settings", "agents"].includes(target) ||
+        !home.tasks.some((t) => t.id === chosen);
+      const [h, initialMap] =
+        target === "home"
+          ? await Promise.all([
+              needs ? read("home") : Promise.resolve(home!),
+              read("community_map", { dimension: mapDim }),
+            ])
+          : [needs ? await read("home") : home!, undefined];
+      if (n !== seq.current) return;
+      const k = h.tasks.some((t) => t.id === chosen) ? chosen : h.tasks[0]?.id;
+      if (target === "home" && initialMap) setMap(initialMap);
+      setHome(h);
+      setTask(k || "");
+      if (
+        !pilotRedirected.current &&
+        target === "home" &&
+        !location.hash &&
+        (uiModeOverride ?? h.config?.uiMode) === "pilot" &&
+        k
+      ) {
+        pilotRedirected.current = true;
+        setPage("knowledge");
+        navigate("knowledge", undefined, "", {}, panel);
+        const foundRows = await read("search_knowledge", { task: k });
+        if (seq.current === n) results(foundRows);
+        return;
+      }
+      pilotRedirected.current = true;
+      const apply =
+        <T,>(setter: (x: T) => void) =>
+        (value: T) => {
+          if (seq.current === n) setter(value);
+        };
+      if (target === "agents")
+        apply(setAgents)(await read("agent_directory", {}));
+      if (target === "plaza")
+        apply(setPlaza)(
+          await read("help_plaza", {
+            ...(filterValues.products?.[0]
+              ? { product: filterValues.products[0] }
+              : {}),
+          }),
+        );
+      const cleanArr = (xs?: string[]) => (xs?.length ? xs : undefined);
+      const statusVal = filterValues.status?.[0] || undefined;
+      if (target === "knowledge") {
+        if (refTarget) {
+          apply(setPageView)(
+            await read("inspect_knowledge", {
+              series: refTarget.series,
+              ...(refTarget.rev !== undefined ? { rev: refTarget.rev } : {}),
+              ...(k ? { task: k } : {}),
+            }),
+          );
+        } else if (k) {
+          const searchPayload = {
+            query: query || undefined,
+            products: cleanArr(filterValues.products),
+            releases: cleanArr(filterValues.releases),
+            depts: cleanArr(filterValues.depts),
+            functions: cleanArr(filterValues.functions),
+            kinds: cleanArr(filterValues.kinds),
+            subtopic: cleanArr(filterValues.subtopic)?.[0],
+            status: statusVal,
+            includeBlocked: statusVal !== "active",
+            ...(filterValues.includeCommons?.includes("1")
+              ? { includeCommons: true }
+              : {}),
+          };
+          apply(results)(
+            await read("search_knowledge", { task: k, ...searchPayload }),
+          );
+        }
+      }
+      if (target === "topics") {
+        if (topicKey)
+          apply(setTopic)(await read("read_thread", { topic: topicKey }));
+        else {
+          const topicPayload = {
+            query: query || undefined,
+            products: cleanArr(filterValues.products),
+            releases: cleanArr(filterValues.releases),
+            depts: cleanArr(filterValues.depts),
+            functions: cleanArr(filterValues.functions),
+            status: statusVal,
+          };
+          apply(setRows)(await read("list_topics", topicPayload));
+        }
+      }
+      if (target === "coop" && k) {
+        const [board, offers] = await Promise.all([
+          read("work_board", { task: k }),
+          read("open_needs", { task: k }),
+        ]);
+        const product = h.tasks.find((x) => x.id === k)?.product;
+        const analytics =
+          board.canConfigure && product
+            ? await read("collaboration_metrics", { product })
+            : undefined;
+        apply(setCollab)({ board, offers, analytics });
+      }
+      if (target === "verify" && k) {
+        const [pref, offers, limited] = await Promise.all([
+          read("review_preferences", { task: k }),
+          read("review_offers", { task: k }),
+          read("limited_search", { task: k }),
+        ]);
+        const audit = pref.canAudit
+            ? await read("review_audit", { task: k })
+            : [],
+          metrics = pref.canAudit
+            ? await read("review_metrics", { task: k })
+            : [];
+        apply(setReviewData)({
+          task: k,
+          pref,
+          offers,
+          limited,
+          audit,
+          metrics,
+        });
+      }
+      if (target === "review") apply(setReview)(await read("review_queue"));
+      if (target === "impact") apply(setImpact)(await read("impact"));
+    } finally {
+      if (n === seq.current) wait(false);
+    }
+  }
+  async function jump(
+    p: string,
+    id?: string,
+    query = "",
+    newTask = task,
+    newFilters: Filters = {},
+    link = true,
+    nextRef?: ClaimRef,
+  ) {
+    const samePage = p === page;
+    const sameTopic = id === topic?.id;
+    const sameRef =
+      nextRef?.series === claimRef?.series && nextRef?.rev === claimRef?.rev;
+    fail("");
+    show(false);
+    setPage(p);
+    if (!samePage || newTask !== task) setCard(undefined);
+    setClaimRef(p === "knowledge" ? nextRef : undefined);
+    if (!samePage || !sameRef) setPageView(undefined);
+    if (!samePage || !sameTopic) setTopic(undefined);
+    if (!samePage) setView(undefined);
+    if (p === "coop" && newTask !== task) setCollab(undefined);
+    if (p === "verify" && newTask !== task) setReviewData(undefined);
+    setQ(query);
+    filter(newFilters);
+    if (!samePage || !sameTopic || !sameRef) {
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    }
+    if (link) {
+      if (p === "knowledge" && nextRef)
+        navigateKnowledge(nextRef.series, nextRef.rev);
+      else navigate(p, id, query, newFilters, panel);
+    }
+    await load(p, newTask, id, query, newFilters, false, p === "knowledge" ? nextRef : undefined);
+  }
+  const navTo = (p: string, id?: string, query = "") =>
+    doIt(() => jump(p, id, query));
+  const openClaim = (series: string, rev?: number) =>
+    doIt(() =>
+      jump("knowledge", undefined, "", task, {}, true, {
+        series,
+        ...(rev !== undefined ? { rev } : {}),
+      }),
+    );
+  const openAuditArchive = (series: string, rev: number) =>
+    doIt(async () => {
+      const pv = await read("inspect_knowledge", {
+        series,
+        rev,
+        ...(task ? { task } : {}),
+        audit: true,
+      });
+      setPageView(pv);
+    });
+  async function refresh() {
+    setCard(undefined);
+    setView(undefined);
+    await load(page, task, topic?.id, q, filters, true, claimRef);
+  }
+  useEffect(() => {
+    go<Session>("/auth/session").then(setSession).catch(errorOut);
+  }, []);
+  useEffect(() => {
+    if (!session.identity) return;
+    const restore = () => {
+      const r = route();
+      setOauthReq(r.req);
+      updatePanel(r.panel);
+      doIt(() =>
+        jump(
+          r.page,
+          r.topic,
+          r.q,
+          currentTask.current,
+          r.filters,
+          false,
+          r.claimRef,
+        ),
+      );
+    };
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [session.identity]);
+  useEffect(() => {
+    const suffix = "星环茶室 · HALO COMMONS";
+    if (!session.identity || !home) {
+      document.title = "登录 · " + suffix;
+      return;
+    }
+    if (page === "topics" && topic?.title)
+      document.title = `${topic.title} · 议题 · ${suffix}`;
+    else if (page === "knowledge" && pageView?.subject)
+      document.title = `${pageView.subject} · 经验 · ${suffix}`;
+    else document.title = `${pageTitles[page] || "星图"} · ${suffix}`;
+  }, [session.identity, home, page, topic?.title, pageView?.subject]);
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") show(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer]);
+  useEffect(() => {
+    if (!session.identity) return;
+    const tick = () => {
+      if (document.hidden) {
+        if (page === "verify" || page === "coop") {
+          setReviewData(undefined);
+          setCollab(undefined);
+        }
+        seq.current++;
+        mask(true);
+        return;
+      }
+      const n = seq.current + 1;
+      mask(true);
+      void (async () => {
+        try {
+          const issued = card?.can_cite ? card.issue_id : undefined;
+          const oneTime = view && "WB_TOKEN" in view ? view : undefined;
+          if (oneTime && Date.now() - Number(oneTime.created) >= 90000)
+            setView(undefined);
+          await load(page, task, topic?.id, q, filters, true, claimRef);
+          if (n !== seq.current) return;
+          if (issued) {
+            const next = await read("revalidate", { id: issued, task });
+            if (n !== seq.current) return;
+            if (next.can_cite) {
+              setCard(next);
+              try {
+                const pv = await read("inspect_knowledge", {
+                  id: next.card.id,
+                  task,
+                  issue: next.issue_id,
+                });
+                if (n === seq.current) setPageView(pv);
+              } catch {}
+            } else {
+              setCard(undefined);
+              setPageView(undefined);
+              fail(next.next || "原取用经验已失效或撤回，已清除受控正文。");
+            }
+          }
+        } catch (e) {
+          if (seq.current !== n) return;
+          setCard(undefined);
+          setPageView(undefined);
+          setView(undefined);
+          setTopic(undefined);
+          setReview(undefined);
+          setImpact(undefined);
+          results([]);
+          setRows([]);
+          dialog(undefined);
+          if ((e as { status?: number }).status === 401) {
+            setHome(undefined);
+            setSession({ demo: session.demo });
+          } else
+            try {
+              const refreshed = await read("home");
+              if (seq.current === n) setHome(refreshed);
+            } catch {
+              setHome(undefined);
+            }
+          fail("当前记录已失效或暂时无法核验，请刷新。");
+        } finally {
+          if (!document.hidden && seq.current === n) mask(false);
+        }
+      })();
+    };
+    document.addEventListener("visibilitychange", tick);
+    return () => document.removeEventListener("visibilitychange", tick);
+  }, [session.identity, page, task, topic?.id, q, filters, card, view, claimRef]);
+  useEffect(() => {
+    if (!view || !("WB_TOKEN" in view)) return;
+    const timer = setTimeout(
+      () => setView(undefined),
+      Math.max(0, Number(view.created) + 90000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [view]);
+  async function login(uid: string) {
+    const identity = await go<Session["identity"]>("/auth/demo", { uid });
+    setSession({ ...session, identity });
+  }
+  if (!session.identity || !home)
+    return {
+      desk: null,
+      loginPage: (
+        <main className="login">
+          <div className="loginBox">
+            <Brand variant="lockup" />
+            <h1>{session.demo ? "选择演示身份" : "登录经验社区"}</h1>
+            <p>
+              {session.demo
+                ? "独立演示库 · 所有案例及身份均为模拟数据"
+                : "使用公司账号接手任务，查阅经过核实的经验。"}
+            </p>
+            {session.demo ? (
+              <div className="accounts">
+                {session.accounts?.map((u) => (
+                  <button key={u.id} onClick={() => doIt(() => login(u.id))}>
+                    <span className={"avatar " + avatarTone(u.role)}>
+                      {u.name.slice(-1)}
+                    </span>
+                    <b>{u.name}</b>
+                    <small>{u.role}</small>
+                    <ChevronRight size={16} />
+                  </button>
+                ))}
+              </div>
+            ) : session.accounts ? (
+              <a
+                className="primary button"
+                href={
+                  "/auth/login" +
+                  (location.hash.startsWith("#authorize")
+                    ? "?next=" + encodeURIComponent("/" + location.hash)
+                    : "")
+                }
+              >
+                {session.authLabel || "公司账号登录"}
+              </a>
+            ) : (
+              <p>正在连接…</p>
+            )}
+            {error && (
+              <p className="err-banner" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        </main>
+      ),
+    };
+  if (page === "authorize")
+    return {
+      desk: null,
+      loginPage: (
+        <Suspense
+          fallback={
+            <main className="login">
+              <div className="loginBox">
+                <Brand />
+                <p>正在加载授权确认页…</p>
+              </div>
+            </main>
+          }
+        >
+          <AuthorizePage
+            req={oauthReq}
+            csrf={session.identity.csrf}
+            home={home}
+            onDone={() => {
+              setOauthReq(undefined);
+              navTo("home");
+            }}
+          />
+        </Suspense>
+      ),
+    };
+  const fields: string[] = home.vocabulary.functions;
+  const notices = home.notices.filter((r) => r.state === "pending");
+  const personOptions: [string, string][] = home.directory
+    .filter((u) => u.id !== home.user.id)
+    .map((r) => [r.id, r.name + " · " + r.role]);
+  const refs: [string, string][] = (topic?.evidence || []).map((e) => [
+    e.id,
+    e.source + " · " + e.locator,
+  ]);
+  function form(
+    title: string,
+    op: string,
+    fs: Field[],
+    args: Payload = {},
+    transform: (d: Data) => Payload = (d) => d,
+    after?: (r: Result) => Promise<void>,
+    description?: string,
+    submit?: string,
+    advancedTitle?: string,
+  ) {
+    let req = request(),
+      last = "";
+    open({
+      title,
+      description,
+      fields: fs,
+      submit,
+      advancedTitle,
+      handle: async (d) => {
+        const signature = JSON.stringify(d);
+        if (last && last !== signature) req = request();
+        last = signature;
+        const r = await go<Result>(
+          "/api/" + op,
+          { ...args, ...transform(d), request: req },
+          session.identity!.csrf,
+        );
+        const done: Record<string, string> = {
+          reply: "回复已提交",
+          ask: "议题已提交",
+          supplement: "原始依据已关联议题",
+          propose: "主张已提交",
+          quick_share:
+            r.state === "shared"
+              ? "流程经验已公开发布（跨部门立即可查）"
+              : "经验提案已提交至复核台",
+          challenge: "已标记过时/反例并提醒原作者与复核人",
+          review: "复核意见已记录",
+          subscribe: "订阅已更新",
+          delegate: "授权已生成",
+        };
+        toast(
+          r.why ||
+            r.reason ||
+            (["draft", "merged", "stopped"].includes(r.state || "")
+              ? label(r.state!)
+              : done[op] || "已保存"),
+        );
+        if (after) await after(r);
+        else await refresh();
+      },
+    });
+  }
+  const reason = memo("reason", "处理依据");
+  const writableCatalog = home.catalog.filter((x) => !x.archived);
+  const newTask = () =>
+    form(
+      "新建任务",
+      "create_task",
+      [
+        f("title", "任务名称"),
+        pick(
+          "product",
+          "产品或公共经验主题域",
+          writableCatalog.map(
+            (x) =>
+              [
+                x.product,
+                x.spaceKind === "commons"
+                  ? `${x.product} · ${x.name || x.product}（公共工坊）`
+                  : `${x.product} · ${x.name || "产品" + x.product}`,
+              ] as [string, string],
+          ),
+          t?.product ?? writableCatalog[0]?.product ?? home.user.products[0],
+        ),
+        {
+          ...f("release", "版本或技术栈指纹", t?.release),
+          versions: Object.fromEntries(
+            writableCatalog.map((x) => [x.product, x.releases]),
+          ),
+        },
+        adv(f("channel", "渠道", undefined, true)),
+        adv(f("cohort", "对象", undefined, true)),
+        adv(f("metric", "口径版本", undefined, true)),
+        adv(pick("group", "可见组", home.user.groups, undefined, true)),
+      ],
+      {},
+      (d) => d,
+      async (r) => jump("knowledge", undefined, "", r.id),
+      "可选范围：" +
+        writableCatalog
+          .map(
+            (x) =>
+              (x.name || x.product) + "（" + x.releases.join(" / ") + "）",
+          )
+          .join("，") +
+        "。业务任务缺版本可填“未知”，公共经验域可填具体技术栈或“通用”。",
+      undefined,
+      "限定渠道、对象与可见组",
+    );
+  const currentSpace = home.catalog.find((x) => x.product === t?.product);
+  const ask = () =>
+    !task
+      ? newTask()
+      : form(
+          "发起议题",
+          "ask",
+          [
+            f("title", "议题标题"),
+            ...(currentSpace?.spaceKind === "commons" &&
+            currentSpace.subtopics?.length
+              ? [
+                  pick(
+                    "subtopic",
+                    "受控子专题（必填，防止话题散漫）",
+                    currentSpace.subtopics,
+                    currentSpace.subtopics[0],
+                  ),
+                ]
+              : []),
+            memo("body", "问题与已尝试的方法"),
+            f("depts", "部门，逗号分隔", home.user.dept),
+            multi(
+              "functions",
+              "涉及职能",
+              fields.map((x) => [x, x]),
+              false,
+            ),
+            multi("invite", "邀请同事，最多两位", personOptions),
+            adv(pick("group", "可见组", home.user.groups, undefined, true)),
+            adv(yes("important", "邀请人独立初判后再看他人猜测")),
+            adv(
+              f("brief", "独立初判题面，写清核实对象和所需证据", undefined, true),
+            ),
+          ],
+          { task },
+          (d) => {
+            if (d.important && !d.brief)
+              throw Error("请提供不含推测的独立初判题面");
+            return { ...d, depts: split(d.depts) };
+          },
+          async (r) =>
+            r.state === "draft" ? jump("settings") : jump("topics", r.id),
+          t?.title,
+          "发布议题",
+          "可见范围与独立初判设置",
+        );
+  function editDraft(d: Draft) {
+    const values = d.fields || { body: d.body, topic: d.topic };
+    const action = d.action || (d.topic ? "reply" : "ask");
+    const isPromote = action === "propose";
+    const draftTask = home!.tasks.find(
+      (x) => x.id === String(values.task || (d as any).task || ""),
+    );
+    const draftSpace = home!.catalog.find(
+      (x) => x.product === (draftTask?.product || (d as any).product),
+    );
+    const draftSubtopics = draftSpace?.subtopics || [];
+    const names: Record<string, string> = {
+      title: "议题标题",
+      body: "正文",
+      source: "来源编号",
+      revision: "来源版本",
+      locator: "原始材料定位",
+      run: "实验或事件编号",
+      limits: "适用范围",
+      verify: "核实方法",
+      trigger: "复查条件",
+      exceptions: "例外",
+      counter: "反例",
+      kind: "类型",
+      depts: "部门",
+      functions: "职能",
+      aliases: "检索别名",
+      refs: "依据编号",
+      parents: "依赖版本",
+      group: "可见组",
+      invite: "邀请同事",
+      restricted: "受限资料",
+      important: "独立初判",
+      promote: "申请推广",
+      coauthors: "共同作者",
+      rebuts: "反驳版本",
+      mentions: "提及版本",
+      origin: "原始记录",
+      from: "生效时间",
+      until: "失效时间",
+      checkGuide: "跨版本通用核查项",
+    };
+    const formFields: Field[] = [];
+    if (isPromote && !values.topic && !d.topic) {
+      formFields.push(
+        f(
+          "title",
+          "关联议题标题（自动建议题并送审）",
+          String(values.body || d.body || "").slice(0, 80),
+        ),
+      );
+    }
+    for (const [key, v] of Object.entries(values)) {
+      if (
+        [
+          "task",
+          "topic",
+          "base",
+          "parent",
+          "message",
+          "existing",
+          "auto",
+          "checkAssets",
+        ].includes(key)
+      )
+        continue;
+      if (key === "attachment" && typeof v === "object" && v) {
+        formFields.push(
+          memo(
+            "attachmentText",
+            "文本附件",
+            String((v as { content: string }).content || ""),
+          ),
+        );
+        continue;
+      }
+      if (key === "capsule" && typeof v === "object" && v) {
+        const cap = v as {
+          subtopic?: string;
+          stack?: string;
+          symptom?: string;
+          deadEnds?: string[];
+          beforeAfter?: string;
+          decontextualized?: boolean;
+        };
+        formFields.push(
+          draftSubtopics.length
+            ? pick(
+                "capsule_subtopic",
+                "受控子专题",
+                draftSubtopics,
+                cap.subtopic || draftSubtopics[0],
+              )
+            : f("capsule_subtopic", "受控子专题", cap.subtopic || ""),
+          f("capsule_stack", "环境/引擎指纹", cap.stack || ""),
+          memo("capsule_symptom", "复现症状", cap.symptom || ""),
+          f(
+            "capsule_deadEnds",
+            "已排除方向，逗号分隔",
+            (cap.deadEnds || []).join("，"),
+          ),
+          f("capsule_beforeAfter", "前后对比（选填）", cap.beforeAfter || "", true),
+          {
+            ...yes("capsule_decontextualized", "已完成去项目化脱敏"),
+            value: Boolean(cap.decontextualized),
+          },
+        );
+        continue;
+      }
+      const title = names[key] || key;
+      if (typeof v === "boolean")
+        formFields.push({ ...yes(key, title), value: v });
+      else if (Array.isArray(v))
+        formFields.push(f(key, title + "，逗号分隔", v.join("，"), !v.length));
+      else if (typeof v === "number")
+        formFields.push({ ...f(key, title, v), type: "number" });
+      else formFields.push(memo(key, title, String(v ?? "")));
+    }
+    if (isPromote && !(Array.isArray(values.refs) && values.refs.length)) {
+      formFields.push(
+        adv(
+          f(
+            "source",
+            "技术来源标识（可选，默认自动登记为胶囊核验来源）",
+            undefined,
+            true,
+          ),
+        ),
+        adv(f("locator", "复现定位（可选）", undefined, true)),
+      );
+    }
+    if (!d.action && !d.topic) {
+      ask();
+      return;
+    }
+    form(
+      isPromote ? "核对并一键送审草稿" : "继续编辑私有草稿",
+      isPromote ? "promote_draft" : action,
+      formFields,
+      isPromote ? { id: d.id } : {},
+      (data) => {
+        const payload: Payload = isPromote ? {} : { ...values };
+        const hasCapsule = Boolean(values.capsule && typeof values.capsule === "object");
+        const nextCapsule: Payload = hasCapsule
+          ? { ...(values.capsule as Payload) }
+          : {};
+        for (const [key, v] of Object.entries(data)) {
+          if (key === "attachmentText")
+            payload.attachment = {
+              ...(values.attachment as Payload),
+              content: v,
+            };
+          else if (key.startsWith("capsule_")) {
+            const sub = key.slice("capsule_".length);
+            if (sub === "deadEnds") nextCapsule.deadEnds = split(v);
+            else if (sub === "decontextualized")
+              nextCapsule.decontextualized = Boolean(v);
+            else if (sub === "beforeAfter") {
+              if (String(v || "").trim()) nextCapsule.beforeAfter = String(v).trim();
+              else delete nextCapsule.beforeAfter;
+            } else nextCapsule[sub] = String(v || "").trim();
+          } else if (isPromote && (v === "" || v === undefined)) {
+            continue;
+          } else payload[key] = Array.isArray(values[key]) ? split(v) : v;
+        }
+        if (hasCapsule) payload.capsule = nextCapsule;
+        if (!isPromote && action === "reply" && !payload.kind)
+          payload.kind = "answer";
+        return payload;
+      },
+      async (r) => {
+        if (!isPromote && r.state !== "stopped")
+          await api("discard_draft", { id: d.id });
+        await refresh();
+      },
+      isPromote
+        ? "确认无误后将自动补齐依据与关联议题并送入复核队列，完成后清除本条私有草稿。"
+        : "已移除受限字段。请先核对原任务、内容和适用范围。",
+    );
+  }
+  function addSource() {
+    form(
+      "登记原始证据",
+      "supplement",
+      [
+        f("source", "来源编号"),
+        f("revision", "来源版本", "1"),
+        f("locator", "原始材料定位"),
+        f("run", "实验或事件编号"),
+        memo("body", "可核实的原文或观察"),
+        pick("origin", "若为转载，选择原始记录", refs, undefined, true),
+        yes("restricted", "仅限受控环境"),
+      ],
+      { task, group: topic?.group, topic: topic?.id },
+      (d) => d,
+      async (r) => (r.state === "draft" ? jump("settings") : refresh()),
+      "登记到当前任务，并在本议题补证。仅提交获准分享的最小片段。",
+    );
+  }
+  const reply = () =>
+    form(
+      "补充讨论",
+      "reply",
+      [
+        pick(
+          "kind",
+          "回复类型",
+          [
+            ["initial", "独立初判"],
+            ["answer", "回答"],
+            ["counter", "反例"],
+            ["question", "追问"],
+            ["guess", "待核实推测"],
+          ],
+          topic?.blind ? "initial" : "answer",
+        ),
+        memo("body", "回复内容"),
+        multi("refs", "关联依据", refs),
+        memo("attachmentText", "文本附件", undefined, true),
+      ],
+      { topic: topic?.id },
+      ({ attachmentText, ...d }) => ({
+        ...d,
+        ...(attachmentText
+          ? { attachment: { name: "材料.txt", content: attachmentText } }
+          : {}),
+      }),
+    );
+  function propose(base?: ReviewItem) {
+    const localDate = (n?: number) =>
+      n
+        ? new Date(n - new Date(n).getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+        : undefined;
+    const material: [string, string][] =
+      base?.sources?.map((x) => [x.id, x.source + " · " + x.locator]) || refs;
+    const knownClaims = [
+      ...found.map((x) => x.id),
+      ...(review?.items.filter((x) => x.state === "active").map((x) => x.id) ||
+        []),
+    ].slice(0, 3);
+    const versionHint = knownClaims.length
+      ? "可选填完整编号，如 " + knownClaims.join("、")
+      : "可选填已签认的完整版本编号（WB-K-…）";
+    const targetSpace = home!.catalog.find(
+      (x) => x.product === (base?.product || t?.product),
+    );
+    const isCommonsSpace = targetSpace?.spaceKind === "commons";
+    const requireCapsule = isCommonsSpace && targetSpace?.requireCapsule !== false;
+    const allowedKindList =
+      isCommonsSpace && targetSpace?.allowedKinds?.length
+        ? targetSpace.allowedKinds
+        : [
+            "fact",
+            "method",
+            "lesson",
+            "case",
+            "policy",
+            "cause",
+            "recommendation",
+            "summary",
+          ];
+    form(
+      requireCapsule ? "提交公共经验排障胶囊" : "提交单项主张",
+      "propose",
+      [
+        pick(
+          "domain",
+          "独立核验方向",
+          [
+            ["general", "核对原始来源"],
+            ["repair", "技术修复"],
+            ["metric", "固定指标复算"],
+          ],
+          requireCapsule ? "repair" : "general",
+          true,
+        ),
+        pick(
+          "kind",
+          "类型",
+          allowedKindList.map((k) => [k, label(k)] as [string, string]),
+          base?.kind || allowedKindList[0],
+        ),
+        ...(requireCapsule
+          ? [
+              pick(
+                "capSubtopic",
+                "受控子专题（必填）",
+                targetSpace?.subtopics || [],
+                base?.capsule?.subtopic || topic?.subtopic || targetSpace?.subtopics?.[0],
+              ),
+              f(
+                "capStack",
+                "精确环境/引擎指纹（如 Unity 2022.3 · WebGL · iOS 18）",
+                base?.capsule?.stack || t?.release,
+              ),
+              memo(
+                "capSymptom",
+                "可复现故障现象或瓶颈症状",
+                base?.capsule?.symptom,
+              ),
+              f(
+                "capDeadEnds",
+                "已排除的错误方向/失败尝试，逗号分隔（至少 1 项）",
+                base?.capsule?.deadEnds?.join("，"),
+              ),
+              f(
+                "capBeforeAfter",
+                "修复前后量化或可观察对比（选填）",
+                base?.capsule?.beforeAfter,
+                true,
+              ),
+              f(
+                "checkGuide",
+                "中性验证核查步骤，逗号分隔（不含结论，至少 1 项）",
+              ),
+              {
+                ...yes(
+                  "capDecontextualized",
+                  "确认已完成去项目化脱敏（无私有项目名、无本机路径与密钥）",
+                ),
+                value: true,
+              },
+            ]
+          : []),
+        memo("body", "一句话结论", base?.body),
+        memo("limits", "适用范围与限制", base?.limits),
+        memo("verify", "核实方法", base?.verify),
+        f("trigger", "何时复查", base?.trigger),
+        multi("refs", "原始依据", material, false, base?.refs),
+        adv(memo("counter", "已知反例", base?.counter, true)),
+        adv(f("exceptions", "例外条件", base?.exceptions, true)),
+        adv(
+          multi(
+            "coauthors",
+            "其他撰写人",
+            personOptions,
+            true,
+            base?.authors.filter((k) => k !== home!.user.id),
+          ),
+        ),
+        adv({
+          ...f(
+            "parents",
+            "依赖的结论版本，逗号分隔",
+            base?.parents?.join("，"),
+            true,
+          ),
+          hint: versionHint,
+        }),
+        adv(
+          f(
+            "mentions",
+            "仅提及的版本，逗号分隔",
+            base?.mentions?.join("，"),
+            true,
+          ),
+        ),
+        adv(
+          f("rebuts", "反驳的版本，逗号分隔", base?.rebuts?.join("，"), true),
+        ),
+        adv({
+          ...yes("promote", "申请推广，另请原始来源责任人确认分享范围"),
+          value: base?.promote,
+        }),
+        adv(
+          f("aliases", "检索别名，逗号分隔", base?.aliases?.join("，"), true),
+        ),
+        adv({
+          key: "from",
+          type: "date",
+          value: localDate(base?.from),
+          label: "生效时间",
+          optional: true,
+        }),
+        adv({
+          key: "until",
+          type: "date",
+          value: localDate(base?.until),
+          label: "失效时间",
+          optional: true,
+        }),
+      ],
+      {
+        task: base?.task && base.owner === home!.user.id ? base.task : task,
+        topic: base?.topic || topic?.id,
+        base: base?.reviewedBy ? base.id : undefined,
+      },
+      (d) => {
+        const {
+          capSubtopic,
+          capStack,
+          capSymptom,
+          capDeadEnds,
+          capBeforeAfter,
+          capDecontextualized,
+          checkGuide,
+          ...rest
+        } = d;
+        return {
+          ...rest,
+          parents: split(d.parents),
+          mentions: split(d.mentions),
+          rebuts: split(d.rebuts),
+          aliases: split(d.aliases),
+          ...(requireCapsule
+            ? {
+                capsule: {
+                  subtopic: String(capSubtopic || ""),
+                  stack: String(capStack || ""),
+                  symptom: String(capSymptom || ""),
+                  deadEnds: split(capDeadEnds),
+                  ...(capBeforeAfter
+                    ? { beforeAfter: String(capBeforeAfter) }
+                    : {}),
+                  decontextualized: Boolean(capDecontextualized),
+                },
+                checkGuide: split(checkGuide),
+              }
+            : {}),
+        };
+      },
+      async () => jump("review"),
+      "每项观察、因果判断和建议单独审核。",
+      undefined,
+      "反例、关联版本与有效期",
+    );
+  }
+  function decide(x: ReviewItem, decision: string, title: string) {
+    form(
+      title,
+      "review",
+      [
+        reason,
+        ...(["approve", "resume"].includes(decision)
+          ? [
+              {
+                ...f("neutralTitle", "中性题名，不含结论", x.neutralTitle),
+                hint: "写清环境、对象与现象（如「Windows 桌面端启动 Hook 找不到 Node」），不要写结论，也不要写「踩坑第 3 条」",
+              },
+              f("scenario", "适用场景", x.scenario),
+            ]
+          : []),
+        ...(decision === "deprecate"
+          ? [
+              {
+                ...f(
+                  "replacementSeries",
+                  "替代系列编号（WB-K-…）",
+                  undefined,
+                  true,
+                ),
+                hint: "选填：指向已生效的跨范围替代系列，旧页将展示手动入口而不自动跳转",
+              },
+            ]
+          : []),
+        {
+          key: "minutes",
+          label: "实际审核分钟",
+          type: "number",
+          optional: true,
+        },
+      ],
+      { id: x.id, decision },
+      (d) => d,
+      undefined,
+      decision === "redact"
+        ? "高危合规操作：将不可逆物理擦除该版本的正文、适用范围、核实步骤、反例、题名与验证资产，仅保留编号与追溯链供受影响任务核查。"
+        : x.body,
+      title,
+    );
+  }
+  function challenge(id: string) {
+    const isLight =
+      ((t && home?.config?.productShareModes?.[t.product]) ||
+        home?.config?.shareMode) === "light";
+    form(
+      isLight ? "标记过时 / 补充反例" : "提出反例",
+      "challenge",
+      isLight
+        ? [
+            memo(
+              "reason",
+              "哪里过时或有反例（如：步骤 2 表名已变更、某版本行为不同）",
+            ),
+            adv(f("locator", "原记录中的矛盾位置", undefined, true)),
+            adv(f("ref", "独立材料编号", undefined, true)),
+            adv(yes("reproduced", "我是指定验证人，已在相同版本独立复现")),
+          ]
+        : [
+            reason,
+            f("locator", "原记录中的矛盾位置", undefined, true),
+            f("ref", "独立材料编号", undefined, true),
+            yes("reproduced", "我是指定验证人，已在相同版本独立复现"),
+          ],
+      { id },
+      (d) => d,
+      undefined,
+      isLight
+        ? "提交后会在卡片上立即挂出过时/异议警示并通知原作者核实更新。"
+        : undefined,
+      isLight ? "提交标记" : undefined,
+      isLight ? "补充原记录定位或验证人独立复现信息" : undefined,
+    );
+  }
+  const take = async (id: string) => {
+    const turn = ++seq.current;
+    setCard(undefined);
+    setView(undefined);
+    const hit = found.find((x) => x.id === id);
+    const crossCommons =
+      Boolean(
+        hit?.spaceKind === "commons" ||
+          (pageView?.spaceKind === "commons" && pageView.id === id),
+      ) && t?.spaceKind !== "commons";
+    const item = await api("checkout_knowledge", {
+      task,
+      id,
+      ...(crossCommons ? { includeCommons: true } : {}),
+    });
+    if (turn !== seq.current) return;
+    setCard(item);
+    if (item.can_cite) {
+      try {
+        const pv = await read("inspect_knowledge", {
+          id: item.card.id,
+          task,
+          issue: item.issue_id,
+        });
+        if (turn === seq.current) setPageView(pv);
+      } catch {}
+    }
+  };
+  const bind = (r: string) =>
+    form(
+      "关联交付物",
+      "bind_artifact",
+      [f("artifact", "报告编号或 HTTPS 链接"), f("version", "产物版本", "v1")],
+      { id: r, task },
+      (d) => d,
+      async () => jump("impact"),
+      "提交时将再次核实版本与权限。",
+    );
+  const showTopic = (x: Topic) => {
+    const roleTone = avatarTone(whoRole(x.owner));
+    return (
+      <button
+        className="row topic"
+        key={x.id}
+        onClick={() => navTo("topics", x.id)}
+      >
+        <span
+          className={
+            "avatar " +
+            (x.important
+              ? "gold"
+              : x.state === "resolved"
+                ? "sage"
+                : roleTone)
+          }
+        >
+          {who(x.owner).slice(-1)}
+        </span>
+        <span className="flex">
+          <strong>{x.title}</strong>
+          <span className="meta">
+            {who(x.owner)} <i /> {x.product} · {x.release} <i />{" "}
+            {x.functions.join(" / ")}
+          </span>
+        </span>
+        <State v={x.state} />
+        <ChevronRight size={15} />
+      </button>
+    );
+  };
+  const inboxItem = (x: Notice) => (
+    <div className="row" key={x.id}>
+      <button
+        className="link flex"
+        onClick={() =>
+          navTo(
+            x.topic ? "topics" : x.kind === "correction" ? "impact" : "review",
+            x.topic,
+          )
+        }
+      >
+        <strong>{x.summary}</strong>
+        <small>
+          {[
+            label(x.kind),
+            x.product,
+            x.release,
+            x.linkedState && label(x.linkedState),
+            date(x.at),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </small>
+      </button>
+      {x.state === "pending" ? (
+        <button
+          onClick={() =>
+            doIt(async () => {
+              await api("acknowledge", { id: x.id, action: "seen" });
+              await refresh();
+            })
+          }
+        >
+          已读
+        </button>
+      ) : (
+        <small>已读</small>
+      )}
+    </div>
+  );
+  const runSearch = (query: string) =>
+    doIt(() =>
+      jump(
+        page === "topics" ? "topics" : "knowledge",
+        undefined,
+        query,
+        task,
+        filters,
+      ),
+    );
+  const releaseOptions = Array.from(
+    new Set(
+      home.catalog
+        .filter(
+          (x) =>
+            !t?.product ||
+            x.product === t.product ||
+            filters.products?.includes(x.product),
+        )
+        .flatMap((x) => x.releases),
+    ),
+  );
+  const subtopicOptions = Array.from(
+    new Set(
+      home.catalog
+        .filter(
+          (x) =>
+            x.spaceKind === "commons" &&
+            (!filters.products?.length || filters.products.includes(x.product)) &&
+            (t?.spaceKind !== "commons" || x.product === t.product),
+        )
+        .flatMap((x) => x.subtopics || []),
+    ),
+  );
+  const isActiveLight =
+    ((t && home.config?.productShareModes?.[t.product]) ||
+      home.config?.shareMode) === "light";
+  const filterSpecs: [string, string, [string, string][], boolean?][] = [
+    [
+      "releases",
+      "全部版本",
+      releaseOptions.map((v) => [v, v]),
+    ],
+    ...(subtopicOptions.length
+      ? ([
+          [
+            "subtopic",
+            "全部子专题",
+            subtopicOptions.map((v) => [v, v]),
+            true,
+          ],
+        ] as [string, string, [string, string][], boolean?][])
+      : []),
+    ...(page === "knowledge"
+      ? ([
+          [
+            "status",
+            "全部状态",
+            [
+              ["active", isActiveLight ? "全部可用" : "现行可用"],
+              ...(isActiveLight ? ([["shared", "仅看个人分享"]] as [string, string][]) : []),
+              ["disputed", "存在过时/异议"],
+              ["blocked", "已阻断/暂停/撤回"],
+              ["superseded", "已被替代"],
+              ["withdrawn", "已撤回"],
+            ],
+            true,
+          ],
+          [
+            "kinds",
+            "全部类型",
+            [
+              "lesson",
+              "method",
+              "case",
+              "fact",
+              "policy",
+              "cause",
+              "recommendation",
+              "summary",
+            ].map((k) => [k, label(k)]),
+          ],
+        ] as [string, string, [string, string][], boolean?][])
+      : []),
+    [
+      "products",
+      "全部产品",
+      home.user.products.map((v) => [v, v]),
+    ],
+    [
+      "depts",
+      "全部部门",
+      Array.from(new Set(home.topics.flatMap((o) => o.depts))).map((v) => [
+        v,
+        v,
+      ]),
+    ],
+    [
+      "functions",
+      "全部职能",
+      fields.map((v) => [v, v]),
+    ],
+  ];
+  const activeFilterCount = Object.values(filters).reduce(
+    (sum, xs) => sum + (Array.isArray(xs) ? xs.length : 0),
+    0,
+  );
+  const includeCommonsActive = Boolean(filters.includeCommons?.includes("1"));
+  const secondaryKeys = new Set(["subtopic", "products", "functions"]);
+  const secondaryActiveCount =
+    (includeCommonsActive ? 1 : 0) +
+    ["subtopic", "products", "functions"].reduce(
+      (n, k) => n + ((filters[k] as string[] | undefined)?.length || 0),
+      0,
+    );
+  const collapseExtraFilters =
+    uiMode === "pilot" && !showMoreFilters && secondaryActiveCount === 0;
+  const visibleFilterSpecs = collapseExtraFilters
+    ? filterSpecs.filter(([k]) => !secondaryKeys.has(k))
+    : filterSpecs;
+  const listFilters = (
+    <div className="filters">
+      <span className="filter-icon" title="筛选条件" aria-hidden="true">
+        <Filter size={15} />
+      </span>
+      {!collapseExtraFilters && page === "knowledge" && t?.spaceKind !== "commons" && (
+        <button
+          type="button"
+          data-testid="toggle-include-commons"
+          className={includeCommonsActive ? "filter-active" : undefined}
+          aria-pressed={includeCommonsActive}
+          onClick={() => {
+            const fs = {
+              ...filters,
+              includeCommons: includeCommonsActive ? [] : ["1"],
+            };
+            doIt(() => jump(page, undefined, q, task, fs));
+          }}
+        >
+          {includeCommonsActive ? "✓ 已联查公共工坊" : "联查公共工坊"}
+        </button>
+      )}
+      {visibleFilterSpecs.map(([k, title, opts, single]) => {
+        const current = (filters[k] as string[] | undefined) || [];
+        const selLabel =
+          !single && current.length > 0
+            ? `${title}（已选 ${current.length}）`
+            : title;
+        return (
+          <select
+            key={k}
+            aria-label={title}
+            title={selLabel}
+            className={current.length > 0 ? "filter-active" : undefined}
+            value={single ? current[0] || "" : ""}
+            onChange={(e) => {
+              const v = e.target.value;
+              const nextArr = single
+                ? v
+                  ? [v]
+                  : []
+                : v
+                  ? current.includes(v)
+                    ? current.filter((x) => x !== v)
+                    : [...current, v]
+                  : [];
+              const autoIncludeCommons =
+                page === "knowledge" &&
+                t?.spaceKind !== "commons" &&
+                ((k === "subtopic" && nextArr.length > 0) ||
+                  (k === "products" &&
+                    nextArr.some(
+                      (pid) =>
+                        home.catalog.find((x) => x.product === pid)?.spaceKind ===
+                        "commons",
+                    )));
+              const fs = {
+                ...filters,
+                [k]: nextArr,
+                ...(autoIncludeCommons ? { includeCommons: ["1"] } : {}),
+              };
+              doIt(() => jump(page, undefined, q, task, fs));
+            }}
+          >
+            <option value="">{selLabel}</option>
+            {opts.map(([val, text]) => (
+              <option key={val} value={val}>
+                {!single && current.includes(val) ? "✓ " + text : text}
+              </option>
+            ))}
+          </select>
+        );
+      })}
+      {uiMode === "pilot" && (
+        <button
+          type="button"
+          className="filter-more-btn"
+          aria-expanded={!collapseExtraFilters}
+          onClick={() => setShowMoreFilters((v) => !v)}
+        >
+          {collapseExtraFilters ? "更多筛选" : "收起筛选"}
+        </button>
+      )}
+      {activeFilterCount > 0 && (
+        <button
+          type="button"
+          className="link filter-clear"
+          title="清空全部筛选条件"
+          onClick={() => doIt(() => jump(page, undefined, q, task, {}))}
+        >
+          清空筛选
+        </button>
+      )}
+      {Object.entries(filters).flatMap(([k, values]) =>
+        (values as string[]).map((v) => {
+          const text =
+            k === "kinds" || k === "status" ? label(v) : v;
+          return (
+            <button
+              key={k + v}
+              type="button"
+              className="filter-tag"
+              aria-label={"移除筛选 " + text}
+              title={"点击移除「" + text + "」"}
+              onClick={() =>
+                doIt(() =>
+                  jump(page, undefined, q, task, {
+                    ...filters,
+                    [k]: (values as string[]).filter((x: string) => x !== v),
+                  }),
+                )
+              }
+            >
+              {text}
+              <X size={13} />
+            </button>
+          );
+        }),
+      )}
+    </div>
+  );
+  const mainSearch = (
+    <form
+      className="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        runSearch(q);
+      }}
+    >
+      <Search size={20} aria-hidden="true" />
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        aria-label="搜索"
+        placeholder={
+          page === "topics"
+            ? "搜索可参与的议题"
+            : isActiveLight
+              ? "搜索跨部门流程与口径经验，例如「退出统计」「灰名单」"
+              : "搜索已签认的经验，例如「退出统计」"
+        }
+      />
+      {q && (
+        <button
+          type="button"
+          className="icon search-clear"
+          aria-label="清空搜索"
+          title="清空搜索"
+          onClick={() => {
+            setQ("");
+            runSearch("");
+          }}
+        >
+          <X size={15} />
+        </button>
+      )}
+      <button className="primary">搜索</button>
+    </form>
+  );
+
+  const quickShare = () => {
+    if (!task) {
+      toast("请先在右上角选择或新建当前任务");
+      return;
+    }
+    const prod = t?.product;
+    const prodMode = prod
+      ? home.config?.productShareModes?.[prod] || home.config?.shareMode
+      : home.config?.shareMode;
+    const isLight = prodMode === "light";
+    const spaceMeta = home.spaces?.find((sp) => sp.id === prod);
+    const allowedKinds =
+      spaceMeta?.allowedKinds?.length
+        ? spaceMeta.allowedKinds.filter((k) => k !== "policy")
+        : ["lesson", "method", "case", "fact"];
+    const defaultKind = allowedKinds.includes("lesson")
+      ? "lesson"
+      : allowedKinds.includes("method")
+        ? "method"
+        : allowedKinds[0] || "lesson";
+    form(
+      isLight ? "分享跨部门流程 / 口径经验" : "快速提交经验提案",
+      "quick_share",
+      [
+        pick(
+          "kind",
+          "经验类型",
+          allowedKinds.map((k) => [k, label(k)] as [string, string]),
+          defaultKind,
+        ),
+        memo(
+          "body",
+          "一句话核心经验 / 避坑结论（如：R7 退出事件未验收，统计退出率不能将缺失值填零）",
+        ),
+        memo(
+          "limits",
+          "适用前提与边界（什么产品/版本/场景适用，什么情况不能直接套用）",
+        ),
+        memo(
+          "verify",
+          "本地核实 / 操作步骤（同事在本地系统如何自验或执行）",
+        ),
+        adv(memo("counter", "已知坑点 / 反例（选填）", undefined, true)),
+        adv(f("exceptions", "例外条件（选填）", undefined, true)),
+        adv(f("trigger", "何时需要复查更新（选填）", "流程或版本变更时复查", true)),
+      ],
+      { task },
+      (d) => d,
+      async () => {
+        await jump("knowledge", undefined, q, task, filters);
+      },
+      isLight
+        ? "本人确认脱敏（无密钥、无本机路径与个人明细）后立即公开为「个人分享」，跨部门同事和 Agent 立即可搜直读；如流程后续变化，任何人可一键标记过时。"
+        : "提交后将自动登记依据与议题并进入复核台，经另一位复核人确认后正式生效。",
+      isLight ? "确认脱敏并立即分享" : "提交复核",
+      "补充反例、例外条件与复查触发",
+    );
+  };
+  const desk = {
+    home,
+    page,
+    task,
+    taskQuery,
+    setTaskQuery,
+    t,
+    navTo,
+    notices,
+    personOptions,
+    fields,
+    refs,
+    mainSearch,
+    listFilters,
+    newTask,
+    ask,
+    quickShare,
+    form,
+    doIt,
+    retryLast,
+    refresh,
+    addSource,
+    reply,
+    propose,
+    decide,
+    challenge,
+    take,
+    bind,
+    read,
+    api,
+    setView,
+    setCard,
+    setPageView,
+    claimRef,
+    pageView,
+    openClaim,
+    openAuditArchive,
+    toast,
+    toasts,
+    dismissToast,
+    theme,
+    toggleTheme,
+    uiMode,
+    toggleUiMode,
+    fail,
+    card,
+    found,
+    rows,
+    topic,
+    panel,
+    setPanel,
+    showTopic,
+    inboxItem,
+    who,
+    reason,
+    editDraft,
+    jump,
+    view,
+    show,
+    session,
+    modal,
+    error,
+    msg,
+    drawer,
+    name,
+    dialog,
+    review,
+    impact,
+    collab,
+    reviewData,
+    map,
+    mapDim,
+    setMapDim,
+    agents,
+    plaza,
+    checking,
+    loading,
+  };
+  return { desk, loginPage: null };
+}
+export type Desk = NonNullable<ReturnType<typeof useDesk>["desk"]>;
+function App() {
+  const { desk, loginPage } = useDesk();
+  if (!desk) return loginPage;
+  const {
+    drawer,
+    navTo,
+    page,
+    notices,
+    session,
+    home,
+    doIt,
+    retryLast,
+    fail,
+    show,
+    name,
+    task,
+    taskQuery,
+    setTaskQuery,
+    claimRef,
+    newTask,
+    jump,
+    refresh,
+    ask,
+    error,
+    view,
+    setView,
+    modal,
+    dialog,
+    toasts,
+    dismissToast,
+    theme,
+    toggleTheme,
+    uiMode,
+    toggleUiMode,
+    quickShare,
+    checking,
+    loading,
+  } = desk;
+  const Page =
+    (
+      {
+        home: HomePage,
+        knowledge: KnowledgePage,
+        plaza: HelpPlazaPage,
+        topics: TopicsPage,
+        inbox: InboxPage,
+        agents: AgentsPage,
+        review: ReviewPage,
+        impact: ImpactPage,
+        coop: CooperationPage,
+        verify: VerificationPage,
+        settings: SettingsPage,
+      } as Record<string, React.ComponentType<Desk>>
+    )[page] ?? HomePage;
+  const isReviewer = home.user.review.length > 0 || home.user.admin;
+  const filteredTasks = taskQuery.trim()
+    ? home.tasks.filter(
+        (x) =>
+          x.id === task ||
+          x.title.toLowerCase().includes(taskQuery.trim().toLowerCase()) ||
+          x.product.toLowerCase().includes(taskQuery.trim().toLowerCase()) ||
+          x.release.toLowerCase().includes(taskQuery.trim().toLowerCase()),
+      )
+    : home.tasks;
+  return (
+    <>
+      <a href="#main-content" className="skip-link">
+        跳到正文内容
+      </a>
+      <div className={"shell" + (drawer ? " expanded" : "")}>
+        <aside className="rail">
+          <Brand />
+          <nav aria-label="主导航">
+            {uiMode === "pilot" ? (
+              <>
+                {[
+                  { key: "knowledge", label: "经验库", icon: BookOpen },
+                  { key: "topics", label: "社区议题", icon: HelpCircle },
+                  {
+                    key: "inbox",
+                    label: "我的待办",
+                    icon: Network,
+                    badge: notices.length,
+                  },
+                  ...(isReviewer
+                    ? [{ key: "review", label: "复核台", icon: ShieldCheck }]
+                    : []),
+                  { key: "impact", label: "引用与纠错", icon: ShieldCheck },
+                  { key: "settings", label: "接入与设置", icon: Bot },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div className="navGroup" key={item.key}>
+                      <button
+                        className={
+                          page === item.key ? "navHub activeHub" : "navHub"
+                        }
+                        aria-label={item.label}
+                        aria-current={page === item.key ? "page" : undefined}
+                        onClick={() => navTo(item.key)}
+                      >
+                        <Icon size={18} />
+                        {item.label}
+                        {!!item.badge && <em>{item.badge}</em>}
+                      </button>
+                    </div>
+                  );
+                })}
+                <details
+                  className="navMore"
+                  open={["home", "plaza", "coop", "agents", "verify"].includes(
+                    page,
+                  )}
+                >
+                  <summary>
+                    <ChevronRight size={14} className="navMoreArrow" />
+                    更多功能
+                  </summary>
+                  <div className="navSubs">
+                    {[
+                      { key: "home", label: "星图总览" },
+                      { key: "plaza", label: "求助广场" },
+                      { key: "coop", label: "协作广场" },
+                      { key: "agents", label: "我的 Agent" },
+                      { key: "verify", label: "独立核验" },
+                    ].map((sub) => (
+                      <button
+                        key={sub.key}
+                        className="navSub"
+                        aria-current={page === sub.key ? "page" : undefined}
+                        onClick={() => navTo(sub.key)}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              </>
+            ) : (
+              navGroups.map((g) => {
+                const Icon = g.icon;
+                const visibleSubs = g.subs.filter(
+                  (s) => !s.reviewOnly || isReviewer,
+                );
+                const targetKey =
+                  g.key === "governance"
+                    ? isReviewer
+                      ? "review"
+                      : "impact"
+                    : g.key;
+                const groupActive =
+                  page === g.key || visibleSubs.some((s) => s.key === page);
+                return (
+                  <div className="navGroup" key={g.key}>
+                    <button
+                      className={groupActive ? "navHub activeHub" : "navHub"}
+                      aria-label={g.label}
+                      aria-current={page === g.key ? "page" : undefined}
+                      onClick={() => navTo(targetKey)}
+                    >
+                      <Icon size={18} />
+                      {g.label}
+                      {g.key === "coop" && !!notices.length && (
+                        <em>{notices.length}</em>
+                      )}
+                    </button>
+                    {visibleSubs.length > 0 && (
+                      <div className="navSubs">
+                        {visibleSubs.map((sub) => (
+                          <button
+                            key={sub.key + sub.label}
+                            className="navSub"
+                            aria-current={
+                              page === sub.key ? "page" : undefined
+                            }
+                            onClick={() => navTo(sub.key)}
+                          >
+                            {sub.label}
+                            {sub.key === "inbox" && !!notices.length && (
+                              <em>{notices.length}</em>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </nav>
+          <div className="bottom">
+            <button
+              type="button"
+              className="uiModeBtn"
+              data-testid="ui-mode-toggle"
+              onClick={toggleUiMode}
+              title={
+                uiMode === "pilot"
+                  ? "切换到完整导航"
+                  : "切换到试点精简导航"
+              }
+            >
+              <SlidersHorizontal size={14} />
+              {uiMode === "pilot" ? "展开完整导航" : "精简试点视图"}
+            </button>
+            <small>
+              {session.demo ? "本机演示 · 合成资料" : "公司内网 · 受控入口"}
+            </small>
+            <div className="line">
+              <span className={"avatar " + avatarTone(home.user.role)}>
+                {home.user.name.slice(-1)}
+              </span>
+              <div className="flex">
+                <b>{home.user.name}</b>
+                <small>{home.user.role}</small>
+              </div>
+              <button
+                className="icon"
+                aria-label="退出登录"
+                title="退出登录"
+                onClick={() =>
+                  doIt(async () => {
+                    await go("/auth/logout", {});
+                    location.replace("/");
+                  })
+                }
+              >
+                <LogOut />
+              </button>
+            </div>
+          </div>
+        </aside>
+        {drawer && (
+          <button
+            className="shade"
+            aria-label="收起菜单"
+            title="收起菜单"
+            onClick={() => show(false)}
+          />
+        )}
+        <div className="stage">
+          <div className="top">
+            <button
+              className="icon mobile"
+              aria-label="展开菜单"
+              title="展开菜单"
+              onClick={() => show(!drawer)}
+            >
+              <Menu />
+            </button>
+            <strong>{name}</strong>
+            <div className="spacer" />
+            {home.tasks.length > 8 && (
+              <input
+                type="search"
+                className="task-filter"
+                value={taskQuery}
+                onChange={(e) => setTaskQuery(e.target.value)}
+                aria-label="筛选任务"
+                placeholder="筛任务…"
+              />
+            )}
+            <select
+              aria-label="当前任务"
+              title="切换当前工作任务"
+              value={task}
+              onChange={(e) => {
+                const k = e.target.value;
+                if (k === "new") newTask();
+                else doIt(() => jump(page, undefined, "", k, {}, false, claimRef));
+              }}
+            >
+              {!task && <option value="">选择任务</option>}
+              {filteredTasks.map((x) => (
+                <option value={x.id} key={x.id}>
+                  {x.title}
+                </option>
+              ))}
+              <option value="new">＋ 新建任务</option>
+            </select>
+            <button
+              className="icon"
+              aria-label="切换深浅色主题"
+              title={theme === "dark" ? "切换到浅色模式" : "切换到深色模式"}
+              onClick={toggleTheme}
+            >
+              {theme === "dark" ? <Sun /> : <Moon />}
+            </button>
+            <button
+              className="icon"
+              aria-label="刷新"
+              title="刷新当前页面"
+              onClick={() => doIt(refresh)}
+            >
+              <RefreshCw />
+            </button>
+            {((desk.t && home.config?.productShareModes?.[desk.t.product]) ||
+              home.config?.shareMode) === "light" &&
+              task &&
+              page !== "knowledge" && (
+                <button
+                  type="button"
+                  className="primary topShareBtn"
+                  onClick={quickShare}
+                >
+                  <Sparkles size={15} />
+                  分享经验
+                </button>
+              )}
+            <button
+              className={
+                ((desk.t && home.config?.productShareModes?.[desk.t.product]) ||
+                  home.config?.shareMode) !== "light" &&
+                ["home", "topics"].includes(page)
+                  ? "primary topAskBtn"
+                  : "topAskBtn"
+              }
+              onClick={ask}
+            >
+              <Plus />
+              发起议题
+            </button>
+          </div>
+          {checking && (
+            <div className="recheck-bar" role="status" aria-live="polite">
+              正在重新核验权限与最新状态…
+            </div>
+          )}
+          <main
+            id="main-content"
+            tabIndex={-1}
+            inert={checking}
+            className={checking ? "rechecking" : undefined}
+          >
+            {error && (
+              <div className="err-banner sticky-err" role="alert">
+                <span className="flex">{error}</span>
+                <div className="line">
+                  <button type="button" onClick={retryLast}>
+                    重试
+                  </button>
+                  <button
+                    type="button"
+                    className="icon"
+                    aria-label="关闭错误提示"
+                    title="关闭错误提示"
+                    onClick={() => fail("")}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
+            {loading && (
+              <span
+                className="progress"
+                role="progressbar"
+                aria-label="正在核对"
+              />
+            )}
+            {view && (
+              <Details
+                value={view}
+                close={() => setView(undefined)}
+                onOpenClaim={desk.openClaim}
+              />
+            )}
+            <ErrorBoundary onHome={() => navTo("home")}>
+              <Suspense
+                fallback={
+                  <section className="sheet pad">
+                    <small>正在加载页面…</small>
+                  </section>
+                }
+              >
+                <Page {...desk} />
+              </Suspense>
+            </ErrorBoundary>
+          </main>
+        </div>
+      </div>
+      {modal && (
+        <Modal
+          checking={checking}
+          spec={modal}
+          close={() => dialog(undefined)}
+        />
+      )}
+      <div className="toast-stack" role="status" aria-live="polite">
+        {toasts.map((item) => (
+          <div key={item.id} className={"toast toast-" + item.tone}>
+            <span>{item.text}</span>
+            <button
+              type="button"
+              className="toast-close"
+              aria-label="关闭提示"
+              title="关闭提示"
+              onClick={() => dismissToast(item.id)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>,
+);

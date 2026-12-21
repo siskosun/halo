@@ -1,0 +1,7 @@
+{
+  "description": "示例：团队自定义业务术语与跨部门黑话词典（复制为 config/dictionary.local.json 或通过 WB_DICTIONARY_EXTRA 指定路径）",
+  "groups": [
+    ["退出统计", "离房统计", "leave_rate", "exit_stats"],
+    ["次日留存", "次留", "d1_retention", "day1_ret"]
+  ]
+}

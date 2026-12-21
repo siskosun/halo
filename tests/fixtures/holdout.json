@@ -1,0 +1,62 @@
+[
+  {
+    "query": "为什么强退漏埋点？",
+    "expected": 0,
+    "kind": "症状别名"
+  },
+  {
+    "query": "时长与退出数不平怎么复查",
+    "expected": 0,
+    "kind": "表述变形"
+  },
+  {
+    "query": "退处统记",
+    "expected": 0,
+    "kind": "错别字"
+  },
+  {
+    "query": "接口进度已完成就不必检查吗",
+    "expected": 0,
+    "kind": "否定问句"
+  },
+  {
+    "query": "活动转化率上升不等于新增用户增加",
+    "expected": 1,
+    "kind": "否定句"
+  },
+  {
+    "query": "首局匹配与普通匹配要不要拆开",
+    "expected": 2,
+    "kind": "变式"
+  },
+  {
+    "query": "新进用户的投放去重",
+    "expected": 6,
+    "kind": "近义表达"
+  },
+  {
+    "query": "支付入口的转化率与活动无关",
+    "expected": 3,
+    "kind": "否定句"
+  },
+  {
+    "query": "下周节日广告单价",
+    "expected": null,
+    "kind": "无答案"
+  },
+  {
+    "query": "公会战奖励到账时点",
+    "expected": null,
+    "kind": "无答案"
+  },
+  {
+    "query": "退出率能决定全年奖金吗",
+    "expected": null,
+    "kind": "混淆性无答案"
+  },
+  {
+    "query": "首局匹配能否改善次留",
+    "expected": null,
+    "kind": "混淆性无答案"
+  }
+]

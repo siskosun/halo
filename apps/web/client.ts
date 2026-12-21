@@ -1,0 +1,166 @@
+import type { Responses } from "../../packages/contracts/responses.ts";
+export type Session = {
+  demo: boolean;
+  accounts?: { id: string; name: string; role: string }[];
+  identity?: { uid: string; csrf: string; name: string };
+  authMode?: "oidc" | "feishu";
+  authLabel?: string;
+};
+export type OAuthRequestInfo = {
+  req: string;
+  clientId: string;
+  clientName: string;
+  external: boolean;
+  redirectHost: string;
+  scope: string;
+  expiresAt: number;
+};
+export type OAuthConnection = {
+  id: string;
+  clientId: string;
+  clientName: string;
+  actions: string[];
+  task?: string;
+  autonomous: boolean;
+  external: boolean;
+  commonsOnly?: boolean;
+  includeCommons?: boolean;
+  agentProfileId?: string;
+  createdAt: number;
+  lastUsedAt: number;
+  expires: number;
+};
+export type Result = {
+  id: string;
+  state?: string;
+  token?: string;
+  expires?: number;
+  why?: string;
+  reason?: string;
+  count?: number;
+};
+export type Payload = Record<string, unknown>;
+export async function go<T>(
+  path: string,
+  data?: unknown,
+  csrf = "",
+): Promise<T> {
+  const response = await fetch(path, {
+    method: data ? "POST" : "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: {
+      ...(data ? { "Content-Type": "application/json" } : {}),
+      "x-wb-csrf": csrf,
+    },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const result = await response.json();
+  if (!response.ok)
+    throw Object.assign(Error(result.message || "请求没有成功"), {
+      status: response.status,
+    });
+  if (result?.limitedByTraffic) throw Error(result.stopReason);
+  return result;
+}
+export function client(csrf: string) {
+  function api<K extends string>(op: K, b: Payload = {}) {
+    return go<K extends keyof Responses ? Responses[K] : Result>(
+      "/api/" + op,
+      { ...b, request: crypto.randomUUID() },
+      csrf,
+    );
+  }
+  function read<K extends Exclude<keyof Responses, "checkout_knowledge">>(
+    op: K,
+    b: Payload = {},
+  ) {
+    return go<Responses[K]>("/api/" + op, b, csrf);
+  }
+  return { api, read };
+}
+export type Filters = Record<string, string[]>;
+export type ClaimRef = { series: string; rev?: number };
+export function parseClaimId(id: string): ClaimRef {
+  const m = /^(.+)@v(\d+)$/.exec(id);
+  return m ? { series: m[1], rev: Number(m[2]) } : { series: id };
+}
+export function route() {
+  const raw = location.hash.slice(1);
+  const [where, query] = raw.split("?"),
+    p = new URLSearchParams(query);
+  const kRev = /^k\/([^/]+)\/revisions\/([1-9]\d{0,4})$/.exec(where);
+  const kCur = !kRev ? /^k\/([^/@]+)$/.exec(where) : null;
+  if (kRev || kCur) {
+    return {
+      page: "knowledge",
+      claimRef: kRev
+        ? { series: decodeURIComponent(kRev[1]), rev: Number(kRev[2]) }
+        : { series: decodeURIComponent(kCur![1]) },
+      req: undefined,
+      topic: undefined,
+      q: "",
+      panel: "pending",
+      filters: {},
+    };
+  }
+  const page = [
+    "home",
+    "knowledge",
+    "plaza",
+    "topics",
+    "inbox",
+    "coop",
+    "agents",
+    "verify",
+    "review",
+    "impact",
+    "settings",
+    "authorize",
+  ].includes(where)
+    ? where
+    : "home";
+  return {
+    page,
+    claimRef: undefined as ClaimRef | undefined,
+    req: page === "authorize" ? p.get("req") || undefined : undefined,
+    topic: page === "topics" ? p.get("topic") || undefined : undefined,
+    q: (p.get("q") || "").slice(0, 120),
+    panel: p.get("panel") || "pending",
+    filters: Object.fromEntries(
+      [
+        "products",
+        "releases",
+        "depts",
+        "functions",
+        "kinds",
+        "status",
+        "subtopic",
+        "includeCommons",
+      ].map((k) => [k, p.getAll(k).slice(0, 30)]),
+    ),
+  };
+}
+export function navigateKnowledge(series: string, rev?: number) {
+  const next =
+    rev !== undefined
+      ? `#k/${encodeURIComponent(series)}/revisions/${rev}`
+      : `#k/${encodeURIComponent(series)}`;
+  if (location.hash !== next) history.pushState(null, "", next);
+}
+export function navigate(
+  page: string,
+  topic: string | undefined,
+  q: string,
+  filters: Filters,
+  panel: string,
+) {
+  const p = new URLSearchParams();
+  if (topic) p.set("topic", topic);
+  if (q) p.set("q", q);
+  if (page === "review") p.set("panel", panel);
+  for (const [k, vs] of Object.entries(filters))
+    for (const v of vs) p.append(k, v);
+  const next = "#" + page + (p.size ? "?" + p.toString() : "");
+  if (location.hash !== next) history.pushState(null, "", next);
+}

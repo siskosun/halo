@@ -1,0 +1,511 @@
+import { writeFileSync, readdirSync } from "node:fs";
+import assert from "node:assert/strict";
+import { sandbox } from "./sandbox.ts";
+import { tick } from "../apps/worker/main.ts";
+import { syncDirectory } from "../packages/adapters/identity.ts";
+import { opaque, values, type Obj, id } from "../packages/domain/model.ts";
+import {
+  loadDictionary,
+  queryFitsContext,
+  rank,
+} from "../packages/domain/chinese.ts";
+import { Store } from "../packages/db/store.ts";
+
+import { person } from "../ops/seed.ts";
+const s = await sandbox(),
+  { api: a, db, flags, read, change, base } = s,
+  { e1, e2, ev8, claim, r8, topic, q8, common } = s.seedData;
+const task = "ops-A-R7",
+  reason = "本地独立回归验证。";
+const get = () => a("ops", "checkout_knowledge", { task, id: claim });
+const withdraw = () => a("dev", "withdraw_source", { id: e1, reason });
+const checks: Obj[] = [];
+let passed = false;
+const check = async (name: string, fn: () => Promise<void>) => {
+  await s.reset();
+  const started = performance.now();
+  await fn();
+  checks.push({ name, ms: Math.round(performance.now() - started) });
+  console.log("OK", name);
+};
+const synced = async () => {
+  await change((st) => (st.policies.system.lastSync = Date.now()));
+};
+const directory = (seq: number, fn: (x: Obj) => Obj) => ({
+  seq,
+  members: values(base.people).map(fn),
+  products: ["A", "B"].map((id) => ({ id, releases: ["R7", "R8"] })),
+  revocations: [],
+});
+try {
+  await check("仅核验关联来源、跨代转载、授权后撤权与离线拒绝", async () => {
+    await synced();
+    const calls: string[][] = [];
+    let deny = "";
+    flags.sourceCheck = async (_, refs) => {
+      calls.push(refs.map((x) => x.id));
+      return Object.fromEntries(refs.map((x) => [x.id, x.id !== deny]));
+    };
+    await a("ops", "subscribe", { product: "A", enabled: true });
+    assert.equal(calls.length, 0);
+    await a("ops", "read_thread", { topic: q8 });
+    assert.deepEqual(calls.pop(), [ev8]);
+    const x = await get();
+    assert.ok(x.can_cite);
+    assert.deepEqual(calls.pop()?.sort(), [e1, e2].sort());
+    const e = await a("dev", "evidence", {
+      task: "dev-A-R7",
+      source: "S-01",
+      revision: "1",
+      run: "second",
+      locator: "复查记录第二处",
+      body: "复查相同原件的另一位置。",
+    });
+    assert.ok(e.id);
+    assert.ok(calls.at(-1)?.includes(e1));
+    const child = await a("dev", "evidence", {
+      task: "dev-A-R7",
+      source: "new-copy",
+      revision: "1",
+      run: "third",
+      origin: e1,
+      locator: "转载页",
+      body: "复核转载来源。",
+    });
+    deny = e1;
+    assert.equal((await get()).can_cite, false);
+    await assert.rejects(a("ops", "revalidate", { task, id: x.issue_id }));
+    await assert.rejects(a("dev", "evidence_detail", { id: child.id }));
+    assert.equal(
+      (await a("ops", "home")).topics.some((q: Obj) => q.id === topic),
+      false,
+    );
+    flags.sourceCheck = async () => {
+      throw Error("offline");
+    };
+    await assert.rejects(get(), (e: any) => e.status === 503);
+    assert.equal(await read((st) => values(st.issues).length), 1);
+  });
+  await check("邀请与订阅按接收人检查，盲审待办隐藏原题", async () => {
+    await synced();
+    await a("ops", "subscribe", { product: "A", enabled: true });
+    flags.sourceCheck = async (user, refs) =>
+      Object.fromEntries(refs.map((x) => [x.id, user.uid !== "ops"]));
+    const q = await a("dev", "ask", {
+      task: "dev-A-R7",
+      title: "独立核实不展示的标题",
+      body: "原始记录需要独立核对。",
+      functions: ["测试"],
+      depts: ["质量保障"],
+      invite: ["ops", "qa"],
+      important: true,
+      refs: [e1],
+    });
+    const owners = await read((st) =>
+      values(st.invites)
+        .filter((i) => i.topic === q.id)
+        .map((i) => i.owner),
+    );
+    assert.deepEqual(owners, ["qa"]);
+    assert.equal(
+      await read(
+        (st) =>
+          values(st.outbox).filter((x) => x.topic === q.id && x.owner === "ops")
+            .length,
+      ),
+      0,
+    );
+    const notice = (await a("qa", "inbox")).find((x: Obj) => x.topic === q.id);
+    assert.ok(
+      notice.summary.includes("独立核实任务") &&
+        !notice.summary.includes("不展示") &&
+        notice.release === "R7",
+    );
+  });
+  await check("补证原子回滚、重复请求不增记录、敏感字段草稿清理", async () => {
+    const b = {
+      topic,
+      task: "dev-A-R7",
+      source: "atomic",
+      revision: "1",
+      run: "atom",
+      body: "本地检查 HTTP POST JSON API 报文",
+      locator: "第二页",
+    };
+    await a("dev", "topic_state", { topic, state: "archived" });
+    await assert.rejects(a("dev", "supplement", b));
+    assert.equal(
+      await read((st) =>
+        values(st.evidence).some((e) => e.source === "atomic"),
+      ),
+      false,
+    );
+    await a("dev", "topic_state", { topic, state: "open" });
+    const r = await a("dev", "supplement", { ...b, request: "idempotent" });
+    assert.ok(r.evidence);
+    await a("dev", "supplement", { ...b, request: "idempotent" });
+    assert.equal(
+      await read(
+        (st) =>
+          values(st.messages).filter((x) => x.refs.includes(r.evidence)).length,
+      ),
+      1,
+    );
+    const draft = await a("dev", "propose", {
+      ...common,
+      body: "用户明细不可外发。",
+      trigger: "发版时复核",
+    });
+    const row = (await a("dev", "home")).drafts.find(
+      (x: Obj) => x.id === draft.id,
+    );
+    assert.equal(row.action, "propose");
+    assert.equal(row.fields.trigger, "发版时复核");
+    assert.deepEqual(row.fields.refs, common.refs);
+    assert.ok(!JSON.stringify(row).includes("用户明细"));
+    assert.ok(!(await a("qa", "home")).drafts.length);
+    await a("dev", "discard_draft", { id: row.id });
+    assert.ok(!(await a("dev", "home")).drafts.length);
+  });
+  await check(
+    "跨版本提案待审期间基础暂停须拒批，同范围独立修订仍可走审核",
+    async () => {
+      const p = await a("dev", "propose", {
+        ...common,
+        topic: q8,
+        task: "dev-A-R8",
+        base: claim,
+        refs: [ev8],
+        body: "目标版本需核查接收链路。",
+      });
+      await a("qa", "source_release", { id: p.id, approved: true, reason });
+      await a("lead", "review", { id: claim, decision: "pause", reason });
+      await assert.rejects(
+        a("lead", "review", { id: p.id, decision: "approve", reason }),
+        /推广所依据/,
+      );
+      const local = await a("dev", "propose", {
+        ...common,
+        base: claim,
+        body: "相同范围的最新结论须核查接收记录。",
+      });
+      await assert.rejects(
+        a("lead", "review", {
+          id: local.id,
+          decision: "approve",
+          reason,
+          neutralTitle: "必须全部停用",
+        }),
+      );
+      await a("lead", "review", {
+        id: local.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "统计复查范围",
+        scenario: "版本验收",
+      });
+      assert.equal(
+        (await a("ops", "search_knowledge", { task }))[0].subject,
+        "统计复查范围",
+      );
+      assert.equal(
+        (await a("ops", "checkout_knowledge", { task: "ops-A-R8", id: r8 }))
+          .can_cite,
+        true,
+      );
+    },
+  );
+  await check(
+    "撤回后修复已完成事件的缺失影响、站内信与外发队列，重复取用不掩盖已引用",
+    async () => {
+      const one = await get(),
+        two = await get();
+      await a("ops", "cite", { task, id: one.issue_id });
+      await a("ops", "report_outcome", {
+        task,
+        id: two.issue_id,
+        outcome: "unused",
+        reason,
+      });
+      await withdraw();
+      await tick(db);
+      const effect = await read((st) => values(st.effects)[0]);
+      assert.equal(effect.issue, one.issue_id);
+      const n = await read((st) =>
+        values(st.notices).find((x) => x.object === effect.id)!,
+      );
+      await change((st) => {
+        delete st.effects[effect.id];
+        delete st.outbox[n.id];
+        delete st.notices[n.id];
+      });
+      await tick(db);
+      await tick(db);
+      assert.deepEqual(
+        await read((st) => [
+          values(st.effects).length,
+          !!st.notices[n.id],
+          !!st.outbox[n.id],
+        ]),
+        [1, true, true],
+      );
+      await change((st) => {
+        delete st.outbox[n.id];
+      });
+      await tick(db);
+      assert.ok(await read((st) => !!st.outbox[n.id]));
+      const sent: string[] = [];
+      const send = async (_: string, k: string) => {
+        sent.push(k);
+      };
+      await Promise.all([tick(db, send), tick(db, send)]);
+      await tick(db, send);
+      assert.equal(sent.length, new Set(sent).size);
+      assert.ok(sent.includes(n.id));
+    },
+  );
+  await check(
+    "目录资料重排不误注销，降权移交和完整性扫描不重复通知",
+    async () => {
+      const r = await get();
+      await withdraw();
+      await tick(db);
+      await syncDirectory(
+        db,
+        directory(1, (p) => ({
+          ...p,
+          name: p.name + "甲",
+          products: [...p.products].reverse(),
+        })),
+      );
+      assert.equal((await db.profile(person("ops"))).epoch, 1);
+      await syncDirectory(
+        db,
+        directory(2, (p) => (p.id === "ops" ? { ...p, active: false } : p)),
+      );
+      await assert.rejects(db.profile(person("ops")));
+      await db.pool.query("update upkeep set dirty=true where tenant=$1", [
+        db.tenant,
+      ]);
+      await tick(db);
+      const e = await read((st) =>
+        values(st.effects).find((i) => i.issue === r.issue_id)!,
+      );
+      assert.equal(e.owner, "lead");
+      assert.equal(
+        await read(
+          (st) =>
+            values(st.notices).filter(
+              (n) => n.object === e.id && n.owner === "lead",
+            ).length,
+        ),
+        1,
+      );
+    },
+  );
+  await check(
+    "多字符产品、别名、操作系统版本、词典冲突、长句错字和技术术语",
+    async () => {
+      const policies = {
+        foo: {
+          id: "CoreApp",
+          name: "社交大厅",
+          aliases: ["主包"],
+          releases: ["R7", "R8"],
+        },
+        bar: {
+          id: "StarPro",
+          name: "星球旅社",
+          aliases: ["星旅"],
+          releases: ["R7"],
+        },
+      };
+      for (const q of ["StarPro 退出", "星球旅社退出", "星旅 退出", "R8 退出"])
+        assert.equal(queryFitsContext(q, "CoreApp", "R7", policies), false);
+      assert.equal(
+        queryFitsContext(
+          "iOS v18 上 R7 退出事件漏报",
+          "CoreApp",
+          "R7",
+          policies,
+        ),
+        true,
+      );
+      assert.throws(() =>
+        loadDictionary([
+          ["合计", "汇总"],
+          ["总额", "汇总"],
+        ]),
+      );
+      assert.equal(loadDictionary([["语言", "C++"]]).get("c++"), "语言");
+      assert.ok(
+        rank("媒介采购电子发漂抬头对不上，退单核对依据", [
+          "媒介采购电子发票抬头核对",
+          "电子发票抬头信息不一致时退回并核验采购依据",
+        ]) > 0,
+      );
+      for (const x of [
+        "检查 SDK IOS CDN 上报日志",
+        "HTTP POST JSON API 返回错误",
+        "核对 https://docs.example.com/" + "section/".repeat(12) + "记录",
+      ])
+        assert.equal(opaque(x), false);
+      for (const x of [
+        "说明" + "X".repeat(65),
+        "核对 https://docs.example.com/" + "a".repeat(80),
+        "正文\u200b内容",
+        "ZZZ YYY QQQ 禁用编码",
+      ])
+        assert.equal(opaque(x), true);
+    },
+  );
+  await check("目录接手人未获原件授权时不分配，保持待人工处置", async () => {
+    await get();
+    await withdraw();
+    await tick(db);
+    await synced();
+    flags.sourceCheck = async () => ({});
+    await syncDirectory(
+      db,
+      directory(8, (p) => (p.id === "ops" ? { ...p, active: false } : p)),
+    );
+    assert.equal(await read((st) => values(st.effects)[0].owner), "unassigned");
+    assert.equal(
+      await read(
+        (st) =>
+          values(st.notices).filter(
+            (n) => n.kind === "correction" && n.owner === "lead",
+          ).length,
+      ),
+      0,
+    );
+  });
+  await check("冷归档预演、授权过期、旧快照增量恢复、旧请求幂等", async () => {
+    const req = {
+      product: "A",
+      release: "R7",
+      title: "归档验证",
+      request: "archive-task",
+    };
+    const t = await a("ops", "create_task", req);
+    await change((st) => {
+      for (const k of ["ops", "audit"] as const)
+        for (const x of values(st[k])) x.at = 1;
+    });
+    await change((st) => {
+      st.grants.archived = {
+        id: "archived",
+        exp: 1,
+        owner: "ops",
+        digest: "expired",
+      };
+    });
+    const snapshot = await db.backup();
+    const u = await get();
+    assert.ok(u.can_cite);
+    await db.pool.query(
+      "update changes set created_at=to_timestamp(1) where tenant=$1",
+      [db.tenant],
+    );
+    const preview = await db.maintain(90);
+    assert.ok(preview.journal && preview.changes);
+    assert.equal(preview.grants, 1);
+    assert.deepEqual(await db.maintain(90, false), preview);
+    assert.equal((await a("ops", "create_task", req)).id, t.id);
+    assert.equal((await a("lead", "history", { id: claim })).actions.length, 1);
+    const tail = await db.tail(snapshot.seq);
+    const copy = new Store(
+      await s.pg.database("wb_cold_" + Date.now()),
+      db.tenant,
+    );
+    try {
+      await copy.migrate();
+      await copy.restore(snapshot, tail, tail.high);
+      assert.ok(
+        await copy.tx(
+          "check",
+          (st) => st.issues[u.issue_id] && !st.grants.archived,
+          true,
+        ),
+      );
+    } finally {
+      await copy.close();
+    }
+  });
+  await check(
+    "刷新与前进后退保留查询，切回重验不新增发放，撤回清除正文",
+    async () => {
+      const p = await s.login("ops");
+      await p.getByLabel("当前任务").selectOption(task);
+      await p.getByRole("textbox", { name: "搜索" }).fill("退出统计");
+      await p.getByRole("button", { name: "搜索", exact: true }).click();
+      await p.getByText("退出事件统计口径", { exact: true }).first().waitFor();
+      assert.ok(p.url().includes("#knowledge?"));
+      await p.getByRole("button", { name: "核验取用" }).first().click();
+      await p.getByTestId("checkout").waitFor();
+      const rerun = () =>
+        p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      const response = p.waitForResponse((r) =>
+        r.url().endsWith("/api/revalidate"),
+      );
+      await rerun();
+      assert.equal((await response).status(), 200);
+      await p.getByTestId("checkout").waitFor();
+      assert.equal(await read((st) => values(st.issues).length), 1);
+      await withdraw();
+      await rerun();
+      await p.getByRole("alert").waitFor();
+      assert.equal(await p.getByTestId("checkout").count(), 0);
+      await p.getByRole("button", { name: "社区议题" }).click();
+      await p.goBack();
+      await p.waitForURL(/#knowledge/);
+      assert.equal(
+        await p.getByRole("textbox", { name: "搜索" }).inputValue(),
+        "退出统计",
+      );
+      await p.close();
+    },
+  );
+  await check(
+    "静态资源独立缓存，HTML 与 MCP 响应保持私有且含防护头",
+    async () => {
+      const file = readdirSync("dist/assets").find((x) => x.endsWith(".js"));
+      const asset = await fetch(s.origin + "/assets/" + file);
+      assert.ok(asset.headers.get("cache-control")?.includes("immutable"));
+      const entry = await fetch(s.origin);
+      assert.ok(entry.headers.get("cache-control")?.includes("no-store"));
+      const init = await fetch(s.origin + "/mcp", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer ops",
+          "Content-Type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          },
+        }),
+      });
+      assert.equal(init.status, 200);
+      assert.equal(init.headers.get("x-content-type-options"), "nosniff");
+      assert.ok(
+        init.headers.get("content-security-policy") &&
+          init.headers.get("referrer-policy"),
+      );
+      assert.ok(init.headers.get("cache-control")?.includes("no-store"));
+    },
+  );
+  passed = true;
+} finally {
+  writeFileSync(
+    ".artifacts/governance.json",
+    JSON.stringify({ passed, checks }, null, 2),
+  );
+  await s.stop();
+}

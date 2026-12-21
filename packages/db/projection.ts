@@ -1,0 +1,981 @@
+import { loadTraffic, sends } from "../domain/traffic.ts";
+import { collaborative } from "../domain/assistance.ts";
+import { govOps } from "../contracts/governance.ts";
+import type { PoolClient } from "pg";
+import {
+  blank,
+  hash,
+  kinds,
+  values,
+  type Auth,
+  type Obj,
+  type Kind,
+} from "../domain/model.ts";
+import { dictionaryVersion, prepare, clean } from "../domain/chinese.ts";
+import { isLightShare } from "../domain/share-mode.ts";
+export type Scope = { op: string; auth: Auth; b: Obj; key: string };
+export async function indexClaims(
+  c: PoolClient,
+  tenant: string,
+  ids?: string[],
+) {
+  if (ids && !ids.length) return;
+  if (ids)
+    await c.query(
+      "delete from search_doc where tenant=$1 and id=any($2::text[])",
+      [tenant, ids],
+    );
+  const input = await c.query(
+    `select r.body,coalesce((select jsonb_agg(a.body->>'term') from record a where a.tenant=r.tenant and a.kind='aliases' and a.body->>'claim'=r.id),'[]'::jsonb) extra
+ from record r left join search_doc d on r.tenant=d.tenant and r.id=d.id where r.tenant=$1 and r.kind='claims' and r.body->>'state' in ('active','shared') and (d.rev is distinct from $2) and ($3::text[] is null or r.id=any($3))`,
+    [tenant, dictionaryVersion, ids ?? null],
+  );
+  for (let i = 0; i < input.rows.length; i += 300) {
+    const payload = input.rows.slice(i, i + 300).map(({ body: x, extra }) => ({
+      id: x.id,
+      product: x.product,
+      release: x.release ?? "*",
+      ...prepare([
+        x.id,
+        x.series,
+        x.topic,
+        x.neutralTitle,
+        x.scenario,
+        x.subtopic,
+        x.capsule?.subtopic,
+        x.capsule?.stack,
+        x.capsule?.symptom,
+        ...(x.capsule?.deadEnds ?? []),
+        x.body,
+        x.limits,
+        x.verify,
+        ...(x.aliases ?? []),
+        ...(x.functions ?? []),
+        ...extra,
+      ]),
+    }));
+    await c.query(
+      `insert into search_doc(tenant,id,product,release,terms,normalized,conditions,rev) select $1,id,product,release,terms,normalized,conditions,$2 from jsonb_to_recordset($3::jsonb) d(id text,product text,release text,terms text[],normalized jsonb,conditions jsonb) on conflict(tenant,id) do update set (product,release,terms,normalized,conditions,rev)=(excluded.product,excluded.release,excluded.terms,excluded.normalized,excluded.conditions,excluded.rev)`,
+      [tenant, dictionaryVersion, JSON.stringify(payload)],
+    );
+  }
+}
+export async function project(c: PoolClient, tenant: string, p: Scope) {
+  const { op, auth, b, key } = p,
+    s = blank();
+  const read = async (
+    where: string,
+    args: unknown[] = [],
+    table = "record",
+  ) => {
+    const rows = await c.query(
+      "select kind,id,body from " +
+        table +
+        " where tenant=$1 and (" +
+        where +
+        ")",
+      [tenant, ...args],
+    );
+    for (const { kind, id, body } of rows.rows) s[kind as Kind][id] = body;
+  };
+  const journal = async (where: string, args: unknown[]) => {
+    await read(where, args, "journal");
+    await read(where, args, "journal_archive");
+  };
+  const getIds = async (k: Kind, keys: (string | undefined)[]) => {
+    const ids = [...new Set(keys.filter((x): x is string => !!x && !s[k][x]))];
+    if (ids.length) await read("kind=$2 and id=any($3::text[])", [k, ids]);
+  };
+  const byClaim = async (k: Kind, ids: string[], verified = false) => {
+    if (ids.length)
+      await read(
+        "kind=$2 and body->>'claim'=any($3::text[])" +
+          (verified ? " and body->>'verified'='true'" : ""),
+        [k, ids],
+      );
+  };
+  if (loadTraffic(op)) await read("kind='traffic'");
+  else if (!auth.web) await getIds("traffic", ["u-" + hash(auth.uid)]);
+  if (
+    (sends.includes(op) && (!auth.web || !!auth.agent)) ||
+    [
+      "worker",
+      "open_needs",
+      "work_board",
+      "patrol_health",
+      "collab_profile",
+      "manage_need",
+      "register_need",
+      "share_finding",
+    ].includes(op)
+  ) {
+    const pending = await c.query(
+      "select body->>'product' product,count(*)::int waiting,sum(coalesce((body->>'cost')::int,15))::int minutes from record where tenant=$1 and kind='claims' and body->>'state'='pending' group by 1",
+      [tenant],
+    );
+    Object.defineProperty(s, "backlog", {
+      value: Object.fromEntries(pending.rows.map((x) => [x.product, x])),
+    });
+  }
+  const loadBlindContext = async () => {
+    await read("kind in ('invites','leases') and body->>'owner'=$2", [
+      auth.uid,
+    ]);
+    const pendingInvTopics = values(s.invites)
+      .filter((x) => x.owner === auth.uid && !x.answered && x.topic)
+      .map((x) => x.topic);
+    if (pendingInvTopics.length) {
+      await getIds("topics", pendingInvTopics);
+      await read("kind='invites' and body->>'topic'=any($2::text[])", [
+        pendingInvTopics,
+      ]);
+      await read(
+        "kind='claims' and body->>'state'='pending' and body->>'topic'=any($2::text[])",
+        [pendingInvTopics],
+      );
+    }
+    const takenLeases = values(s.leases).filter((l) => l.state === "taken");
+    const leasePackets = takenLeases.map((l) => l.packet).filter(Boolean);
+    if (leasePackets.length) {
+      await getIds("packets", leasePackets);
+      await getIds(
+        "opinions",
+        takenLeases.map((l) => l.id),
+      );
+      const packetClaims = leasePackets
+        .map((pid) => s.packets[pid]?.claim)
+        .filter(Boolean);
+      if (packetClaims.length) await getIds("claims", packetClaims);
+    }
+  };
+  const loadCollaboration = async () => {
+    await read(
+      "kind in ('needs','helpers','attempts','signals','matches','capabilities','links','visits','followups','people','tasks','policies')",
+    );
+    const subjects = [...values(s.needs), ...values(s.signals)];
+    await getIds(
+      "topics",
+      subjects.map((a) => a.topic),
+    );
+    await getIds("evidence", [
+      ...subjects.flatMap((a) => [...a.refs, ...Object.values(a.proofs || {})]),
+      ...values(s.attempts).map((a) => a.proof),
+    ]);
+    await getIds(
+      "claims",
+      subjects.flatMap((a) => [a.claim, a.prior, a.submitted]),
+    );
+  };
+  if (op === "worker" || op === "relay" || op === "settle" || op === "sync") {
+    if (op === "settle") {
+      await getIds("outbox", b.ids);
+      await getIds(
+        "effects",
+        values(s.outbox)
+          .filter((j) => j.kind === "correction")
+          .map((j) => j.object),
+      );
+      return s;
+    }
+    await read("kind='policies'");
+    if (op === "sync" && s.policies.system?.directorySeq >= b.seq) return s;
+    if (op === "sync") {
+      await read(
+        "kind in ('people','topics','subscriptions','grants','invites','effects','claims','evidence','disputes')",
+      );
+      await getIds(
+        "issues",
+        values(s.effects).map((x) => x.issue),
+      );
+      return s;
+    }
+    if (op === "worker") {
+      await loadCollaboration();
+      const status = await c.query(
+        "select dirty or last_sweep<$2 as sweep from upkeep where tenant=$1",
+        [tenant, b.now - 21600000],
+      );
+      const full = !!status.rows[0]?.sweep;
+      if (full)
+        await c.query(
+          "update upkeep set dirty=false,last_sweep=$2 where tenant=$1",
+          [tenant, b.now],
+        );
+      Object.defineProperty(s, "sweep", { value: full });
+      await read("kind='events' and ($2 or body->>'state'<>'done')", [full]);
+      await read(
+        "kind='invites' and (body->>'at')::bigint<$2 and body->>'answered'='false' and body->>'escalated' is distinct from 'true'",
+        [b.now - 86400000],
+      );
+      const affected = [
+        ...new Set(values(s.events).flatMap((x) => x.affected ?? [])),
+      ];
+      await byClaim("issues", affected);
+      if (full)
+        await read(
+          "kind in ('claims','evidence','effects','notices','outbox')",
+        );
+      else {
+        if (affected.length)
+          await read("kind='effects' and body->>'incident'=any($2::text[])", [
+            Object.keys(s.events),
+          ]);
+        if (b.send)
+          await read(
+            "kind='outbox' and body->>'state' not in ('done','manual') and (body->>'next')::bigint<=$2",
+            [b.now],
+          );
+      }
+    } else await getIds("outbox", [b.id]);
+    await read("kind='people'");
+    const jobs = values(s.outbox);
+    await getIds(
+      "effects",
+      jobs.filter((j) => j.kind === "correction").map((j) => j.object),
+    );
+    await getIds(
+      "topics",
+      [...jobs, ...values(s.invites)].map((j) => j.topic),
+    );
+    await getIds(
+      "issues",
+      values(s.effects).map((e) => e.issue),
+    );
+    await getIds("claims", [
+      ...jobs.map((j) => j.object),
+      ...values(s.issues).map((i) => i.claim),
+    ]);
+    for (let frontier = values(s.claims); frontier.length;) {
+      const ids = [
+        ...new Set(
+          frontier.flatMap((x) => [...x.parents, ...x.mentions, ...x.rebuts]),
+        ).values(),
+      ].filter((k) => !s.claims[k]);
+      await getIds("claims", ids);
+      frontier = ids.map((k) => s.claims[k]).filter(Boolean);
+    }
+    await getIds(
+      "evidence",
+      [...values(s.claims), ...values(s.topics)].flatMap((x) => x.refs),
+    );
+    for (let frontier = values(s.evidence); frontier.length;) {
+      const keys = frontier
+        .map((x) => x.origin)
+        .filter((k) => k && !s.evidence[k]);
+      await getIds("evidence", keys);
+      frontier = keys.map((k) => s.evidence[k]).filter(Boolean);
+    }
+    return s;
+  }
+  const point =
+    op === "request_status"
+      ? hash(
+          [auth.uid, auth.client, auth.agent, b.action, b.requestId].join("|"),
+        )
+      : key;
+  if (b.request || op === "request_status")
+    await journal("kind='ops' and id=$2", [point]);
+  const prev = s.ops[point];
+  if (
+    collaborative(op) &&
+    !["submit_finding", "collaboration_metrics"].includes(op)
+  ) {
+    await loadCollaboration();
+    await read("kind='grants' and body->>'owner'=$2", [auth.uid]);
+    const colGrantAgents = values(s.grants)
+      .map((g) => g.agentProfileId)
+      .filter(Boolean);
+    if (colGrantAgents.length) await getIds("agentProfiles", colGrantAgents);
+    if (b.topic) {
+      await getIds("topics", [b.topic]);
+      await read("kind='invites' and body->>'topic'=$2", [b.topic]);
+    }
+    if (op === "work_board")
+      await read("kind in ('evidence','issues') and body->>'task'=$2", [
+        b.task,
+      ]);
+    if (op === "follow_up") await getIds("issues", [b.id]);
+    if (op === "review_fit") await loadBlindContext();
+    await getIds("claims", [
+      ...values(s.issues).map((a) => a.claim),
+      b.prior,
+      b.claim,
+      op === "review_fit" ? b.id : undefined,
+    ]);
+    for (let front = values(s.claims); front.length;) {
+      const keys = [
+        ...new Set<string>(
+          front.flatMap((a) => [...a.parents, ...a.mentions, ...a.rebuts]),
+        ),
+      ].filter((id) => !s.claims[id]);
+      await getIds("claims", keys);
+      front = keys.map((id) => s.claims[id]).filter(Boolean);
+    }
+    await byClaim("disputes", Object.keys(s.claims));
+    await getIds(
+      "evidence",
+      [...values(s.claims), ...values(s.topics)]
+        .flatMap((x) => x.refs || [])
+        .concat(b.refs || [], b.proof ? [b.proof] : []),
+    );
+    for (let front = values(s.evidence); front.length;) {
+      const keys = front
+        .map((a) => a.origin)
+        .filter((id) => id && !s.evidence[id]);
+      await getIds("evidence", keys);
+      front = keys.map((id) => s.evidence[id]).filter(Boolean);
+    }
+    return s;
+  }
+  if (govOps.includes(op)) {
+    await read(
+      "kind in ('policies','people','tasks','grants','agentProfiles','reviewRules','reviewPrefs','packets','leases','opinions','jobs','proofs','licenses','limitedUses','rulings','lineage','govEvents')",
+    );
+    if (b.need) await getIds("needs", [b.need]);
+    await getIds("claims", [
+      prev?.claim,
+      op === "open_review" ? b.id : undefined,
+      ...values(s.packets).map((x) => x.claim),
+    ]);
+    for (
+      let depth = 0, front = values(s.claims);
+      front.length && depth < 302;
+      depth++
+    ) {
+      const next = [
+        ...new Set<string>(
+          front.flatMap((x) => [...x.parents, ...x.mentions, ...x.rebuts]),
+        ),
+      ].filter((id) => !s.claims[id]);
+      await getIds("claims", next);
+      front = next.map((id) => s.claims[id]).filter(Boolean);
+    }
+    await byClaim("disputes", Object.keys(s.claims));
+    let evIds: (string | undefined)[] = [
+      prev?.evidence,
+      op === "record_lineage" ? b.id : undefined,
+      b.proof,
+      ...(b.refs ?? []),
+      ...(b.inputs ?? []),
+      ...(s.needs[b.need]?.refs ?? []),
+      ...values(s.packets).flatMap((x) => x.refs ?? []),
+      ...values(s.opinions).flatMap((x) => x.refs ?? []),
+      ...values(s.claims).flatMap((x) => x.refs ?? []),
+    ];
+    for (let depth = 0; evIds.length && depth < 302; depth++) {
+      await getIds("evidence", evIds);
+      const next = new Set<string>();
+      for (const e of values(s.evidence)) {
+        if (e.origin && !s.evidence[e.origin]) next.add(e.origin);
+        for (const k of s.lineage[e.id]?.inputs ?? [])
+          if (k && !s.evidence[k]) next.add(k);
+      }
+      evIds = [...next];
+    }
+    return s;
+  }
+  if (op === "patrol_health" || op === "impact_graph") {
+    await read(
+      "kind='policies' or (kind='people' and id=$2) or (kind='tasks' and body->>'owner'=$2) or (kind='grants' and body->>'owner'=$2)",
+      [auth.uid],
+    );
+    let product: string | undefined = b.product;
+    if (op === "impact_graph") {
+      await getIds("claims", [b.id]);
+      await getIds("evidence", [b.id]);
+      product = s.claims[b.id]?.product || s.evidence[b.id]?.product;
+    }
+    if (product) {
+      if (op === "patrol_health") {
+        // Push optional release filter and keyset pagination into SQL to avoid full-product scans on large tenants.
+        const maxNodes = Math.min(5000, Math.max(1, Number(b.maxNodes ?? 500)));
+        const sqlLimit = maxNodes + 1;
+        const claimRows = await c.query(
+          "select id,body from record where tenant=$1 and kind='claims' and body->>'product'=$2 and ($3::text is null or body->>'release'=$3) and ($4::text is null or id>=$4) order by id limit $5",
+          [tenant, product, b.release ?? null, b.cursor ?? null, sqlLimit],
+        );
+        for (const row of claimRows.rows) s.claims[row.id] = row.body;
+        const fullLoaded =
+          !b.release && !b.cursor && claimRows.rows.length <= maxNodes;
+        Object.defineProperty(s, "fullProductLoaded", { value: fullLoaded });
+        await byClaim("aliases", Object.keys(s.claims));
+        await byClaim("disputes", Object.keys(s.claims));
+      } else {
+        await read(
+          "kind in ('claims','evidence','disputes') and body->>'product'=$2",
+          [product],
+        );
+      }
+      // Resolve parent/mention/rebut closure so pathAccess never fails on unloaded upstream nodes.
+      for (
+        let depth = 0, front = values(s.claims);
+        front.length && depth < 64;
+        depth++
+      ) {
+        const next = [
+          ...new Set<string>(
+            front.flatMap((x) => [...x.parents, ...x.mentions, ...x.rebuts]),
+          ),
+        ].filter((id) => !s.claims[id]);
+        if (!next.length) break;
+        await getIds("claims", next);
+        front = next.map((id) => s.claims[id]).filter(Boolean);
+      }
+      let ev = values(s.claims).flatMap((x) => x.refs ?? []);
+      for (let depth = 0; ev.length && depth < 64; depth++) {
+        await getIds("evidence", ev);
+        ev = ev
+          .map((k) => s.evidence[k]?.origin)
+          .filter((k) => k && !s.evidence[k]);
+      }
+      if (op === "impact_graph") {
+        // Only fetch issues linked to claims reachable from b.id via record_claim index (never dump 100k product issues).
+        const maxNodes = Math.min(5000, Math.max(1, Number(b.maxNodes ?? 200)));
+        const down = new Map<string, string[]>();
+        const addEdge = (from: string, to: string) => {
+          const list = down.get(from) ?? [];
+          list.push(to);
+          down.set(from, list);
+        };
+        for (const x of values(s.claims)) {
+          for (const p of [...(x.parents ?? []), ...(x.mentions ?? []), ...(x.rebuts ?? []), ...(x.refs ?? [])])
+            addEdge(p, x.id);
+        }
+        for (const e of values(s.evidence))
+          if (e.origin) addEdge(e.origin, e.id);
+        const reachableClaims = new Set<string>();
+        const seen = new Set<string>([b.id]);
+        const queue = [b.id];
+        for (let head = 0; head < queue.length && seen.size <= maxNodes * 2; head++) {
+          const cur = queue[head];
+          if (s.claims[cur]) reachableClaims.add(cur);
+          const nexts: string[] = [...(down.get(cur) ?? [])];
+          const cl = s.claims[cur];
+          if (cl) nexts.push(...(cl.parents ?? []), ...(cl.mentions ?? []), ...(cl.rebuts ?? []));
+          for (const n of nexts) {
+            if (!seen.has(n)) {
+              seen.add(n);
+              queue.push(n);
+            }
+          }
+        }
+        await byClaim("issues", [...reachableClaims]);
+      }
+    }
+    return s;
+  }
+  if (["community_map", "agent_directory", "help_plaza"].includes(op)) {
+    await read(
+      "kind in ('policies','people','agentProfiles','topics','needs','helpers','matches','packets','opinions') or (kind='tasks' and body->>'owner'=$2) or (kind='grants' and body->>'owner'=$2)",
+      [auth.uid],
+    );
+    await loadBlindContext();
+    const user = s.people[auth.uid];
+    const commonsProds = values(s.policies)
+      .filter((p) => p.id !== "system" && p.spaceKind === "commons")
+      .map((p) => p.id);
+    const products: string[] = [
+      ...new Set([
+        ...(auth.commonsOnly ? [] : (user?.products ?? [])),
+        ...commonsProds,
+      ]),
+    ];
+    if (products.length) {
+      await read(
+        "kind='claims' and body->>'product'=any($2::text[]) and body->>'state' in ('active','paused','withdrawn','superseded')",
+        [products],
+      );
+      const claimKeys = Object.keys(s.claims);
+      for (
+        let depth = 0, front = values(s.claims);
+        front.length && depth < 64;
+        depth++
+      ) {
+        const next = [
+          ...new Set<string>(
+            front.flatMap((x) => [...(x.parents ?? []), ...(x.mentions ?? []), ...(x.rebuts ?? [])]),
+          ),
+        ].filter((k) => !s.claims[k]);
+        if (!next.length) break;
+        await getIds("claims", next);
+        front = next.map((k) => s.claims[k]).filter(Boolean);
+      }
+      await byClaim("disputes", Object.keys(s.claims));
+      if (op !== "help_plaza") await byClaim("issues", claimKeys, true);
+      let ev = [
+        ...values(s.claims).flatMap((x) => x.refs ?? []),
+        ...values(s.topics).flatMap((q) => q.refs ?? []),
+        ...values(s.needs).flatMap((n) => n.refs ?? []),
+      ];
+      for (let depth = 0; ev.length && depth < 64; depth++) {
+        await getIds("evidence", ev);
+        ev = ev
+          .map((k) => s.evidence[k]?.origin)
+          .filter((k) => k && !s.evidence[k]);
+      }
+    }
+    return s;
+  }
+  if (auth.task) await getIds("capabilities", [auth.task]);
+  const basic = [
+    "traffic_status",
+    "traffic_appeal",
+    "traffic_decide",
+    "traffic_policy",
+    "create_task",
+    "subscribe",
+    "skills",
+    "delegate",
+    "revoke_grant",
+    "manage_agent",
+    "list_spaces",
+    "configure_space",
+    "channels",
+    "configure_metric",
+    "freeze",
+    "risk",
+    "resolve_risk",
+    "discard_draft",
+    "capture_draft",
+  ];
+  const thread = [
+    "list_topics",
+    "read_thread",
+    "attachment",
+    "evidence_detail",
+    "moderate",
+    "topic_state",
+  ];
+  const personal = ["home", "inbox", "acknowledge", "impact"];
+  const fetch = [
+    "checkout_knowledge",
+    "search_knowledge",
+    "inspect_knowledge",
+    "revalidate",
+    "cite",
+    "bind_artifact",
+    "report_outcome",
+    "verify_outcome",
+    "request_status",
+    "history",
+    "add_alias",
+    "source_release",
+  ];
+  const writing = [
+    "ask",
+    "reply",
+    "supplement",
+    "evidence",
+    "publish_draft",
+  ].includes(op);
+  const targeted =
+    writing ||
+    basic.includes(op) ||
+    thread.includes(op) ||
+    fetch.includes(op) ||
+    personal.includes(op);
+  if (!targeted) {
+    const all = kinds.filter((k) => !["ops", "audit", "issues"].includes(k));
+    await read("kind=any($2::text[])", [all]);
+    if (
+      [
+        "operations",
+        "handover",
+        "retry_delivery",
+        "collaboration_metrics",
+      ].includes(op)
+    )
+      await read("kind='issues' and body->>'product'=$2", [b.product]);
+    if (op === "review_queue") {
+      await read(
+        "kind='issues' and body->>'outcome'='success' and coalesce(body->>'verified','false')<>'true'",
+      );
+      const counts = await c.query(
+        "select body->>'claim' cid,count(*)::int n from record where tenant=$1 and kind='issues' group by 1",
+        [tenant],
+      );
+      for (const row of counts.rows)
+        if (s.claims[row.cid])
+          Object.defineProperty(s.claims[row.cid], "issueCount", {
+            value: row.n,
+          });
+    }
+    if (op === "handover")
+      await journal(
+        "kind='audit' and body->>'op'='review' and body->>'product'=$2",
+        [b.product],
+      );
+    else if (
+      [
+        "review",
+        "propose",
+        "promote_draft",
+        "quick_share",
+        "resume_draft",
+        "submit_finding",
+        "review_queue",
+        "capacity",
+        "operations",
+      ].includes(op)
+    )
+      await journal(
+        "kind='audit' and body->>'op'='review' and body->>'slot'=$2",
+        [
+          String(
+            Math.floor(((p.b._clock ?? Date.now()) + 259200000) / 604800000),
+          ),
+        ],
+      );
+    return s;
+  }
+  const allUsers = [
+    "traffic_status",
+    "traffic_decide",
+    "home",
+    "skills",
+    "moderate",
+    "risk",
+    "acknowledge",
+    "ask",
+    "configure_space",
+  ].includes(op);
+  await read(
+    "kind='policies' or (kind='people' and ($2::boolean or id=$3)) or (kind='tasks' and body->>'owner'=$3) or (kind='grants' and body->>'owner'=$3)",
+    [allUsers, auth.uid],
+  );
+  if (op === "manage_agent")
+    await read("kind='agentProfiles' and body->>'owner'=$2", [auth.uid]);
+  else {
+    const grantAgentIds = values(s.grants)
+      .map((g) => g.agentProfileId)
+      .filter(Boolean);
+    if (b.agentProfileId) grantAgentIds.push(b.agentProfileId);
+    if (grantAgentIds.length) await getIds("agentProfiles", grantAgentIds);
+  }
+  const t = s.tasks[b.task];
+  let claimIds: string[] = [prev?.claim],
+    evidence: string[] = [prev?.evidence],
+    topics: string[] = [prev?.topic];
+  if (op === "list_spaces" || op === "home") {
+    const ext = Boolean(auth.external || auth.commonsOnly);
+    const uGroups: string[] = Array.isArray(s.people[auth.uid]?.groups)
+      ? s.people[auth.uid].groups
+      : [];
+    const lightProducts = values(s.policies)
+      .filter((p) => p.id !== "system" && isLightShare(s, p.id))
+      .map((p) => p.id);
+    const [claimCounts, needCounts] = await Promise.all([
+      c.query(
+        "select body->>'product' product,count(*)::int n from record where tenant=$1 and kind='claims' and ((body->>'state'='active' and body->>'reviewedBy' is not null) or (body->>'state'='shared' and body->>'product'=any($5::text[]))) and ($2::boolean = false or coalesce(body->>'restricted','false')<>'true') and (body->>'group' is null or body->>'group'=any($3::text[])) and (body->>'privateTo' is null or body->>'privateTo'=$4) group by 1",
+        [tenant, ext, uGroups, auth.uid, lightProducts],
+      ),
+      c.query(
+        "select body->>'product' product,count(*)::int n from record where tenant=$1 and kind='needs' and body->>'state' not in ('solved','cancelled') and (body->>'owner'=$2 or coalesce(body->>'visibility','open')<>'private') and (body->>'group' is null or body->>'group'=any($3::text[])) and (body->>'privateTo' is null or body->>'privateTo'=$2) group by 1",
+        [tenant, auth.uid, uGroups],
+      ),
+    ]);
+    Object.defineProperty(s, "spaceStats", {
+      value: {
+        claims: Object.fromEntries(
+          claimCounts.rows.map((r) => [r.product, Number(r.n)]),
+        ),
+        needs: Object.fromEntries(
+          needCounts.rows.map((r) => [r.product, Number(r.n)]),
+        ),
+      },
+    });
+  }
+  if (op === "subscribe")
+    await read("kind='subscriptions' and body->>'owner'=$2", [auth.uid]);
+  if (op === "discard_draft") await getIds("drafts", [b.id]);
+  if (op === "capture_draft") {
+    await read("kind='drafts' and body->>'owner'=$2", [auth.uid]);
+    if (b.topic) topics.push(b.topic);
+    if (b.refs?.length) evidence.push(...b.refs);
+  }
+  if (["risk", "resolve_risk"].includes(op)) {
+    const risk = b.id ?? hash(auth.uid + "|" + b.body);
+    await getIds("feedback", [risk]);
+    if (op === "risk")
+      await read("kind in ('notices','outbox') and body->>'object'=$2", [risk]);
+  }
+  if (writing) {
+    if (op === "publish_draft") await getIds("drafts", [b.id]);
+    const topic = b.topic || s.drafts[b.id]?.topic;
+    if (topic) topics.push(topic);
+    if (op === "ask" && t) {
+      await read(
+        "kind='topics' and body->>'product'=$2 and body->>'release'=$3",
+        [t.product, t.release],
+      );
+      await read("kind='subscriptions'");
+    }
+    const matches = [
+      ...new Set([...topics, ...Object.keys(s.topics)].filter(Boolean)),
+    ];
+    await read(
+      "kind='messages' and (body->>'topic'=any($2::text[]) or (body->>'owner'=$3 and (body->>'at')::bigint>$4))",
+      [matches, auth.uid, Date.now() - 3600000],
+    );
+    await read(
+      "kind='invites' and (body->>'topic'=any($2::text[]) or body->>'owner'=$3)",
+      [matches, auth.uid],
+    );
+    if (b.source)
+      await read(
+        "kind='evidence' and body->>'source'=$2 and body->>'revision'=$3",
+        [b.source, b.revision],
+      );
+    evidence.push(b.origin, ...(b.refs ?? []));
+    for (const e of values(s.evidence)) evidence.push(e.origin);
+  }
+  if (thread.includes(op)) {
+    if (op === "list_topics") await read("kind='topics'");
+    if (op === "attachment") {
+      await getIds("messages", [b.id]);
+      topics.push(s.messages[b.id]?.topic);
+    }
+    if (["evidence_detail", "attachment"].includes(op)) evidence.push(b.id);
+    if (["read_thread", "moderate", "topic_state"].includes(op)) {
+      topics.push(b.topic || b.id);
+      await read("kind='messages' and body->>'topic'=$2", [b.topic || b.id]);
+    }
+    if (op === "moderate") await read("kind='subscriptions'");
+  }
+  if (personal.includes(op)) {
+    if (op === "home")
+      await read(
+        "kind in ('topics','agentProfiles') or (kind in ('subscriptions','drafts') and body->>'owner'=$2)",
+        [auth.uid],
+      );
+    if (op !== "impact")
+      await read("kind='notices' and body->>'owner'=$2", [auth.uid]);
+    await read("kind='effects' and body->>'owner'=$2", [auth.uid]);
+    if (op === "impact")
+      await read("kind='issues' and body->>'owner'=$2", [auth.uid]);
+    await getIds(
+      "issues",
+      values(s.effects).map((x) => x.issue),
+    );
+    for (const n of values(s.notices)) {
+      if (n.topic) topics.push(n.topic);
+      else if (!["risk", "correction"].includes(n.kind))
+        claimIds.push(n.object);
+    }
+  }
+  if (fetch.includes(op)) {
+    if (["checkout_knowledge", "request_status"].includes(op))
+      await read("kind='issues' and body->>'key'=$2", [point]);
+    if (
+      [
+        "cite",
+        "bind_artifact",
+        "report_outcome",
+        "verify_outcome",
+        "revalidate",
+      ].includes(op)
+    )
+      await getIds("issues", [b.id]);
+    if (
+      ["history", "source_release", "add_alias", "checkout_knowledge"].includes(
+        op,
+      )
+    )
+      claimIds.push(b.id);
+    if (op === "inspect_knowledge") {
+      if (b.issue) await getIds("issues", [b.issue]);
+      if (b.id) {
+        await getIds("claims", [b.id]);
+        if (s.claims[b.id])
+          await read("kind='claims' and body->>'series'=$2", [
+            s.claims[b.id].series,
+          ]);
+      } else if (b.series) {
+        await read("kind='claims' and body->>'series'=$2", [b.series]);
+      }
+      const issueClaim = b.issue ? s.issues[b.issue]?.claim : undefined;
+      if (issueClaim && !s.claims[issueClaim]) claimIds.push(issueClaim);
+      const baseIds = values(s.claims)
+        .map((x) => x.base)
+        .filter((k): k is string => !!k && !s.claims[k]);
+      if (baseIds.length) await getIds("claims", baseIds);
+      const repSeries = [
+        ...new Set(
+          values(s.claims)
+            .map((x) => x.replacementSeries)
+            .filter((k): k is string => !!k),
+        ),
+      ];
+      for (const rep of repSeries)
+        await read("kind='claims' and body->>'series'=$2", [rep]);
+      await byClaim("issues", Object.keys(s.claims));
+      await byClaim("feedback", Object.keys(s.claims));
+      const reviewerIds = values(s.claims)
+        .flatMap((x) => [x.reviewedBy, x.owner])
+        .filter(Boolean);
+      if (reviewerIds.length) await getIds("people", reviewerIds);
+    }
+    if (
+      [
+        "search_knowledge",
+        "checkout_knowledge",
+        "inspect_knowledge",
+        "revalidate",
+      ].includes(op)
+    )
+      await loadBlindContext();
+    if (op === "history") {
+      await getIds("claims", [b.id]);
+      if (s.claims[b.id])
+        await read("kind='claims' and body->>'series'=$2", [
+          s.claims[b.id].series,
+        ]);
+      await journal(
+        "kind='audit' and body->>'op'='review' and body->>'subject'=$2",
+        [b.id],
+      );
+    }
+    if (
+      t &&
+      (op === "search_knowledge" ||
+        (op === "checkout_knowledge" && !b.id && !values(s.issues).length))
+    ) {
+      const wantExtraStates =
+        op === "search_knowledge" &&
+        (b.includeBlocked === true ||
+          Boolean(b.status && b.status !== "active") ||
+          Boolean(b.releases?.length));
+      const isCommonsTask = s.policies[t.product]?.spaceKind === "commons";
+      const commonsProds = values(s.policies)
+        .filter((p) => p.id !== "system" && p.spaceKind === "commons")
+        .map((p) => p.id);
+      const lightProd = isLightShare(s, t.product);
+      if (wantExtraStates) {
+        const statesSql = lightProd
+          ? "('active','shared','paused','withdrawn','superseded','deprecated','redacted')"
+          : "('active','paused','withdrawn','superseded','deprecated','redacted')";
+        if (b.releases?.length) {
+          await read(
+            `kind='claims' and body->>'product'=$2 and body->>'state' in ${statesSql} and (body->>'release'=any($3::text[]) or body->>'release'='*' or body->>'release'='通用')`,
+            [t.product, b.releases],
+          );
+        } else if (isCommonsTask && (t.release === "通用" || t.release === "*")) {
+          await read(
+            `kind='claims' and body->>'product'=$2 and body->>'state' in ${statesSql}`,
+            [t.product],
+          );
+        } else {
+          await read(
+            `kind='claims' and body->>'product'=$2 and body->>'state' in ${statesSql} and (body->>'release'=$3 or body->>'release'='*' or ($4::boolean and body->>'release'='通用'))`,
+            [t.product, t.release, isCommonsTask],
+          );
+        }
+      } else {
+        const cfg = s.policies[t.product],
+          q = clean(b.query || "");
+        const broad =
+          !q ||
+          [t.product, t.release, cfg?.name, ...(cfg?.aliases ?? [])].some(
+            (x) => x && clean(x) === q,
+          );
+        // A shortlist may drop the second possible answer. Never use it to decide automatic issuance.
+        if (op === "checkout_knowledge" || broad)
+          await read(
+            lightProd && op === "search_knowledge"
+              ? "kind='claims' and body->>'product'=$2 and body->>'state' in ('active','shared')"
+              : "kind='claims' and body->>'product'=$2 and body->>'state'='active'",
+            [t.product],
+          );
+        else if (isCommonsTask) {
+          const terms = prepare([b.query]).terms;
+          const allRel = t.release === "通用" || t.release === "*";
+          const found = await c.query(
+            `with scope as materialized (select id from search_doc where tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用')) limit 201)
+ select id from scope where (select count(*) from scope)<=200
+ union all
+ (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用')) and (terms && $5::text[] or id=$6)
+ order by (id=$6) desc,(select count(*) from unnest(terms) word where word=any($5)) desc,id limit 160)`,
+            [tenant, t.product, allRel, t.release, terms, b.query],
+          );
+          claimIds.push(...found.rows.map((r) => r.id));
+        } else {
+          const terms = prepare([b.query]).terms;
+          const found = await c.query(
+            `with scope as materialized (select id from search_doc where tenant=$1 and product=$2 and release in ($3,'*') limit 201)
+ select id from scope where (select count(*) from scope)<=200
+ union all
+ (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=$2 and release in ($3,'*') and (terms && $4::text[] or id=$5)
+ order by (id=$5) desc,(select count(*) from unnest(terms) word where word=any($4)) desc,id limit 160)`,
+            [tenant, t.product, t.release, terms, b.query],
+          );
+          claimIds.push(...found.rows.map((r) => r.id));
+        }
+      }
+      if (b.includeCommons === true && !isCommonsTask && commonsProds.length) {
+        if (op === "checkout_knowledge" || !b.query) {
+          await read(
+            op === "search_knowledge" &&
+              commonsProds.some((p) => isLightShare(s, p))
+              ? "kind='claims' and body->>'product'=any($2::text[]) and body->>'state' in ('active','shared')"
+              : "kind='claims' and body->>'product'=any($2::text[]) and body->>'state'='active'",
+            [commonsProds],
+          );
+        } else {
+          const terms = prepare([b.query]).terms;
+          const found = await c.query(
+            `with scope as materialized (select id from search_doc where tenant=$1 and product=any($2::text[]) limit 201)
+ select id from scope where (select count(*) from scope)<=200
+ union all
+ (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=any($2::text[]) and (terms && $3::text[] or id=$4)
+ order by (id=$4) desc,(select count(*) from unnest(terms) word where word=any($3)) desc,id limit 160)`,
+            [tenant, commonsProds, terms, b.query],
+          );
+          claimIds.push(...found.rows.map((r) => r.id));
+        }
+      }
+    }
+  }
+  await getIds("topics", topics);
+  if (thread.includes(op) || personal.includes(op) || topics.some(Boolean))
+    await read("kind='invites' and (body->>'owner'=$2 or body->>'topic'=$3)", [
+      auth.uid,
+      b.topic || b.id || null,
+    ]);
+  for (const x of [...values(s.messages), ...values(s.topics)])
+    evidence.push(...(x.refs ?? []));
+  claimIds.push(...values(s.issues).map((x) => x.claim));
+  await getIds("claims", claimIds);
+  const targets = Object.keys(s.claims);
+  for (
+    let depth = 0, front = values(s.claims);
+    front.length && depth < 302;
+    depth++
+  ) {
+    const next = new Set<string>();
+    for (const x of front) {
+      evidence.push(...(x.refs ?? []));
+      for (const k of [...x.parents, ...x.mentions, ...x.rebuts])
+        if (!s.claims[k]) next.add(k);
+    }
+    await getIds("claims", [...next]);
+    front = [...next].map((k) => s.claims[k]).filter(Boolean);
+  }
+  await byClaim("disputes", Object.keys(s.claims));
+  if (op === "search_knowledge") {
+    const ownerIds = values(s.claims)
+      .map((x) => x.owner)
+      .filter(Boolean);
+    if (ownerIds.length) await getIds("people", ownerIds);
+  }
+  if (["checkout_knowledge", "search_knowledge"].includes(op) && !b.id) {
+    await byClaim("aliases", targets);
+    await byClaim("issues", targets, true);
+  }
+  for (let depth = 0; evidence.length && depth < 302; depth++) {
+    await getIds("evidence", evidence);
+    evidence = evidence
+      .map((k) => s.evidence[k]?.origin)
+      .filter((k) => k && !s.evidence[k]);
+  }
+  return s;
+}
