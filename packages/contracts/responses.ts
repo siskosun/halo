@@ -166,6 +166,7 @@ export type Checkout =
       contractCheck?: import("../domain/metrics.ts").ContractCheckResult;
     };
 export type Draft = {
+  revision?: number;
   id: string;
   body: string;
   topic?: string;

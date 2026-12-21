@@ -222,12 +222,14 @@ export function KnowledgePage({
             </dd>
             {card.card.capsule && (
               <>
+                {card.card.capsule.methodLevel && <><dt>方法锦囊</dt><dd>{card.card.capsule.methodLevel==="tested"?"作者实测":"实践建议"}</dd></>}
+                {card.card.capsule.details && <><dt>详细说明与步骤</dt><dd style={{whiteSpace:"pre-wrap"}}>{card.card.capsule.details}</dd></>}
                 <dt>环境指纹</dt>
                 <dd>{card.card.capsule.stack}</dd>
-                <dt>复现症状</dt>
+                <dt>{card.card.capsule.methodLevel?"适用场景":"复现症状"}</dt>
                 <dd>{card.card.capsule.symptom}</dd>
-                <dt>已排除方向</dt>
-                <dd>{card.card.capsule.deadEnds.join("；")}</dd>
+                {card.card.capsule.deadEnds.length>0 && <><dt>已排除方向</dt>
+                <dd>{card.card.capsule.deadEnds.join("；")}</dd></>}
                 {card.card.capsule.beforeAfter && (
                   <>
                     <dt>前后对比</dt>
@@ -657,6 +659,10 @@ export function KnowledgePage({
                     <dd>{pageView.directContent.limits}</dd>
                     <dt>本地核实/操作步骤</dt>
                     <dd>{pageView.directContent.verify}</dd>
+                    {pageView.directContent.capsule?.details && <>
+                      <dt>锦囊步骤 · {pageView.directContent.capsule.methodLevel==="practice"?"实践建议":pageView.directContent.capsule.methodLevel==="tested"?"作者实测":"排障记录"}</dt>
+                      <dd style={{whiteSpace:"pre-wrap"}}>{pageView.directContent.capsule.details}</dd>
+                    </>}
                     {pageView.directContent.exceptions && (
                       <>
                         <dt>例外条件</dt>

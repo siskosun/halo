@@ -677,7 +677,9 @@ export function projectKnowledgePage(
       notice:
         shareTier === "verified"
           ? "团队已确认经验，可直接参考并在本地系统复验。"
-          : "跨部门个人流程分享（未经交叉复核），请在本地系统自验后参考；如流程变化请点「标记过时/有反例」。",
+          : target.delegated
+            ? "经委托由 Agent 发布的个人锦囊，未经独立复核，请先复验。"
+            : "跨部门个人流程分享（未经交叉复核），请在本地系统自验后参考；如流程变化请点「标记过时/有反例」。",
       shareTier,
       body: target.body,
       limits: target.limits,

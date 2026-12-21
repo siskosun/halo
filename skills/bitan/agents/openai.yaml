@@ -1,4 +1,4 @@
 interface:
   display_name: "笔谈"
-  short_description: "用星环茶室核实工作依据、定向协作、独立复核与跟进纠错"
+  short_description: "在星环茶室查证经验、整理锦囊、核对分享与纠错状态"
   default_prompt: "使用 $bitan 笔谈检查当前任务需要核实的依据和协作待办。"

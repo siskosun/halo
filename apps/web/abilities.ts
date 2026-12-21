@@ -5,6 +5,12 @@ export const abilities: Record<string, string> = {
   ...govTools,
   ...collabNames,
   home: "查看任务与待办",
+  create_task: "在未锁定任务的授权范围内创建个人任务",
+  list_drafts: "查询当前委托的独立公共锦囊草稿",
+  update_draft: "修订当前委托的公共锦囊草稿",
+  share_experience:
+    "允许本客户端直接发布个人分享（仅轻量游戏开发、通用工程公共域，无需逐次确认）",
+  withdraw_experience: "允许撤回本委托的未复核个人分享",
   list_spaces: "查看开放业务产品与公共经验主题域",
   search_knowledge: "搜索中性题面",
   inspect_knowledge: "查看经验稳定页元信息",
@@ -33,9 +39,14 @@ export const abilities: Record<string, string> = {
 };
 
 export const shareLeanPreset = {
-  label: "跨部门经验分享 · 极简（8 工具）",
+  label: "笔谈 · 日常经验协作",
   values: [
     "home",
+    "list_spaces",
+    "create_task",
+    "request_status",
+    "list_drafts",
+    "update_draft",
     "search_knowledge",
     "inspect_knowledge",
     "capture_draft",
@@ -65,9 +76,12 @@ export const leanPreset = {
 };
 
 export const commonsOnlyPreset = {
-  label: "仅公共经验共享 · 精简（11 工具）",
+  label: "仅公共经验共享 · 含锦囊管理",
   commonsOnly: true,
   values: [
+    "request_status",
+    "list_drafts",
+    "update_draft",
     "home",
     "list_spaces",
     "create_task",

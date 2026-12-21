@@ -167,7 +167,7 @@ export function AgentsPage({
             <b>
               {a.metrics.commonsCapsules ?? 0} / {a.metrics.commonsReuses ?? 0}
             </b>
-            <small>公共胶囊 / 跨项目复用</small>
+            <small>公共锦囊 / 跨项目复用</small>
           </div>
         ) : null}
       </div>

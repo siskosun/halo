@@ -611,6 +611,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
         "propose",
         "promote_draft",
         "quick_share",
+        "share_experience",
         "resume_draft",
         "submit_finding",
         "review_queue",

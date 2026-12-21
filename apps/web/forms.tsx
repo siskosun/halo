@@ -131,7 +131,11 @@ export function Modal({
   const dialog = useRef<HTMLDialogElement>(null),
     formRef = useRef<HTMLFormElement>(null),
     uid = useId();
-  const isLongForm = spec.fields.length >= 6;
+  const isLongForm =
+    spec.fields.length >= 6 &&
+    !spec.fields.some(
+      (field) => field.key === "capsule_stack" || field.key === "subtopic",
+    );
   const draftKey = "wb-form-draft:" + spec.title;
   const [savedDraft, setSavedDraft] = useState<Record<string, unknown> | null>(
     () => (isLongForm ? readFormDraft(draftKey) : null),

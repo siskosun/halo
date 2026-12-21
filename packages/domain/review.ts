@@ -1,3 +1,4 @@
+import { cardIssues } from "../contracts/card.ts";
 import {
   type State,
   type Ctx,
@@ -123,7 +124,7 @@ function enqueue(s: State, x: Item, c: Ctx) {
     for (const u of x.shareFrom || []) notice(s, u, x.id, "share", x.id, c.now);
   return { id: x.id, state: x.state, roots: x.roots.length, series: x.series };
 }
-export function propose(s: State, c: Ctx, t: Item, b: Obj) {
+export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
   const q = thread(s, c, b.topic);
   check(
     !s.policies[t.product]?.frozen && q.state !== "pending",
@@ -146,10 +147,8 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj) {
     b.exceptions,
   ].filter(Boolean))
     dataText(val);
-  check(
-    !/[。；;]\s*\S/.test(b.body) && b.body.length <= 340,
-    "一张卡只提交一句可核实的结论",
-  );
+  const [issue] = cardIssues(b.body);
+  if (issue) need(false, issue.hint, 422, issue.code);
   check(
     t.release !== "未知" &&
       q.product === t.product &&
@@ -311,7 +310,11 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj) {
     product: t.product,
     release: t.release,
     spaceKind: spaceKindOf(s, t.product),
-    ...(b.capsule ? { capsule: b.capsule, subtopic: b.capsule.subtopic } : q.subtopic ? { subtopic: q.subtopic } : {}),
+    ...(b.capsule
+      ? { capsule: b.capsule, subtopic: b.capsule.subtopic }
+      : q.subtopic
+        ? { subtopic: q.subtopic }
+        : {}),
     group: q.group,
     channel: t.channel,
     metric: t.metric,
@@ -369,8 +372,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj) {
   const replacingActive = Boolean(base && !newScope && base.state === "active");
   const directShare =
     isLightShare(s, t.product) &&
-    c.web &&
-    !c.agent &&
+    ((c.web && !c.agent) || delegated) &&
     !promote &&
     !replacingActive &&
     b.kind !== "policy" &&
@@ -388,6 +390,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj) {
     }
     item.state = "shared";
     item.sharedBy = c.uid;
+    if (delegated) item.delegated = true;
     item.sharedAt = c.now;
     item.integrityHash = hash(
       canonical({
@@ -436,6 +439,7 @@ export function review(s: State, c: Ctx, b: Obj) {
   }
   if (b.decision === "withdraw" && x.state === "shared" && x.owner === c.uid) {
     dataText(b.reason);
+    invalidate(s, c, x.id, b.reason);
     x.state = "withdrawn";
     x.reviewReason = b.reason;
     return { id: x.id, state: x.state };

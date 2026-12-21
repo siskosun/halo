@@ -412,6 +412,18 @@ export function oauthBroker({
       );
       const autonomous = input.autonomous === true;
       const commonsOnly = input.commonsOnly === true;
+      if (abilities.includes("share_experience"))
+        check(
+          commonsOnly &&
+            !autonomous &&
+            [
+              "capture_draft",
+              "list_drafts",
+              "request_status",
+              "withdraw_experience",
+            ].every((k) => abilities.includes(k)),
+          "直发需启用仅公共经验共享及草稿、对账和撤回权限，不与协作广场自动动作混用",
+        );
       const includeCommons = !commonsOnly && input.includeCommons === true;
       const task =
         typeof input.task === "string" && input.task.trim()

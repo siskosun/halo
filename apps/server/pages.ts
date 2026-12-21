@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { zipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -157,6 +159,36 @@ export function mountKnowledgePages(
       String((req.params as any).rev || ""),
     ),
   );
+  // Keep discovery text separate: an installed SKILL.md must begin with YAML.
+  const files = ["SKILL.md", "agents/openai.yaml"] as const;
+  const archive = Buffer.from(
+    zipSync(
+      Object.fromEntries(
+        files.map((name) => [
+          "bitan/" + name,
+          readFileSync(new URL("../../skills/bitan/" + name, import.meta.url)),
+        ]),
+      ),
+      { mtime: new Date(2020, 0, 1), level: 6 },
+    ),
+  );
+  const sha256 = createHash("sha256").update(archive).digest("hex");
+  const version = sha256.slice(0, 12);
+  app.get("/skills/bitan/manifest.json", async (_req, reply) =>
+    reply.header("Cache-Control", "no-store").send({ version, sha256, files }),
+  );
+  app.get("/skills/bitan/download/:version", async (req, reply) => {
+    if ((req.params as { version: string }).version !== version)
+      return reply.code(404).send({ message: "技能版本已更新，请刷新接入页" });
+    return reply
+      .type("application/zip")
+      .header("Cache-Control", "no-store")
+      .header(
+        "Content-Disposition",
+        'attachment; filename="bitan-' + version + '.zip"',
+      )
+      .send(archive);
+  });
   const serveSkill = async (_req: FastifyRequest, reply: FastifyReply) => {
     const body = readFileSync(skillPath, "utf8");
     const header = [

@@ -1,6 +1,15 @@
+import { unzipSync } from "fflate";
+import { createHash as packageHash } from "node:crypto";
+import { readFileSync as skillFile } from "node:fs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { sandbox } from "./sandbox.ts";
@@ -190,6 +199,21 @@ try {
     "UP-002",
     "公开只读 /skill.md 与 /.well-known/skill.md 免登录可读且零业务数据泄露",
     async () => {
+      const manifest = (await (
+        await fetch(origin + "/skills/bitan/manifest.json")
+      ).json()) as { version: string; sha256: string };
+      const url = origin + "/skills/bitan/download/" + manifest.version;
+      const zip = Buffer.from(await (await fetch(url)).arrayBuffer());
+      eq(packageHash("sha256").update(zip).digest("hex"), manifest.sha256);
+      const files = unzipSync(zip);
+      assert.deepEqual(Object.keys(files).sort(), [
+        "bitan/SKILL.md",
+        "bitan/agents/openai.yaml",
+      ]);
+      for (const [path, bytes] of Object.entries(files))
+        ok(Buffer.from(bytes).equals(skillFile("skills/" + path)));
+      ok(Buffer.from(files["bitan/SKILL.md"]).toString().startsWith("---"));
+      eq((await fetch(url + "old")).status, 404);
       for (const path of ["/skill.md", "/.well-known/skill.md"]) {
         const res = await fetchRaw(path);
         eq(res.status, 200);
@@ -342,7 +366,11 @@ try {
       eq(depRes.state, "deprecated");
 
       // Deprecated page returns 200 (NO redirect), shows manual link to replacement series in HTML/MD/API
-      const depHtml = await fetchRaw(`/k/${oldClaim.series}`, "ops", "text/html");
+      const depHtml = await fetchRaw(
+        `/k/${oldClaim.series}`,
+        "ops",
+        "text/html",
+      );
       const depMd = await fetchRaw(`/k/${oldClaim.series}.md`, "ops");
       const depApi = await http("ops", "inspect_knowledge", {
         series: oldClaim.series,
@@ -394,8 +422,10 @@ try {
         /只读核验模板/,
       );
 
-      const SECRET_BODY = "R7 专用核验结论：宿主启动需读取系统级 PATH_ASSET_BODY";
-      const SQL_ASSET = "SELECT event_date, COUNT(DISTINCT uid) FROM exit_log GROUP BY 1";
+      const SECRET_BODY =
+        "R7 专用核验结论：宿主启动需读取系统级 PATH_ASSET_BODY";
+      const SQL_ASSET =
+        "SELECT event_date, COUNT(DISTINCT uid) FROM exit_log GROUP BY 1";
       const GUIDE_STEP = "核对宿主进程环境变量与实际启动日志时间戳";
       const c = await a("dev", "propose", {
         ...common,
@@ -491,7 +521,8 @@ try {
         /敏感|受限/,
       );
 
-      const draftBody = "任务收尾自动沉淀：客户端异常退出需同时核对冷启动补报窗口。";
+      const draftBody =
+        "任务收尾自动沉淀：客户端异常退出需同时核对冷启动补报窗口。";
       const cap = await http("ops", "capture_draft", {
         task: "ops-A-R7",
         kind: "lesson",
@@ -627,7 +658,11 @@ try {
           },
           cEnv,
         );
-        ok(co1.choice === "wait" || co1.live === false || co1.receipt?.state !== "issued");
+        ok(
+          co1.choice === "wait" ||
+            co1.live === false ||
+            co1.receipt?.state !== "issued",
+        );
         // Verify local ban also works via report_outcome(failed) on a claim
         const co2 = await runCompanion(
           {
@@ -704,7 +739,8 @@ try {
         eq(unsafeRes.reason, "unsafe");
 
         // 3) Offline valid 4-gate capture saves into separate draft-outbox/
-        const draftBody = "离线沉淀经验：冷启动补报统计需对齐客户端本地时钟偏移。";
+        const draftBody =
+          "离线沉淀经验：冷启动补报统计需对齐客户端本地时钟偏移。";
         const offline = await runCompanion(
           {
             mode: "capture_draft",
@@ -764,8 +800,11 @@ try {
         ok((await page.title()).includes("星图"));
         ok((await page.locator("a.skip-link").count()) === 1);
         ok(
-          (await page.getByRole("button", { name: "刷新" }).getAttribute("title"))
-            ?.length,
+          (
+            await page
+              .getByRole("button", { name: "刷新" })
+              .getAttribute("title")
+          )?.length,
         );
         await page.getByRole("button", { name: "切换深浅色主题" }).click();
         const themeAfter = await page.evaluate(
@@ -777,7 +816,9 @@ try {
         }
 
         // 2) StarMap SVG nodes are keyboard-accessible buttons with full title tooltip
-        const starNodes = page.locator(".starNode[role='button'][tabindex='0']");
+        const starNodes = page.locator(
+          ".starNode[role='button'][tabindex='0']",
+        );
         ok((await starNodes.count()) >= 1);
         await starNodes.first().focus();
         await page.keyboard.press("ArrowRight");
@@ -796,7 +837,10 @@ try {
         await page.keyboard.press("Escape");
         await dlg.getByTestId("dirty-confirm").waitFor({ timeout: 3000 });
         await dlg.getByRole("button", { name: "继续编辑" }).click();
-        eq(await dlg.getByLabel(/议题标题/).inputValue(), "测试脏表单防误丢草稿");
+        eq(
+          await dlg.getByLabel(/议题标题/).inputValue(),
+          "测试脏表单防误丢草稿",
+        );
         await page.keyboard.press("Escape");
         await dlg.getByRole("button", { name: "确认放弃" }).click();
         await dlg.waitFor({ state: "hidden", timeout: 3000 });
@@ -806,9 +850,17 @@ try {
         await page.waitForFunction(() => document.title.includes("经验库"));
         const kindsSel = page.getByLabel("全部类型");
         await kindsSel.selectOption("fact");
-        ok((await page.getByRole("button", { name: "移除筛选 事实" }).count()) === 1);
+        ok(
+          (await page
+            .getByRole("button", { name: "移除筛选 事实" })
+            .count()) === 1,
+        );
         await kindsSel.selectOption("fact");
-        ok((await page.getByRole("button", { name: "移除筛选 事实" }).count()) === 0);
+        ok(
+          (await page
+            .getByRole("button", { name: "移除筛选 事实" })
+            .count()) === 0,
+        );
 
         // 5) Semantic status chip color separation (blocked/withdrawn red vs disputed amber vs ok mint)
         const colors = await page.evaluate(() => {
@@ -835,9 +887,18 @@ try {
           };
         });
         eq(colors.cursor, "not-allowed");
-        ok(colors.blocked.bg !== colors.superseded.bg, "blocked 与 superseded 须有明显配色区分");
-        ok(colors.blocked.bg !== colors.disputed.bg, "blocked（红）与 disputed（琥珀）须区分");
-        ok(colors.ok.bg !== colors.disputed.bg, "ok（绿）与 disputed（琥珀）须区分");
+        ok(
+          colors.blocked.bg !== colors.superseded.bg,
+          "blocked 与 superseded 须有明显配色区分",
+        );
+        ok(
+          colors.blocked.bg !== colors.disputed.bg,
+          "blocked（红）与 disputed（琥珀）须区分",
+        );
+        ok(
+          colors.ok.bg !== colors.disputed.bg,
+          "ok（绿）与 disputed（琥珀）须区分",
+        );
 
         // 6) Mobile viewport defaults StarMap to readable list view
         const mob = await s.login("ops");
@@ -845,7 +906,11 @@ try {
           await mob.setViewportSize({ width: 390, height: 844 });
           await mob.reload();
           await mob.getByTestId("community-starmap").waitFor({ timeout: 6000 });
-          ok((await mob.locator(".starListCard[role='button'][tabindex='0']").count()) >= 1);
+          ok(
+            (await mob
+              .locator(".starListCard[role='button'][tabindex='0']")
+              .count()) >= 1,
+          );
         } finally {
           await mob.close();
         }

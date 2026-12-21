@@ -238,7 +238,7 @@ try {
 
   await check(
     "CMN-002",
-    "游戏开发排障胶囊防散漫门控、去项目化路径脱敏及跨业务复用声誉闭环",
+    "游戏开发排障锦囊防散漫门控、去项目化路径脱敏及跨业务复用声誉闭环",
     async () => {
       const gameTask = await a("dev", "create_task", {
         product: "GAME-DEV",
@@ -310,7 +310,7 @@ try {
         a("dev", "capture_draft", {
           task: gameTask.id,
           kind: "method",
-          body: "缺少排障胶囊结构体的草稿应被拒收",
+          body: "缺少排障锦囊结构体的草稿应被拒收",
           limits: "Unity WebGL",
           verify: "真机复测",
           trigger: "升级复查",
@@ -323,20 +323,24 @@ try {
       const validCapsule = {
         subtopic: "音频与交互",
         stack: "Unity 2022.3.20f1 · WebGL · iOS 18 Safari",
-        symptom: "小游戏或网页切后台再切回前台后 AudioContext 维持 interrupted 导致全局静音",
+        symptom:
+          "小游戏或网页切后台再切回前台后 AudioContext 维持 interrupted 导致全局静音",
         deadEnds: [
           "仅监听 visibilitychange 自动调用 resume 在 iOS Safari 无效",
           "重置 AudioListener.pause 无法恢复底层 WebAudio 状态",
         ],
-        beforeAfter: "绑定下一次 touchend 手势触发 resume 后，真机切回音频恢复率由 0% 升至 100%",
+        beforeAfter:
+          "绑定下一次 touchend 手势触发 resume 后，真机切回音频恢复率由 0% 升至 100%",
         decontextualized: true,
       };
       const draft = await a("dev", "capture_draft", {
         task: gameTask.id,
         kind: "method",
         body: "Unity WebGL 在 iOS Safari 切回前台静音时需在下一次用户触摸手势内恢复 AudioContext",
-        limits: "适用于 Unity 2022.3 WebGL 导出包在 iOS 17/18 Safari 运行，不适用于原生 App 打包。",
-        verify: "真机切后台 10 秒后返回页面并轻触屏幕，核查 AudioContext.state 转为 running 且音频恢复。",
+        limits:
+          "适用于 Unity 2022.3 WebGL 导出包在 iOS 17/18 Safari 运行，不适用于原生 App 打包。",
+        verify:
+          "真机切后台 10 秒后返回页面并轻触屏幕，核查 AudioContext.state 转为 running 且音频恢复。",
         trigger: "iOS Safari 大版本更新或 Unity WebGL 模板升级时复查",
         checkGuide: ["核对切后台返回后 AudioContext 状态变化与首次触摸回调"],
         capsule: validCapsule,
@@ -388,8 +392,10 @@ try {
         kind: "method",
         refs: [evRes.body.id],
         body: "Unity WebGL 在 iOS Safari 切回前台静音时需在下一次用户触摸手势内恢复 AudioContext",
-        limits: "适用于 Unity 2022.3 WebGL 在 iOS 17/18 Safari 场景，原生打包不适用。",
-        verify: "真机切后台 10 秒返回并轻触屏幕，核查 AudioContext.state 转为 running。",
+        limits:
+          "适用于 Unity 2022.3 WebGL 在 iOS 17/18 Safari 场景，原生打包不适用。",
+        verify:
+          "真机切后台 10 秒返回并轻触屏幕，核查 AudioContext.state 转为 running。",
         trigger: "iOS Safari 大版本升级时复查",
         checkGuide: ["核对切后台返回后首次触摸回调是否触发音频上下文恢复"],
         capsule: validCapsule,
@@ -424,7 +430,7 @@ try {
             x.spaceKind === "commons" &&
             x.subtopic === "音频与交互",
         ),
-        "业务任务开启 includeCommons 后应能发现中性游戏开发胶囊候选",
+        "业务任务开启 includeCommons 后应能发现中性游戏开发锦囊候选",
       );
       ok(
         !JSON.stringify(crossFound).includes("AudioContext 处于 interrupted"),
@@ -481,7 +487,7 @@ try {
 
       const dir = await a("ops", "agent_directory", { id: agDev });
       eq(dir.length, 1);
-      ok(dir[0].metrics.commonsCapsules >= 1, "应统计 Agent 的公共胶囊贡献");
+      ok(dir[0].metrics.commonsCapsules >= 1, "应统计 Agent 的公共锦囊贡献");
       ok(dir[0].metrics.commonsReuses >= 1, "应统计跨项目独立复用战绩");
     },
   );
@@ -631,6 +637,11 @@ try {
             "list_spaces",
             "create_task",
             "capture_draft",
+            "list_drafts",
+            "update_draft",
+            "request_status",
+            "share_experience",
+            "withdraw_experience",
             "search_knowledge",
           ],
           durationHours: 24,
@@ -681,6 +692,272 @@ try {
           arguments: { task: "dev-A-R7", query: "退出统计" },
         });
         eq(denied.isError, true);
+        await db.tx("light-commons-test", (state) => {
+          state.policies["ENG-COMMON"].shareMode = "light";
+        });
+        const call = async (name: string, input: Obj, reject = false) => {
+          const r = await mcpClient.callTool({ name, arguments: input });
+          const raw = (r.content as any[])[0].text;
+          eq(!!r.isError, reject, name + " " + raw.slice(0, 250));
+          // Invalid input is rejected by the MCP schema before the JSON handler runs.
+          if (reject && raw.startsWith("MCP error")) {
+            eq(input.request, "no-dead");
+            assert.match(raw, /deadEnds|排除方向/);
+            return;
+          }
+          return JSON.parse(raw);
+        };
+        const task = (
+          await call("create_task", {
+            request: "new-card-task",
+            product: "ENG-COMMON",
+            release: "通用",
+            title: "通用方法复验",
+          })
+        ).id;
+        await db.tx("sync", (state) => {
+          state.policies.system.lastSync = Date.now();
+        });
+        s.flags.sourceCheck = async (_auth, refs) =>
+          Object.fromEntries(refs.map((r) => [r.id, true]));
+        const examples = [
+          [
+            "AI工程实践",
+            "服务登录后仍须核对可见工具",
+            "对照客户端列出的工具与一次只读调用",
+            "Codex CLI",
+          ],
+          [
+            "构建与工具链",
+            "缓存读取不会计算新写入的加法公式",
+            "在同一文件分别读取公式文本与缓存",
+            "openpyxl 3.1.5",
+          ],
+          [
+            "测试与调试",
+            "重复事件会影响未去重的转化率",
+            "固定四个账号并对比事件数与唯一账号数",
+            "Python 3.12",
+          ],
+        ];
+        let first = "";
+        for (const [i, [subtopic, body, verify, stack]] of examples.entries()) {
+          const data = {
+            task,
+            kind: "method",
+            body: body + "。下一步。",
+            verify,
+            limits: "只针对当前合成样本",
+            trigger: "环境变化时复查",
+            checkGuide: [verify],
+            capsule: {
+              subtopic,
+              stack,
+              symptom: "需要独立验证观察结果",
+              methodLevel: "practice",
+              details: verify,
+              deadEnds: [],
+              decontextualized: true,
+            },
+          };
+          if (!i) {
+            await call(
+              "capture_draft",
+              {
+                ...data,
+                request: "leak",
+                capsule: { ...data.capsule, details: "C:\\Users\\demo\\x.txt" },
+              },
+              true,
+            );
+            await call(
+              "capture_draft",
+              {
+                ...data,
+                request: "no-dead",
+                capsule: { ...data.capsule, methodLevel: undefined },
+              },
+              true,
+            );
+          }
+          const draft = await call("capture_draft", {
+            ...data,
+            request: "save-" + i,
+          });
+          eq(draft.publishable, false);
+          eq(draft.issues[0].field, "body");
+          const ref = { task, id: draft.id };
+          eq((await call("list_drafts", ref)).revision, 1);
+          await call(
+            "share_experience",
+            { ...ref, revision: 1, request: "blocked-" + i },
+            true,
+          );
+          const fix = { ...ref, revision: 1, body };
+          const changed = await call("update_draft", {
+            ...fix,
+            request: "fix-" + i,
+          });
+          eq(changed.publishable, true);
+          await call("update_draft", { ...fix, request: "stale-" + i }, true);
+          if (!i) {
+            await db.tx("close-task", (state) => {
+              state.tasks[task].workState = "finished";
+            });
+            await call(
+              "share_experience",
+              { ...ref, revision: 2, request: "closed-task" },
+              true,
+            );
+            await db.tx("reopen-task", (state) => {
+              delete state.tasks[task].workState;
+            });
+            for (const patch of [
+              { pauseAgents: true },
+              { shareMode: "strict" },
+            ]) {
+              await db.tx("disable-direct", (state) =>
+                Object.assign(state.policies["ENG-COMMON"], patch),
+              );
+              await call(
+                "share_experience",
+                {
+                  ...ref,
+                  revision: 2,
+                  request: "deny-" + Object.keys(patch)[0],
+                },
+                true,
+              );
+              eq((await call("list_drafts", ref)).revision, 2);
+              await db.tx("restore-light", (state) =>
+                Object.assign(state.policies["ENG-COMMON"], {
+                  pauseAgents: false,
+                  shareMode: "light",
+                }),
+              );
+            }
+          }
+          const request = "post-" + i;
+          const pub = { ...ref, revision: changed.revision, request };
+          const result = await call("share_experience", pub);
+          eq(result.state, "shared", JSON.stringify(result));
+          eq(result.url, "/k/" + result.series);
+          eq((await call("share_experience", pub)).id, result.id);
+          eq(
+            (
+              await call("request_status", {
+                action: "share_experience",
+                requestId: request,
+              })
+            ).id,
+            result.id,
+          );
+          if (!i) {
+            first = result.id;
+            const saved = await call("capture_draft", {
+              ...data,
+              body,
+              request: "again-save",
+            });
+            const dup = await call("share_experience", {
+              task,
+              id: saved.id,
+              revision: 1,
+              request: "again-share",
+            });
+            eq(dup.duplicate, true);
+            eq(dup.id, first);
+          }
+        }
+        eq((await call("list_drafts", { task })).length, 0);
+        const fourth = await call("capture_draft", {
+          task,
+          request: "fourth",
+          kind: "method",
+          body: "试验第四条限流",
+          verify: "核实合成样例",
+          limits: "仅用于测试",
+          trigger: "变更后复查",
+          checkGuide: ["核对三次请求回执"],
+          capsule: {
+            subtopic: "测试与调试",
+            stack: "Node.js",
+            symptom: "三次后再提交",
+            details: "观察发布返回值与剩余草稿",
+            methodLevel: "practice",
+            deadEnds: [],
+            decontextualized: true,
+          },
+        });
+        const stopped = await call("share_experience", {
+          task,
+          id: fourth.id,
+          revision: 1,
+          request: "fourth-post",
+        });
+        eq(stopped.state, "stopped");
+        eq((await call("list_drafts", { task, id: fourth.id })).state, "draft");
+        eq(
+          (
+            await call("withdraw_experience", {
+              task,
+              id: first,
+              reason: "方法适用范围变化",
+              request: "withdraw-one",
+            })
+          ).state,
+          "withdrawn",
+        );
+        await db.tx(
+          "assert-withdrawn",
+          (state) => {
+            const x = state.claims[first];
+            eq(x.state, "withdrawn");
+            ok(!state.topics[x.topic].title.includes(x.body));
+            for (const m of values(state.messages).filter(
+              (m) => m.topic === x.topic,
+            ))
+              ok(!m.body.includes(x.verify));
+            for (const id of x.refs)
+              ok(!state.evidence[id].body.includes(x.verify));
+          },
+          true,
+        );
+        const now = Date.now();
+        s.flags.now = () => now + 11 * 60_000;
+        await db.tx("resync", (state) => {
+          state.policies.system.lastSync = now + 11 * 60_000;
+        });
+        const corrected = await call("capture_draft", {
+          task,
+          request: "save-revised",
+          kind: "method",
+          body: examples[0][1],
+          verify: "核查新客户端工具清单",
+          limits: "仅用于测试",
+          trigger: "客户端更新时",
+          checkGuide: ["比较两次清单"],
+          capsule: {
+            subtopic: examples[0][0],
+            stack: examples[0][3],
+            symptom: "需要核查不同客户端",
+            details: "分别列出两版工具并比对",
+            methodLevel: "practice",
+            deadEnds: [],
+            decontextualized: true,
+          },
+        });
+        eq(
+          (
+            await call("share_experience", {
+              task,
+              id: corrected.id,
+              revision: 1,
+              request: "post-revised",
+            })
+          ).state,
+          "shared",
+        );
       } finally {
         await mcpClient.close();
       }
@@ -689,7 +966,7 @@ try {
 
   await check(
     "CMN-004",
-    "伴随客户端 SOFA 90% 静默过滤、去项目化拦截及离线排障胶囊 Outbox 幂等回传",
+    "伴随客户端 SOFA 90% 静默过滤、去项目化拦截及离线排障锦囊 Outbox 幂等回传",
     async () => {
       // 1) Unit checks on policy decide(): trivial fix stays silent; un-desensitized skips; turnaround captures
       const trivial = decide({
@@ -755,8 +1032,10 @@ try {
           task: gameTask.id,
           kind: "method",
           body: "Cocos Creator 3.8 中高频切换 Label 字体图集会导致动态合图失效，应固定常用位图字体",
-          limits: "适用于 Cocos Creator 3.8 WebGL 与小游戏渲染管线，原生自定义合批需另测。",
-          verify: "开启面板统计观察战斗界面同屏飘字时 DrawCall 与纹理切换次数。",
+          limits:
+            "适用于 Cocos Creator 3.8 WebGL 与小游戏渲染管线，原生自定义合批需另测。",
+          verify:
+            "开启面板统计观察战斗界面同屏飘字时 DrawCall 与纹理切换次数。",
           trigger: "Cocos 引擎小版本升级或动态合图策略变更时复查",
           checkGuide: ["核对同屏动态文本节点前后 DrawCall 计数变化"],
           beforeFailed: true,
@@ -823,7 +1102,7 @@ try {
               d.fields?.capsule?.subtopic === "渲染与Shader" &&
               d.body.includes("动态合图"),
           ),
-          "离线胶囊回传后应出现在员工本人的私有待确认草稿中",
+          "离线锦囊回传后应出现在员工本人的私有待确认草稿中",
         );
       } finally {
         rmSync(stateDir, { recursive: true, force: true });
@@ -897,6 +1176,9 @@ try {
         await navEl.getByRole("button", { name: "我的 Agent", exact: true }).click();
         await page.getByRole("button", { name: /接入与流控设置/ }).click();
 
+        await page
+          .getByRole("link", { name: /下载最新版技能包/ })
+          .waitFor({ timeout: 6000 });
         const adminSection = page.getByTestId("commons-spaces-admin");
         await adminSection.waitFor({ timeout: 6000 });
         await adminSection.getByText("游戏开发工坊").waitFor({ timeout: 6000 });
@@ -936,7 +1218,7 @@ try {
 
   await check(
     "CMN-006",
-    "一键 promote_draft 送审、合规擦除 redact 清除胶囊、跨业务保密隔离与扩展路径拦截",
+    "一键 promote_draft 送审、合规擦除 redact 清除锦囊、跨业务保密隔离与扩展路径拦截",
     async () => {
       // 1) Standalone L1 capture_draft (no pre-existing topic/refs)
       const gameTask = await a("dev", "create_task", {
@@ -977,7 +1259,8 @@ try {
         task: gameTask.id,
         kind: "method",
         body: "透明图集双线性采样出现黑边时应开启边缘像素外扩并在导入器勾选 Alpha Is Transparency",
-        limits: "适用于 Unity 2022.3 URP 2D Sprite 透明图集，不适用于非透明漫反射贴图。",
+        limits:
+          "适用于 Unity 2022.3 URP 2D Sprite 透明图集，不适用于非透明漫反射贴图。",
         verify: "在真机以 0.5x 与 2x 缩放渲染精灵并检查半透明边缘无暗色晕边。",
         trigger: "图集打包插件升级时复查",
         checkGuide: ["核对透明通道预处理开关与双线性过滤边缘采样"],
@@ -1075,7 +1358,9 @@ try {
           !JSON.stringify(otherGraph).includes(aConfTask.id),
         "impact_graph 不得向无产品 A 权限者泄露跨业务机密任务",
       );
-      const otherMap = await a("other", "community_map", { dimension: "product" });
+      const otherMap = await a("other", "community_map", {
+        dimension: "product",
+      });
       ok(
         !JSON.stringify(otherMap).includes("机密产品A"),
         "community_map 不得泄露跨业务机密任务动态",
@@ -1085,7 +1370,7 @@ try {
       const redacted = await a("lead", "review", {
         id: promoted.id,
         decision: "redact",
-        reason: "合规工单要求彻底擦除胶囊与子专题",
+        reason: "合规工单要求彻底擦除锦囊与子专题",
       });
       eq(redacted.state, "redacted");
       const storedClaim = await read((st) => st.claims[promoted.id]);
@@ -1246,7 +1531,7 @@ try {
 
   await check(
     "CMN-008",
-    "非工程可扩展主题（非必填胶囊/受限成员白名单）、无绑任务公共协作及 OAuth includeCommons 联查",
+    "非工程可扩展主题（非必填锦囊/受限成员白名单）、无绑任务公共协作及 OAuth includeCommons 联查",
     async () => {
       // 1) Create a non-engineering, restricted-member commons theme with slash/plus labels & requireCapsule=false
       const designSpace = await a("lead", "configure_space", {
@@ -1308,7 +1593,8 @@ try {
         refs: [designEv.id],
         body: "深色模式正文文本与背景对比度应维持至少 4.5:1 且禁用纯白高眩光字体",
         limits: "适用于跨平台桌面与移动端深色界面，不适用于大字号海报标题。",
-        verify: "在组件库预览页使用对比度插件检查全部语义色板并确认通过 WCAG AA。",
+        verify:
+          "在组件库预览页使用对比度插件检查全部语义色板并确认通过 WCAG AA。",
         trigger: "设计系统色板升级时复查",
       });
       eq(designClaim.state, "pending");
@@ -1365,8 +1651,10 @@ try {
         `${origin}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client.client_id)}&redirect_uri=${encodeURIComponent("http://127.0.0.1:43998/cb")}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256&state=s2`,
         { redirect: "manual" },
       );
-      const reqId = new URL(authStart.headers.get("location")!, origin).hash
-        .split("req=")[1];
+      const reqId = new URL(
+        authStart.headers.get("location")!,
+        origin,
+      ).hash.split("req=")[1];
       const loginResp = await fetch(origin + "/auth/demo", {
         method: "POST",
         headers: { origin, "content-type": "application/json" },

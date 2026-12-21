@@ -1,5 +1,7 @@
 import {
   context,
+  canonical,
+  hash,
   sees,
   values,
   get,
@@ -104,6 +106,17 @@ export function closure(
   }
   return keys;
 }
+export function shareKey(uid: string, t: Item, subtopic: string, body: string) {
+  return hash(
+    canonical([
+      uid,
+      t.product,
+      t.release,
+      subtopic,
+      body.normalize("NFKC").replace(/\s+/g, " ").trim(),
+    ]),
+  );
+}
 function select(s: State, c: Ctx, p: Scope) {
   const { op, b } = p;
   const claims = new Set<string>(),
@@ -176,13 +189,50 @@ function select(s: State, c: Ctx, p: Scope) {
   if (b.topic) add(s.topics[b.topic]);
   if (["evidence_detail", "withdraw_source", "attachment"].includes(op))
     evidence.add(b.id);
-  if (["review", "challenge", "source_release", "add_alias"].includes(op))
+  if (
+    [
+      "review",
+      "challenge",
+      "source_release",
+      "add_alias",
+      "withdraw_experience",
+    ].includes(op)
+  )
     claims.add(b.id);
   if (op === "review" && s.claims[b.id]?.base) claims.add(s.claims[b.id].base);
   if (op === "resolve") claims.add(s.disputes[b.id]?.claim);
   if (op === "publish_draft") add(s.topics[s.drafts[b.id]?.topic]);
-  if (op === "promote_draft") {
+  if (op === "promote_draft" || op === "share_experience") {
     const d = s.drafts[b.id];
+    if (op === "share_experience") {
+      const t = s.tasks[b.task];
+      if (
+        d &&
+        t &&
+        allowedTask(c, t) &&
+        d.owner === c.uid &&
+        d.client === c.client &&
+        d.agent === c.agent &&
+        d.fields?.task === t.id &&
+        d.fields?.capsule
+      ) {
+        const fingerprint = shareKey(
+          c.uid,
+          t,
+          d.fields.capsule.subtopic,
+          d.body,
+        );
+        for (const x of values(s.claims))
+          if (
+            x.owner === c.uid &&
+            x.client === c.client &&
+            x.agent === c.agent &&
+            x.task === t.id &&
+            x.shareKey === fingerprint
+          )
+            claims.add(x.id);
+      }
+    }
     add(s.topics[b.topic || d?.topic]);
     for (const k of b.refs || d?.fields?.refs || []) evidence.add(k);
   }
@@ -320,7 +370,7 @@ export async function authorize(db: Store, p: Scope) {
       const c = acting(s, auth, db.flags.now?.() ?? Date.now(), op, true);
       const refs = select(s, c, p);
       let promoteSource: { source: string; revision: string } | undefined;
-      if (op === "promote_draft") {
+      if (op === "promote_draft" || op === "share_experience") {
         const d = s.drafts[b.id];
         const existingRefs = b.refs?.length ? b.refs : d?.fields?.refs || [];
         const t = d ? s.tasks[d.fields?.task || d.task] : undefined;
@@ -331,7 +381,10 @@ export async function authorize(db: Store, p: Scope) {
               (isCommons(s, t.product)
                 ? `capsule:${t.product.toLowerCase()}`
                 : `draft:${t.product.toLowerCase()}`),
-            revision: b.revision || "1",
+            revision:
+              op === "share_experience"
+                ? "personal-" + b.id
+                : b.revision || "1",
           };
         }
       } else if (op === "quick_share") {

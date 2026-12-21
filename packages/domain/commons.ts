@@ -25,6 +25,8 @@ export type CapsuleData = {
   stack: string;
   symptom: string;
   deadEnds: string[];
+  methodLevel?: "practice" | "tested";
+  details?: string;
   beforeAfter?: string;
   decontextualized: boolean;
 };
@@ -47,7 +49,7 @@ export function defaultCommonsSpaces(): Item[] {
       spaceKind: "commons" as SpaceKind,
       name: "游戏开发工坊",
       description:
-        "沉淀引擎渲染、物理帧同步、跨端小游戏容器、内存包体与音频交互等非公司特定业务的通用游戏开发排障胶囊；严禁上传私有项目源码、绝对路径或公司业务数据。",
+        "沉淀引擎渲染、物理帧同步、跨端小游戏容器、内存包体与音频交互等非公司特定业务的通用游戏开发排障锦囊；严禁上传私有项目源码、绝对路径或公司业务数据。",
       aliases: ["游戏研发", "游戏开发", "引擎排障"],
       releases: ["Unity", "Cocos", "Unreal", "WebGL", "小游戏", "通用"],
       subtopics: [
@@ -77,9 +79,16 @@ export function defaultCommonsSpaces(): Item[] {
       spaceKind: "commons" as SpaceKind,
       name: "通用工程实践",
       description:
-        "沉淀跨业务可复用的构建工具链、并发与存储、性能排障、测试调试与 AI 工程实践胶囊；要求附带环境指纹、排除路径与最小验证清单。",
+        "沉淀跨业务可复用的构建工具链、并发与存储、性能排障、测试调试与 AI 工程实践锦囊；要求附带环境指纹、排除路径与最小验证清单。",
       aliases: ["通用工程", "工程效率", "跨业务技术"],
-      releases: ["TypeScript", "Node.js", "PostgreSQL", "Docker", "Python", "通用"],
+      releases: [
+        "TypeScript",
+        "Node.js",
+        "PostgreSQL",
+        "Docker",
+        "Python",
+        "通用",
+      ],
       subtopics: [
         "构建与工具链",
         "性能与内存",
@@ -296,7 +305,7 @@ export function validateCheckGuideStep(step: string, body = "") {
         step,
       ) &&
       (!body || (!body.includes(step + "。") && step !== body)),
-    "跨版本通用核查项必须中性，不得包含结论、链接、百分比或敏感信息",
+    "checkGuide 每项只写中性操作，请去掉句号、感叹号、结论、链接、百分比及敏感信息",
   );
   return step;
 }
@@ -386,24 +395,36 @@ export function validateCommonsCapsule(
   const subtopic = input.capsule?.subtopic || input.subtopic;
   const requireCapsule = policy?.requireCapsule !== false;
 
-  if (!requireCapsule) {
+  if (input.capsule?.details) dataText(input.capsule.details);
+  if (input.capsule?.methodLevel)
+    check(
+      opts.mode !== "share_finding" &&
+        input.kind === "method" &&
+        !!input.capsule.details?.trim() &&
+        !!input.verify?.trim() &&
+        !!input.limits?.trim() &&
+        (input.capsule.methodLevel !== "tested" ||
+          !!input.capsule.beforeAfter?.trim()),
+      "方法锦囊须提供详细步骤、核实方法与适用边界，实测方法还需附实测结果",
+    );
+  if (!requireCapsule && !input.capsule?.methodLevel) {
     if (subtopic) validateCommonsSubtopic(s, productId, subtopic, false);
     return;
   }
 
   check(
     Boolean(input.capsule),
-    `公共经验域「${spaceLabel}」启用排障胶囊契约，请附带 capsule（受控子专题、环境指纹、具体症状、已排除方向与脱敏声明）`,
+    `公共经验域「${spaceLabel}」启用排障锦囊契约，请附带 capsule（受控子专题、环境指纹、具体症状、已排除方向与脱敏声明）`,
   );
   const cap = input.capsule!;
   validateCommonsSubtopic(s, productId, cap.subtopic, true);
   check(
     cap.decontextualized === true,
-    "公共经验胶囊必须确认已完成去项目化脱敏（decontextualized=true）",
+    "公共经验锦囊必须确认已完成去项目化脱敏（decontextualized=true）",
   );
   check(
-    cap.deadEnds.length >= 1,
-    "排障胶囊须至少记录 1 条已排除方向或错误尝试，避免空泛感想与水帖",
+    !!cap.methodLevel || cap.deadEnds.some((s) => s.trim().length > 0),
+    "排障锦囊须至少记录 1 条已排除方向或错误尝试，避免空泛感想与水帖",
   );
   check(
     !sensitive(cap.stack) &&
@@ -420,7 +441,7 @@ export function validateCommonsCapsule(
       Boolean(input.checkGuide?.length) || Boolean(input.checkAssets?.length);
     check(
       hasCheck,
-      "公共经验胶囊须附带至少 1 条可执行验证指引（checkGuide）或验证清单（checkAssets）",
+      "公共经验锦囊须附带至少 1 条可执行验证指引（checkGuide）或验证清单（checkAssets）",
     );
   }
 }

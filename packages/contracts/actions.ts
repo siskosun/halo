@@ -89,11 +89,17 @@ export const capsuleInput = z
     subtopic: labelKey,
     stack: short.max(80),
     symptom: str.max(400),
-    deadEnds: z.array(short.max(160)).min(1).max(6),
+    deadEnds: z.array(short.max(160)).max(6),
+    methodLevel: z.enum(["practice", "tested"]).optional(),
+    details: str.optional(),
     beforeAfter: short.max(240).optional(),
     decontextualized: z.boolean(),
   })
-  .strict();
+  .strict()
+  .refine((cap) => cap.deadEnds.length > 0 || !!cap.methodLevel, {
+    message: "排障锦囊须填写排除方向",
+    path: ["deadEnds"],
+  });
 const voucherInput = z
   .object({
     tier: z.enum(["excerpt_anchor", "external_locator"]),
@@ -247,6 +253,7 @@ const definitions: Record<string, z.ZodRawShape> = {
   publish_draft: { ...target, ...draft },
   promote_draft: {
     ...target,
+    draftRevision: z.number().int().positive().optional(),
     title: short.optional(),
     topic: opt,
     kind: claimKind.optional(),
@@ -284,6 +291,24 @@ const definitions: Record<string, z.ZodRawShape> = {
     checkAssets: z.array(checkAsset).max(4).optional(),
     note: short.optional(),
   },
+  list_drafts: { ...task, id: key.optional() },
+  update_draft: {
+    ...task,
+    ...target,
+    revision: z.number().int().positive(),
+    body: str,
+    verify: str.optional(),
+    limits: str.optional(),
+    trigger: short.optional(),
+    capsule: capsuleInput.optional(),
+    checkGuide: z.array(short.max(120)).min(1).max(6).optional(),
+  },
+  share_experience: {
+    ...task,
+    ...target,
+    revision: z.number().int().positive(),
+  },
+  withdraw_experience: { ...task, ...target, reason: short },
   quick_share: {
     ...task,
     title: short.optional(),
@@ -541,6 +566,10 @@ export const agentOps = [
   "evidence_detail",
   "attachment",
   "capture_draft",
+  "list_drafts",
+  "update_draft",
+  "share_experience",
+  "withdraw_experience",
   "propose",
   "challenge",
   "search_knowledge",
@@ -561,6 +590,7 @@ export const agentOps = [
   "risk",
 ];
 export const reads = [
+  "list_drafts",
   "traffic_status",
   ...collabReads,
   ...govReads,
@@ -596,6 +626,12 @@ export const schemas = Object.fromEntries(
   ]),
 );
 export const descriptions: Record<string, string> = {
+  list_drafts: "查看当前授权在指定任务保存的锦囊，传 id 读取详情与 revision",
+  update_draft:
+    "按当前 revision 修订私有锦囊，body 只写一句，步骤放 capsule.details 或 verify",
+  share_experience:
+    "仅在用户点名、已获公开委托时按草稿 id 与 revision 发布轻量公共域个人分享",
+  withdraw_experience: "撤回同一委托在指定任务发布的未复核个人分享并记录原因",
   ...collabNames,
   ...govTools,
   request_status: "通过原始请求号查询受理状态，不回放正文",
@@ -614,8 +650,10 @@ export const descriptions: Record<string, string> = {
   capture_draft: "将流程/排障经验存为个人私有草稿（不广播，待本人确认公开）",
   propose: "提交一项待人工确认/复核的经验主张",
   challenge: "标记经验已过时、有反例、分母错误或范围不符",
-  search_knowledge: "检索经验与流程分享（严格模式仅返中性候选，轻量分享模式直出正文与警示）",
-  inspect_knowledge: "只读查看经验当前版或固化版（轻量模式直出正文，严格模式需取用凭证）",
+  search_knowledge:
+    "检索经验与流程分享（严格模式仅返中性候选，轻量分享模式直出正文与警示）",
+  inspect_knowledge:
+    "只读查看经验当前版或固化版（轻量模式直出正文，严格模式需取用凭证）",
   checkout_knowledge: "按任务核验并登记发放可正式引用的经验正文",
   cite: "登记本任务已实际引用",
   bind_artifact: "绑定下游报告/产物版本并重核引用",

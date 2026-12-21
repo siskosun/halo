@@ -1,3 +1,4 @@
+import { cardIssues, cardReadiness } from "../contracts/card.ts";
 import {
   enforceSuspension,
   governTraffic,
@@ -30,7 +31,7 @@ import { envUiMode, isLightShare, shareModeOf } from "./share-mode.ts";
 import { govern, issuePacket } from "./governance.ts";
 import { govOps } from "../contracts/governance.ts";
 import { assist, collaborative, control } from "./assistance.ts";
-import { acting, authorize, closure } from "./access.ts";
+import { acting, authorize, closure, shareKey } from "./access.ts";
 import { agentOps, schemas, reads } from "../contracts/actions.ts";
 import { type Store } from "../db/store.ts";
 import {
@@ -127,6 +128,7 @@ function publishCardFromInput(
     refs: string[];
     topicId: string;
     sourcePrefix: "draft" | "share";
+    delegated?: boolean;
     runFallback: string;
     locatorFallback: string;
     b: Obj;
@@ -139,11 +141,16 @@ function publishCardFromInput(
   },
 ) {
   const { b, capsule } = opts;
+  const [problem] = cardIssues(opts.body);
+  if (problem) need(false, problem.hint, 422, problem.code);
   let refs = opts.refs;
   if (!refs.length) {
-    const evBody = capsule
-      ? `${capsule.symptom}；核验：${capsule.beforeAfter || opts.verify}`
-      : opts.verify;
+    // Threads and evidence can outlive a withdrawal. Do not duplicate a delegated card there.
+    const evBody = opts.delegated
+      ? "委托个人分享的作者自述，具体复现步骤与验证程度以可见的当前锦囊为准"
+      : capsule
+        ? `${capsule.symptom}；核验：${capsule.beforeAfter || opts.verify}`
+        : opts.verify;
     const evRes = addEvidence(s, c, t, {
       task: t.id,
       source:
@@ -183,9 +190,11 @@ function publishCardFromInput(
       {
         task: t.id,
         title,
-        body: capsule
-          ? `症状：${capsule.symptom}；已排除：${capsule.deadEnds.join("、")}；验证：${opts.verify}`
-          : `${opts.body}（核实方法：${opts.verify}）`,
+        body: opts.delegated
+          ? "本议题仅关联委托提交的个人锦囊，内容与有效状态请查看经验卡"
+          : capsule
+            ? `症状：${capsule.symptom}；已排除：${capsule.deadEnds.join("、") || "方法分享，无排障记录"}；验证：${opts.verify}`
+            : `${opts.body}（核实方法：${opts.verify}）`,
         depts,
         functions,
         ...(subtopic ? { subtopic } : {}),
@@ -200,22 +209,28 @@ function publishCardFromInput(
     topicId = tp.id;
   }
 
-  const prop = propose(s, c, t, {
-    task: t.id,
-    topic: topicId,
-    kind: opts.kind,
-    body: opts.body,
-    limits: opts.limits,
-    verify: opts.verify,
-    trigger: opts.trigger,
-    refs,
-    ...(opts.exceptions ? { exceptions: opts.exceptions } : {}),
-    ...(opts.counter ? { counter: opts.counter } : {}),
-    ...(capsule ? { capsule } : {}),
-    ...(opts.checkGuide?.length ? { checkGuide: opts.checkGuide } : {}),
-    ...(opts.checkAssets?.length ? { checkAssets: opts.checkAssets } : {}),
-    ...(b.domain ? { domain: b.domain } : {}),
-  });
+  const prop = propose(
+    s,
+    c,
+    t,
+    {
+      task: t.id,
+      topic: topicId,
+      kind: opts.kind,
+      body: opts.body,
+      limits: opts.limits,
+      verify: opts.verify,
+      trigger: opts.trigger,
+      refs,
+      ...(opts.exceptions ? { exceptions: opts.exceptions } : {}),
+      ...(opts.counter ? { counter: opts.counter } : {}),
+      ...(capsule ? { capsule } : {}),
+      ...(opts.checkGuide?.length ? { checkGuide: opts.checkGuide } : {}),
+      ...(opts.checkAssets?.length ? { checkAssets: opts.checkAssets } : {}),
+      ...(b.domain ? { domain: b.domain } : {}),
+    },
+    opts.delegated === true,
+  );
   return { prop, topicId, refs };
 }
 function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
@@ -303,19 +318,23 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           ? values(s.people)
               .filter(
                 (p) =>
-                  p.active &&
-                  (p.id === c.uid || commonsTopicOwners.has(p.id)),
+                  p.active && (p.id === c.uid || commonsTopicOwners.has(p.id)),
               )
               .map((p) => ({ id: p.id, name: p.name, role: p.role }))
           : peerPeople.map((p) => ({ id: p.id, name: p.name, role: p.role })),
         subscriptions: c.web ? values(s.subscriptions).filter(mine) : [],
         drafts: c.web
-          ? values(s.drafts).filter(
-              (x) =>
-                mine(x) &&
-                sees(c, x) &&
-                (!x.topic || canRead(s, c, s.topics[x.topic])),
-            )
+          ? values(s.drafts)
+              .filter(
+                (x) =>
+                  mine(x) &&
+                  sees(c, x) &&
+                  (!x.topic || canRead(s, c, s.topics[x.topic])),
+              )
+              .map((x) => ({
+                ...x,
+                why: x.why?.replaceAll("胶" + "囊", "锦囊"),
+              }))
           : [],
         grants: c.web
           ? values(s.grants)
@@ -570,6 +589,10 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       return {
         id: prev.result.use_id ?? prev.result.id,
         state: prev.result.state || "accepted",
+        ...(prev.result.url
+          ? { url: prev.result.url, series: prev.result.series }
+          : {}),
+        ...(prev.result.revision ? { revision: prev.result.revision } : {}),
         current: s.topics[prev.topic]?.state ?? s.claims[prev.claim]?.state,
         message: prev.result.message,
         applied: prev.result.applied,
@@ -694,6 +717,12 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       human(c);
       const d = get(s, "drafts", b.id);
       need(mine(d));
+      need(
+        (b.draftRevision ?? 1) === (d.revision ?? 1),
+        "草稿已被修订，请刷新后重新核对",
+        409,
+        "conflict",
+      );
       const f = (d.fields || {}) as Obj;
       const taskId = String(f.task || d.task || "");
       need(taskId, "草稿缺少任务编号", 422);
@@ -768,6 +797,170 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       });
       return { ...prop, topic: topicId, refs };
     }
+    case "list_drafts":
+    case "share_experience":
+    case "withdraw_experience":
+    case "update_draft": {
+      const t = task();
+      // Client is the issued OAuth connection / grant ID, never the display name.
+      need(
+        !c.web &&
+          c.verified === true &&
+          !!c.agent &&
+          !!c.exp &&
+          c.exp > c.now &&
+          /^(oauth|grant):.+/.test(c.client) &&
+          c.actions?.includes(op) &&
+          isCommons(s, t.product),
+        "需要有效的公共经验委托",
+        403,
+      );
+      const own = (row: Item) =>
+        row.owner === c.uid &&
+        row.client === c.client &&
+        row.agent === c.agent &&
+        row.product === t.product &&
+        row.release === t.release;
+      if (op === "withdraw_experience") {
+        const x = card();
+        need(
+          own(x) &&
+            x.delegated &&
+            x.task === t.id &&
+            x.state === "shared" &&
+            !x.reviewedBy,
+          "只能撤回本委托的未复核个人分享",
+          403,
+        );
+        dataText(b.reason);
+        check(!hasLocalPathLeak(b.reason), "请移除本机路径");
+        invalidate(s, c, x.id, b.reason);
+        x.state = "withdrawn";
+        x.reviewReason = b.reason;
+        return { id: x.id, state: x.state, series: x.series };
+      }
+      const visible = (d: Item) =>
+        own(d) &&
+        d.action === "propose" &&
+        d.fields?.task === t.id &&
+        !d.topic &&
+        !d.fields?.refs?.length &&
+        !!d.key;
+      const summary = (d: Item) => ({
+        id: d.id,
+        revision: d.revision ?? 1,
+        state: "draft",
+        private: true,
+        subtopic: d.subtopic,
+        ...cardReadiness(d.body),
+      });
+      if (op === "list_drafts" && !b.id)
+        return values(s.drafts).filter(visible).map(summary);
+      const d = get(s, "drafts", b.id);
+      need(visible(d));
+      if (op === "list_drafts") return { ...summary(d), fields: d.fields };
+      assertSpaceWritable(s, t.product);
+      need(
+        (d.revision ?? 1) === b.revision,
+        "草稿已更新，请重新读取版本",
+        409,
+        "conflict",
+      );
+      const f = { ...d.fields };
+      if (op === "update_draft") {
+        for (const k of [
+          "body",
+          "limits",
+          "verify",
+          "trigger",
+          "capsule",
+          "checkGuide",
+        ])
+          if (b[k] !== undefined) f[k] = b[k];
+        for (const v of [f.body, f.limits, f.verify, f.trigger]) dataText(v);
+      }
+      check(
+        !sensitiveInput(f) && !hasLocalPathLeak(f),
+        "请先移除敏感信息与本机路径",
+      );
+      for (const step of f.checkGuide || [])
+        validateCheckGuideStep(step, f.body);
+      validateCommonsCapsule(s, t.product, f, { mode: "capture_draft" });
+      if (op === "update_draft") {
+        d.fields = f;
+        d.body = f.body;
+        d.revision = b.revision + 1;
+        d.subtopic = f.capsule?.subtopic;
+        return summary(d);
+      }
+      need(
+        c.commonsOnly &&
+          !c.autonomous &&
+          !t.workState &&
+          ["ENG-COMMON", "GAME-DEV"].includes(t.product) &&
+          isLightShare(s, t.product) &&
+          !s.policies[t.product]?.pauseAgents &&
+          !s.policies[t.product]?.moderate &&
+          !s.policies[t.product]?.frozen &&
+          !t.group &&
+          t.release !== "未知",
+        "需有效的仅公共经验委托、未结束任务和允许直发的轻量公共空间，草稿已保留",
+        403,
+      );
+      check(
+        !!f.capsule &&
+          ["method", "lesson", "case"].includes(f.kind) &&
+          !f.checkAssets?.length &&
+          !!f.checkGuide?.length &&
+          !/(?:https?:\/\/|www\.)/i.test(JSON.stringify(f)),
+        "委托分享只允许附中性核查项的纯文本锦囊，附件及外链请人工确认",
+      );
+      const fingerprint = shareKey(c.uid, t, f.capsule.subtopic, f.body);
+      const prior = values(s.claims).find(
+        (x) =>
+          x.shareKey === fingerprint &&
+          ["shared", "active", "pending"].includes(x.state),
+      );
+      if (prior) {
+        need(
+          own(prior) &&
+            prior.task === t.id &&
+            pathAccess(s, c, prior) &&
+            prior.sharePayload === hash(canonical(f)),
+          "相同结论已有记录，请查重后再修订",
+          409,
+          "conflict",
+        );
+        delete s.drafts[d.id];
+        return {
+          id: prior.id,
+          state: prior.state,
+          series: prior.series,
+          duplicate: true,
+          url: "/k/" + prior.series,
+        };
+      }
+      const { prop } = publishCardFromInput(s, c, t, {
+        ...f,
+        delegated: true,
+        refs: [],
+        topicId: "",
+        sourcePrefix: "share",
+        runFallback: "draft-" + d.id,
+        locatorFallback: t.release,
+        b: {
+          title: "个人锦囊 · " + f.capsule.subtopic + " · " + d.id.slice(-8),
+          locator: "repro:" + d.id,
+          revision: "personal-" + d.id,
+        },
+      });
+      need(prop.state === "shared", "未满足个人分享条件，草稿已保留", 409);
+      const x = s.claims[prop.id];
+      x.shareKey = fingerprint;
+      x.sharePayload = hash(canonical(f));
+      delete s.drafts[d.id];
+      return { ...prop, url: "/k/" + x.series };
+    }
     case "capture_draft": {
       const t = task();
       assertSpaceWritable(s, t.product);
@@ -802,7 +995,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         (d) => d.owner === c.uid && d.key === key,
       );
       if (existing) return { id: existing.id, state: "draft", private: true };
-      const openCount = values(s.drafts).filter((d) => d.owner === c.uid).length;
+      const openCount = values(s.drafts).filter(
+        (d) => d.owner === c.uid,
+      ).length;
       check(openCount < 20, "待确认草稿已达上限，请先处理或清理旧草稿");
       if (b.topic) {
         const q = get(s, "topics", b.topic);
@@ -828,7 +1023,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         why:
           b.note ||
           (isCommons(s, t.product)
-            ? `公共经验胶囊草稿（${t.product}${b.capsule?.subtopic ? " · " + b.capsule.subtopic : ""}），仅本人可见，确认后再提交复核`
+            ? `公共经验锦囊草稿（${t.product}${b.capsule?.subtopic ? " · " + b.capsule.subtopic : ""}），仅本人可见，确认后再提交复核`
             : "任务复盘提炼的私有草稿，仅本人可见，确认后再提交复核"),
         fields: {
           task: t.id,
@@ -846,7 +1041,13 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           ...(b.checkAssets?.length ? { checkAssets: b.checkAssets } : {}),
         },
       });
-      return { id: d.id, state: "draft", private: true };
+      return {
+        id: d.id,
+        state: "draft",
+        private: true,
+        revision: 1,
+        ...cardReadiness(d.body),
+      };
     }
     case "propose":
       return propose(s, c, task(), b);
@@ -974,59 +1175,72 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     case "search_knowledge":
       return search(s, c, task(), b)
         .slice(0, 50)
-        .map(({ x, relation, reason, status, usable, hasDispute, blockedReason }) => {
-          const baseMeta = neutral(x);
-          const lightDirect =
-            isLightShare(s, x.product) &&
-            ["active", "shared"].includes(x.state) &&
-            (!c.external || !x.restricted);
-          const openDisputes = lightDirect
-            ? values(s.disputes)
-                .filter(
-                  (d) =>
-                    d.claim === x.id && !["dismiss", "uphold"].includes(d.state),
-                )
-                .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-            : [];
-          const shareTier =
-            x.state === "active" && x.reviewedBy ? "verified" : "shared";
-          return {
-            ...baseMeta,
-            ...(lightDirect && x.state === "shared" && !baseMeta.neutralTitle
-              ? { subject: String(x.body || "").slice(0, 60) }
-              : {}),
+        .map(
+          ({
+            x,
             relation,
             reason,
-            state: x.state,
+            status,
             usable,
-            taskFit: status,
-            reviewedAt: x.reviewedAt ?? x.sharedAt ?? x.at,
             hasDispute,
-            hasCounter: Boolean(x.counter),
-            ...(blockedReason ? { blockedReason } : {}),
-            ...(x.channel ? { channel: x.channel } : {}),
-            ...(x.metric ? { metric: x.metric } : {}),
-            ...(x.cohort ? { cohort: x.cohort } : {}),
-            ...(lightDirect
-              ? {
-                  shareTier,
-                  directRead: true,
-                  body: x.body,
-                  limits: x.limits,
-                  verify: x.verify,
-                  ...(x.exceptions ? { exceptions: x.exceptions } : {}),
-                  ...(x.counter ? { counter: x.counter } : {}),
-                  owner: x.owner,
-                  ownerName: s.people[x.owner]?.name || x.owner,
-                  sharedAt: x.sharedAt ?? x.reviewedAt ?? x.at,
-                  disputeCount: openDisputes.length,
-                  ...(openDisputes[0]?.reason
-                    ? { latestDispute: openDisputes[0].reason }
-                    : {}),
-                }
-              : {}),
-          };
-        });
+            blockedReason,
+          }) => {
+            const baseMeta = neutral(x);
+            const lightDirect =
+              isLightShare(s, x.product) &&
+              ["active", "shared"].includes(x.state) &&
+              (!c.external || !x.restricted);
+            const openDisputes = lightDirect
+              ? values(s.disputes)
+                  .filter(
+                    (d) =>
+                      d.claim === x.id &&
+                      !["dismiss", "uphold"].includes(d.state),
+                  )
+                  .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+              : [];
+            const shareTier =
+              x.state === "active" && x.reviewedBy ? "verified" : "shared";
+            return {
+              ...baseMeta,
+              ...(lightDirect && x.state === "shared" && !baseMeta.neutralTitle
+                ? { subject: String(x.body || "").slice(0, 60) }
+                : {}),
+              relation,
+              reason,
+              state: x.state,
+              usable,
+              taskFit: status,
+              reviewedAt: x.reviewedAt ?? x.sharedAt ?? x.at,
+              hasDispute,
+              hasCounter: Boolean(x.counter),
+              ...(blockedReason ? { blockedReason } : {}),
+              ...(x.channel ? { channel: x.channel } : {}),
+              ...(x.metric ? { metric: x.metric } : {}),
+              ...(x.cohort ? { cohort: x.cohort } : {}),
+              ...(lightDirect
+                ? {
+                    shareTier,
+                    directRead: true,
+                    ...(x.delegated ? { delegated: true } : {}),
+                    ...(x.capsule ? { capsule: x.capsule } : {}),
+                    body: x.body,
+                    limits: x.limits,
+                    verify: x.verify,
+                    ...(x.exceptions ? { exceptions: x.exceptions } : {}),
+                    ...(x.counter ? { counter: x.counter } : {}),
+                    owner: x.owner,
+                    ownerName: s.people[x.owner]?.name || x.owner,
+                    sharedAt: x.sharedAt ?? x.reviewedAt ?? x.at,
+                    disputeCount: openDisputes.length,
+                    ...(openDisputes[0]?.reason
+                      ? { latestDispute: openDisputes[0].reason }
+                      : {}),
+                  }
+                : {}),
+            };
+          },
+        );
     case "inspect_knowledge": {
       check(b.series || b.id, "请指定经验编号或系列地址");
       return projectKnowledgePage(s, c, b);
@@ -1081,9 +1295,16 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           verified: r.verified,
           independent: r.independent,
           outcome: r.outcome,
-          status: decision(s, c, s.claims[r.claim], s.tasks[r.task], new Set(), {
-            allowCommons: r.crossCommons === true,
-          }),
+          status: decision(
+            s,
+            c,
+            s.claims[r.claim],
+            s.tasks[r.task],
+            new Set(),
+            {
+              allowCommons: r.crossCommons === true,
+            },
+          ),
           disputed: unresolved(s, r.claim),
         }));
       const effects = values(s.effects)
@@ -1273,6 +1494,18 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     case "delegate": {
       human(c);
       const commonsOnly = b.commonsOnly === true;
+      if (b.abilities.includes("share_experience"))
+        check(
+          commonsOnly &&
+            !b.autonomous &&
+            [
+              "capture_draft",
+              "list_drafts",
+              "request_status",
+              "withdraw_experience",
+            ].every((k) => b.abilities.includes(k)),
+          "直发需启用仅公共经验共享及草稿、对账和撤回权限，不与协作广场自动动作混用",
+        );
       check(
         Boolean(b.task || commonsOnly),
         "请选择要绑定的任务，或开启仅公共经验域安全隔离模式",
@@ -1416,7 +1649,16 @@ export class Service {
     const schema = Object.hasOwn(schemas, op) ? schemas[op] : null;
     need(schema);
     const parsed = schema.safeParse(raw);
-    need(parsed.success, "请求字段不完整或格式有误", 400, "schema");
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const field = issue?.path.join(".") || "request";
+      need(
+        false,
+        field + " 字段缺失或格式不符，请按工具参数约束填写",
+        400,
+        "schema",
+      );
+    }
     const b: Obj = parsed.data;
     const read = reads.includes(op);
     if (!auth.web)
@@ -1619,6 +1861,11 @@ export class Service {
               "voucherStatus",
               "contractCheck",
               "shareTier",
+              "private",
+              "issues",
+              "publishable",
+              "duplicate",
+              "url",
             ]
               .filter((k) => out[k] !== undefined)
               .map((k) => [k, out[k]]),

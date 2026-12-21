@@ -1,3 +1,4 @@
+import { cardIssues } from "../../packages/contracts/card.ts";
 import React, { Component, useState, useEffect, useRef, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -779,6 +780,10 @@ function useDesk() {
       submit,
       advancedTitle,
       handle: async (d) => {
+        if (["promote_draft", "propose", "quick_share"].includes(op)) {
+          const issue = cardIssues(String(d.body || ""))[0];
+          if (issue) throw Error(issue.hint);
+        }
         const signature = JSON.stringify(d);
         if (last && last !== signature) req = newId();
         last = signature;
@@ -792,6 +797,12 @@ function useDesk() {
           ask: "议题已提交",
           supplement: "原始依据已关联议题",
           propose: "主张已提交",
+          promote_draft:
+            r.state === "shared"
+              ? "已发布个人分享"
+              : r.state === "pending"
+                ? "已提交复核"
+                : "请核对草稿状态",
           quick_share:
             r.state === "shared"
               ? "流程经验已公开发布（跨部门立即可查）"
@@ -908,9 +919,29 @@ function useDesk() {
           "可见范围与独立初判设置",
         );
   function editDraft(d: Draft) {
-    const values = d.fields || { body: d.body, topic: d.topic };
+    const values: Record<string, unknown> = {
+      ...(d.fields || { body: d.body, topic: d.topic }),
+    };
     const action = d.action || (d.topic ? "reply" : "ask");
     const isPromote = action === "propose";
+    const original = String(values.body || d.body);
+    const repair = isPromote && cardIssues(original).length > 0;
+    // A proposal only: preserve all of the original text for the author's review.
+    if (repair && values.capsule && typeof values.capsule === "object") {
+      const cap = values.capsule as Record<string, unknown>;
+      const sentences = original
+        .split(/[\n。；;]+/)
+        .map((x) => x.trim())
+        .filter(Boolean);
+      values.body =
+        sentences.find((x) => x.length <= 340 && !/[？?]$/.test(x)) || "";
+      values.capsule = {
+        ...cap,
+        details: [cap.details, original].filter(Boolean).join("\n"),
+      };
+      if (values.trigger === cap.symptom)
+        values.trigger = "环境、实现或适用条件变化后复查";
+    }
     const draftTask = home!.tasks.find(
       (x) => x.id === String(values.task || (d as any).task || ""),
     );
@@ -920,7 +951,7 @@ function useDesk() {
     const draftSubtopics = draftSpace?.subtopics || [];
     const names: Record<string, string> = {
       title: "议题标题",
-      body: "正文",
+      body: isPromote ? "核心结论（只写一句，最多 340 字）" : "正文",
       source: "来源编号",
       revision: "来源版本",
       locator: "原始材料定位",
@@ -989,6 +1020,8 @@ function useDesk() {
           stack?: string;
           symptom?: string;
           deadEnds?: string[];
+          details?: string;
+          methodLevel?: string;
           beforeAfter?: string;
           decontextualized?: boolean;
         };
@@ -1002,17 +1035,57 @@ function useDesk() {
               )
             : f("capsule_subtopic", "受控子专题", cap.subtopic || ""),
           f("capsule_stack", "环境/引擎指纹", cap.stack || ""),
-          memo("capsule_symptom", "复现症状", cap.symptom || ""),
-          f(
-            "capsule_deadEnds",
-            "已排除方向，逗号分隔",
-            (cap.deadEnds || []).join("，"),
+          memo(
+            "capsule_symptom",
+            cap.methodLevel ? "适用场景" : "复现症状",
+            cap.symptom || "",
           ),
-          f("capsule_beforeAfter", "前后对比（选填）", cap.beforeAfter || "", true),
+          memo(
+            "capsule_details",
+            "详细说明与操作步骤（可多句）",
+            cap.details || "",
+            !cap.methodLevel,
+          ),
+          ...(cap.methodLevel
+            ? [
+                pick(
+                  "capsule_methodLevel",
+                  "验证程度",
+                  [
+                    ["practice", "实践建议"],
+                    ["tested", "本人实测"],
+                  ],
+                  cap.methodLevel,
+                ),
+              ]
+            : []),
+          memo(
+            "capsule_deadEnds",
+            "已排除方向，每行一项",
+            (cap.deadEnds || []).join("\n"),
+            !!cap.methodLevel,
+          ),
+          f(
+            "capsule_beforeAfter",
+            "前后对比（选填）",
+            cap.beforeAfter || "",
+            true,
+          ),
           {
             ...yes("capsule_decontextualized", "已完成去项目化脱敏"),
             value: Boolean(cap.decontextualized),
           },
+        );
+        continue;
+      }
+      if (key === "checkGuide" && Array.isArray(v)) {
+        formFields.push(
+          memo(
+            key,
+            "中性核查项，每行一项，不带句号或感叹号",
+            v.join("\n"),
+            !v.length,
+          ),
         );
         continue;
       }
@@ -1030,7 +1103,7 @@ function useDesk() {
         adv(
           f(
             "source",
-            "技术来源标识（可选，默认自动登记为胶囊核验来源）",
+            "技术来源标识（可选，默认自动登记为锦囊核验来源）",
             undefined,
             true,
           ),
@@ -1043,13 +1116,15 @@ function useDesk() {
       return;
     }
     form(
-      isPromote ? "核对并一键送审草稿" : "继续编辑私有草稿",
+      isPromote ? "核对并提交锦囊" : "继续编辑私有草稿",
       isPromote ? "promote_draft" : action,
       formFields,
-      isPromote ? { id: d.id } : {},
+      isPromote ? { id: d.id, draftRevision: d.revision ?? 1 } : {},
       (data) => {
         const payload: Payload = isPromote ? {} : { ...values };
-        const hasCapsule = Boolean(values.capsule && typeof values.capsule === "object");
+        const hasCapsule = Boolean(
+          values.capsule && typeof values.capsule === "object",
+        );
         const nextCapsule: Payload = hasCapsule
           ? { ...(values.capsule as Payload) }
           : {};
@@ -1059,13 +1134,24 @@ function useDesk() {
               ...(values.attachment as Payload),
               content: v,
             };
+          else if (key === "checkGuide")
+            payload.checkGuide = String(v || "")
+              .split(/\r?\n/)
+              .map((x) => x.trim())
+              .filter(Boolean);
           else if (key.startsWith("capsule_")) {
             const sub = key.slice("capsule_".length);
-            if (sub === "deadEnds") nextCapsule.deadEnds = split(v);
+            if (sub === "deadEnds")
+              nextCapsule.deadEnds = String(v || "")
+                .split(/\r?\n/)
+                .map((x) => x.trim())
+                .filter(Boolean);
+            else if (sub === "details" && !v) delete nextCapsule.details;
             else if (sub === "decontextualized")
               nextCapsule.decontextualized = Boolean(v);
             else if (sub === "beforeAfter") {
-              if (String(v || "").trim()) nextCapsule.beforeAfter = String(v).trim();
+              if (String(v || "").trim())
+                nextCapsule.beforeAfter = String(v).trim();
               else delete nextCapsule.beforeAfter;
             } else nextCapsule[sub] = String(v || "").trim();
           } else if (isPromote && (v === "" || v === undefined)) {
@@ -1083,7 +1169,10 @@ function useDesk() {
         await refresh();
       },
       isPromote
-        ? "确认无误后将自动补齐依据与关联议题并送入复核队列，完成后清除本条私有草稿。"
+        ? (repair && values.capsule
+            ? "原文已保留在详细说明中。请核对建议的单句结论、适用范围和复查条件。"
+            : "") +
+            "轻量空间符合条件时立即公开为个人分享，其他提案进入复核。确认脱敏后再提交。"
         : "已移除受限字段。请先核对原任务、内容和适用范围。",
     );
   }
@@ -1171,7 +1260,7 @@ function useDesk() {
             "summary",
           ];
     form(
-      requireCapsule ? "提交公共经验排障胶囊" : "提交单项主张",
+      requireCapsule ? "提交公共经验排障锦囊" : "提交单项主张",
       "propose",
       [
         pick(
@@ -1197,7 +1286,9 @@ function useDesk() {
                 "capSubtopic",
                 "受控子专题（必填）",
                 targetSpace?.subtopics || [],
-                base?.capsule?.subtopic || topic?.subtopic || targetSpace?.subtopics?.[0],
+                base?.capsule?.subtopic ||
+                  topic?.subtopic ||
+                  targetSpace?.subtopics?.[0],
               ),
               f(
                 "capStack",
@@ -1845,12 +1936,29 @@ function useDesk() {
           "verify",
           "本地核实 / 操作步骤（同事在本地系统如何自验或执行）",
         ),
+        ...(spaceMeta?.spaceKind==="commons" ? [
+          pick("subtopic","锦囊子专题",spaceMeta.subtopics || []),
+          f("stack","环境和版本（最多 80 字）"),
+          memo("symptom","场景或复现症状"),
+          memo("details","详细说明与操作步骤"),
+          f("deadEnds","排障时填写已排除方向，方法可留空",undefined,true),
+          f("beforeAfter","实测前后对比（选填）",undefined,true),
+          f("guide","中性核查项（不带句号或感叹号）"),
+          yes("clean","已移除项目、人员、密钥、内部地址与业务明细")
+        ]:[]),
         adv(memo("counter", "已知坑点 / 反例（选填）", undefined, true)),
         adv(f("exceptions", "例外条件（选填）", undefined, true)),
         adv(f("trigger", "何时需要复查更新（选填）", "流程或版本变更时复查", true)),
       ],
       { task },
-      (d) => d,
+      (d) => {
+        if(spaceMeta?.spaceKind!=="commons") return d;
+        const {subtopic,stack,symptom,details,deadEnds,beforeAfter,guide,clean,...card}=d;
+        if(!clean) throw Error("请先确认已脱敏");
+        if(!deadEnds && card.kind!=="method") throw Error("请补充排除方向，普通技巧请选择方法");
+        return {...card,checkGuide:[guide],capsule:{subtopic,stack,symptom,details,deadEnds:deadEnds?[deadEnds]:[],
+          ...(beforeAfter?{beforeAfter}:{}),...(card.kind==="method"?{methodLevel:beforeAfter?"tested":"practice"}:{}),decontextualized:true}};
+      },
       async () => {
         await jump("knowledge", undefined, q, task, filters);
       },

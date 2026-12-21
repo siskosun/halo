@@ -1,3 +1,4 @@
+import { cardIssues } from "../../packages/contracts/card.ts";
 import { useEffect, useState } from "react";
 import { TrafficPanel } from "./TrafficPanel.tsx";
 import { date } from "./shared.tsx";
@@ -5,6 +6,75 @@ import { pick, yes, multi, f, memo, adv } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 import { abilities, delegatePresets } from "./abilities.ts";
 import { go, type OAuthConnection } from "./client.ts";
+function BitanInstall() {
+  const [info, setInfo] = useState<{ version: string; sha256: string }>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/skills/bitan/manifest.json", {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (r) => {
+        if (!r.ok) throw Error();
+        const m = await r.json();
+        if (
+          !/^[a-f0-9]{64}$/.test(m.sha256) ||
+          m.version !== m.sha256.slice(0, 12)
+        )
+          throw Error();
+        setInfo(m);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+  return (
+    <section className="guideBox" aria-label="安装笔谈技能">
+      <div className="row">
+        <h3 className="flex">安装或更新「笔谈」</h3>
+        {info ? (
+          <a
+            className="primary"
+            download
+            href={"/skills/bitan/download/" + info.version}
+          >
+            下载最新版技能包 ↓
+          </a>
+        ) : (
+          <span role="status">
+            {failed ? "暂时无法获取技能包，请刷新页面" : "正在核对版本…"}
+          </span>
+        )}
+      </div>
+      <p>
+        连接 MCP
+        后，支持本地技能的客户端还可以安装笔谈，用于检索、整理锦囊和核对发布结果。
+      </p>
+      <ol>
+        <li>
+          核对下载包后解压。Codex 用户将整个 <code>bitan</code> 文件夹放入{" "}
+          <code>~/.codex/skills/</code>，使下一层直接包含
+          SKILL.md。更新前先备份本地修改。
+        </li>
+        <li>
+          新建会话，输入 <code>$bitan 请只读检查星环的空间和草稿权限</code>
+          。若缺少工具，在授权页选择「仅公共经验共享」重新授权。直接发布需另外勾选委托。
+        </li>
+      </ol>
+      {info && (
+        <details>
+          <summary>本站配套版本 {info.version} · 查看校验值</summary>
+          <p style={{ overflowWrap: "anywhere" }}>
+            SHA-256 <code>{info.sha256}</code>
+          </p>
+          <code>Get-FileHash ./bitan-{info.version}.zip -Algorithm SHA256</code>
+        </details>
+      )}
+    </section>
+  );
+}
 export function SettingsPage({
   editDraft,
   home,
@@ -145,7 +215,7 @@ export function SettingsPage({
         ),
         multi(
           "reviewers",
-          "指定主题复核人（可选，除管理员外由谁审核该主题胶囊）",
+          "指定主题复核人（可选，除管理员外由谁审核该主题锦囊）",
           home.directory.map((u) => [u.id, `${u.name} · ${u.role}`] as [string, string]),
           true,
           existing?.reviewers,
@@ -153,7 +223,7 @@ export function SettingsPage({
         {
           ...yes(
             "requireCapsule",
-            "强制排障胶囊契约（须含受控子专题、环境指纹、排除路径与脱敏声明）",
+            "强制排障锦囊契约（须含受控子专题、环境指纹、排除路径与脱敏声明）",
           ),
           value: existing ? existing.requireCapsule : true,
         },
@@ -336,6 +406,7 @@ export function SettingsPage({
               </div>
             </>
           )}
+          {!webOnly && <BitanInstall />}
           {connections.length > 0 && (
             <>
               <div className="row">
@@ -511,6 +582,7 @@ export function SettingsPage({
           <section key={d.id} className="sheet pad">
             <h3>私有草稿 · {d.why}</h3>
             <p>{d.body}</p>
+            {d.action==="propose" && cardIssues(d.body).map(issue=><p role="status" key={issue.code}>{issue.hint}</p>)}
             <button onClick={() => editDraft(d)}>修改后发布</button>
           </section>
         ))}
@@ -524,7 +596,7 @@ export function SettingsPage({
               <div>
                 <h2>公共经验主题域（可扩展）</h2>
                 <p>
-                  除公司业务产品外，管理员可按需注册游戏开发、通用工程、AI 工程、设计工具链等任意合理主题；通过受控子专题词表与排障胶囊契约防止话题散漫。
+                  除公司业务产品外，管理员可按需注册游戏开发、通用工程、AI 工程、设计工具链等任意合理主题；通过受控子专题词表与排障锦囊契约防止话题散漫。
                 </p>
               </div>
               <button
@@ -542,11 +614,11 @@ export function SettingsPage({
                     {sp.name}（{sp.id}）
                   </b>{" "}
                   {sp.archived && <span className="chip paused">已归档</span>}
-                  {sp.requireCapsule && <span className="chip ok">排障胶囊门控</span>}
+                  {sp.requireCapsule && <span className="chip ok">排障锦囊门控</span>}
                   <br />
                   <small>
                     子专题：{sp.subtopics.join(" / ") || "—"} · 技术栈：
-                    {sp.releases.join(" / ") || "—"} · 有效胶囊 {sp.stats.activeClaims} 条 · 开放悬赏 {sp.stats.openNeeds} 条
+                    {sp.releases.join(" / ") || "—"} · 有效锦囊 {sp.stats.activeClaims} 条 · 开放悬赏 {sp.stats.openNeeds} 条
                   </small>
                 </span>
                 <div className="actions">

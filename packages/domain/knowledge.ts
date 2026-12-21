@@ -482,6 +482,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
             x.capsule.subtopic,
             x.capsule.stack,
             x.capsule.symptom,
+            x.capsule.details || "",
             ...(x.capsule.deadEnds || []),
           ]
         : [];

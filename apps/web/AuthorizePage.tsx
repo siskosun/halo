@@ -53,6 +53,21 @@ export function AuthorizePage({
 
   async function submit(decision: "approve" | "deny") {
     if (!req) return;
+    if (
+      decision === "approve" &&
+      selected.includes("share_experience") &&
+      commonsOnly &&
+      !autonomous &&
+      ![
+        "capture_draft",
+        "list_drafts",
+        "request_status",
+        "withdraw_experience",
+      ].every((k) => selected.includes(k))
+    ) {
+      setErr("委托发布依赖草稿、对账和撤回权限，请取消后重新勾选委托发布。");
+      return;
+    }
     setBusy(true);
     setErr("");
     try {
@@ -61,7 +76,11 @@ export function AuthorizePage({
         {
           req,
           decision,
-          abilities: selected,
+          abilities: selected.filter(
+            (k) =>
+              (commonsOnly && !autonomous) ||
+              !["share_experience", "withdraw_experience"].includes(k),
+          ),
           task: lockTask || undefined,
           agentProfileId: agentProfileId || undefined,
           autonomous,
@@ -252,9 +271,18 @@ export function AuthorizePage({
                   {showAll ? "收起明细" : "展开细项"}
                 </button>
               </div>
+              {commonsOnly && !autonomous && (
+                <label className="oauthCheck">
+                  <input type="checkbox" checked={selected.includes("share_experience")}
+                    onChange={e => setSelected(e.target.checked
+                      ? [...new Set([...selected,"capture_draft","list_drafts","update_draft","request_status","share_experience","withdraw_experience"])]
+                      : selected.filter(x=>!["share_experience","withdraw_experience"].includes(x)))} />
+                  委托发布和撤回个人分享（可选）。在有效期内，客户端可直接发布到轻量的通用工程实践和游戏开发工坊。可锁定任务缩小范围。服务端无法核验逐次对话指令。
+                </label>
+              )}
               {showAll && (
                 <div className="oauthChecks">
-                  {Object.entries(abilities).map(([k, text]) => (
+                  {Object.entries(abilities).filter(([k])=>!["share_experience","withdraw_experience"].includes(k)).map(([k, text]) => (
                     <label key={k} className="oauthCheck">
                       <input
                         type="checkbox"

@@ -239,9 +239,14 @@ export async function application({
       // connections may still be viewed and revoked through the web session.
       need(
         req.headers.authorization === undefined &&
+          !path.startsWith("/skills/bitan/") &&
           !path.startsWith("/.well-known/") &&
           (!path.startsWith("/oauth/") ||
-            ["/oauth/connections", "/oauth/connections/revoke", "/oauth/connections/revoke_all"].includes(path)) &&
+            [
+              "/oauth/connections",
+              "/oauth/connections/revoke",
+              "/oauth/connections/revoke_all",
+            ].includes(path)) &&
           !["/tools", "/mcp", "/metrics", "/skill.md"].includes(path),
         "此功能需要 HTTPS",
         403,

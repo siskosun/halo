@@ -43,6 +43,7 @@ export const sends = [
   "publish_draft",
   "promote_draft",
   "quick_share",
+  "share_experience",
   "propose",
   "submit_finding",
   "resume_draft",
