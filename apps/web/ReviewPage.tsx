@@ -228,6 +228,7 @@ export function ReviewPage({
               {["publish", "reject"].map((d) => (
                 <button
                   key={d}
+                  className={d === "reject" ? "danger-action" : ""}
                   onClick={() =>
                     doIt(async () => {
                       await api("moderate", { id: x.id, decision: d });
@@ -484,7 +485,13 @@ export function ReviewPage({
                 ].map(([k, title]) => (
                   <button
                     key={k}
-                    className={k === "approve" ? "primary" : ""}
+                    className={
+                      k === "approve"
+                        ? "primary"
+                        : ["reject", "withdraw", "deprecate", "redact"].includes(k)
+                          ? "danger-action"
+                          : ""
+                    }
                     onClick={() => decide(x, k, title)}
                   >
                     {title}
@@ -492,12 +499,18 @@ export function ReviewPage({
                 ))}
               {x.owner === home.user.id &&
                 ["pending", "draft"].includes(x.state) && (
-                  <button onClick={() => decide(x, "cancel", "取消提案")}>
+                  <button
+                    className="danger-action"
+                    onClick={() => decide(x, "cancel", "取消提案")}
+                  >
                     取消提案
                   </button>
                 )}
               {x.owner === home.user.id && x.state === "shared" && (
-                <button onClick={() => decide(x, "withdraw", "撤回我的分享")}>
+                <button
+                  className="danger-action"
+                  onClick={() => decide(x, "withdraw", "撤回我的分享")}
+                >
                   撤回我的分享
                 </button>
               )}

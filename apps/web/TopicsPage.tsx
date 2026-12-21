@@ -198,7 +198,7 @@ export function TopicsPage({
                 <SourceDetails item={e} />
                 {e.canWithdraw && (
                   <button
-                    className="link"
+                    className="danger-action"
                     onClick={() =>
                       form("撤回来源", "withdraw_source", [reason], {
                         id: e.id,

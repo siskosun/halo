@@ -146,7 +146,7 @@ export async function sandbox(opts: { shareMode?: "strict" | "light" } = {}) {
     await page
       .getByRole("button", { name: new RegExp(base.people[uid].name) })
       .click();
-    await page.getByRole("heading", { name: /今天想查什么/ }).waitFor();
+    await page.locator(".compactHero h1").waitFor();
     await page.evaluate(async () => {
       sessionStorage.setItem(
         "contract-test-csrf",

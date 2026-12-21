@@ -57,7 +57,7 @@ export function HomePage({
             <i /> 当前任务 · {spaceName(home, t?.product) || "—"}
             {t?.release ? " · " + t.release : ""}
           </small>
-          <h1>{home.user.name}，今天想查什么？</h1>
+          <h1>{t?.title || "当前任务经验"}</h1>
           {mainSearch}
         </div>
         <svg
@@ -209,6 +209,7 @@ export function HomePage({
                 核对并提交
               </button>
               <button
+                className="danger-action"
                 onClick={() =>
                   doIt(async () => {
                     await api("discard_draft", { id: d.id });

@@ -8,7 +8,6 @@ import {
   Info,
   Layers,
   List,
-  Sparkles,
   TrendingUp,
 } from "lucide-react";
 import type {
@@ -214,15 +213,6 @@ export function StarMap({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(max-width: 720px)").matches,
   );
-  const [reduceMotion, setReduceMotion] = useState(() =>
-    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  useEffect(() => {
-    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduceMotion(preference.matches);
-    preference.addEventListener("change", update);
-    return () => preference.removeEventListener("change", update);
-  }, []);
   const [timeWindow, setTimeWindow] = useState<TimeWindow>("all");
   const [selectedId, setSelectedId] = useState<string>("");
   const [hoveredId, setHoveredId] = useState<string>("");
@@ -384,7 +374,7 @@ export function StarMap({
       <div className="starmapHead">
         <div className="starmapHeadTitle">
           <span className="starmapEyebrow">
-            <Sparkles size={14} /> 协作星图
+            协作星图
           </span>
           <h2>
             经验与协作
@@ -626,13 +616,6 @@ export function StarMap({
                 <filter id="wb-soft-shadow" x="-30%" y="-30%" width="160%" height="160%">
                   <feDropShadow dx="0" dy="5" stdDeviation="6" floodColor="#1B1642" floodOpacity="0.16" />
                 </filter>
-                <filter id="wb-glow-mint" x="-40%" y="-40%" width="180%" height="180%">
-                  <feGaussianBlur stdDeviation="3.2" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
                 <linearGradient id="wb-link-reuse" x1="0%" y1="0%" x2="100%" y2="0%">
                   <stop offset="0%" stopColor="#10B981" />
                   <stop offset="50%" stopColor="#34D399" />
@@ -863,7 +846,7 @@ export function StarMap({
                           textAnchor="middle"
                           fill="#FFFFFF"
                           fontSize="13.5"
-                          fontWeight="750"
+                          fontWeight="700"
                         >
                           {mainMetric}
                         </text>
@@ -989,21 +972,6 @@ export function StarMap({
                           strokeWidth={strokeW}
                           strokeDasharray={isReuse ? undefined : "6 4"}
                         />
-                        {lk.active && !reduceMotion && (
-                          <circle
-                            r="3.8"
-                            fill={isReuse ? "#10B981" : "#F59E0B"}
-                            stroke="#FFFFFF"
-                            strokeWidth="1.4"
-                            filter="url(#wb-glow-mint)"
-                          >
-                            <animateMotion
-                              dur="3.4s"
-                              repeatCount="indefinite"
-                              path={pathD}
-                            />
-                          </circle>
-                        )}
                         <g transform={`translate(${badgeX}, ${badgeY})`}>
                           <rect
                             x={-24}
@@ -1182,7 +1150,7 @@ export function StarMap({
                           textAnchor="middle"
                           fill="#FFFFFF"
                           fontSize="16"
-                          fontWeight="800"
+                          fontWeight="700"
                           style={{ fontVariantNumeric: "tabular-nums" }}
                         >
                           {coreValue}
@@ -1240,7 +1208,7 @@ export function StarMap({
                               textAnchor="middle"
                               dy="3.6"
                               fontSize="10"
-                              fontWeight="800"
+                              fontWeight="700"
                               fill="#1B1642"
                             >
                               {badgeNeeds}
@@ -1263,7 +1231,7 @@ export function StarMap({
                               textAnchor="middle"
                               dy="3.6"
                               fontSize="10"
-                              fontWeight="800"
+                              fontWeight="700"
                               fill="#FFFFFF"
                             >
                               {badgeAlerts}

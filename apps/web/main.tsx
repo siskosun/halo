@@ -20,7 +20,6 @@ import {
   Moon,
   Sun,
   SlidersHorizontal,
-  Sparkles,
 } from "lucide-react";
 import {
   Brand,
@@ -763,6 +762,7 @@ function useDesk() {
     description?: string,
     submit?: string,
     advancedTitle?: string,
+    danger = op === "withdraw_source",
   ) {
     let req = newId(),
       last = "";
@@ -772,6 +772,7 @@ function useDesk() {
       fields: fs,
       submit,
       advancedTitle,
+      danger,
       handle: async (d) => {
         if (["promote_draft", "propose", "quick_share"].includes(op)) {
           const issue = cardIssues(String(d.body || ""))[0];
@@ -1462,6 +1463,8 @@ function useDesk() {
         ? "高危合规操作：将不可逆物理擦除该版本的正文、适用范围、核实步骤、反例、题名与验证资产，仅保留编号与追溯链供受影响任务核查。"
         : x.body,
       title,
+      undefined,
+      ["reject", "withdraw", "deprecate", "redact", "cancel"].includes(decision),
     );
   }
   function challenge(id: string) {
@@ -1862,13 +1865,7 @@ function useDesk() {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         aria-label="搜索"
-        placeholder={
-          page === "topics"
-            ? "搜索可参与的议题"
-            : isActiveLight
-              ? "搜索跨部门流程与口径经验，例如「退出统计」「灰名单」"
-              : "搜索已签认的经验，例如「退出统计」"
-        }
+        placeholder={page === "topics" ? "搜索议题" : "搜索经验"}
       />
       {q && (
         <button
@@ -2373,7 +2370,6 @@ function App() {
                   className="primary topShareBtn"
                   onClick={quickShare}
                 >
-                  <Sparkles size={15} />
                   分享经验
                 </button>
               )}

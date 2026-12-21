@@ -454,6 +454,7 @@ export function SettingsPage({
               <div className="row">
                 <h3 className="flex">已连接的远程 MCP 客户端</h3>
                 <button
+                  className="danger-action"
                   type="button"
                   onClick={() =>
                     doIt(async () => {
@@ -515,6 +516,7 @@ export function SettingsPage({
                         <AccessSummary actions={c.actions} />
                       </div>
                       <button
+                        className="danger-action"
                         type="button"
                         onClick={() =>
                           doIt(async () => {
@@ -587,6 +589,7 @@ export function SettingsPage({
                 {x.actions && <AccessSummary actions={x.actions} />}
               </div>
               <button
+                className="danger-action"
                 onClick={() =>
                   doIt(async () => {
                     await api("revoke_grant", { id: x.id });

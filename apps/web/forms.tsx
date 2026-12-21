@@ -26,6 +26,7 @@ export type Spec = {
   fields: Field[];
   submit?: string;
   advancedTitle?: string;
+  danger?: boolean;
   handle: (v: Data) => Promise<unknown>;
 };
 export const adv = (field: Field): Field => ({
@@ -542,7 +543,11 @@ export function Modal({
           <button type="button" disabled={busy} onClick={requestClose}>
             取消
           </button>
-          <button className="primary" disabled={busy} aria-busy={busy}>
+          <button
+            className={spec.danger ? "danger-btn" : "primary"}
+            disabled={busy}
+            aria-busy={busy}
+          >
             {busy ? "正在提交…" : spec.submit || "确认提交"}
             <ArrowRight size={16} />
           </button>
