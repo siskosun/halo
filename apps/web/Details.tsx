@@ -19,7 +19,7 @@ export type Detail =
   | HistoryData
   | Responses["patrol_health"]
   | Responses["impact_graph"]
-  | { name: string; content: string }
+  | { name: string; content: string; manualCopy?: boolean }
   | { 产品: string; [k: string]: string | number | string[] };
 const patrolKindNames: Record<string, string> = {
   broken_source: "断源",
@@ -303,7 +303,17 @@ export function Details({
         ) : "content" in value ? (
           <>
             <h2>{value.name}</h2>
-            <p>{value.content}</p>
+            {value.manualCopy ? (
+              <textarea
+                aria-label="手动复制内容"
+                readOnly
+                rows={8}
+                value={value.content}
+                onFocus={(event) => event.target.select()}
+              />
+            ) : (
+              <p>{value.content}</p>
+            )}
           </>
         ) : (
           <>

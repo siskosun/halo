@@ -18,6 +18,8 @@ type MountOptions = {
   db: Store;
   service: Service;
   origin: string;
+  sessionKey: (r: FastifyRequest) => string | undefined;
+  lan: boolean;
   authenticateBearer: (r: FastifyRequest) => Promise<Auth>;
 };
 
@@ -64,11 +66,11 @@ function sendError(
 
 export function mountKnowledgePages(
   app: FastifyInstance,
-  { db, service, origin, authenticateBearer }: MountOptions,
+  { db, service, origin, sessionKey, lan, authenticateBearer }: MountOptions,
 ) {
   async function authReadOnly(req: FastifyRequest): Promise<Auth> {
     if (req.headers.authorization) return authenticateBearer(req);
-    const key = req.cookies.wb_session;
+    const key = sessionKey(req);
     need(key, "请先登录后查看受控经验", 401);
     const user = await db.loadSession(key);
     need(user, "登录已失效，请重新登录", 401);
@@ -134,7 +136,7 @@ export function mountKnowledgePages(
       const p = e instanceof Problem;
       const status = p ? e.status : e?.statusCode === 400 ? 400 : 503;
       const message = p ? e.message : "请求未完成，请核对状态后再试";
-      if (status === 401 && format !== "html") {
+      if (!lan && status === 401 && format !== "html") {
         reply.header(
           "WWW-Authenticate",
           `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api"`,

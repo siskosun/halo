@@ -26,6 +26,8 @@ import type { Desk } from "./main.tsx";
 
 export function KnowledgePage({
   home,
+  webOnly,
+  copyText,
   page,
   task,
   t,
@@ -61,15 +63,6 @@ export function KnowledgePage({
   const isLightMode =
     ((t && home.config?.productShareModes?.[t.product]) ||
       home.config?.shareMode) === "light";
-
-  const copyText = async (text: string, okMsg: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(okMsg);
-    } catch {
-      toast("复制失败，请手动复制");
-    }
-  };
 
   const agentPromptFor = (claimId: string, urlPath: string) =>
     `请在任务 ${task || "<当前任务编号>"} 中通过星环茶室核验取用 ${location.origin + urlPath}（调用 checkout_knowledge，id="${claimId}"），核对适用范围、限制与反例后再决定是否引用。`;
@@ -386,17 +379,19 @@ export function KnowledgePage({
                 复制同源 Markdown
               </button>
             )}
-            <button
-              onClick={() =>
-                void copyText(
-                  agentPromptFor(card.card.id, revisionUrl),
-                  "已复制 Agent 核验取用指令（不含受控正文）",
-                )
-              }
-            >
-              <Bot size={15} />
-              交给我的 Agent
-            </button>
+            {!webOnly && (
+              <button
+                onClick={() =>
+                  void copyText(
+                    agentPromptFor(card.card.id, revisionUrl),
+                    "已复制 Agent 核验取用指令（不含受控正文）",
+                  )
+                }
+              >
+                <Bot size={15} />
+                交给我的 Agent
+              </button>
+            )}
             <a
               className="button"
               href={authHtmlUrl}
@@ -528,22 +523,24 @@ export function KnowledgePage({
                   <GitBranch size={14} />
                   影响链图谱
                 </button>
-                <button
-                  onClick={() =>
-                    void copyText(
-                      agentPromptFor(
-                        pageView.id,
-                        pageView.routeKind === "revision"
-                          ? pageView.revisionUrl
-                          : pageView.currentUrl,
-                      ),
-                      "已复制 Agent 核验取用指令（不含受控正文）",
-                    )
-                  }
-                >
-                  <Bot size={14} />
-                  交给我的 Agent
-                </button>
+                {!webOnly && (
+                  <button
+                    onClick={() =>
+                      void copyText(
+                        agentPromptFor(
+                          pageView.id,
+                          pageView.routeKind === "revision"
+                            ? pageView.revisionUrl
+                            : pageView.currentUrl,
+                        ),
+                        "已复制 Agent 核验取用指令（不含受控正文）",
+                      )
+                    }
+                  >
+                    <Bot size={14} />
+                    交给我的 Agent
+                  </button>
+                )}
                 <button
                   onClick={() =>
                     void copyText(

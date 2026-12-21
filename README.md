@@ -4,6 +4,8 @@
 
 ## 快速启动
 
+多人使用请走企业入口 `npm run serve`。默认使用 HTTPS。仅需飞书网页登录且只能使用内网 IP 和端口时，参阅[内网 HTTP 直连](docs/部署与恢复.md#内网-http-直连)。该模式不提供远程 MCP 接入。以下 `npm start` 只用于本机演示。
+
 已在 Windows x64、Node.js 26.10.0、npm 12.0.2、PostgreSQL 18.7 和本机 Chrome/Edge 环境实测（Windows 使用 `npm.cmd`，其他平台使用 `npm`）：
 
 ```powershell

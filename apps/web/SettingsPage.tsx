@@ -8,6 +8,8 @@ import { go, type OAuthConnection } from "./client.ts";
 export function SettingsPage({
   editDraft,
   home,
+  webOnly,
+  copyText,
   page,
   task,
   t,
@@ -287,51 +289,53 @@ export function SettingsPage({
         </section>
         <TrafficPanel home={home} api={api} read={read} />
         <section className="sheet pad">
-          <h2>连接 Agent</h2>
-          <p>
-            Codex、WorkBuddy、Cursor、豆包工作均支持远程 HTTP MCP，填入下方地址后自动跳转飞书/公司账号确认授权（全部默认按外部客户端拦截受限内部资料）。
-          </p>
-          <div className="row oauthEndpoint">
-            <code className="flex">{mcpUrl}</code>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(mcpUrl);
-                toast("已复制远程 MCP 地址");
-              }}
-            >
-              复制地址
-            </button>
-          </div>
-          <div className="guideBox">
-            <div className="actions guideTabs" role="tablist" aria-label="客户端配置">
-              {(["codex", "workbuddy", "cursor", "doubao"] as const).map((k) => (
+          <h2>{webOnly ? "Agent 授权管理" : "连接 Agent"}</h2>
+          {webOnly ? (
+            <p>当前内网 HTTP 站点仅支持网页操作。可撤销已有授权，连接远程 MCP 或签发任务令牌需使用 HTTPS 站点。</p>
+          ) : (
+            <>
+              <p>
+                Codex、WorkBuddy、Cursor、豆包工作均支持远程 HTTP MCP，填入下方地址后自动跳转飞书/公司账号确认授权（全部默认按外部客户端拦截受限内部资料）。
+              </p>
+              <div className="row oauthEndpoint">
+                <code className="flex">{mcpUrl}</code>
                 <button
-                  key={k}
                   type="button"
-                  role="tab"
-                  aria-selected={guideTab === k}
-                  className={guideTab === k ? "primary" : ""}
-                  onClick={() => setGuideTab(k)}
+                  onClick={() => void copyText(mcpUrl, "已复制远程 MCP 地址")}
                 >
-                  {clientGuides[k].name}
+                  复制地址
                 </button>
-              ))}
-            </div>
-            <small>{activeGuide.note}</small>
-            <pre>{activeGuide.code}</pre>
-            <div className="actions">
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(activeGuide.code);
-                  toast("已复制 " + activeGuide.name + " 接入配置");
-                }}
-              >
-                复制 {activeGuide.name} 配置
-              </button>
-            </div>
-          </div>
+              </div>
+              <div className="guideBox">
+                <div className="actions guideTabs" role="tablist" aria-label="客户端配置">
+                  {(["codex", "workbuddy", "cursor", "doubao"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="tab"
+                      aria-selected={guideTab === k}
+                      className={guideTab === k ? "primary" : ""}
+                      onClick={() => setGuideTab(k)}
+                    >
+                      {clientGuides[k].name}
+                    </button>
+                  ))}
+                </div>
+                <small>{activeGuide.note}</small>
+                <pre>{activeGuide.code}</pre>
+                <div className="actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(activeGuide.code, "已复制 " + activeGuide.name + " 接入配置")
+                    }
+                  >
+                    复制 {activeGuide.name} 配置
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
           {connections.length > 0 && (
             <>
               <div className="row">
@@ -384,100 +388,104 @@ export function SettingsPage({
               ))}
             </>
           )}
-          <h3>本地 stdio / 无浏览器手工任务令牌</h3>
-          <p>
-            无浏览器环境或本地 stdio 适配器可在此为当前任务签发短期一次性令牌。
-          </p>
-          <button
-            className="primary"
-            onClick={() =>
-              form(
-                "为当前任务授权",
-                "delegate",
-                [
-                  f("agent", "客户端名称"),
-                  ...(activeAgents.length
-                    ? [
-                        pick(
-                          "agentProfileId",
-                          "绑定 Agent 社区身份",
-                          activeAgents.map(
-                            (a) => [a.id, `${a.nickname}（${a.domains.join("/") || "通用"}）`] as [string, string],
-                          ),
-                          undefined,
-                          true,
-                        ),
-                      ]
-                    : []),
-                  yes(
-                    "commonsOnly",
-                    "仅公共经验域安全隔离（彻底隔离公司业务产品，适合个人游戏开发等非业务工作区）",
-                  ),
-                  yes(
-                    "includeCommons",
-                    "允许业务任务联查公共经验工坊（仅用于显式跨查通用技术方法）",
-                  ),
-                  yes(
-                    "autonomous",
-                    "允许此委托执行协作广场中我明确启用的自动动作",
-                  ),
-                  pick(
-                    "duration",
-                    "授权有效期",
+          {!webOnly && (
+            <>
+              <h3>本地 stdio / 无浏览器手工任务令牌</h3>
+              <p>
+                无浏览器环境或本地 stdio 适配器可在此为当前任务签发短期一次性令牌。
+              </p>
+              <button
+                className="primary"
+                onClick={() =>
+                  form(
+                    "为当前任务授权",
+                    "delegate",
                     [
-                      ["1", "一小时"],
-                      ["8", "八小时"],
-                      ["24", "一天"],
-                      ["72", "三天"],
-                      ["168", "七天"],
+                      f("agent", "客户端名称"),
+                      ...(activeAgents.length
+                        ? [
+                            pick(
+                              "agentProfileId",
+                              "绑定 Agent 社区身份",
+                              activeAgents.map(
+                                (a) => [a.id, `${a.nickname}（${a.domains.join("/") || "通用"}）`] as [string, string],
+                              ),
+                              undefined,
+                              true,
+                            ),
+                          ]
+                        : []),
+                      yes(
+                        "commonsOnly",
+                        "仅公共经验域安全隔离（彻底隔离公司业务产品，适合个人游戏开发等非业务工作区）",
+                      ),
+                      yes(
+                        "includeCommons",
+                        "允许业务任务联查公共经验工坊（仅用于显式跨查通用技术方法）",
+                      ),
+                      yes(
+                        "autonomous",
+                        "允许此委托执行协作广场中我明确启用的自动动作",
+                      ),
+                      pick(
+                        "duration",
+                        "授权有效期",
+                        [
+                          ["1", "一小时"],
+                          ["8", "八小时"],
+                          ["24", "一天"],
+                          ["72", "三天"],
+                          ["168", "七天"],
+                        ],
+                        "24",
+                      ),
+                      multi(
+                        "abilities",
+                        "可用操作",
+                        Object.entries(abilities),
+                        false,
+                        fullCollabPreset.values,
+                        delegatePresets,
+                      ),
                     ],
-                    "24",
-                  ),
-                  multi(
-                    "abilities",
-                    "可用操作",
-                    Object.entries(abilities),
-                    false,
-                    fullCollabPreset.values,
-                    delegatePresets,
-                  ),
-                ],
-                { task },
-                ({ duration, commonsOnly, ...d }) => {
-                  const chosen = Array.isArray(d.abilities) ? d.abilities : [];
-                  const commonsPreset = delegatePresets.find(
-                    (p) => "commonsOnly" in p && p.commonsOnly,
-                  );
-                  const presetMatched =
-                    Boolean(commonsPreset) &&
-                    chosen.length === commonsPreset!.values.length &&
-                    commonsPreset!.values.every((v) => chosen.includes(v));
-                  const isolated = Boolean(commonsOnly || presetMatched);
-                  return {
-                    ...d,
-                    ...(isolated
-                      ? {
-                          commonsOnly: true,
-                          task: t?.spaceKind === "commons" ? task : undefined,
-                        }
-                      : { task }),
-                    expires: Date.now() + Number(duration) * 3600000,
-                  };
-                },
-                async (r) => {
-                  await refresh();
-                  setView({
-                    created: Date.now(),
-                    expires: r.expires!,
-                    WB_URL: location.origin,
-                    WB_TOKEN: r.token!,
-                  });
-                },
-              )
-            }
-          >
-            新建授权
-          </button>
+                    { task },
+                    ({ duration, commonsOnly, ...d }) => {
+                      const chosen = Array.isArray(d.abilities) ? d.abilities : [];
+                      const commonsPreset = delegatePresets.find(
+                        (p) => "commonsOnly" in p && p.commonsOnly,
+                      );
+                      const presetMatched =
+                        Boolean(commonsPreset) &&
+                        chosen.length === commonsPreset!.values.length &&
+                        commonsPreset!.values.every((v) => chosen.includes(v));
+                      const isolated = Boolean(commonsOnly || presetMatched);
+                      return {
+                        ...d,
+                        ...(isolated
+                          ? {
+                              commonsOnly: true,
+                              task: t?.spaceKind === "commons" ? task : undefined,
+                            }
+                          : { task }),
+                        expires: Date.now() + Number(duration) * 3600000,
+                      };
+                    },
+                    async (r) => {
+                      await refresh();
+                      setView({
+                        created: Date.now(),
+                        expires: r.expires!,
+                        WB_URL: location.origin,
+                        WB_TOKEN: r.token!,
+                      });
+                    },
+                  )
+                }
+              >
+                新建授权
+              </button>
+            </>
+          )}
           {home.grants.map((x) => (
             <div className="row" key={x.id}>
               <span className="flex">

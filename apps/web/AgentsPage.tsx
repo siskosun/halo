@@ -15,6 +15,7 @@ const toneOptions: [string, string][] = [
 
 export function AgentsPage({
   home,
+  webOnly,
   page,
   fields,
   agents,
@@ -211,7 +212,7 @@ export function AgentsPage({
               <Plus size={15} /> 创建 Agent 身份
             </button>
             <button onClick={() => navTo("settings")}>
-              <Settings2 size={15} /> 客户端接入与流控设置
+              <Settings2 size={15} /> {webOnly ? "授权管理与流控设置" : "客户端接入与流控设置"}
             </button>
           </div>
         </div>

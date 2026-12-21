@@ -37,6 +37,7 @@ import {
 } from "../../packages/adapters/oauth-broker.ts";
 import { tools } from "./mcp.ts";
 import { mountKnowledgePages } from "./pages.ts";
+import { privateIPv4, productionOrigin } from "./listener.ts";
 import {
   envRateLimitMode,
   envShareMode,
@@ -47,6 +48,7 @@ type Options = {
   db: Store;
   origin: string;
   demo?: boolean;
+  allowLanHttp?: boolean;
   jit?: boolean;
   adminIds?: string[];
   tokens?: Map<string, Auth>;
@@ -63,6 +65,7 @@ export async function application({
   db,
   origin,
   demo = false,
+  allowLanHttp = false,
   jit = false,
   adminIds,
   tokens,
@@ -75,12 +78,14 @@ export async function application({
   envShareMode();
   envUiMode();
   const maxPerMinute = rateLimitMax ?? (demo ? 10000 : 900);
-  const base = new URL(origin);
+  const base = demo ? new URL(origin) : productionOrigin(origin, allowLanHttp);
+  const lan = !demo && base.protocol === "http:";
   if (demo) {
     check(base.hostname === "127.0.0.1" && !provider, "演示仅允许回环地址");
   } else
     check(
-      provider && !tokens && base.protocol === "https:" && db.flags.sourceCheck,
+      provider && !tokens && db.flags.sourceCheck &&
+        (!lan || provider.mode === "feishu"),
       "生产配置缺失",
     );
   const proxies = demo
@@ -89,6 +94,7 @@ export async function application({
         .split(",")
         .map((k) => k.trim())
         .filter(Boolean);
+  check(!lan || (!proxies.length && effectiveRateMode !== "gateway"), "内网 HTTP 仅支持直连");
   check(
     proxies.every((p) => {
       const [ip, width, ...rest] = p.split("/");
@@ -129,11 +135,25 @@ export async function application({
       }
     },
   );
+  const sessionName = lan ? "wb_lan_" + (base.port || 80) : "wb_session";
+  const stateName = lan ? "oidc_lan_" + (base.port || 80) : "oidc_state";
+  // Keep LAN credentials out of the HTTPS session namespace, including after a switch.
+  const storeKey = (token: string) =>
+    lan ? `lan|${origin}|${token}` : token;
+  const sessionKey = (r: FastifyRequest) => {
+    const token = r.cookies[sessionName];
+    return token && /^[A-Za-z0-9_-]+$/.test(token) ? storeKey(token) : undefined;
+  };
   const cookie = {
     path: "/",
-    secure: !demo,
+    secure: !demo && !lan,
     httpOnly: true,
     sameSite: "strict" as const,
+  };
+  const stateCookie = {
+    ...cookie,
+    path: lan ? "/auth/callback" : "/",
+    sameSite: "lax" as const,
   };
   const csrf = (token: string) => hash("csrf|" + token);
   async function login(
@@ -145,12 +165,12 @@ export async function application({
       p: Auth = { uid, client: "browser", web: true, exp, verified: true };
     const u = await db.profile(p);
     p.epoch = u.epoch;
-    await db.saveSession(token, p, exp);
-    reply.setCookie("wb_session", token, {
+    await db.saveSession(storeKey(token), p, exp);
+    reply.setCookie(sessionName, token, {
       ...cookie,
       maxAge: Math.floor((exp - Date.now()) / 1000),
     });
-    return { name: u.name, uid, csrf: csrf(token) };
+    return { name: u.name, uid, csrf: csrf(storeKey(token)) };
   }
   const reqIds = new WeakMap<FastifyRequest, string>();
   const getRequestId = (req: FastifyRequest) => {
@@ -212,7 +232,21 @@ export async function application({
       "Content-Security-Policy":
         "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
     });
-    const path = req.url.split("?")[0];
+    const path = (lan && req.routeOptions.url) || req.url.split("?")[0];
+    if (lan) {
+      need(privateIPv4(req.raw.socket.remoteAddress), "仅限内网访问", 403);
+      // No bearer credentials or agent authorization over plaintext. Existing
+      // connections may still be viewed and revoked through the web session.
+      need(
+        req.headers.authorization === undefined &&
+          !path.startsWith("/.well-known/") &&
+          (!path.startsWith("/oauth/") ||
+            ["/oauth/connections", "/oauth/connections/revoke", "/oauth/connections/revoke_all"].includes(path)) &&
+          !["/tools", "/mcp", "/metrics", "/skill.md"].includes(path),
+        "此功能需要 HTTPS",
+        403,
+      );
+    }
     const oauthPublicPost =
       path === "/mcp" ||
       path === "/oauth/register" ||
@@ -266,7 +300,7 @@ export async function application({
         summary: scrubText(e?.message || e?.name || "unexpected error"),
         frame: topFrame(e),
       });
-    if (p && e.status === 401)
+    if (!lan && p && e.status === 401)
       reply.header(
         "WWW-Authenticate",
         'Bearer resource_metadata="' +
@@ -326,14 +360,14 @@ export async function application({
       throw new Problem(401, "请重新授权", "unauthorized");
     }
     need(!remote, "请重新授权", 401);
-    const key = r.cookies.wb_session;
+    const key = sessionKey(r);
     need(key && equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
     need(user, "请登录", 401);
     return user;
   }
   async function sessionUser(r: FastifyRequest, requireCsrf = false) {
-    const key = r.cookies.wb_session;
+    const key = sessionKey(r);
     need(key, "请登录", 401);
     if (requireCsrf) need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
@@ -367,7 +401,7 @@ export async function application({
     return reply.type("text/plain; version=0.0.4").send(measuresText());
   });
   app.get("/auth/session", async (r) => {
-    const key = r.cookies.wb_session,
+    const key = sessionKey(r),
       u = key && (await db.loadSession(key));
     let identity;
     if (u)
@@ -387,6 +421,7 @@ export async function application({
       : [];
     return {
       demo,
+      ...(lan ? { webOnly: true } : {}),
       accounts,
       identity,
       authMode: provider?.mode,
@@ -403,15 +438,11 @@ export async function application({
     app.get("/auth/login", async (r, reply) => {
       const next = safeReturnTo((r.query as any)?.next);
       const p = await provider.login(next);
-      reply.setCookie("oidc_state", p.state, {
-        ...cookie,
-        sameSite: "lax",
-        maxAge: 300,
-      });
+      reply.setCookie(stateName, p.state, { ...stateCookie, maxAge: 300 });
       return reply.redirect(p.url);
     });
     app.get("/auth/callback", async (r, reply) => {
-      const state = r.cookies.oidc_state;
+      const state = r.cookies[stateName];
       need(state, "登录已失效", 401);
       const result = await provider.finish(new URL(r.url, origin), state);
       await syncLoginIdentity(db, result, {
@@ -419,7 +450,7 @@ export async function application({
         adminIds: adminIdSet(adminIds),
       });
       await login(reply, result.uid, result.exp);
-      reply.clearCookie("oidc_state", { path: "/" });
+      reply.clearCookie(stateName, stateCookie);
       return reply.redirect(safeReturnTo(result.returnTo) || "/");
     });
   }
@@ -443,7 +474,7 @@ export async function application({
       (r.query || {}) as Record<string, unknown>,
     );
     const target = "/#authorize?req=" + encodeURIComponent(reqId);
-    const key = r.cookies.wb_session;
+    const key = sessionKey(r);
     const u = key ? await db.loadSession(key) : undefined;
     let active = false;
     if (u)
@@ -517,9 +548,10 @@ export async function application({
     return { count };
   });
   app.post("/auth/logout", async (r, reply) => {
-    if (r.cookies.wb_session) {
+    const key = sessionKey(r);
+    if (key) {
       if ((r.body as any)?.revokeOAuth === true) {
-        const u = await db.loadSession(r.cookies.wb_session);
+        const u = await db.loadSession(key);
         if (u) {
           const count = await db.revokeAllUserOAuthTokens(u.uid);
           if (count > 0)
@@ -531,14 +563,15 @@ export async function application({
             });
         }
       }
-      await db.logout(r.cookies.wb_session);
+      await db.logout(key);
     }
-    reply.clearCookie("wb_session", { path: "/" });
+    reply.clearCookie(sessionName, cookie);
     return { ok: true };
   });
   app.post("/api/:op", async (r) => {
     const auth = await authenticate(r);
     const op = (r.params as any).op as string;
+    need(!lan || op !== "delegate", "签发委托需要 HTTPS", 403);
     const out = await service.execute(auth, op, r.body);
     if (
       op === "traffic_decide" &&
@@ -591,6 +624,8 @@ export async function application({
     db,
     service,
     origin,
+    sessionKey,
+    lan,
     authenticateBearer: (r) => authenticate(r, false),
   });
   if (existsSync(dist + "/index.html"))

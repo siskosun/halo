@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sandbox } from "./sandbox.ts";
+import { checkLanBrowser, checkListener } from "./lan-http.ts";
 import {
   adminIdSet,
   feishuProvider,
@@ -786,6 +787,7 @@ try {
       assert.ok(feishuUrl.includes("code_challenge_method=S256"));
       const stateCookie = loginStart.cookies.find((c) => c.name === "oidc_state");
       assert.ok(stateCookie?.value);
+      eq(stateCookie.secure, true);
 
       // 5. Mock Feishu authorizes and redirects back to /auth/callback?code=...&state=...
       const fsResp = await fetch(feishuUrl, { redirect: "manual" });
@@ -802,6 +804,7 @@ try {
       assert.ok(afterLogin.startsWith("/#authorize?req=oar_"));
       const sessionCookie = finished.cookies.find((c) => c.name === "wb_session");
       assert.ok(sessionCookie?.value);
+      eq(sessionCookie.secure, true);
 
       // 6. Inspect consent request & approve as Feishu-logged-in employee
       const reqId = new URLSearchParams(afterLogin.split("?")[1]).get("req")!;
@@ -901,6 +904,118 @@ try {
       assert.equal(provider.mode, "feishu");
     } finally {
       await testApp.close();
+      await feishu.close();
+    }
+  });
+
+  await check("内网 HTTP 须显式开启，允许飞书网页会话并禁止明文 Agent 授权", async () => {
+    checkListener();
+    const feishu = await startMockFeishu();
+    const origin = "http://192.168.50.9:4397";
+    const host = new URL(origin).host;
+    const remoteAddress = "192.168.50.21";
+    const provider = feishuProvider(origin, db, {
+      appId: "cli_wanba_test",
+      appSecret: "sec_wanba_test",
+      authBase: feishu.baseUrl,
+      apiBase: feishu.baseUrl,
+      idField: "user_id",
+      allowLoopback: true,
+    });
+    const prevSourceCheck = flags.sourceCheck;
+    flags.sourceCheck = async (_, refs) =>
+      Object.fromEntries(refs.map((r) => [r.id, true]));
+    let app: Awaited<ReturnType<typeof application>> | undefined;
+    try {
+      await change((st) => (st.policies.system.lastSync = Date.now()));
+      await assert.rejects(application({ db, origin, provider }));
+      await assert.rejects(application({
+        db, origin, provider: { ...provider, mode: "oidc" }, allowLanHttp: true,
+      }));
+      app = await application({ db, origin, provider, allowLanHttp: true });
+      const get = (url: string, cookies: Record<string, string> = {}) =>
+        app!.inject({ method: "GET", url, remoteAddress, headers: { host }, cookies });
+      const start = await get("/auth/login");
+      eq(start.statusCode, 302);
+      const state = start.cookies.find((c) => c.name === "oidc_lan_4397");
+      assert.ok(state?.value);
+      eq(state.secure, undefined);
+      eq(state.httpOnly, true);
+      eq(state.path, "/auth/callback");
+      eq(state.sameSite, "Lax");
+      const reply = await fetch(String(start.headers.location), { redirect: "manual" });
+      eq(reply.status, 302);
+      const callback = new URL(reply.headers.get("location")!);
+      eq(callback.origin + callback.pathname, origin + "/auth/callback");
+      const path = callback.pathname + callback.search;
+      eq((await get(path, { oidc_state: state.value })).statusCode, 401);
+      const done = await get(path, { oidc_lan_4397: state.value });
+      eq(done.statusCode, 302);
+      eq((await get(path, { oidc_lan_4397: state.value })).statusCode, 401);
+      eq(done.cookies.find((c) => c.name === state.name)?.value, "");
+      const session = done.cookies.find((c) => c.name === "wb_lan_4397");
+      assert.ok(session?.value);
+      eq(session.secure, undefined);
+      eq(session.httpOnly, true);
+      eq(session.sameSite, "Strict");
+
+      const cookies = { wb_lan_4397: session.value };
+      const series = s.seedData.claim.split("@")[0];
+      // HTTPS uses the raw token for lookup. No HTTP session may match it.
+      eq(await db.loadSession(session.value), undefined);
+      const info = (await get("/auth/session", cookies)).json();
+      eq(info.demo, false);
+      eq(info.webOnly, true);
+      eq(info.identity.uid, "ops");
+      assert.ok(info.identity.csrf);
+      const old = await get("/auth/session", { wb_session: session.value });
+      eq(old.json().identity, undefined);
+      const headers = { host, origin, "x-wb-csrf": info.identity.csrf as string };
+      const home = { method: "POST", url: "/api/home", remoteAddress, headers, cookies, payload: {} };
+      eq((await app.inject(home)).statusCode, 200);
+      eq((await get("/oauth/connections", cookies)).statusCode, 200);
+      eq((await get("/k/" + series, cookies)).statusCode, 200);
+      eq((await get("/k/" + series, { wb_session: session.value })).statusCode, 401);
+      eq((await app.inject({ ...home, headers: { host, origin } })).statusCode, 401);
+      for (const override of [
+        { host: "192.168.50.10:4397" },
+        { origin: "http://192.168.50.10:4397" },
+        { authorization: "Bearer test" },
+      ]) {
+        eq((await app.inject({ ...home, headers: { ...headers, ...override } })).statusCode, 403);
+      }
+      eq((await app.inject({
+        ...home, remoteAddress: "203.0.113.1",
+        headers: { ...headers, "x-forwarded-for": remoteAddress },
+      })).statusCode, 403);
+      for (const url of [
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/oauth-protected-resource/mcp",
+        "/oauth/authorize",
+      ]) eq((await get(url, cookies)).statusCode, 403, url);
+      for (const url of ["/oauth/register", "/oauth/token", "/mcp"])
+        eq((await app.inject({ ...home, url })).statusCode, 403, url);
+      const grant = await app.inject({
+        ...home,
+        url: "/api/delegate",
+        payload: {
+          task: "ops-A-R7",
+          agent: "lan-test",
+          abilities: ["search_knowledge"],
+          expires: Date.now() + 3600000,
+          request: "lan-delegate-01",
+        },
+      });
+      eq(grant.statusCode, 403);
+      const logout = await app.inject({ ...home, url: "/auth/logout" });
+      eq(logout.statusCode, 200);
+      eq(logout.cookies.find((c) => c.name === session.name)?.value, "");
+      eq((await get("/auth/session", cookies)).json().identity, undefined);
+      eq((await app.inject(home)).statusCode, 401);
+      await checkLanBrowser(s.browser, app, origin, remoteAddress, series);
+    } finally {
+      flags.sourceCheck = prevSourceCheck;
+      await app?.close();
       await feishu.close();
     }
   });

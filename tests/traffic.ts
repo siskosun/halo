@@ -21,6 +21,11 @@ const task = "ops-A-R7",
   reason = "核实传播范围并按本次决定处理",
   subject = "数据分析";
 const now0 = Date.parse("2026-12-21T02:01:00Z");
+// HTTP verifies token expiry against wall time. Keep these fixtures at the
+// original time of day (away from the daily quota reset) on the next UTC date.
+const grantStart = new Date(now0);
+const today = new Date();
+grantStart.setUTCFullYear(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
 let clock = now0;
 const advance = (minutes: number) => (clock += minutes * 60000);
 const cfg = (limits: Obj) => a("lead", "traffic_policy", { limits, reason });
@@ -200,6 +205,7 @@ try {
     eq((await status()).sent, 0);
   });
   await test("两个真实委托并发争抢最后三个名额，拒绝的请求不落帖也不外发", async () => {
+    clock = grantStart.getTime();
     const tokens = await Promise.all([grant("alpha"), grant("beta")]);
     const before = await stats();
     const results = await Promise.all(
@@ -276,6 +282,7 @@ try {
     eq((await status()).sent, 13);
   });
   await test("自动求助日限跨普通提问与结构化需求", async () => {
+    clock = grantStart.getTime();
     await cfg({ questions: 1 });
     await profile("ops");
     await a("lead", "collab_policy", {
@@ -290,6 +297,7 @@ try {
     eq((await status()).auto, 1);
   });
   await test("自动候选日限覆盖反例标签，个人草稿不占传播额度", async () => {
+    clock = grantStart.getTime();
     await cfg({ candidates: 1 });
     await profile("ops");
     await a("lead", "collab_policy", {

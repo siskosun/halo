@@ -6,11 +6,22 @@ import {
 } from "../../packages/adapters/identity.ts";
 import { Store } from "../../packages/db/store.ts";
 import { application } from "./http.ts";
+import { listener } from "./listener.ts";
 import { empty } from "../../ops/seed.ts";
 import { ensureDefaultCommonsSpaces } from "../../packages/domain/commons.ts";
 import { cycles, feishu } from "../worker/main.ts";
-const origin = new URL(env("WB_PUBLIC_URL")).origin;
+const { origin, host, port, allowLanHttp } = listener(
+  env("WB_PUBLIC_URL"),
+  process.env,
+);
+if (allowLanHttp)
+  console.warn(
+    "内网 HTTP 已启用。网页和会话未加密，仅限受控内网或 VPN，远程 Agent 接入已关闭。",
+  );
 const db = new Store(env("DATABASE_URL"), env("WB_TENANT"));
+const provider = await authProvider(origin, db);
+if (allowLanHttp && provider.mode !== "feishu")
+  throw Error("内网 HTTP 仅支持飞书登录");
 const source = sourceConnector(db);
 db.flags.sourceCheck = source.check;
 await db.migrate();
@@ -19,13 +30,15 @@ await db.tx("seed_commons", (s) => {
   ensureDefaultCommonsSpaces(s);
 });
 await syncDirectory(db, await source.pull());
-const provider = await authProvider(origin, db);
 const stop = await cycles(db, source.pull, feishu());
-const app = await application({ db, provider, origin, jit: source.jit });
-await app.listen({
-  host: "127.0.0.1",
-  port: Number(process.env.WB_PORT || 4397),
+const app = await application({
+  db,
+  provider,
+  origin,
+  jit: source.jit,
+  allowLanHttp,
 });
+await app.listen({ host, port });
 const shutdown = async () => {
   stop();
   await app.close();

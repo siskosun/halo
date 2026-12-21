@@ -37,6 +37,7 @@ import "./style.css";
 import {
   client,
   go,
+  newId,
   route,
   navigate,
   navigateKnowledge,
@@ -228,13 +229,14 @@ function useDesk() {
         }
       },
     );
+  const webOnly = session.webOnly === true;
   const pilotRedirected = useRef(false);
   const toast = (text: string, tone: ToastTone = "info") => {
     if (!text) {
       setToasts([]);
       return;
     }
-    const tid = crypto.randomUUID();
+    const tid = newId();
     setToasts((prev) => [...prev.slice(-2), { id: tid, text, tone }]);
     setTimeout(
       () => setToasts((prev) => prev.filter((x) => x.id !== tid)),
@@ -295,9 +297,18 @@ function useDesk() {
   const [checking, mask] = useState(false),
     [loading, wait] = useState(false);
   const seq = useRef(0),
-    lastAction = useRef<(() => Promise<unknown>) | undefined>(undefined),
-    request = () => crypto.randomUUID();
+    lastAction = useRef<(() => Promise<unknown>) | undefined>(undefined);
   const { read, api } = client(session.identity?.csrf || "");
+  async function copyText(text: string, okMsg: string) {
+    const current = seq.current;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg);
+    } catch {
+      if (seq.current === current && !document.hidden)
+        setView({ name: "请选中下方内容手动复制", content: text, manualCopy: true });
+    }
+  }
   function errorOut(e: unknown) {
     fail(e instanceof Error ? e.message : "连接中断");
   }
@@ -492,7 +503,7 @@ function useDesk() {
     setClaimRef(p === "knowledge" ? nextRef : undefined);
     if (!samePage || !sameRef) setPageView(undefined);
     if (!samePage || !sameTopic) setTopic(undefined);
-    if (!samePage) setView(undefined);
+    if (!samePage || !sameRef || newTask !== task) setView(undefined);
     if (p === "coop" && newTask !== task) setCollab(undefined);
     if (p === "verify" && newTask !== task) setReviewData(undefined);
     setQ(query);
@@ -542,7 +553,7 @@ function useDesk() {
       updatePanel(r.panel);
       doIt(() =>
         jump(
-          r.page,
+          webOnly && r.page === "authorize" ? "settings" : r.page,
           r.topic,
           r.q,
           currentTask.current,
@@ -580,6 +591,7 @@ function useDesk() {
     if (!session.identity) return;
     const tick = () => {
       if (document.hidden) {
+        if (view && "manualCopy" in view) setView(undefined);
         if (page === "verify" || page === "coop") {
           setReviewData(undefined);
           setCollab(undefined);
@@ -630,7 +642,7 @@ function useDesk() {
           dialog(undefined);
           if ((e as { status?: number }).status === 401) {
             setHome(undefined);
-            setSession({ demo: session.demo });
+            setSession({ ...session, identity: undefined });
           } else
             try {
               const refreshed = await read("home");
@@ -672,6 +684,9 @@ function useDesk() {
                 ? "独立演示库 · 所有案例及身份均为模拟数据"
                 : "使用公司账号接手任务，查阅经过核实的经验。"}
             </p>
+            {webOnly && (
+              <p>此内网站点使用 HTTP，连接未加密。请仅在公司内网或 VPN 中使用。</p>
+            )}
             {session.demo ? (
               <div className="accounts">
                 {session.accounts?.map((u) => (
@@ -690,7 +705,7 @@ function useDesk() {
                 className="primary button"
                 href={
                   "/auth/login" +
-                  (location.hash.startsWith("#authorize")
+                  (!webOnly && location.hash.startsWith("#authorize")
                     ? "?next=" + encodeURIComponent("/" + location.hash)
                     : "")
                 }
@@ -755,7 +770,7 @@ function useDesk() {
     submit?: string,
     advancedTitle?: string,
   ) {
-    let req = request(),
+    let req = newId(),
       last = "";
     open({
       title,
@@ -765,7 +780,7 @@ function useDesk() {
       advancedTitle,
       handle: async (d) => {
         const signature = JSON.stringify(d);
-        if (last && last !== signature) req = request();
+        if (last && last !== signature) req = newId();
         last = signature;
         const r = await go<Result>(
           "/api/" + op,
@@ -1848,6 +1863,8 @@ function useDesk() {
   };
   const desk = {
     home,
+    webOnly,
+    copyText,
     page,
     task,
     taskQuery,
