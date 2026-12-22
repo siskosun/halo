@@ -14,7 +14,7 @@ import {
   visibleSpacesFor,
   SAFE_COMMONS_KINDS,
 } from "./commons.ts";
-import { isLightShare } from "./share-mode.ts";
+import { isLightShare, isVisibleShareClaim } from "./share-mode.ts";
 import { search, isBlindIsolated } from "./knowledge.ts";
 import { active, available, rules } from "./routing.ts";
 import { canRead, blind } from "./community.ts";
@@ -45,6 +45,8 @@ function publicCards(s: State, c: Ctx, b: Obj) {
   );
   return hits
     .filter(({ x, usable }) => usable && allowed(x) && !isBlindIsolated(s, c, x)
+      // Legacy discovery must stay within inspect_knowledge visibility.
+      && (!c.legacyPublicRead || isVisibleShareClaim(s, x))
       && (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind))
     .map((hit) => {
       const { x } = hit;

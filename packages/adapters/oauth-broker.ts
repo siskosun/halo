@@ -1,3 +1,4 @@
+import { legacyPublicRead } from "./legacy-public-read.ts";
 import {publicationScope} from "../domain/commons.ts";
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -660,12 +661,15 @@ export function oauthBroker({
       const row = await db.loadOAuthTokenByAccess(hash(raw));
       if (!row)
         throw new Problem(401, "客户端授权已过期或已撤销，请重新登录", "unauthorized");
+      const compatible = legacyPublicRead(row);
       return {
         uid: row.uid,
         agent: row.clientName,
         ...(row.agentProfileId ? { agentProfileId: row.agentProfileId } : {}),
         client: "oauth:" + row.id,
-        actions: row.actions,
+        // Resolve once for HTTP, MCP listing, dispatch, and home. Do not mutate stored scopes.
+        actions: compatible ? [...row.actions, "search_commons"] : row.actions,
+        ...(compatible ? { legacyPublicRead: true } : {}),
         publishSpaces:row.publishSpaces,
         task: row.task,
         autonomous: row.autonomous,

@@ -216,7 +216,7 @@ try {
       ok(skillText.startsWith("---"));
       ok(Number.isInteger(manifest.skillRevision) && skillText.includes('version: "' + manifest.skillRevision + '"'));
       ok(skillText.includes("discoverableClaims") && skillText.includes("bitanRevision"));
-      ok(skillText.includes("home.bitan.userNotice") && skillText.includes("更新笔谈技能、重新授权和无需创建任务"));
+      ok(skillText.includes("home.bitan.userNotice") && skillText.includes("reportedRevision") && skillText.includes("版本与权限独立") && skillText.includes("不在该域试词"));
       eq((await fetch(url + "old")).status, 404);
       for (const path of ["/skill.md", "/.well-known/skill.md"]) {
         const res = await fetchRaw(path);

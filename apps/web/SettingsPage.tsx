@@ -33,7 +33,7 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
       });
     return () => controller.abort();
   }, []);
-  const prompt = `请帮我安装或更新星环茶室的「笔谈」技能。请从 ${location.origin}/skills/bitan/manifest.json 获取版本和 SHA-256，从 ${location.origin}/skills/bitan/download/${info?.version??"<版本号>"} 下载对应技能包，核对校验值。若我已附上技能包，请优先核对附件。请按当前客户端支持的方式安装，保留已有定制。若客户端不支持安装技能，请在当前会话中参考包内的 SKILL.md，不要声称已安装。星环 MCP 地址为 ${location.origin}/mcp 。如需授权，请让我亲自确认。完成后只读检查笔谈版本、公共检索权限、可见经验数和草稿权限。缺工具先用同账号新连接核对，区分需要更新技能和需要重新授权。不要创建任务、写入或发布内容。`;
+  const prompt = `请帮我安装或更新星环茶室的「笔谈」技能。请从 ${location.origin}/skills/bitan/manifest.json 获取版本和 SHA-256，从 ${location.origin}/skills/bitan/download/${info?.version??"<版本号>"} 下载对应技能包，核对校验值。若我已附上技能包，请优先核对附件。请按当前客户端支持的方式安装，保留已有定制。若客户端不支持安装技能，请在当前会话中参考包内的 SKILL.md，不要声称已安装。星环 MCP 地址为 ${location.origin}/mcp 。如需授权，请让我亲自确认。安装或更新后重新读取实际安装的 SKILL.md，把 metadata.version 转为数字作为 bitanRevision 调用一次 home，核对 reportedRevision 与 skillStatus。工具不支持或未收到版本号时说明自检未完成，不能据此推断权限。另查公共检索权限、可见经验数和草稿权限。缺工具先用同账号新连接核对。不要创建任务、写入或发布内容。`;
   return (
     <section className="guideBox" aria-label="安装笔谈技能">
       <div className="row">
@@ -512,7 +512,7 @@ export function SettingsPage({
                               : "尚未使用"}
                           </small>
                         </div>
-                        <><AccessSummary actions={c.actions} />{c.actions?.includes("share_experience")&&<small>直发范围：{(c.publishSpaces??legacyPublishSpaces).filter(id=>!c.task||home.tasks.some(t=>t.id===c.task&&t.product===id)).map(id=>spaceName(home,id)).join("、")||"无"}</small>}</>
+                        <><AccessSummary actions={c.actions} />{c.legacyPublicRead && <small>可免任务检索原授权内的公共经验，写入权限不变。</small>}{c.actions?.includes("share_experience")&&<small>直发范围：{(c.publishSpaces??legacyPublishSpaces).filter(id=>!c.task||home.tasks.some(t=>t.id===c.task&&t.product===id)).map(id=>spaceName(home,id)).join("、")||"无"}</small>}</>
                       </div>
                       <button
                         className="danger-action"

@@ -310,7 +310,7 @@ export class Store {
     const res = await this.pool.query(
       `update oauth_tokens set last_used_at=now()
        where tenant=$1 and access_hash=$2 and revoked_at is null and access_exp>now() and refresh_exp>now()
-       returning id,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,publish_spaces,extract(epoch from access_exp)*1000 as access_exp_ms`,
+       returning id,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,publish_spaces,extract(epoch from created_at)*1000 as issued_ms,extract(epoch from access_exp)*1000 as access_exp_ms`,
       [this.tenant, accessHash],
     );
     const r = res.rows[0];
@@ -331,6 +331,7 @@ export class Store {
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
+      createdAt: Math.ceil(Number(r.issued_ms)),
       exp: Math.round(Number(r.access_exp_ms)),
     };
   }
@@ -451,7 +452,7 @@ export class Store {
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
-      createdAt: Math.round(Number(r.created_ms)),
+      createdAt: Math.ceil(Number(r.created_ms)),
       lastUsedAt: Math.round(Number(r.last_used_ms)),
       expires: Math.round(Number(r.refresh_exp_ms)),
     }));

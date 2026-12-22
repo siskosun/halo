@@ -17,6 +17,7 @@ export type OAuthRequestInfo = {
   expiresAt: number;
 };
 export type OAuthConnection = {
+  legacyPublicRead?: boolean;
   id: string;
   clientId: string;
   clientName: string;

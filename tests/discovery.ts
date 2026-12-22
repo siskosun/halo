@@ -1,3 +1,4 @@
+import { testLegacyRead } from "./legacy-public-read.ts";
 import assert from "node:assert/strict";
 import { skillRevision, version } from "../packages/domain/release.ts";
 import { sandbox } from "./sandbox.ts";
@@ -7,6 +8,8 @@ import type { Obj } from "../packages/domain/model.ts";
 const s = await sandbox({ shareMode: "light" });
 const { api: a, db, http } = s;
 try {
+  await testLegacyRead(s);
+  await s.reset();
   const t = await a("dev", "create_task", {
     product: "GAME-DESIGN",
     release: "通用",
@@ -64,19 +67,15 @@ try {
   assert.deepEqual(old.reauthorizeFor, ["search_commons", "search_open_questions", "search_suggestions"]);
   assert.equal(old.skillStatus, "unknown");
   assert.equal(old.feedbackAuthorized, false);
-  const combinedNotice = /更新笔谈技能.*重新授权公共经验检索.*无需创建任务/;
-  assert.match(old.userNotice, combinedNotice);
-  assert.match(old.userNotice, /未收到笔谈版本号/);
-  assert.doesNotMatch(old.userNotice, /版本较旧/);
-  assert.equal((await call(legacy.token, "home")).bitan.userNotice, old.userNotice);
+  assert.equal(old.reportedRevision, null);
+  assert.equal(old.publicSearchAccess, "missing");
+  assert.match(old.userNotice, /重新授权公共经验检索.*无需创建任务/);
+  assert.doesNotMatch(old.userNotice, /版本|更新/);
   for (const bitanRevision of [skillRevision - 1, skillRevision, skillRevision + 1]) {
-    const info = (await call(legacy.token, "home", {bitanRevision})).bitan;
-    if (bitanRevision < skillRevision) {
-      assert.match(info.userNotice, combinedNotice);
-      assert.match(info.userNotice, /版本较旧/);
-    } else {
-      assert.equal(info.userNotice, undefined);
-    }
+    const info = (await call(legacy.token, "home", { bitanRevision })).bitan;
+    assert.equal(info.reportedRevision, bitanRevision);
+    assert.equal(info.userNotice, old.userNotice);
+    assert.equal(info.publicSearchAccess, "missing");
     assert.ok(info.reauthorizeFor.includes("search_commons"));
   }
   assert.equal((await call(g.token, "home")).bitan.userNotice, undefined);
@@ -94,6 +93,8 @@ try {
   ] as const) {
     const result = (await call(g.token, "home", {bitanRevision})).bitan;
     assert.equal(result.skillStatus, expected);
+    assert.equal(result.reportedRevision, bitanRevision);
+    assert.equal(result.publicSearchAccess, "explicit");
     assert.equal(result.userNotice, undefined);
     assert.equal(result.skillVersion, version);
     assert.equal(result.skillRevision, skillRevision);

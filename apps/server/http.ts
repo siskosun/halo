@@ -1,3 +1,4 @@
+import { legacyPublicRead } from "../../packages/adapters/legacy-public-read.ts";
 import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
 import cookies from "@fastify/cookie";
 import serveStatic from "@fastify/static";
@@ -526,7 +527,9 @@ export async function application({
   });
   app.get("/oauth/connections", async (r) => {
     const user = await sessionUser(r, false);
-    return db.listOAuthConnections(user.uid);
+    return (await db.listOAuthConnections(user.uid)).map((row) =>
+      legacyPublicRead(row) ? { ...row, legacyPublicRead: true } : row,
+    );
   });
   app.post("/oauth/connections/revoke", async (r) => {
     const user = await sessionUser(r, true);

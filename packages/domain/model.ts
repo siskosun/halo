@@ -24,6 +24,7 @@ export type Auth = {
   epoch?: number;
   exp?: number;
   actions?: string[];
+  legacyPublicRead?: boolean;
   task?: string;
   products?: string[];
   verified?: boolean;
