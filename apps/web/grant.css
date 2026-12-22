@@ -218,3 +218,17 @@ dialog.manualGrant {
 .grantEditor button[aria-pressed] {
   transition: none;
 }
+
+.grantAll {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  justify-items: start;
+  white-space: normal;
+  width: 100%;
+  padding: 12px;
+  color: var(--hc-primary);
+  border: 1px solid currentColor;
+  border-radius: 10px;
+}
+.grantAll small { color: var(--hc-muted); font-weight: normal; }

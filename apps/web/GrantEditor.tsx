@@ -65,6 +65,7 @@ export function GrantEditor({
   decline: () => Promise<void> | void;
 }) {
   const [v, set] = useState(() => initialChoice(manual, task));
+  const [chosen, setChosen] = useState(manual);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -87,6 +88,7 @@ export function GrantEditor({
     (t) => v.purpose !== "public" || publicTask(home, t),
   );
   const choose = (purpose: Purpose) => {
+    setChosen(true);
     if (purpose === v.purpose) return;
     reset({
       purpose,
@@ -107,7 +109,9 @@ export function GrantEditor({
       : data.commonsOnly
         ? "仅开放的公共经验工坊"
         : "本人有权限的任务";
-  const valid = !plan.error && (!manual || !!name.trim());
+  const allPublic = { ...v, purpose: "public" as const, scope: "commons" as const, task: "", autonomous: false, includeCommons: false };
+  const eligible = grantPlan(home, allPublic, manual).available;
+  const valid = chosen && !plan.error && (!manual || !!name.trim());
   async function submit(yes: boolean) {
     if (submitting.current || (yes && !valid)) return;
     submitting.current = true;
@@ -140,10 +144,19 @@ export function GrantEditor({
         )}
         <fieldset className="grantStep">
           <legend>1　允许做什么？</legend>
+          {!manual && v.scope !== "task" && eligible.length > 0 && (
+            <button type="button" className="grantAll" aria-label={`选择直发全部 ${eligible.length} 个公共域`} onClick={() => {
+              setChosen(true);
+              reset({...allPublic, publish: true, publishSpaces: [...eligible]});
+            }}>
+              <b>选择直发全部 {eligible.length} 个公共域</b>
+              <small>仅限公共经验，可发布和撤回个人分享。下方可逐项调整，确认后生效。</small>
+            </button>
+          )}
           <div className="grantChoices">
             {(Object.keys(purposes) as Purpose[]).map((p) => {
               const Icon = icons[p];
-              const selected = p === v.purpose;
+              const selected = chosen && p === v.purpose;
               return (
                 <button
                   key={p}
@@ -287,6 +300,11 @@ export function GrantEditor({
               </span>
             </label>
           )}
+          {plan.canPublish && v.publish && <div className="row">
+            <span aria-live="polite">已选 {plan.selected.length} / {plan.available.length} 个直发域</span>
+            <button type="button" onClick={()=>update({publishSpaces:[...plan.available]})}>全选当前可用域</button>
+            <button type="button" onClick={()=>update({publishSpaces:[]})}>清空选择</button>
+          </div>}
           {plan.canPublish&&<div className="grantChecks">{plan.available.map(id=>
             <label key={id}><input type="checkbox" disabled={!v.publish} checked={plan.direct&&plan.selected.includes(id)}
             onChange={e=>update({publishSpaces:e.target.checked?[...plan.selected,id]:plan.selected.filter(x=>x!==id)})}/>{home.catalog.find(x=>x.product===id)?.name||id}</label>)}</div>}
@@ -355,6 +373,7 @@ export function GrantEditor({
         )}
       </fieldset>
       <div className="grantSummary" data-testid="grant-summary">
+        {!chosen ? <strong>请先选择用途，尚未授予任何权限。</strong> : <>
         <div aria-live="polite">
           <strong>
             {(manual ? name.trim() : client) || "该客户端"} · {dates[v.hours]}
@@ -387,6 +406,7 @@ export function GrantEditor({
         ) : (
           <AccessSummary actions={data.abilities} />
         )}
+        </>}
       </div>
       {(error || plan.error) && (
         <div className="warn" role="alert">
@@ -407,7 +427,7 @@ export function GrantEditor({
           disabled={!valid || busy}
           onClick={() => void submit(true)}
         >
-          {busy ? "正在处理…" : manual ? "确认生成令牌" : "确认授权"}
+          {busy ? "正在处理…" : manual ? "确认生成令牌" : !chosen ? "请先选择用途" : plan.direct ? `确认授权直发 ${plan.selected.length} 个域` : v.purpose === "read" ? "确认仅查阅" : v.purpose === "public" ? "确认授权（不含直发）" : "确认授权"}
         </button>
       </div>
     </div>

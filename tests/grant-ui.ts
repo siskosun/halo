@@ -82,7 +82,12 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-  for (const direct of [false, true]) {
+  const seven=["AI-AGENT","DATA-LAB","ENG-COMMON","GAME-DESIGN","GAME-DEV","OFFICE-AUTO","PRODUCT-UX"].sort();
+  for (const mode of ["read","pair","seven"]) {
+    const direct=mode!=="read";
+    if(mode==="seven")await s.db.tx("enable-seven",state=>{
+      for(const key of seven)state.policies[key].agentPublish=true;
+    });
     const verifier = randomBytes(32).toString("base64url");
     const code_challenge = createHash("sha256")
       .update(verifier)
@@ -104,12 +109,25 @@ try {
     );
     if (!direct) await button(new RegExp(s.base.people.ops.name)).click();
     await summary.waitFor();
-    assert.equal(await button(/仅查阅/).getAttribute("aria-pressed"), "true");
-    assert.match(await summary.innerText(), /不能直接发布/);
-    if (direct) {
+    assert.ok(await button("请先选择用途").isDisabled());
+    assert.equal(await button(/仅查阅/).getAttribute("aria-pressed"), "false");
+    if (mode !== "seven") {
+      await button(/仅查阅/).click();
+      assert.match(await summary.innerText(), /不能直接发布/);
+    }
+    if(mode==="seven"){
+      await button("选择直发全部 7 个公共域").click();
+      await page.getByRole("checkbox",{name:"办公与自动化"}).uncheck();
+      assert.ok(await button("确认授权直发 6 个域").isEnabled());
+      await button("清空选择").click();
+      assert.ok(await button("确认授权直发 0 个域").isDisabled());
+      await button("全选当前可用域").click();
+      await button("1 天").click();
+      assert.match(await summary.innerText(),/允许直接发布/);
+    } else if (direct) {
       await page.setViewportSize({ width: 390, height: 844 });
       await button("指定任务").click();
-      assert.ok(await button("确认授权").isDisabled());
+      assert.ok(await button("确认仅查阅").isDisabled());
       await task.selectOption(ids[1]);
       await button("指定任务").click();
       await button(/公共经验分享/).click();
@@ -133,11 +151,11 @@ try {
     }
     await fit();
     await page.mouse.move(0, 0);
-    await s.shot(page, direct ? "grant-auth-390" : "grant-auth-1440");
+    await s.shot(page, mode==="seven"?"grant-seven-390":direct ? "grant-auth-390" : "grant-auth-1440");
     const sent = page.waitForRequest(
       (r) => r.url() === origin + "/oauth/authorize" && r.method() === "POST",
     );
-    await button("确认授权").click();
+    await button(mode==="seven"?"确认授权直发 7 个域":direct?"确认授权直发 2 个域":"确认仅查阅").click();
     const payload = (await sent).postDataJSON();
     assert.deepEqual(
       payload.abilities.sort(),
@@ -151,7 +169,7 @@ try {
       ).sort(),
     );
     assert.equal(payload.commonsOnly, direct);
-    if(direct)assert.deepEqual([...payload.publishSpaces].sort(),["ENG-COMMON","GAME-DEV"]);
+    if(direct)assert.deepEqual([...payload.publishSpaces].sort(),mode==="seven"?seven:["ENG-COMMON","GAME-DEV"]);
     else assert.equal(payload.publishSpaces,undefined);
     assert.equal(payload.durationHours, direct ? 24 : 168);
     assert.equal(payload.autonomous, false);
@@ -174,6 +192,8 @@ try {
     });
     assert.equal(token.status, 200);
     const { access_token } = await token.json();
+    const spaces=await s.mcp(access_token,"list_spaces",{spaceKind:"commons"});
+    assert.deepEqual(spaces.filter((x:{canDirect:boolean})=>x.canDirect).map((x:{id:string})=>x.id).sort(),payload.publishSpaces?.slice().sort()??[]);
     assert.deepEqual(
       (await s.mcp(access_token, "tools")).sort(),
       payload.abilities,
@@ -185,7 +205,9 @@ try {
   const clientGroup = page
     .locator(".connectionGroup")
     .filter({ hasText: "Codex" });
-  await clientGroup.getByText("已委托发布个人分享", { exact: true }).waitFor();
+  const issued = clientGroup.getByText("已委托发布个人分享", { exact: true });
+  await issued.nth(1).waitFor();
+  assert.equal(await issued.count(), 2);
   await fit();
   await page.getByText("高级接入 · 手动生成令牌").click();
   await button("生成接入令牌").click();
@@ -224,7 +246,7 @@ try {
   assert.deepEqual(errors, []);
   await page.close();
   console.log(
-    "OK read-only and publishing OAuth scopes, issued MCP tools, task lock, manual grant and mobile layout",
+    "OK read-only, two-domain and seven-domain OAuth scopes + MCP canDirect, issued MCP tools, task lock, manual grant and mobile layout",
   );
 } finally {
   await s.stop();
