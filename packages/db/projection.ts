@@ -213,7 +213,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
       await byClaim("issues", affected);
       if (full)
         await read(
-          "kind in ('claims','evidence','effects','notices','outbox')",
+          "kind in ('claims','evidence','effects','notices','outbox','suggestions')",
         );
       else {
         if (affected.length)
@@ -517,6 +517,27 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
     return s;
   }
   if (auth.task) await getIds("capabilities", [auth.task]);
+  if(["search_suggestions","submit_suggestion","manage_suggestion"].includes(op)){
+    await read("kind='suggestions' or kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
+    return s;
+  }
+  if(op==="search_commons" || op==="search_open_questions"){
+    await read("kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
+    const products=values(s.policies).filter(x=>x.spaceKind==="commons" && x.openToAll!==false && !x.archived && !x.frozen).map(x=>x.id);
+    await read("kind='topics' and body->>'product'=any($2::text[])",[products]);
+    if(op==="search_open_questions"){
+      await read("kind='needs' and body->>'visibility'='open' and body->>'product'=any($2::text[])",[products]);
+      await getIds("tasks",values(s.needs).map(n=>n.task));
+      await getIds("people",values(s.needs).map(n=>n.owner));
+      await read("kind='invites' and body->>'owner'=$2",[auth.uid]);
+      return s;
+    }
+    await read("kind in ('claims','evidence') and body->>'product'=any($2::text[])",[products]);
+    await byClaim("disputes",Object.keys(s.claims));
+    await byClaim("aliases",Object.keys(s.claims));
+    await loadBlindContext();
+    return s;
+  }
   const basic = [
     "traffic_status",
     "traffic_appeal",

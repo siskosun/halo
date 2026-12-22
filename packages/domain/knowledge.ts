@@ -329,7 +329,7 @@ function linkedCard(s:State,c:Ctx,t:Item,x:Item){
   (x.state==="active" || (x.state==="shared" && isLightShare(s,t.product) && isLightShare(s,x.product) && !s.policies[t.product]?.moderate)) &&
   [x.product,t.product].every(id=>isOpenCommons(s,id) && !s.policies[id].archived && !s.policies[id].frozen && sees(c,{product:id}));
 }
-export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
+export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, discovery = false) {
   const match = compileQuery(input.query);
   const hasReleaseFilter = Boolean(input.releases?.length);
   const allowCrossCommons =
@@ -388,6 +388,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
   return values(s.claims)
     .filter((x) => {
       const sameProduct = x.product === t.product;
+      if(discovery && !sameProduct)return false;
       const light = onlyOk && isLightShare(s, x.product);
       const isSharedLive = light && x.state === "shared";
       const associated=onlyOk && linkedCard(s,c,t,x);
@@ -400,7 +401,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
         queryFitsContext(input.query, x.product, "通用", s.policies);
       if (
         (!sameProduct && !crossCommons) ||
-        (sameProduct && !contextFits) ||
+        (sameProduct && !(discovery ? queryFitsContext(input.query,x.product,x.release,s.policies) : contextFits)) ||
         !sees(c, x) ||
         !matches(associated?{...x,product:t.product}:x, input) ||
         !pathAccess(s, c, x) ||
@@ -450,10 +451,10 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
         ) {
           status = "stopped";
         } else {
-          status = isCrossCommons ? "ok" : fit(x, t, s);
+          status = isCrossCommons ? "ok" : fit(x, discovery ? {...t,release:x.release}:t, s);
         }
       } else {
-        status = decision(s, c, x, associated ? {...t,product:x.product,release:x.release}:t, new Set(), {
+        status = decision(s, c, x, associated || discovery ? {...t,product:x.product,release:x.release}:t, new Set(), {
           allowCommons: isCrossCommons,
         });
       }

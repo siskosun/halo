@@ -10,7 +10,7 @@ import type { Home, Task } from "../../packages/contracts/responses.ts";
 export const purposes = {
   read: ["仅查阅", "搜索经验、查看详情和待办，不写入内容"],
   daily: ["日常协作", "查经验、提问、回复、报反例和整理私稿"],
-  public: ["公共经验分享", "仅访问公共工坊，可另行允许直接发布"],
+  public: ["公共经验分享", "可免任务查公共经验与求助，可另行允许直发"],
   custom: ["自定义权限", "按具体工作选择操作，适合复核或补证"],
 } as const;
 export type Purpose = keyof typeof purposes;
@@ -29,6 +29,7 @@ export type Choice = {
   hours: number;
   profile: string;
   publish: boolean;
+  suggestions?:boolean;
   publishSpaces?:string[];
   autonomous: boolean;
   includeCommons: boolean;
@@ -107,9 +108,14 @@ export function grantPlan(home: Home, v: Choice, manual: boolean) {
           ? shareLeanPreset.values
           : commonsOnlyPreset.values;
   const actions = new Set(
-    base.filter((k) => Object.hasOwn(abilities, k) && !publishKeys.includes(k)),
+    base.filter((k) => Object.hasOwn(abilities, k) && k!=="submit_suggestion" && !publishKeys.includes(k)),
   );
   if (direct) for (const k of [...dependencies, ...publishKeys]) actions.add(k);
+  if (!locked && v.suggestions && v.purpose!=="read") {
+    actions.add("submit_suggestion");
+    actions.add("search_suggestions");
+    actions.add("request_status");
+  }
   if (locked) actions.delete("create_task");
   const profile = home.myAgents?.find((x) => x.active && x.id === v.profile);
   const error =

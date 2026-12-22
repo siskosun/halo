@@ -1,3 +1,4 @@
+import {sweepSuggestions} from "../../packages/domain/suggestions.ts";
 import { mayRelay, muted, vital } from "../../packages/domain/traffic.ts";
 import { schedule } from "../../packages/domain/routing.ts";
 import { observe, report } from "../../packages/db/telemetry.ts";
@@ -45,6 +46,7 @@ export async function tick(
     (s) => {
       schedule(s, now);
       const full = !!(s as Obj).sweep;
+      if(full)sweepSuggestions(s,now);
       observe("effects_added", reconcile(s, now, full));
       if (full)
         for (const n of values(s.notices))

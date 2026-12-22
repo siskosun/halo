@@ -1,3 +1,5 @@
+import { discover } from "./discovery.ts";
+import { suggestions } from "./suggestions.ts";
 import {publicationScope,canDirect,withinGrant,validateLinks} from "./commons.ts";
 import { cardIssues, cardReadiness } from "../contracts/card.ts";
 import {
@@ -257,6 +259,13 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
   if (govOps.includes(op)) return govern(s, c, op, b);
   if (collaborative(op)) return assist(s, c, op, b);
   switch (op) {
+    case "search_commons":
+    case "search_open_questions":
+      return discover(s,c,op,b);
+    case "manage_suggestion":
+    case "search_suggestions":
+    case "submit_suggestion":
+      return suggestions(s,c,op,b);
     case "home": {
       const tasks = values(s.tasks)
         .filter((x) => allowedTask(c, x))

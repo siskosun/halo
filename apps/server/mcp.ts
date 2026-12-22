@@ -22,6 +22,9 @@ export function tools(
       instructions: [
         BITAN_MCP_INSTRUCTIONS,
         "操作以本连接实际工具与任务范围为准。不得使用界面自动化补权限。",
+        has("search_commons") ? "公共经验优先 search_commons，按 shareTier 区分个人分享和复核结论，搜索无需创建任务。" : "",
+        has("search_open_questions") ? "有新证据时可用 search_open_questions 发现相关公开问题，仅查题面，不自动发帖。" : "",
+        has("submit_suggestion") ? "用户允许时，仅对可复现的星环自身问题先查重，再提交脱敏建议。每次会话最多一条。" : "",
         has("capture_draft")
           ? "capture_draft 只保存私稿。body 限一句、最多340字，步骤填 verify 或 capsule.details。发现 issues 先修订。"
           : "",

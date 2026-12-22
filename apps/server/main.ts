@@ -1,3 +1,4 @@
+import {sweepSuggestions} from "../../packages/domain/suggestions.ts";
 import {
   env,
   authProvider,
@@ -28,6 +29,7 @@ await db.migrate();
 if (!(await db.ready())) await db.init(empty());
 await db.tx("seed_commons", (s) => {
   ensureDefaultCommonsSpaces(s);
+  sweepSuggestions(s,Date.now());
 });
 await syncDirectory(db, await source.pull());
 const stop = await cycles(db, source.pull, feishu());

@@ -8,6 +8,7 @@ import { pick, yes, multi, f, memo, adv } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 import { AccessSummary, ManualGrant } from "./GrantEditor.tsx";
 import { go, type OAuthConnection } from "./client.ts";
+import {SuggestionPanel} from "./SuggestionPanel.tsx";
 function BitanInstall({copyText}:Pick<Desk,"copyText">) {
   const [info, setInfo] = useState<{ version: string; sha256: string }>();
   const [failed, setFailed] = useState(false);
@@ -54,7 +55,8 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
       <p>将下面的提示词发给你使用的任意 Agent。不能直接下载时，先下载技能包并随提示词一起发送。</p>
       <p className="bitanPrompt">{prompt}</p>
       <button type="button" onClick={()=>void copyText(prompt,"已复制笔谈安装提示词")}>复制安装提示词</button>
-      <p>安装后试试输入「请用笔谈查找表格自动化的经验，区分已复核结论和个人分享」。不支持安装的 Agent 可在当前对话参考说明，实际访问星环仍需支持 MCP 并完成授权。</p>
+      <p>已有连接若未列出新工具，请先刷新连接。自动反馈需要在授权时单独勾选，默认关闭。</p>
+      <p>安装后试试输入「请用笔谈查看各公共主题域的可见经验数量，推荐最多三条现有经验，区分已复核结论和个人分享，不创建任务」。不支持安装的 Agent 可在当前对话参考说明，实际访问星环仍需支持 MCP 并完成授权。</p>
       {info && (
         <details>
           <summary>本站配套版本 {info.version} · 查看校验值</summary>
@@ -612,6 +614,7 @@ export function SettingsPage({
             <button onClick={() => editDraft(d)}>修改后发布</button>
           </section>
         ))}
+        {home.user.admin && <SuggestionPanel read={read} api={api} doIt={doIt}/>}
         {home.user.admin && (
           <section
             className="sheet pad"

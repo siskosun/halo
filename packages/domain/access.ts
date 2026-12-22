@@ -122,6 +122,16 @@ function select(s: State, c: Ctx, p: Scope) {
   const { op, b } = p;
   const claims = new Set<string>(),
     evidence = new Set<string>(b.refs || []);
+  if(op==="search_commons" || op==="search_open_questions"){
+    if (op==="search_open_questions") return []; // Summary-only, no attachments or references.
+    for (const x of values(s.claims)) {
+      const policy=s.policies[x.product];
+      if (policy?.spaceKind==="commons" && policy.openToAll!==false && !policy.archived && !policy.frozen &&
+          sees(c,x) && !x.restricted && !x.group && !x.privateTo && ["active","shared"].includes(x.state)) claims.add(x.id);
+    }
+    return [...closure(s,evidence,claims)].map(k=>s.evidence[k]).filter(e=>e&&readable(c,e))
+      .map(({id,source,revision})=>({id,source,revision}));
+  }
   const add = (x?: Item) => {
     if (x && sees(c, x)) for (const k of x.refs || []) evidence.add(k);
   };
@@ -336,6 +346,7 @@ export async function authorize(db: Store, p: Scope) {
   const registered = op === "evidence" || op === "supplement";
   if (
     [
+      "search_suggestions","submit_suggestion","manage_suggestion",
       "skills",
       "subscribe",
       "delegate",

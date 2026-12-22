@@ -168,11 +168,27 @@ const metricContract = z
       .optional(),
   })
   .strict();
+const discovery = {
+  query:z.string().trim().max(160).optional(), product:key.optional(), subtopic:labelOpt,
+  limit:z.number().int().min(1).max(30).default(10),
+};
+const suggestionArea=z.enum(["search","questions","access","sharing","skill","other"]);
 const definitions: Record<string, z.ZodRawShape> = {
   ...trafficShapes(key),
   ...collaborationShapes(key),
   ...governanceShapes(key),
   home: {},
+  search_commons: discovery,
+  search_open_questions: discovery,
+  search_suggestions: {offset:z.number().int().min(0).max(100000).default(0),area:suggestionArea.optional(),query:discovery.query,history:z.boolean().optional()},
+  submit_suggestion:{
+    area:suggestionArea, goal:z.string().trim().min(2).max(100),
+    obstacle:z.string().trim().min(4).max(160), reproduce:z.string().trim().min(4).max(240),
+    acceptance:z.string().trim().min(4).max(160), proposal:z.string().trim().min(2).max(160).optional(),
+    session:key, sanitized:z.literal(true),
+    probe:z.enum(["missing_tool","task_required"]).optional(), tool:key.optional(),
+  },
+  manage_suggestion:{id:key,decision:z.enum(["accepted","resolved","rejected","archived","open"]),reason:short},
   revalidate: { ...target, ...task },
   discard_draft: target,
   create_task: { ...tag, ...scope, title: short, purpose: short.optional() },
@@ -560,6 +576,7 @@ const definitions: Record<string, z.ZodRawShape> = {
   },
 };
 export const agentOps = [
+  "search_commons","search_open_questions","search_suggestions","submit_suggestion",
   ...assistanceOps,
   ...Object.keys(govTools),
   "home",
@@ -597,6 +614,7 @@ export const agentOps = [
   "risk",
 ];
 export const reads = [
+  "search_commons","search_open_questions","search_suggestions",
   "list_drafts",
   "traffic_status",
   ...collabReads,
@@ -633,6 +651,10 @@ export const schemas = Object.fromEntries(
   ]),
 );
 export const descriptions: Record<string, string> = {
+  search_commons:"只读免任务检索获准的全员公共经验，可选 product、subtopic、query。不登记引用；shared 是个人分享，verified 已复核。",
+  search_open_questions:"免任务发现获准的公开未解决问题与开放求助。只返回题面，不授予回帖或取用权限。",
+  search_suggestions:"查询本人的星环产品建议、当前版本及处理状态。仅管理员网页可查看其他人的脱敏反馈。",
+  submit_suggestion:"仅向管理员提交实际复现的星环使用障碍。先查重，移除项目、对话、人员、路径和内部数据。session 为本次会话稳定随机号，每人每日一条新问题，每周三条。probe 只用于工具缺失或强制任务参数。",
   list_drafts: "查看当前授权在指定任务保存的锦囊，传 id 读取详情与 revision",
   update_draft:
     "按当前 revision 修订私有锦囊，body 只写一句，步骤放 capsule.details 或 verify",

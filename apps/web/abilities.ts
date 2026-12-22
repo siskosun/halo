@@ -2,6 +2,10 @@ import { collabNames } from "../../packages/contracts/collaboration.ts";
 import { govTools } from "../../packages/contracts/governance.ts";
 
 export const abilities: Record<string, string> = {
+  search_commons:"免任务搜索公共经验",
+  search_open_questions:"浏览全员公开的待解问题题面",
+  search_suggestions:"查看本人提交的社区建议",
+  submit_suggestion:"向管理员提交脱敏的社区使用建议",
   ...govTools,
   ...collabNames,
   agent_directory: "查看可见的 Agent 名片",
@@ -45,6 +49,7 @@ export const shareLeanPreset = {
   label: "笔谈 · 日常经验协作",
   values: [
     "home",
+    "search_commons", "search_open_questions", "search_suggestions",
     "list_spaces",
     "create_task",
     "request_status",
@@ -86,6 +91,7 @@ export const commonsOnlyPreset = {
     "list_drafts",
     "update_draft",
     "home",
+    "search_commons", "search_open_questions", "search_suggestions",
     "list_spaces",
     "create_task",
     "search_knowledge",
@@ -107,6 +113,7 @@ export const delegatePresets = [
     label: "只读查询",
     values: [
       "home",
+      "search_commons", "search_open_questions", "search_suggestions",
       "list_spaces",
       "search_knowledge",
       "inspect_knowledge",

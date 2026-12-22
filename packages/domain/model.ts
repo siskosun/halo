@@ -64,6 +64,7 @@ export const kinds = [
   "drafts",
   "policies",
   "feedback",
+  "suggestions",
   "outbox",
   "grants",
   "needs",

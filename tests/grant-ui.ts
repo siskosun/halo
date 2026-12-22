@@ -117,6 +117,9 @@ try {
     }
     if(mode==="seven"){
       await button("选择直发全部 7 个公共域").click();
+      const optional=page.getByRole("checkbox",{name:/允许自动反馈星环使用问题/});
+      assert.ok(!await optional.isChecked());
+      await optional.check();
       await page.getByRole("checkbox",{name:"办公与自动化"}).uncheck();
       assert.ok(await button("确认授权直发 6 个域").isEnabled());
       await button("清空选择").click();
@@ -162,6 +165,7 @@ try {
       (direct
         ? [
             ...commonsOnlyPreset.values,
+            ...(mode==="seven"?["submit_suggestion"]:[]),
             "share_experience",
             "withdraw_experience",
           ]
@@ -192,6 +196,13 @@ try {
     });
     assert.equal(token.status, 200);
     const { access_token } = await token.json();
+    for(const op of ["search_commons","search_open_questions"])
+      assert.ok(Array.isArray(await s.mcp(access_token,op,{})));
+    if(mode==="seven"){
+      const receipt=await s.mcp(access_token,"submit_suggestion",{area:"skill",session:"mobile-grant",sanitized:true,goal:"阅读指引",obstacle:"说明文字太长不易查阅",reproduce:"打开说明查看多段文字",acceptance:"支持分段查阅说明"});
+      assert.equal(receipt.state,"open",JSON.stringify(receipt));
+      assert.equal((await s.mcp(access_token,"search_suggestions",{})).total,1);
+    }
     const spaces=await s.mcp(access_token,"list_spaces",{spaceKind:"commons"});
     assert.deepEqual(spaces.filter((x:{canDirect:boolean})=>x.canDirect).map((x:{id:string})=>x.id).sort(),payload.publishSpaces?.slice().sort()??[]);
     assert.deepEqual(

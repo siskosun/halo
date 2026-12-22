@@ -53,6 +53,16 @@ try {
   const hits=await search();
   assert.equal(hits.length,1,JSON.stringify(hits));
   assert.equal(hits[0].linkedFrom,related);
+  const browse=await a("ops","delegate",{agent:"browse",commonsOnly:true,abilities:["search_commons"],expires:Date.now()+3600000});
+  const discover=()=>call(browse.token,"search_commons",{query:"未去重的转化率"});
+  const cards=await discover();
+  assert.equal(cards.length,1,JSON.stringify(cards));
+  assert.equal(cards[0].id,r.id);
+  assert.equal(cards[0].can_cite,false);
+  assert.equal(cards[0].shareTier,"shared");
+  assert.equal((await call(browse.token,"search_commons",{product:related})).length,1);
+  assert.deepEqual(await call(browse.token,"search_commons",{product:"A"}),[]);
+  await call(g.token,"search_commons",{},403);
   for(const policy of [{archived:true},{frozen:true},{openToAll:false},{shareMode:"strict"}]){
    await db.tx("restrict-source",state=>Object.assign(state.policies[primary],policy));
    assert.equal((await search()).length,0);
@@ -60,6 +70,7 @@ try {
   }
   await call(g.token,"withdraw_experience",{task,id:r.id,reason:"测试复验结束"});
   assert.equal((await search()).length,0);
+  assert.deepEqual(await discover(),[]);
  }
  console.log("OK seven commons, templates, publication scope, links and withdrawal");
 }finally{await s.stop()}

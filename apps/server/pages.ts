@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { zipSync } from "fflate";
+import {archive,sha256,files,version,serverVersion} from "../../packages/domain/release.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -160,22 +159,8 @@ export function mountKnowledgePages(
     ),
   );
   // Keep discovery text separate: an installed SKILL.md must begin with YAML.
-  const files = ["SKILL.md", "agents/openai.yaml"] as const;
-  const archive = Buffer.from(
-    zipSync(
-      Object.fromEntries(
-        files.map((name) => [
-          "bitan/" + name,
-          readFileSync(new URL("../../skills/bitan/" + name, import.meta.url)),
-        ]),
-      ),
-      { mtime: new Date(2020, 0, 1), level: 6 },
-    ),
-  );
-  const sha256 = createHash("sha256").update(archive).digest("hex");
-  const version = sha256.slice(0, 12);
   app.get("/skills/bitan/manifest.json", async (_req, reply) =>
-    reply.header("Cache-Control", "no-store").send({ version, sha256, files }),
+    reply.header("Cache-Control", "no-store").send({ version, sha256, files, serverVersion }),
   );
   app.get("/skills/bitan/download/:version", async (req, reply) => {
     if ((req.params as { version: string }).version !== version)

@@ -78,7 +78,7 @@ export function GrantEditor({
   };
   const reset = (patch: Partial<Choice>) =>
     update({
-      publish: false, publishSpaces:undefined,
+      publish: false, publishSpaces:undefined,suggestions:false,
       autonomous: false,
       includeCommons: false,
       ...patch,
@@ -147,7 +147,7 @@ export function GrantEditor({
           {!manual && v.scope !== "task" && eligible.length > 0 && (
             <button type="button" className="grantAll" aria-label={`选择直发全部 ${eligible.length} 个公共域`} onClick={() => {
               setChosen(true);
-              reset({...allPublic, publish: true, publishSpaces: [...eligible]});
+              reset({...allPublic, suggestions:!!v.suggestions, publish: true, publishSpaces: [...eligible]});
             }}>
               <b>选择直发全部 {eligible.length} 个公共域</b>
               <small>仅限公共经验，可发布和撤回个人分享。下方可逐项调整，确认后生效。</small>
@@ -205,7 +205,7 @@ export function GrantEditor({
                 <summary>逐项调整</summary>
                 <div className="grantChecks">
                   {Object.entries(abilities)
-                    .filter(([k]) => !publishKeys.includes(k))
+                    .filter(([k]) => k!=="submit_suggestion" && !publishKeys.includes(k))
                     .map(([k, text]) => (
                       <label key={k}>
                         <input
@@ -308,6 +308,13 @@ export function GrantEditor({
           {plan.canPublish&&<div className="grantChecks">{plan.available.map(id=>
             <label key={id}><input type="checkbox" disabled={!v.publish} checked={plan.direct&&plan.selected.includes(id)}
             onChange={e=>update({publishSpaces:e.target.checked?[...plan.selected,id]:plan.selected.filter(x=>x!==id)})}/>{home.catalog.find(x=>x.product===id)?.name||id}</label>)}</div>}
+          {chosen && v.purpose!=="read" && v.scope!=="task" && (
+            <label className="grantCheck">
+              <input type="checkbox" checked={!!v.suggestions} onChange={e=>update({suggestions:e.target.checked})}/>
+              <span><b>允许自动反馈星环使用问题</b>
+              <small>仅向管理员发送脱敏的操作障碍和复现步骤。每人每天最多新增一条，每周三条，不公开发帖。</small></span>
+            </label>
+          )}
           {v.purpose === "public" && !plan.error && !plan.canPublish && (
             <small>当前范围不支持委托直发，可以整理草稿。</small>
           )}
@@ -392,6 +399,7 @@ export function GrantEditor({
             {plan.direct
               ? "允许直接发布和撤回个人分享。直发范围："+(plan.selected.map(id=>home.catalog.find(x=>x.product===id)?.name||id).join("、")||"未选择")+"。"
               : "不能直接发布个人分享。"}
+            {data.abilities.includes("submit_suggestion") ? "允许自动提交脱敏的社区改进建议。" : ""}
             {data.autonomous ? "已开启协作广场自动动作。" : ""}
             {data.abilities.includes("create_task") ? "可创建个人任务。" : ""}
             不能代替本人签认。

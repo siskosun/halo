@@ -527,7 +527,14 @@ export type HistoryData = {
   actions: { id: string; at: number; decision: string; reason: string }[];
 };
 export type KnowledgePageView = import("./pages.ts").KnowledgePageView;
+export type SuggestionList = {
+  total:number; serverVersion:string; skillVersion:string;
+  items:{id:string;area:string;state:string;lastAt:number;count:number;reason?:string;checked:string;
+    probe?:string;tool?:string;
+    reports:{goal:string;obstacle:string;reproduce:string;acceptance:string;proposal?:string;build:string;at:number}[]}[]
+};
 export type Responses = {
+  search_suggestions:SuggestionList;
   traffic_status: {
     limits: import("./traffic.ts").Limits;
     admin: boolean;

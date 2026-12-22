@@ -138,6 +138,9 @@ export function isolated(s: State, owner: string, now: number) {
     status(s.traffic[staff(owner)], now),
   );
 }
+export function allowProductFeedback(s: State,c: Ctx) {
+  return status(s.traffic[staff(c.uid)],c.now)==="normal";
+}
 export function enforceSuspension(s: State, c: Ctx, op: string, b: Obj) {
   if (c.web || status(s.traffic[staff(c.uid)], c.now) !== "disabled") return;
   need(
