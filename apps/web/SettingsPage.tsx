@@ -1,3 +1,4 @@
+import {templates,templateIds,legacyPublishSpaces} from "../../packages/contracts/commons-templates.ts";
 import { spaceName, grantTaskName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
 import { useEffect, useState } from "react";
@@ -7,7 +8,7 @@ import { pick, yes, multi, f, memo, adv } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 import { AccessSummary, ManualGrant } from "./GrantEditor.tsx";
 import { go, type OAuthConnection } from "./client.ts";
-function BitanInstall() {
+function BitanInstall({copyText}:Pick<Desk,"copyText">) {
   const [info, setInfo] = useState<{ version: string; sha256: string }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -31,6 +32,7 @@ function BitanInstall() {
       });
     return () => controller.abort();
   }, []);
+  const prompt = `请帮我安装或更新星环茶室的「笔谈」技能。请从 ${location.origin}/skills/bitan/manifest.json 获取版本和 SHA-256，从 ${location.origin}/skills/bitan/download/${info?.version??"<版本号>"} 下载对应技能包，核对校验值。若我已附上技能包，请优先核对附件。请按当前客户端支持的方式安装，保留已有定制。若客户端不支持安装技能，请在当前会话中参考包内的 SKILL.md，不要声称已安装。星环 MCP 地址为 ${location.origin}/mcp 。如需授权，请让我亲自确认。完成后只读检查可访问的公共主题域与草稿权限，告诉我哪些操作可用，不要创建任务、写入或发布内容。`;
   return (
     <section className="guideBox" aria-label="安装笔谈技能">
       <div className="row">
@@ -49,28 +51,17 @@ function BitanInstall() {
           </span>
         )}
       </div>
-      <p>
-        连接 MCP
-        后，支持本地技能的客户端还可以安装笔谈，用于检索、整理锦囊和核对发布结果。
-      </p>
-      <ol>
-        <li>
-          核对下载包后解压。Codex 用户将整个 <code>bitan</code> 文件夹放入{" "}
-          <code>~/.codex/skills/</code>，使下一层直接包含
-          SKILL.md。更新前先备份本地修改。
-        </li>
-        <li>
-          新建会话，输入 <code>$bitan 请只读检查星环的空间和草稿权限</code>
-          。若缺少工具，在授权页选择「公共经验分享」重新授权。要直接发布，还需勾选「委托发布和撤回个人分享」。
-        </li>
-      </ol>
+      <p>将下面的提示词发给你使用的任意 Agent。不能直接下载时，先下载技能包并随提示词一起发送。</p>
+      <p className="bitanPrompt">{prompt}</p>
+      <button type="button" onClick={()=>void copyText(prompt,"已复制笔谈安装提示词")}>复制安装提示词</button>
+      <p>安装后试试输入「请用笔谈查找表格自动化的经验，区分已复核结论和个人分享」。不支持安装的 Agent 可在当前对话参考说明，实际访问星环仍需支持 MCP 并完成授权。</p>
       {info && (
         <details>
           <summary>本站配套版本 {info.version} · 查看校验值</summary>
           <p style={{ overflowWrap: "anywhere" }}>
             SHA-256 <code>{info.sha256}</code>
           </p>
-          <code>Get-FileHash ./bitan-{info.version}.zip -Algorithm SHA256</code>
+
         </details>
       )}
     </section>
@@ -230,10 +221,13 @@ export function SettingsPage({
           true,
           existing?.reviewers,
         ),
+        multi("templates","可用锦囊模板",templateIds.map(k=>[k,templates[k][0]]),false,existing?.templates??[...templateIds]),
+        pick("shareMode","复核方式",[["inherit","跟随站点"],["light","轻量 · 可先分享后复核"],["strict","严格 · 先复核再公开"]],home.catalog.find(x=>x.product===existing?.id)?.channels?.shareMode??"inherit"),
+        {...yes("agentPublish","允许单独委托 Agent 直发（仅全员开放的轻量域生效）"),value:existing?.agentPublish??false},
         {
           ...yes(
             "requireCapsule",
-            "强制排障锦囊契约（须含受控子专题、环境指纹、排除路径与脱敏声明）",
+            "要求使用锦囊模板并核对脱敏与验证步骤",
           ),
           value: existing ? existing.requireCapsule : true,
         },
@@ -271,6 +265,9 @@ export function SettingsPage({
         aliases: splitList(d.aliases),
         reviewers: Array.isArray(d.reviewers) ? d.reviewers : [],
         members: Array.isArray(d.members) ? d.members : [],
+        templates:d.templates,agentPublish:Boolean(d.agentPublish),
+        shareMode:d.shareMode==="inherit"?undefined:d.shareMode,
+        inheritShareMode:d.shareMode==="inherit",
         requireCapsule: Boolean(d.requireCapsule),
         openToAll: Boolean(d.openToAll),
       }),
@@ -442,7 +439,7 @@ export function SettingsPage({
               </div>
             </>
           )}
-          {!webOnly && <BitanInstall />}
+          {!webOnly && <BitanInstall copyText={copyText} />}
           {connectionError && (
             <p role="alert">
               连接列表暂时无法更新。
@@ -513,7 +510,7 @@ export function SettingsPage({
                               : "尚未使用"}
                           </small>
                         </div>
-                        <AccessSummary actions={c.actions} />
+                        <><AccessSummary actions={c.actions} />{c.actions?.includes("share_experience")&&<small>直发范围：{(c.publishSpaces??legacyPublishSpaces).filter(id=>!c.task||home.tasks.some(t=>t.id===c.task&&t.product===id)).map(id=>spaceName(home,id)).join("、")||"无"}</small>}</>
                       </div>
                       <button
                         className="danger-action"
@@ -586,7 +583,7 @@ export function SettingsPage({
                     : "未授权直接发布"}
                   {x.autonomous ? " · 自动协作已开启" : ""}
                 </p>
-                {x.actions && <AccessSummary actions={x.actions} />}
+                {x.actions && <><AccessSummary actions={x.actions} />{x.actions?.includes("share_experience")&&<small>直发范围：{(x.publishSpaces??legacyPublishSpaces).filter(id=>!x.task||home.tasks.some(t=>t.id===x.task&&t.product===id)).map(id=>spaceName(home,id)).join("、")||"无"}</small>}</>}
               </div>
               <button
                 className="danger-action"
@@ -626,7 +623,7 @@ export function SettingsPage({
                 <h2>公共经验主题域（可扩展）</h2>
                 <p>
                   除公司业务产品外，管理员可按需注册游戏开发、通用工程、AI
-                  工程、设计工具链等任意合理主题；通过受控子专题词表与排障锦囊契约防止话题散漫。
+                  工程、设计工具链等任意合理主题；通过受控子专题词表与锦囊模板防止话题散漫。
                 </p>
               </div>
               <button
@@ -643,10 +640,11 @@ export function SettingsPage({
                   <b>{sp.name}</b>{" "}
                   {sp.archived && <span className="chip paused">已归档</span>}
                   {sp.requireCapsule && (
-                    <span className="chip ok">排障锦囊门控</span>
+                    <span className="chip ok">必填锦囊</span>
                   )}
                   <br />
                   <small>
+                    {sp.shareMode==="light"?"轻量":"严格"} · {sp.canDirect?"可委托直发":"未开放直发"} · {sp.templates?.map(k=>templates[k][0]).join("、")}<br/>
                     子专题：{sp.subtopics.join(" / ") || "—"} · 技术栈：
                     {sp.releases.join(" / ") || "—"} · 有效锦囊{" "}
                     {sp.stats.activeClaims} 条 · 开放悬赏 {sp.stats.openNeeds}{" "}

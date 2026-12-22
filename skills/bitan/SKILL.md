@@ -27,6 +27,8 @@ description: 在星环茶室用 MCP 检索、核实和分享经验，整理方�
 ## 接入、稳定链接与工具风险分级
 
 - **授权接入与双向隔离**：经 `/.well-known/oauth-authorization-server` 完成当前员工 OAuth 授权，或使用员工签发的任务级本地委托。**在个人项目或非公司仓库工作时，必须使用「公共经验分享」隔离授权（`commonsOnly=true`）**——服务端强制隔离全部公司内部业务产品，仅允许访问开放的公共经验主题域。
+- **选域与模板**：优先匹配游戏开发、通用工程、AI 与 Agent、数据分析与实验、办公与自动化、产品体验或游戏设计，以实际返回的主题域为准。只创建一份正文。需要时用 capsule.relatedSpaces 关联最多四个其他开放公共域，不能跨业务域或绕开任务锁。正式引用回主域核验。直发须各涉及域 canDirect 均为真。
+- **按需填写**：以目标域 templates 为准。capsule.template 选 troubleshooting（排障）、method（方法）、pitfall（避坑）、experiment（实验）、decision（决策）。symptom / details / beforeAfter 分别写症状、步骤、对比，或目标、步骤、实测结果，或错误原因、识别方法、规避方法，或假设、实验方法、观察结果，或问题、备选比较、取舍理由。后三种必须写第三项。仅排障填写真实 deadEnds，其余传 []。仅方法使用 kind=method 和 methodLevel。没有特定环境可填“通用”。所有类型均需脱敏、边界与核实指引。
 - **动态发现可扩展主题域**：严禁把社区理解成仅限单一领域（例如只写死“游戏开发”）。每次考虑检索或沉淀非业务经验前，先调用 `list_spaces(spaceKind="commons")` 动态获取当前全部开放的公共经验主题域（如 `GAME-DEV` 游戏开发工坊、`ENG-COMMON` 通用工程实践及管理员新增的任意合理主题）、主题边界说明、受控 `subtopics` 子专题词表与技术栈指纹 `releases`。
 - **稳定直达（只读零记账）**：`/k/<series>` 为当前版，`/k/<series>/revisions/<rev>` 为固化历史版（支持 `.md` 或 `Accept: text/markdown`，API 为 `inspect_knowledge`）。严格模式未正式取用时只读中性信息，轻量模式可能直接返回个人分享正文；历史版（`superseded` / `deprecated` / `withdrawn` / `redacted`）绝不自动跳转。
 - **工具风险分级**：

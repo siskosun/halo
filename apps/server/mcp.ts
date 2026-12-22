@@ -188,7 +188,7 @@ export function tools(
     srv.registerPrompt(
       "capture_commons_capsule",
       {
-        title: "收尾提炼非业务通用排障锦囊",
+        title: "收尾提炼公共经验锦囊",
         description:
           "动态发现开放公共经验主题域（如游戏开发、通用工程或其他已注册主题），经高门槛筛选与去项目化脱敏后静默保存 L1 私有草稿",
         argsSchema: {
@@ -207,9 +207,9 @@ export function tools(
               type: "text",
               text:
                 `请评估本次解决的问题是否值得沉淀为公共经验锦囊：「${summary}」${stack ? `（环境：${stack}）` : ""}：\n` +
-                `1. 先对照静默门槛：是否为非显而易见的排障反转（尝试>=2种方法或命中未文档化平台/引擎坑）且有明确前后验证对比？若属常规操作则直接静默跳过，勿强行凑帖；\n` +
+                `1. 用户点名分享时按 list_spaces 的 templates、subtopics 和 canDirect 选择模板、子专题及操作。关联域用 capsule.relatedSpaces，限四个，不重复发卡。仅对主动建议才先对照静默门槛：是否为非显而易见的排障反转（尝试>=2种方法或命中未文档化平台/引擎坑）且有明确前后验证对比？若属常规操作则直接静默跳过，勿强行凑帖；\n` +
                 `2. 调用 list_spaces(spaceKind="commons") 动态获取当前所有开放公共经验主题域、边界说明、受控子专题词表与技术栈列表，确认最匹配的主题域与受控 subtopic；\n` +
-                `3. 完成去项目化脱敏：移除私有项目名、业务类名、本机绝对路径、仓库地址与密钥，抽象为「现象症状 + 已排除的错误方向 deadEnds + 修复方案 + 硬适用边界 + 最小验证 checkGuide」；\n` +
+                `3. 完成去项目化脱敏：移除私有项目名、业务类名、本机绝对路径、仓库地址与密钥，方法、避坑、实验、决策分别记录步骤、规避方法、观察结果、取舍依据，非排障用空 deadEnds。排障抽象为「现象症状 + 已排除的错误方向 deadEnds + 修复方案 + 硬适用边界 + 最小验证 checkGuide」；\n` +
                 `4. 若尚无对应主题域的任务，先在获准范围内调用 create_task，再调用 L1 级 capture_draft（带 capsule 对象与 decontextualized=true）保存为仅我可见的私有草稿，最后用一句话请我确认是否公开发布。`,
             },
           },

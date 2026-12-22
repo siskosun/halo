@@ -912,6 +912,9 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
           claimIds.push(...found.rows.map((r) => r.id));
         }
       }
+      if (op==="search_knowledge" && isCommonsTask && !auth.task) {
+        await read("kind='claims' and body->>'product'=any($2::text[]) and body->>'state' in ('active','shared') and (body->'relatedSpaces') ? $3::text", [commonsProds,t.product]);
+      }
       if (b.includeCommons === true && !isCommonsTask && commonsProds.length) {
         if (op === "checkout_knowledge" || !b.query) {
           await read(

@@ -1,3 +1,4 @@
+import {additions} from "../contracts/display.ts";
 import {
   type Ctx,
   type Item,
@@ -18,9 +19,12 @@ import {
 } from "./model.ts";
 import { isLightShare } from "./share-mode.ts";
 
+import {templateIds,templateOf,needsResult,templates,legacyPublishSpaces,type Template} from "../contracts/commons-templates.ts";
 export type SpaceKind = "business" | "commons";
 
 export type CapsuleData = {
+  template?: Template;
+  relatedSpaces?: string[];
   subtopic: string;
   stack: string;
   symptom: string;
@@ -111,16 +115,53 @@ export function defaultCommonsSpaces(): Item[] {
         automatic: true,
       },
     },
+    ...additions.map(([id,name,description,subjects])=>({
+      id,name,description,spaceKind:"commons",aliases:[],releases:["通用"],
+      subtopics:subjects.split("、"),allowedKinds:[...DEFAULT_COMMONS_KINDS],
+      requireCapsule:true,openToAll:true,archived:false,reviewers:[],minutes:600,reserved:30,cost:10,
+      agentPublish:false,collaboration:{matching:true,wake:true,automatic:false},
+    })),
   ];
 }
 
 export function ensureDefaultCommonsSpaces(s: State): boolean {
-  const hasAny = values(s.policies).some(
-    (p) => p.id !== "system" && p.spaceKind === "commons",
-  );
-  if (hasAny) return false;
-  for (const space of defaultCommonsSpaces()) put(s, "policies", space);
-  return true;
+  const current=values(s.policies);
+  const existing=current.some(p=>p.spaceKind==="commons");
+  const names=(p:Item)=>[p.id,p.name,...(p.aliases??[])].filter(Boolean).map(x=>x.trim().toLowerCase());
+  const occupied=new Set(current.flatMap(names));
+  const missing=defaultCommonsSpaces().filter(p=>!s.policies[p.id] && (!existing || p.agentPublish===false) && !names(p).some(x=>occupied.has(x)));
+  for(const item of missing) put(s,"policies",item);
+  return missing.length>0;
+}
+
+export function agentEnabled(p:Item){
+  return p.agentPublish===true || (p.agentPublish===undefined && legacyPublishSpaces.some(id=>id===p.id));
+}
+export function canDirect(s:State,id:string){
+ const p=s.policies[id];
+ return !!p && isOpenCommons(s,id) && agentEnabled(p) && !p.archived && !p.frozen &&
+ !p.moderate && !p.pauseAgents && isLightShare(s,id);
+}
+// Only pre-existing share tools may retain the original pair. An empty list never means all.
+export function withinGrant(c:Ctx,id:string){
+ return c.publishSpaces===undefined ? legacyPublishSpaces.some(p=>p===id) : c.publishSpaces.includes(id);
+}
+export function publicationScope(s:State,requested:unknown,locked?:string):string[]{
+ if(requested===undefined)return legacyPublishSpaces.filter(id=>!locked||locked===id);
+ check(Array.isArray(requested)&&requested.length>0&&requested.length<=64,"请选择直发主题域");
+ need(requested.every(id=>typeof id==="string" && (!locked||id===locked) && canDirect(s,id)),"请重新选择可直发的公共主题域",403);
+ return [...new Set<string>(requested)];
+}
+export function validateLinks(s:State,c:Ctx,product:string,cap?:CapsuleData,delegated=false){
+ const ids=cap?.relatedSpaces??[];
+ if(!ids.length)return;
+ check(new Set(ids).size===ids.length && !ids.includes(product),"关联域不可重复或包含主域");
+ for(const id of [product,...ids]){
+   const p=s.policies[id];
+   need(isOpenCommons(s,id)&&!p.archived&&!p.frozen&&sees(c,{product:id})&&!c.task,
+     "仅可关联当前授权可访问的全员公共域，锁定任务不可跨域",403);
+   if(delegated)need(canDirect(s,id)&&withinGrant(c,id),"关联主题域未授权直发",403);
+ }
 }
 
 export function isCommons(s: State, productId?: string): boolean {
@@ -395,6 +436,17 @@ export function validateCommonsCapsule(
   const subtopic = input.capsule?.subtopic || input.subtopic;
   const requireCapsule = policy?.requireCapsule !== false;
 
+  if (input.capsule) {
+    const cap=input.capsule;
+    const template=templateOf(cap);
+    check((policy.templates??templateIds).includes(template),"该主题域不支持所选锦囊模板");
+    if(cap.template){
+      check((template==="method")===!!cap.methodLevel,"方法锦囊须选择验证程度，其他模板不可填写方法等级");
+      check(!!cap.details?.trim() && !!cap.symptom?.trim() && !!input.limits?.trim() && !!input.verify?.trim(),"请补齐模板内容、边界与核实方法");
+      if(needsResult(template))check(!!cap.beforeAfter?.trim(),"请填写"+templates[template][3]);
+      if(template!=="troubleshooting")check(cap.deadEnds.length===0,"非排障模板请清空排除方向");
+    }
+  }
   if (input.capsule?.details) dataText(input.capsule.details);
   if (input.capsule?.methodLevel)
     check(
@@ -407,14 +459,14 @@ export function validateCommonsCapsule(
           !!input.capsule.beforeAfter?.trim()),
       "方法锦囊须提供详细步骤、核实方法与适用边界，实测方法还需附实测结果",
     );
-  if (!requireCapsule && !input.capsule?.methodLevel) {
+  if (!requireCapsule && !input.capsule) {
     if (subtopic) validateCommonsSubtopic(s, productId, subtopic, false);
     return;
   }
 
   check(
     Boolean(input.capsule),
-    `公共经验域「${spaceLabel}」启用排障锦囊契约，请附带 capsule（受控子专题、环境指纹、具体症状、已排除方向与脱敏声明）`,
+    `公共经验域「${spaceLabel}」要求提供锦囊，请附带 capsule（受控子专题、环境、场景、模板字段与脱敏声明）`,
   );
   const cap = input.capsule!;
   validateCommonsSubtopic(s, productId, cap.subtopic, true);
@@ -423,7 +475,7 @@ export function validateCommonsCapsule(
     "公共经验锦囊必须确认已完成去项目化脱敏（decontextualized=true）",
   );
   check(
-    !!cap.methodLevel || cap.deadEnds.some((s) => s.trim().length > 0),
+    templateOf(cap)!=="troubleshooting" || cap.deadEnds.some((s) => s.trim().length > 0),
     "排障锦囊须至少记录 1 条已排除方向或错误尝试，避免空泛感想与水帖",
   );
   check(
@@ -547,6 +599,8 @@ export function configureSpace(s: State, c: Ctx, b: Obj) {
     releases,
     subtopics,
     allowedKinds,
+    agentPublish:b.agentPublish ?? (existing ? agentEnabled(existing) : false),
+    templates:b.templates ?? existing?.templates ?? [...templateIds],
     requireCapsule:
       b.requireCapsule !== undefined
         ? Boolean(b.requireCapsule)
@@ -555,7 +609,7 @@ export function configureSpace(s: State, c: Ctx, b: Obj) {
       b.openToAll !== undefined
         ? Boolean(b.openToAll)
         : (existing?.openToAll ?? true),
-    ...(b.shareMode
+    ...(b.inheritShareMode ? {shareMode:undefined} : b.shareMode
       ? { shareMode: b.shareMode }
       : existing?.shareMode
         ? { shareMode: existing.shareMode }
@@ -641,6 +695,12 @@ export function listSpaces(s: State, c: Ctx, b: Obj = {}) {
       archived: p.archived === true,
       members: Array.isArray(p.members) ? (p.members as string[]) : [],
       reviewers: Array.isArray(p.reviewers) ? (p.reviewers as string[]) : [],
+      ...(kind==="commons"?{
+        templates:p.templates??[...templateIds],
+        shareMode:isLightShare(s,spaceId)?"light":"strict",
+        agentPublish:agentEnabled(p),
+        canDirect:canDirect(s,spaceId) && (c.web&&!c.agent || !!c.commonsOnly && !c.autonomous && !!c.actions?.includes("share_experience") && withinGrant(c,spaceId)),
+      }:{}),
       canWrite: !p.archived && !p.frozen,
       canReview: memberCanReviewSpace(s, c.user, spaceId),
       stats: {

@@ -77,7 +77,7 @@ export function GrantEditor({
   };
   const reset = (patch: Partial<Choice>) =>
     update({
-      publish: false,
+      publish: false, publishSpaces:undefined,
       autonomous: false,
       includeCommons: false,
       ...patch,
@@ -277,16 +277,19 @@ export function GrantEditor({
               <input
                 type="checkbox"
                 checked={plan.direct}
-                onChange={(e) => update({ publish: e.target.checked })}
+                onChange={(e) => update({ publish: e.target.checked,publishSpaces:e.target.checked?plan.selected:undefined })}
               />
               <span>
                 <b>委托发布和撤回个人分享</b>
                 <small>
-                  仅限通用工程实践和游戏开发工坊的轻量空间。有效期内无需逐次网页确认，服务端无法核对聊天指令。只能撤回本次委托发布且尚未复核的分享。
+                  仅限下方列出的轻量公共域。有效期内无需逐次网页确认，服务端无法核对聊天指令。只能撤回本次委托发布且尚未复核的分享。
                 </small>
               </span>
             </label>
           )}
+          {plan.canPublish&&<div className="grantChecks">{plan.available.map(id=>
+            <label key={id}><input type="checkbox" disabled={!v.publish} checked={plan.direct&&plan.selected.includes(id)}
+            onChange={e=>update({publishSpaces:e.target.checked?[...plan.selected,id]:plan.selected.filter(x=>x!==id)})}/>{home.catalog.find(x=>x.product===id)?.name||id}</label>)}</div>}
           {v.purpose === "public" && !plan.error && !plan.canPublish && (
             <small>当前范围不支持委托直发，可以整理草稿。</small>
           )}
@@ -368,7 +371,7 @@ export function GrantEditor({
                   ? "可核验取用、讨论和整理私稿。"
                   : "按下方明细执行。"}
             {plan.direct
-              ? "允许直接发布和撤回个人分享。"
+              ? "允许直接发布和撤回个人分享。直发范围："+(plan.selected.map(id=>home.catalog.find(x=>x.product===id)?.name||id).join("、")||"未选择")+"。"
               : "不能直接发布个人分享。"}
             {data.autonomous ? "已开启协作广场自动动作。" : ""}
             {data.abilities.includes("create_task") ? "可创建个人任务。" : ""}

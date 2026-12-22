@@ -1,3 +1,4 @@
+import {templates,templateOf,templateIds,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
 import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
 import React, { Component, useState, useEffect, useRef, lazy, Suspense } from "react";
@@ -1015,10 +1016,11 @@ function useDesk() {
           symptom?: string;
           deadEnds?: string[];
           details?: string;
-          methodLevel?: string;
+          methodLevel?: string; template?:Template;
           beforeAfter?: string;
           decontextualized?: boolean;
         };
+        const shape=templateOf(cap), labels=templates[shape];
         formFields.push(
           draftSubtopics.length
             ? pick(
@@ -1031,14 +1033,14 @@ function useDesk() {
           f("capsule_stack", "环境/引擎指纹", cap.stack || ""),
           memo(
             "capsule_symptom",
-            cap.methodLevel ? "适用场景" : "复现症状",
+            labels[1],
             cap.symptom || "",
           ),
           memo(
             "capsule_details",
-            "详细说明与操作步骤（可多句）",
+            labels[2],
             cap.details || "",
-            !cap.methodLevel,
+            !cap.methodLevel && !cap.template,
           ),
           ...(cap.methodLevel
             ? [
@@ -1053,17 +1055,17 @@ function useDesk() {
                 ),
               ]
             : []),
-          memo(
+          ...(shape==="troubleshooting"?[memo(
             "capsule_deadEnds",
             "已排除方向，每行一项",
             (cap.deadEnds || []).join("\n"),
-            !!cap.methodLevel,
-          ),
+            false,
+          )]:[]),
           f(
             "capsule_beforeAfter",
-            "前后对比（选填）",
+            labels[3],
             cap.beforeAfter || "",
-            true,
+            !needsResult(shape),
           ),
           {
             ...yes("capsule_decontextualized", "已完成去项目化脱敏"),
@@ -1900,6 +1902,8 @@ function useDesk() {
       spaceMeta?.allowedKinds?.length
         ? spaceMeta.allowedKinds.filter((k) => k !== "policy")
         : ["lesson", "method", "case", "fact"];
+    const shapes=(spaceMeta?.templates??templateIds).filter(t=>t!=="method"||allowedKinds.includes("method"));
+    const links=(home.spaces??[]).filter(x=>x.openToAll && x.id!==prod && x.canWrite && !x.archived);
     const defaultKind = allowedKinds.includes("lesson")
       ? "lesson"
       : allowedKinds.includes("method")
@@ -1909,7 +1913,7 @@ function useDesk() {
       isLight ? "分享跨部门流程 / 口径经验" : "快速提交经验提案",
       "quick_share",
       [
-        pick(
+        spaceMeta?.spaceKind==="commons"?pick("template","锦囊类型",shapes.map(t=>[t,templates[t][0]] as [string,string]),shapes.includes("method")?"method":shapes[0]):pick(
           "kind",
           "经验类型",
           allowedKinds.map((k) => [k, label(k)] as [string, string]),
@@ -1920,7 +1924,8 @@ function useDesk() {
         { ...memo("verify", "核实步骤"), hint: "别人可以怎样操作、观察或复算？" },
         ...(spaceMeta?.spaceKind==="commons" ? [
           pick("subtopic","锦囊子专题",spaceMeta.subtopics || []),
-          f("stack","环境和版本（最多 80 字）"),
+          f("stack","环境或版本","通用"),
+          ...(links.length?[adv(multi("relatedSpaces","关联公共主题域（最多 4 个，关联严格域需复核）",links.map(x=>[x.id,x.name])))]:[]),
           memo("symptom","场景或复现症状"),
           memo("details","详细说明与操作步骤"),
           {...f("deadEnds","排除方向",undefined,true),hint:"排障时必填，方法技巧可留空。"},
@@ -1935,11 +1940,11 @@ function useDesk() {
       { task },
       (d) => {
         if(spaceMeta?.spaceKind!=="commons") return d;
-        const {subtopic,stack,symptom,details,deadEnds,beforeAfter,guide,clean,...card}=d;
+        const {template,relatedSpaces,subtopic,stack,symptom,details,deadEnds,beforeAfter,guide,clean,...card}=d;
         if(!clean) throw Error("请先确认已脱敏");
-        if(!deadEnds && card.kind!=="method") throw Error("请补充排除方向，普通技巧请选择方法");
-        return {...card,checkGuide:[guide],capsule:{subtopic,stack,symptom,details,deadEnds:deadEnds?[deadEnds]:[],
-          ...(beforeAfter?{beforeAfter}:{}),...(card.kind==="method"?{methodLevel:beforeAfter?"tested":"practice"}:{}),decontextualized:true}};
+        const kind=template==="method"?"method":template==="experiment"&&allowedKinds.includes("case")?"case":defaultKind;
+        return {...card,kind,checkGuide:[guide],capsule:{template,...(Array.isArray(relatedSpaces)&&relatedSpaces.length?{relatedSpaces}:{}),subtopic,stack,symptom,details,deadEnds:deadEnds?[deadEnds]:[],
+          ...(beforeAfter?{beforeAfter}:{}),...(template==="method"?{methodLevel:beforeAfter?"tested":"practice"}:{}),decontextualized:true}};
       },
       async () => {
         await jump("knowledge", undefined, q, task, filters);
@@ -1948,7 +1953,7 @@ function useDesk() {
         ? "提交后，同事和 Agent 可立即查看这条个人分享。请先删去密钥、本机路径和个人明细。"
         : "提交后将自动登记依据与议题并进入复核台，经另一位复核人确认后正式生效。",
       isLight ? "确认脱敏并立即分享" : "提交复核",
-      "补充反例、例外条件与复查触发",
+      spaceMeta?.spaceKind==="commons"?"关联主题域、反例与复查条件":"补充反例、例外条件与复查触发",
     );
   };
   const desk = {

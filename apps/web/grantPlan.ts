@@ -1,3 +1,4 @@
+import {legacyPublishSpaces} from "../../packages/contracts/commons-templates.ts";
 import {
   abilities,
   commonsOnlyPreset,
@@ -28,6 +29,7 @@ export type Choice = {
   hours: number;
   profile: string;
   publish: boolean;
+  publishSpaces?:string[];
   autonomous: boolean;
   includeCommons: boolean;
   custom: string[];
@@ -68,7 +70,7 @@ function publishable(home: Home, product: string) {
   const item = home.catalog.find((x) => x.product === product);
   const space = home.spaces?.find((x) => x.id === product);
   return (
-    !!item &&
+    !!item && space?.canDirect===true &&
     !item.archived &&
     !space?.archived &&
     space?.canWrite !== false &&
@@ -87,14 +89,14 @@ export function grantPlan(home: Home, v: Choice, manual: boolean) {
   const canAuto = !!task && v.purpose === "custom";
   const autonomous = canAuto && v.autonomous;
   const includeCommons = !!task && !commonsOnly && v.includeCommons;
+  const available=home.catalog.map(x=>x.product).filter(p=>(!task||p===task.product)&&publishable(home,p));
+  const selected=available.filter(id=>v.publishSpaces===undefined?legacyPublishSpaces.some(x=>x===id):v.publishSpaces.includes(id));
   const canPublish =
     commonsOnly &&
     !autonomous &&
     ["public", "custom"].includes(v.purpose) &&
     (!task || (!task.group && !task.workState && task.release !== "未知")) &&
-    ["ENG-COMMON", "GAME-DEV"].some(
-      (p) => (!task || p === task.product) && publishable(home, p),
-    );
+    available.length>0;
   const direct = canPublish && v.publish;
   const base =
     v.purpose === "custom"
@@ -111,6 +113,7 @@ export function grantPlan(home: Home, v: Choice, manual: boolean) {
   if (locked) actions.delete("create_task");
   const profile = home.myAgents?.find((x) => x.active && x.id === v.profile);
   const error =
+    direct&&!selected.length?"请至少选择一个允许直发的主题域。":
     locked && !task
       ? "请选择一个可用任务。"
       : manual && !locked && !commonsOnly
@@ -127,12 +130,13 @@ export function grantPlan(home: Home, v: Choice, manual: boolean) {
   return {
     task,
     canAuto,
-    canPublish,
+    canPublish,available,selected,
     direct,
     error,
     profile,
     dependencies: direct ? dependencies : [],
     payload: {
+      ...(direct?{publishSpaces:selected}:{}),
       task: task?.id,
       agentProfileId: profile?.id,
       autonomous,

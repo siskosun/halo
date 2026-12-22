@@ -26,6 +26,7 @@ export type OAuthConnection = {
   external: boolean;
   commonsOnly?: boolean;
   includeCommons?: boolean;
+    publishSpaces?: string[];
   agentProfileId?: string;
   createdAt: number;
   lastUsedAt: number;

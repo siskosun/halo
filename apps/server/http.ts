@@ -343,6 +343,7 @@ export async function application({
           ...(g.agentProfileId ? { agentProfileId: g.agentProfileId } : {}),
           autonomous: g.autonomous === true,
           ...(g.commonsOnly === true ? { commonsOnly: true } : {}),
+          publishSpaces:g.publishSpaces,
           ...(g.includeCommons === true ? { includeCommons: true } : {}),
           actions: g.actions,
           client: "grant:" + g.id,
@@ -505,6 +506,7 @@ export async function application({
       task: typeof b.task === "string" ? b.task : undefined,
       autonomous: b.autonomous === true,
       commonsOnly: b.commonsOnly === true,
+      publishSpaces:b.publishSpaces,
       includeCommons: b.includeCommons === true,
       durationHours:
         b.durationHours !== undefined ? Number(b.durationHours) : undefined,

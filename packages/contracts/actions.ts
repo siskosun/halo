@@ -1,3 +1,4 @@
+import {templateIds} from "./commons-templates.ts";
 export type { Responses } from "./responses.ts";
 import {
   assistanceOps,
@@ -87,6 +88,8 @@ const claimKind = z.enum([
 export const capsuleInput = z
   .object({
     subtopic: labelKey,
+    template:z.enum(templateIds).optional(),
+    relatedSpaces:z.array(key).max(4).optional(),
     stack: short.max(80),
     symptom: str.max(400),
     deadEnds: z.array(short.max(160)).max(6),
@@ -96,7 +99,7 @@ export const capsuleInput = z
     decontextualized: z.boolean(),
   })
   .strict()
-  .refine((cap) => cap.deadEnds.length > 0 || !!cap.methodLevel, {
+  .refine((cap) => cap.deadEnds.length > 0 || !!cap.methodLevel || (!!cap.template && cap.template!=="troubleshooting"), {
     message: "排障锦囊须填写排除方向",
     path: ["deadEnds"],
   });
@@ -504,6 +507,7 @@ const definitions: Record<string, z.ZodRawShape> = {
     expires: z.number().int().positive(),
     abilities: list.min(1),
     autonomous: z.boolean().optional(),
+    publishSpaces:z.array(key).min(1).max(64).optional(),
     commonsOnly: z.boolean().optional(),
     includeCommons: z.boolean().optional(),
   },
@@ -521,6 +525,9 @@ const definitions: Record<string, z.ZodRawShape> = {
     releases: labelOpts,
     subtopics: labelOpts,
     allowedKinds: opts,
+    templates:z.array(z.enum(templateIds)).min(1).max(5).optional(),
+    inheritShareMode:z.boolean().optional(),
+    agentPublish:z.boolean().optional(),
     requireCapsule: z.boolean().optional(),
     openToAll: z.boolean().optional(),
     shareMode: z.enum(["strict", "light"]).optional(),

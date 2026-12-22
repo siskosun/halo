@@ -78,6 +78,7 @@ export class Store {
         "004_agent_profiles.sql",
         "005_commons_spaces.sql",
         "006_rate_limits.sql",
+        "007_publish_spaces.sql",
       ])
         await c.query(
           await readFile(
@@ -271,13 +272,14 @@ export class Store {
     external: boolean;
     commonsOnly?: boolean;
     includeCommons?: boolean;
+    publishSpaces?: string[];
     agentProfileId?: string;
     accessExp: number;
     refreshExp: number;
   }) {
     await this.pool.query(
-      `insert into oauth_tokens(tenant,id,access_hash,refresh_hash,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,access_exp,refresh_exp)
-       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      `insert into oauth_tokens(tenant,id,access_hash,refresh_hash,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,access_exp,refresh_exp,publish_spaces)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
       [
         this.tenant,
         row.id,
@@ -296,6 +298,7 @@ export class Store {
         row.agentProfileId ?? null,
         new Date(row.accessExp),
         new Date(row.refreshExp),
+        row.publishSpaces===undefined?null:JSON.stringify(row.publishSpaces),
       ],
     );
     await this.pool.query(
@@ -307,7 +310,7 @@ export class Store {
     const res = await this.pool.query(
       `update oauth_tokens set last_used_at=now()
        where tenant=$1 and access_hash=$2 and revoked_at is null and access_exp>now() and refresh_exp>now()
-       returning id,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,extract(epoch from access_exp)*1000 as access_exp_ms`,
+       returning id,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,publish_spaces,extract(epoch from access_exp)*1000 as access_exp_ms`,
       [this.tenant, accessHash],
     );
     const r = res.rows[0];
@@ -324,6 +327,7 @@ export class Store {
       external: Boolean(r.external),
       commonsOnly: Boolean(r.commons_only),
       includeCommons: Boolean(r.include_commons),
+      publishSpaces:r.publish_spaces??undefined,
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
@@ -424,7 +428,7 @@ export class Store {
   }
   async listOAuthConnections(uid: string) {
     const res = await this.pool.query(
-      `select id,client_id,client_name,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,
+      `select id,client_id,client_name,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,publish_spaces,
               extract(epoch from created_at)*1000 as created_ms,
               extract(epoch from last_used_at)*1000 as last_used_ms,
               extract(epoch from refresh_exp)*1000 as refresh_exp_ms
@@ -443,6 +447,7 @@ export class Store {
       external: Boolean(r.external),
       commonsOnly: Boolean(r.commons_only),
       includeCommons: Boolean(r.include_commons),
+      publishSpaces:r.publish_spaces??undefined,
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,

@@ -1,3 +1,4 @@
+import {Fragment} from "react"; import {capsuleRows} from "../../packages/contracts/commons-templates.ts";
 import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -248,20 +249,7 @@ export function KnowledgePage({
             </dd>
             {card.card.capsule && (
               <>
-                {card.card.capsule.methodLevel && <><dt>方法锦囊</dt><dd>{card.card.capsule.methodLevel==="tested"?"作者实测":"实践建议"}</dd></>}
-                {card.card.capsule.details && <><dt>详细说明与步骤</dt><dd style={{whiteSpace:"pre-wrap"}}>{card.card.capsule.details}</dd></>}
-                <dt>环境指纹</dt>
-                <dd>{card.card.capsule.stack}</dd>
-                <dt>{card.card.capsule.methodLevel?"适用场景":"复现症状"}</dt>
-                <dd>{card.card.capsule.symptom}</dd>
-                {card.card.capsule.deadEnds.length>0 && <><dt>已排除方向</dt>
-                <dd>{card.card.capsule.deadEnds.join("；")}</dd></>}
-                {card.card.capsule.beforeAfter && (
-                  <>
-                    <dt>前后对比</dt>
-                    <dd>{card.card.capsule.beforeAfter}</dd>
-                  </>
-                )}
+{capsuleRows(card.card.capsule).map(([name,value])=><Fragment key={name}><dt>{name}</dt><dd style={{whiteSpace:"pre-wrap"}}>{value}</dd></Fragment>)}
               </>
             )}
             {card.card.counter && (
@@ -654,8 +642,7 @@ export function KnowledgePage({
                     <dt>本地核实/操作步骤</dt>
                     <dd>{pageView.directContent.verify}</dd>
                     {pageView.directContent.capsule?.details && <>
-                      <dt>锦囊步骤 · {pageView.directContent.capsule.methodLevel==="practice"?"实践建议":pageView.directContent.capsule.methodLevel==="tested"?"作者实测":"排障记录"}</dt>
-                      <dd style={{whiteSpace:"pre-wrap"}}>{pageView.directContent.capsule.details}</dd>
+{capsuleRows(pageView.directContent.capsule).map(([name,value])=><Fragment key={name}><dt>{name}</dt><dd style={{whiteSpace:"pre-wrap"}}>{value}</dd></Fragment>)}
                     </>}
                     {pageView.directContent.exceptions && (
                       <>
@@ -1045,7 +1032,7 @@ export function KnowledgePage({
                       >
                         <Flag size={14} /> 标记过时 / 有反例
                       </button>
-                      {!blocked && !isSharedCard && (
+                      {!blocked && !isSharedCard && !x.linkedFrom && (
                         <button
                           type="button"
                           onClick={() => doIt(() => take(x.id))}
@@ -1109,7 +1096,7 @@ export function KnowledgePage({
                 <button onClick={() => openClaim(parsed.series, parsed.rev)}>
                   {blocked ? "查看状态" : "范围与状态"}
                 </button>
-                {!blocked && (
+                {!blocked && !x.linkedFrom && (
                   <button onClick={() => doIt(() => take(x.id))}>
                     核验取用 <ArrowRight />
                   </button>

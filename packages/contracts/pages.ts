@@ -1,3 +1,7 @@
+import {capsuleRows} from "./commons-templates.ts";
+function renderCapsuleHtml(c:import("../domain/commons.ts").CapsuleData){
+ return '<dl class="kv">'+capsuleRows(c).map(([k,v])=>`<dt>${escHtml(k)}</dt><dd class="prose">${escHtml(v)}</dd>`).join("")+'</dl>';
+}
 import { defaultSpaceName, sourceName, topicName } from "./display.ts";
 import type { ContractCheckResult } from "../domain/metrics.ts";
 import type { VoucherStatus } from "../domain/vouchers.ts";
@@ -332,17 +336,7 @@ export function renderKnowledgeMarkdown(
     lines.push(`- **经验要点**：${dc.body}`);
     lines.push(`- **适用范围与前提**：${dc.limits}`);
     lines.push(`- **本地核实/操作步骤**：${dc.verify}`);
-    if (dc.capsule?.details)
-      lines.push(
-        "### 锦囊步骤",
-        dc.capsule.methodLevel === "practice"
-          ? "实践建议"
-          : dc.capsule.methodLevel === "tested"
-            ? "作者实测"
-            : "排障记录",
-        dc.capsule.details,
-        "",
-      );
+    if(dc.capsule) for(const [k,v] of capsuleRows(dc.capsule))lines.push(`- **${k}**：${v}`);
     if (dc.exceptions) lines.push(`- **例外条件**：${dc.exceptions}`);
     if (dc.counter) lines.push(`- **已知反例/坑点**：${dc.counter}`);
   } else {
@@ -390,18 +384,7 @@ export function renderKnowledgeMarkdown(
       lines.push("");
     }
     if (c.capsule) {
-      lines.push(c.capsule.methodLevel ? "### 方法锦囊" : "### 排障锦囊");
-      if (c.capsule.methodLevel)
-        lines.push(
-          c.capsule.methodLevel === "tested" ? "本人实测" : "实践建议",
-        );
-      if (c.capsule.details) lines.push(c.capsule.details, "");
-      lines.push(`- **受控子专题**：${c.capsule.subtopic}`);
-      lines.push(`- **环境指纹**：${c.capsule.stack}`);
-      lines.push(`- **复现症状**：${c.capsule.symptom}`);
-      lines.push(`- **已排除方向**：${c.capsule.deadEnds.join("；")}`);
-      if (c.capsule.beforeAfter)
-        lines.push(`- **修复前后对比**：${c.capsule.beforeAfter}`);
+      for(const [k,v] of capsuleRows(c.capsule))lines.push(`- **${k}**：${v}`);
       lines.push("");
     }
     lines.push(
@@ -624,7 +607,7 @@ export function renderKnowledgeHtml(
 
   const capsuleHtml =
     view.authorized && c?.capsule
-      ? `<div class="ev"><div class="ev-head"><strong>${c.capsule.methodLevel ? (c.capsule.methodLevel === "tested" ? "方法锦囊 · 本人实测" : "方法锦囊 · 实践建议") : "排障锦囊"}</strong><span>${escHtml(c.capsule.subtopic)}</span></div>${c.capsule.details ? '<p style="white-space:pre-wrap">' + escHtml(c.capsule.details) + "</p>" : ""}<dl class="kv"><dt>环境指纹</dt><dd>${escHtml(c.capsule.stack)}</dd><dt>复现症状</dt><dd>${escHtml(c.capsule.symptom)}</dd><dt>已排除方向</dt><dd>${escHtml(c.capsule.deadEnds.join("；"))}</dd>${c.capsule.beforeAfter ? `<dt>修复前后对比</dt><dd>${escHtml(c.capsule.beforeAfter)}</dd>` : ""}</dl></div>`
+      ? renderCapsuleHtml(c.capsule)
       : "";
 
   const assetsHtml =
@@ -650,7 +633,7 @@ ${assetsHtml}
 <p class="muted">可在工作台登记引用、关联交付物或报告反例。</p>`
       : dc
         ? `<p class="prose">${escHtml(dc.verify)}</p>
-${dc.capsule?.details ? "<h3>锦囊步骤 · " + (dc.capsule.methodLevel === "practice" ? "实践建议" : dc.capsule.methodLevel === "tested" ? "作者实测" : "排障记录") + '</h3><p class="prose">' + escHtml(dc.capsule.details) + "</p>" : ""}
+${dc.capsule ? renderCapsuleHtml(dc.capsule) : ""}
 <p class="muted">本经验为轻量跨部门流程分享，请在本地系统复验；如流程已变更或有反例，请在 <a href="${escHtml(spaHash)}">星环茶室工作台</a> 一键标记过时/反例。</p>`
         : `${
             view.taskCheck

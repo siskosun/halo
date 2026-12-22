@@ -12,7 +12,7 @@ export const abilities: Record<string, string> = {
   list_drafts: "查询当前委托的独立公共锦囊草稿",
   update_draft: "修订当前委托的公共锦囊草稿",
   share_experience:
-    "允许本客户端直接发布个人分享（仅轻量游戏开发、通用工程公共域，无需逐次确认）",
+    "允许本客户端直接发布个人分享（仅限本次选定的轻量公共域，无需逐次确认）",
   withdraw_experience: "允许撤回本委托的未复核个人分享",
   list_spaces: "查看开放业务产品与公共经验主题域",
   search_knowledge: "搜索可见经验",

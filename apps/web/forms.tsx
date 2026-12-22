@@ -1,3 +1,4 @@
+import {templates,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
 import React, { useId, useEffect, useRef, useState } from "react";
 import { X, ArrowRight } from "lucide-react";
 export type Data = Record<
@@ -155,8 +156,18 @@ export function Modal({
       ),
     );
 
-  const primaryFields = spec.fields.filter((a) => !a.advanced || !a.optional);
-  const advancedFields = spec.fields.filter((a) => a.advanced && a.optional);
+  const [shape,setShape]=useState(spec.fields.find(a=>a.key==="template")?.value as Template|undefined);
+  const fields=spec.fields.filter(a=>!shape || shape==="troubleshooting" || a.key!=="deadEnds").map(a=>{
+    if(!shape)return a;
+    const [,scene,steps,result]=templates[shape];
+    if(a.key==="symptom")return {...a,label:scene};
+    if(a.key==="details")return {...a,label:steps};
+    if(a.key==="beforeAfter")return {...a,label:result,optional:!needsResult(shape)};
+    if(a.key==="deadEnds")return {...a,optional:false,hint:"填写实际排除过的方向。"};
+    return a;
+  });
+  const primaryFields = fields.filter((a) => !a.advanced || !a.optional);
+  const advancedFields = fields.filter((a) => a.advanced && a.optional);
   const initialFieldValue = (a: Field) => {
     if (savedDraft && a.key in savedDraft) return savedDraft[a.key] as Field["value"];
     return a.value;
@@ -169,14 +180,14 @@ export function Modal({
         ? v
         : v !== undefined && v !== "";
   }).length;
-  const isShare = spec.fields.some(a=>a.key==="body") && spec.fields.some(a=>a.key==="limits") && spec.fields.some(a=>a.key==="verify");
+  const isShare = fields.some(a=>a.key==="body") && fields.some(a=>a.key==="limits") && fields.some(a=>a.key==="verify");
   function measure(form: HTMLFormElement) {
     const data = new FormData(form);
-    const required = spec.fields.filter(a=>!a.optional || a.key==="clean" || (a.key==="deadEnds" && data.get("kind")!=="method"));
+    const required = fields.filter(a=>!a.optional || a.key==="clean" || (a.key==="deadEnds" && data.get("kind")!=="method"));
     setProgress({done:required.filter(a=>data.getAll(a.key).some(value=>String(value).trim())).length,total:required.length,needDirection:data.get("kind")!=="method"});
   }
   const [progress,setProgress]=useState({done:0,total:0,needDirection:false});
-  useEffect(()=>{if(isShare&&formRef.current)measure(formRef.current)},[formKey,spec,isShare]);
+  useEffect(()=>{if(isShare&&formRef.current)measure(formRef.current)},[formKey,spec,isShare,shape]);
   const [moreOpen, setMoreOpen] = useState(filledAdvanced > 0);
 
   useEffect(() => {
@@ -191,7 +202,7 @@ export function Modal({
     if (!isLongForm || !formRef.current) return;
     const fd = new FormData(formRef.current);
     const next: Record<string, unknown> = {};
-    for (const a of spec.fields) {
+    for (const a of fields) {
       if (DRAFT_SKIP_KEY.test(a.key)) continue;
       if (a.type === "bool") next[a.key] = fd.has(a.key);
       else if (a.type === "many") next[a.key] = fd.getAll(a.key).map(String);
@@ -234,7 +245,7 @@ export function Modal({
       out: Data = {},
       errs: Record<string, string> = {};
     let firstInvalid: Field | undefined;
-    for (const a of spec.fields) {
+    for (const a of fields) {
       const v = String(data.get(a.key) ?? "").trim();
       if (a.type === "bool") out[a.key] = data.has(a.key);
       else if (a.type === "many") {
@@ -292,7 +303,7 @@ export function Modal({
   }
 
   const renderField = (a: Field) => {
-    const id = uid + "-" + a.key,
+    const id = uid + "-" + a.key + (["symptom","details","beforeAfter","clean"].includes(a.key)?shape??"":"") ,
       val = initialFieldValue(a),
       errText = fieldErrors[a.key],
       params = {
@@ -414,6 +425,7 @@ export function Modal({
           <select
             {...params}
             onChange={(e) => {
+              if(a.key==="template")setShape(e.target.value as Template);
               if (a.key === "product") setProduct(e.target.value);
               markDirty(a.key);
             }}

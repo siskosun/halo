@@ -20,12 +20,12 @@ const eq: typeof assert.equal = assert.equal,
 const task = "ops-A-R7",
   reason = "核实传播范围并按本次决定处理",
   subject = "数据分析";
-const now0 = Date.parse("2026-12-21T02:01:00Z");
-// HTTP verifies token expiry against wall time. Keep these fixtures at the
-// original time of day (away from the daily quota reset) on the next UTC date.
-const grantStart = new Date(now0);
-const today = new Date();
-grantStart.setUTCFullYear(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1);
+// Seed events use wall time minus 28 hours. Keep every quota fixture on
+// the next UTC day so demo events cannot enter its window or expire a grant.
+const fixtureDay = new Date();
+fixtureDay.setUTCDate(fixtureDay.getUTCDate()+1);
+const atUTC = (h:number,m:number)=>new Date(fixtureDay).setUTCHours(h,m,0,0);
+const now0 = atUTC(2,1);
 let clock = now0;
 const advance = (minutes: number) => (clock += minutes * 60000);
 const cfg = (limits: Obj) => a("lead", "traffic_policy", { limits, reason });
@@ -205,7 +205,6 @@ try {
     eq((await status()).sent, 0);
   });
   await test("两个真实委托并发争抢最后三个名额，拒绝的请求不落帖也不外发", async () => {
-    clock = grantStart.getTime();
     const tokens = await Promise.all([grant("alpha"), grant("beta")]);
     const before = await stats();
     const results = await Promise.all(
@@ -263,7 +262,7 @@ try {
   });
   await test("滚动十分钟边界与北京时间跨日独立计算", async () => {
     await cfg({ burst: 1, daily: 1 });
-    clock = Date.parse("2026-12-21T15:58:00Z");
+    clock = atUTC(15,58);
     ok((await ask(1)).id);
     advance(3);
     blocked(await ask(2));
@@ -282,7 +281,6 @@ try {
     eq((await status()).sent, 13);
   });
   await test("自动求助日限跨普通提问与结构化需求", async () => {
-    clock = grantStart.getTime();
     await cfg({ questions: 1 });
     await profile("ops");
     await a("lead", "collab_policy", {
@@ -297,7 +295,6 @@ try {
     eq((await status()).auto, 1);
   });
   await test("自动候选日限覆盖反例标签，个人草稿不占传播额度", async () => {
-    clock = grantStart.getTime();
     await cfg({ candidates: 1 });
     await profile("ops");
     await a("lead", "collab_policy", {
@@ -707,7 +704,7 @@ try {
   await test("跨日投递按实际日期复核接收预算，不重复扣同日重试", async () => {
     const { mayRelay } = await import("../packages/domain/traffic.ts");
     await cfg({ recipient: 1 });
-    clock = Date.parse("2026-12-21T15:59:00Z");
+    clock = atUTC(15,59);
     const x = await ask(10);
     advance(2);
     const y = await ask(20);
@@ -721,7 +718,7 @@ try {
   });
   await test("延迟邀请在实际可见日复核接收额度，静默后不自动补发", async () => {
     await cfg({ recipient: 1 });
-    clock = Date.parse("2026-12-21T15:59:00Z");
+    clock = atUTC(15,59);
     await profile("qa");
     await change((s) => {
       s.capabilities["qa-A-R7"].digest = true;

@@ -26,6 +26,10 @@ export type SpaceSummary = {
   releases: string[];
   subtopics: string[];
   allowedKinds: string[];
+  templates?: import("./commons-templates.ts").Template[];
+  agentPublish?: boolean;
+  canDirect?: boolean;
+  shareMode?: "strict"|"light";
   requireCapsule: boolean;
   openToAll: boolean;
   archived: boolean;
@@ -99,6 +103,7 @@ export type Thread = Topic & {
   }[];
 };
 export type Candidate = Address & {
+  linkedFrom?:string;
   kind: string;
   subject: string;
   scenario?: string;
@@ -224,6 +229,7 @@ export type Home = {
     autonomous?: boolean;
     agent: string;
     agentProfileId?: string;
+    publishSpaces?: string[];
     commonsOnly?: boolean;
     includeCommons?: boolean;
     task?: string;

@@ -1,3 +1,4 @@
+import {isOpenCommons} from "./commons.ts";
 import {
   type State,
   type Obj,
@@ -320,6 +321,14 @@ function blockedReasonFor(
   return "当前不可取用，请查看状态说明";
 }
 
+// A linked domain is a discovery route only. It never authorizes checkout.
+function linkedCard(s:State,c:Ctx,t:Item,x:Item){
+ return !c.task && t.product!==x.product && x.relatedSpaces?.includes(t.product) &&
+  !x.restricted && !x.group && !x.privateTo && !x.limitedInputs?.length &&
+  (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
+  (x.state==="active" || (x.state==="shared" && isLightShare(s,t.product) && isLightShare(s,x.product) && !s.policies[t.product]?.moderate)) &&
+  [x.product,t.product].every(id=>isOpenCommons(s,id) && !s.policies[id].archived && !s.policies[id].frozen && sees(c,{product:id}));
+}
 export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
   const match = compileQuery(input.query);
   const hasReleaseFilter = Boolean(input.releases?.length);
@@ -337,7 +346,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
         queryFitsContext(input.query, t.product, rel, s.policies),
       )
     : queryFitsContext(input.query, t.product, t.release, s.policies);
-  if (!contextFits && !allowCrossCommons) return [];
+  if (!contextFits && !allowCrossCommons && !(onlyOk && isOpenCommons(s,t.product))) return [];
   const reviewedTerms = new Map<string, Item[]>();
   for (const alias of values(s.aliases)) {
     if (!reviewedTerms.has(alias.claim)) reviewedTerms.set(alias.claim, []);
@@ -381,7 +390,8 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
       const sameProduct = x.product === t.product;
       const light = onlyOk && isLightShare(s, x.product);
       const isSharedLive = light && x.state === "shared";
-      const crossCommons =
+      const associated=onlyOk && linkedCard(s,c,t,x);
+      const crossCommons = associated ||
         !sameProduct &&
         allowCrossCommons &&
         isCommons(s, x.product) &&
@@ -392,7 +402,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
         (!sameProduct && !crossCommons) ||
         (sameProduct && !contextFits) ||
         !sees(c, x) ||
-        !matches(x, input) ||
+        !matches(associated?{...x,product:t.product}:x, input) ||
         !pathAccess(s, c, x) ||
         (checkBlind && isBlindIsolated(s, c, x))
       )
@@ -416,7 +426,8 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
       return true;
     })
     .map((x) => {
-      const isCrossCommons =
+      const associated=onlyOk && linkedCard(s,c,t,x);
+      const isCrossCommons = associated ||
         allowCrossCommons && x.product !== t.product && isCommons(s, x.product);
       const lightShared =
         onlyOk && x.state === "shared" && isLightShare(s, x.product);
@@ -442,7 +453,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
           status = isCrossCommons ? "ok" : fit(x, t, s);
         }
       } else {
-        status = decision(s, c, x, t, new Set(), {
+        status = decision(s, c, x, associated ? {...t,product:x.product,release:x.release}:t, new Set(), {
           allowCommons: isCrossCommons,
         });
       }
@@ -465,6 +476,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
       };
     })
     .filter((i) => {
+      if (i.x.product!==t.product && isCommons(s,t.product) && !i.usable) return false;
       if (!extended) return !onlyOk || i.usable;
       if (!input.status) return true;
       if (input.status === "active" || input.status === "usable")
@@ -523,7 +535,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true) {
         score,
         eligible,
         quality,
-        reason: exact
+        reason: x.product!==t.product && isCommons(s,t.product) ? "关联锦囊，正式引用请切换至主域任务" : exact
           ? "编号或范围匹配"
           : isCrossCommons
             ? "公共经验主题域通用参考"

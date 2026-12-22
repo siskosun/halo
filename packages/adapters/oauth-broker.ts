@@ -1,3 +1,4 @@
+import {publicationScope} from "../domain/commons.ts";
 import { timingSafeEqual } from "node:crypto";
 import {
   type Auth,
@@ -135,6 +136,7 @@ type CodePayload = {
   external: boolean;
   commonsOnly?: boolean;
   includeCommons?: boolean;
+    publishSpaces?: string[];
   agentProfileId?: string;
   refreshMs: number;
 };
@@ -368,6 +370,7 @@ export function oauthBroker({
         autonomous?: boolean;
         commonsOnly?: boolean;
         includeCommons?: boolean;
+    publishSpaces?: string[];
         durationHours?: number;
         agentProfileId?: string;
       },
@@ -464,6 +467,9 @@ export function oauthBroker({
           403,
         );
       }
+        const publishSpaces=abilities.includes("share_experience")
+        ? await db.tx("oauth_publication_scope",s=>publicationScope(s,input.publishSpaces,task?get(s,"tasks",task).product:undefined),true)
+        : undefined;
       const pending = await db.takePending<PendingAuthorize>(
         "auth:" + input.req,
         "authorize",
@@ -480,6 +486,7 @@ export function oauthBroker({
         challenge: pending.challenge,
         resource: pending.resource,
         actions: abilities,
+        publishSpaces,
         task,
         autonomous,
         external: commonsOnly || !pending.internal,
@@ -560,6 +567,7 @@ export function oauthBroker({
           uid: p.uid,
           epoch: p.epoch,
           actions: p.actions,
+          publishSpaces:p.publishSpaces,
           task: p.task,
           autonomous: p.autonomous,
           external: p.external,
@@ -645,6 +653,7 @@ export function oauthBroker({
         ...(row.agentProfileId ? { agentProfileId: row.agentProfileId } : {}),
         client: "oauth:" + row.id,
         actions: row.actions,
+        publishSpaces:row.publishSpaces,
         task: row.task,
         autonomous: row.autonomous,
         web: false,

@@ -151,6 +151,8 @@ try {
       ).sort(),
     );
     assert.equal(payload.commonsOnly, direct);
+    if(direct)assert.deepEqual([...payload.publishSpaces].sort(),["ENG-COMMON","GAME-DEV"]);
+    else assert.equal(payload.publishSpaces,undefined);
     assert.equal(payload.durationHours, direct ? 24 : 168);
     assert.equal(payload.autonomous, false);
     await page.waitForURL(redirect_uri + "*");
@@ -178,6 +180,8 @@ try {
     );
   }
   await page.goto(origin + "/#settings");
+  await page.getByRole("button",{name:"复制安装提示词"}).waitFor();
+  assert.match(await page.locator(".bitanPrompt").innerText(),/不支持安装技能/);
   const clientGroup = page
     .locator(".connectionGroup")
     .filter({ hasText: "Codex" });
@@ -200,9 +204,23 @@ try {
   assert.ok(response.ok());
   const data = response.request().postDataJSON();
   assert.equal(data.task, ids[1]);
+  assert.deepEqual(data.publishSpaces,["ENG-COMMON"]);
   assert.ok(!data.abilities.includes("create_task"));
   assert.ok(data.commonsOnly && data.abilities.includes("share_experience"));
   await page.getByRole("heading", { name: "连接你的 Agent" }).waitFor();
+  await page.goto(origin+"/#knowledge");
+  await page.getByLabel("当前任务",{exact:true}).selectOption(ids[1]);
+  await page.locator("main").getByRole("button",{name:"分享流程经验",exact:true}).click();
+  const dialog=page.getByRole("dialog");
+  const type=dialog.locator("select[name=template]");
+  await type.selectOption("troubleshooting");
+  await dialog.locator("[name=deadEnds]").fill("排除缓存");
+  await dialog.locator("[name=details]").fill("旧步骤");
+  await type.selectOption("experiment");
+  assert.equal(await dialog.locator("[name=deadEnds]").count(),0);
+  assert.equal(await dialog.locator("[name=details]").inputValue(),"");
+  assert.match(await dialog.innerText(),/观察结果/);
+  await fit();
   assert.deepEqual(errors, []);
   await page.close();
   console.log(

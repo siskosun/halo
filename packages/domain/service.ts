@@ -1,3 +1,4 @@
+import {publicationScope,canDirect,withinGrant,validateLinks} from "./commons.ts";
 import { cardIssues, cardReadiness } from "../contracts/card.ts";
 import {
   enforceSuspension,
@@ -193,7 +194,7 @@ function publishCardFromInput(
         body: opts.delegated
           ? "本议题仅关联委托提交的个人锦囊，内容与有效状态请查看经验卡"
           : capsule
-            ? `症状：${capsule.symptom}；已排除：${capsule.deadEnds.join("、") || "方法分享，无排障记录"}；验证：${opts.verify}`
+            ? `场景：${capsule.symptom}${capsule.deadEnds.length?"；已排除："+capsule.deadEnds.join("、"):""}；验证：${opts.verify}`
             : `${opts.body}（核实方法：${opts.verify}）`,
         depts,
         functions,
@@ -885,6 +886,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       );
       for (const step of f.checkGuide || [])
         validateCheckGuideStep(step, f.body);
+      validateLinks(s,c,t.product,f.capsule,op==="share_experience");
       validateCommonsCapsule(s, t.product, f, { mode: "capture_draft" });
       if (op === "update_draft") {
         d.fields = f;
@@ -897,11 +899,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         c.commonsOnly &&
           !c.autonomous &&
           !t.workState &&
-          ["ENG-COMMON", "GAME-DEV"].includes(t.product) &&
-          isLightShare(s, t.product) &&
-          !s.policies[t.product]?.pauseAgents &&
-          !s.policies[t.product]?.moderate &&
-          !s.policies[t.product]?.frozen &&
+          canDirect(s,t.product) && withinGrant(c,t.product) &&
           !t.group &&
           t.release !== "未知",
         "需有效的仅公共经验委托、未结束任务和允许直发的轻量公共空间，草稿已保留",
@@ -964,6 +962,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     case "capture_draft": {
       const t = task();
       assertSpaceWritable(s, t.product);
+      validateLinks(s,c,t.product,b.capsule);
       check(!sensitiveInput(b), "草稿包含疑似敏感信息，已拒绝保存");
       for (const val of [
         b.body,
@@ -1185,7 +1184,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
             hasDispute,
             blockedReason,
           }) => {
-            const baseMeta = neutral(x);
+            const baseMeta = {...neutral(x),...(x.relatedSpaces?.includes(s.tasks[b.task]?.product) && !c.task ? {linkedFrom:s.tasks[b.task].product}: {})};
             const lightDirect =
               isLightShare(s, x.product) &&
               ["active", "shared"].includes(x.state) &&
@@ -1542,6 +1541,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         agent: b.agent,
         ...(b.agentProfileId ? { agentProfileId: b.agentProfileId } : {}),
         actions: b.abilities,
+        ...(b.abilities.includes("share_experience")?{publishSpaces:publicationScope(s,b.publishSpaces,t?.product)}:{}),
         autonomous: b.autonomous === true,
         ...(commonsOnly ? { commonsOnly: true } : {}),
         ...(b.includeCommons === true ? { includeCommons: true } : {}),

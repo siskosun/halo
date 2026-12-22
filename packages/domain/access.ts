@@ -50,6 +50,7 @@ export function acting(
     const g = get(s, "grants", auth.client.slice(6));
     c.autonomous = g.autonomous === true;
     if (g.commonsOnly === true) c.commonsOnly = true;
+    c.publishSpaces=g.publishSpaces;
     if (g.includeCommons === true) c.includeCommons = true;
     if (g.agentProfileId) c.agentProfileId = g.agentProfileId;
     need(

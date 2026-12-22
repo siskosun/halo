@@ -3457,3 +3457,5 @@ fieldset.field-invalid {
   border-color: var(--hc-secondary-text);
   box-shadow: inset 0 0 0 1px var(--hc-secondary-text);
 }
+
+.bitanPrompt {overflow-wrap:anywhere;line-height:1.7;user-select:all}

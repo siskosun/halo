@@ -30,6 +30,7 @@ export type Auth = {
   autonomous?: boolean;
   commonsOnly?: boolean;
   includeCommons?: boolean;
+    publishSpaces?: string[];
 };
 export type Ctx = Auth & {
   user: Member;

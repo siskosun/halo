@@ -1,3 +1,4 @@
+import {validateLinks} from "./commons.ts";
 import { cardIssues } from "../contracts/card.ts";
 import {
   type State,
@@ -157,6 +158,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
         : q.release === t.release),
     "请先提交目标范围的验证议题",
   );
+  validateLinks(s,c,t.product,b.capsule,delegated);
   if (isCommons(s, t.product)) {
     check(
       !hasLocalPathLeak(b),
@@ -311,7 +313,8 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
     release: t.release,
     spaceKind: spaceKindOf(s, t.product),
     ...(b.capsule
-      ? { capsule: b.capsule, subtopic: b.capsule.subtopic }
+      ? { capsule: {...b.capsule,relatedSpaces:undefined}, subtopic: b.capsule.subtopic,
+          ...(b.capsule.relatedSpaces?.length?{relatedSpaces:b.capsule.relatedSpaces}:{}) }
       : q.subtopic
         ? { subtopic: q.subtopic }
         : {}),
@@ -372,6 +375,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
   const replacingActive = Boolean(base && !newScope && base.state === "active");
   const directShare =
     isLightShare(s, t.product) &&
+    (item.relatedSpaces??[]).every((id:string)=>isLightShare(s,id)&&!s.policies[id].moderate) &&
     ((c.web && !c.agent) || delegated) &&
     !promote &&
     !replacingActive &&
@@ -615,6 +619,7 @@ export function review(s: State, c: Ctx, b: Obj) {
     delete x.checkGuide;
     delete x.checkAssets;
     delete x.capsule;
+    delete x.relatedSpaces;
     delete x.subtopic;
     delete x.integrityHash;
     delete x.neutralTitle;
