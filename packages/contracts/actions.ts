@@ -665,7 +665,7 @@ export const descriptions: Record<string, string> = {
   ...govTools,
   request_status: "通过原始请求号查询受理状态，不回放正文",
   risk: "单独提交敏感信息或风险线索，请勿附上敏感原值",
-  home: "查身份、任务与待办。Agent 查看 bitan 核对公共检索权限和技能版本，旧连接缺工具先重连。",
+  home: "查身份、任务与待办。Agent 查看 bitan 核对公共检索权限和技能版本，旧连接缺工具先重连。公共检索仍缺权限时向用户完整转达 bitan.userNotice（如有）。",
   list_spaces: "查业务产品、公共经验域与受控子专题。公共域 stats.discoverableClaims 含关联锦囊，按当前可见范围统计，null 表示未知。不可用 canWrite 判断检索权限。",
   create_task: "新建工作任务并返回任务号",
   list_topics: "按条件筛选可参与议题",

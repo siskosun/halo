@@ -190,6 +190,8 @@ export type BitanStatus = {
   skillStatus: "unknown" | "current" | "update" | "ahead";
   manifest: string;
   taskLocked: boolean;
+  /** For public search only, after the same grant is confirmed on a fresh connection. */
+  userNotice?: string;
   missingReadTools: string[];
   reauthorizeFor: string[];
   feedbackAuthorized: boolean;

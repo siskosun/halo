@@ -25,6 +25,9 @@ export function tools(
         has("search_commons") ? "公共经验优先 search_commons，按 shareTier 区分个人分享和复核结论，搜索无需创建任务。"
           : "当前连接没有 search_commons。先用同账号新连接复查，确实缺授权再提示本人授权，不为只读检索创建任务或要求编号。",
         has("home") ? "每次会话首次使用笔谈时复用 home.bitan 核对授权和版本。能读取本机技能 metadata.version 时传数字 bitanRevision，未知时省略。" : "",
+        !has("search_commons") && has("home")
+          ? "用户查公共经验时，若同账号新连接仍缺 search_commons 且 home.bitan.userNotice 存在，首次答复和重试答复都须完整转达这条提示。即使可见数为零，也要同时说明更新笔谈技能和重新授权。不要把未上报版本说成已经过旧。"
+          : "",
         has("list_spaces") ? "公共域用 stats.discoverableClaims 判断当前可见经验数，包含关联锦囊。未知值不当作零，不能据此断言全库为空。" : "",
         has("search_open_questions") ? "有新证据时可用 search_open_questions 发现相关公开问题，仅查题面，不自动发帖。" : "",
         has("submit_suggestion") ? "用户允许时，仅对可复现的星环自身问题先查重，再提交脱敏建议。每次会话最多一条。" : "",

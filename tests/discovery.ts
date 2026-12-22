@@ -64,11 +64,28 @@ try {
   assert.deepEqual(old.reauthorizeFor, ["search_commons", "search_open_questions", "search_suggestions"]);
   assert.equal(old.skillStatus, "unknown");
   assert.equal(old.feedbackAuthorized, false);
+  const combinedNotice = /更新笔谈技能.*重新授权公共经验检索.*无需创建任务/;
+  assert.match(old.userNotice, combinedNotice);
+  assert.match(old.userNotice, /未收到笔谈版本号/);
+  assert.doesNotMatch(old.userNotice, /版本较旧/);
+  assert.equal((await call(legacy.token, "home")).bitan.userNotice, old.userNotice);
+  for (const bitanRevision of [skillRevision - 1, skillRevision, skillRevision + 1]) {
+    const info = (await call(legacy.token, "home", {bitanRevision})).bitan;
+    if (bitanRevision < skillRevision) {
+      assert.match(info.userNotice, combinedNotice);
+      assert.match(info.userNotice, /版本较旧/);
+    } else {
+      assert.equal(info.userNotice, undefined);
+    }
+    assert.ok(info.reauthorizeFor.includes("search_commons"));
+  }
+  assert.equal((await call(g.token, "home")).bitan.userNotice, undefined);
   assert.match(old.guidance.join(" "), /不要为检索创建任务/);
   await call(legacy.token, "search_commons", {}, 403);
   assert.equal((await call(legacy.token, "list_spaces", {spaceKind: "commons"})).length, 7);
   const lockedHome = (await call(locked.token, "home")).bitan;
   assert.equal(lockedHome.taskLocked, true);
+  assert.equal(lockedHome.userNotice, undefined);
   assert.ok(!lockedHome.reauthorizeFor.includes("search_commons"));
   assert.deepEqual(await call(locked.token, "list_spaces", {spaceKind: "commons"}), []);
   assert.ok(!("bitan" in await a("ops", "home")));
@@ -77,6 +94,7 @@ try {
   ] as const) {
     const result = (await call(g.token, "home", {bitanRevision})).bitan;
     assert.equal(result.skillStatus, expected);
+    assert.equal(result.userNotice, undefined);
     assert.equal(result.skillVersion, version);
     assert.equal(result.skillRevision, skillRevision);
     assert.deepEqual(result.reauthorizeFor, []);
