@@ -63,7 +63,7 @@ export function GrantEditor({
   manual?: boolean;
   task?: string;
   client?: string;
-  approve: (data: Payload, name: string) => Promise<void>;
+  approve: (data: Payload, name: string, feedbackConsent: boolean) => Promise<void>;
   decline: () => Promise<void> | void;
 }) {
   const [v, set] = useState(() => initialChoice(manual, task));
@@ -126,11 +126,19 @@ export function GrantEditor({
         : "本人有权限的任务";
   const allPublic = { ...v, purpose: "public" as const, scope: "commons" as const, task: "", autonomous: false, includeCommons: false };
   const eligible = grantPlan(home, allPublic, manual).available;
+  function chooseAll(withFeedback: boolean) {
+    setChosen(true);
+    reset({
+      purpose: "public", scope: "commons", task: "",
+      publish: true, publishSpaces: [...eligible],
+      ...(withFeedback ? { suggestions: true } : {}),
+    });
+  }
   const valid = chosen && !plan.error && (!manual || !!name.trim());
   async function submit(yes: boolean) {
     if (submitting.current || (yes && !valid)) return;
+    const checked = feedbackAllowed && feedbackInput.current?.checked === true;
     if (yes) {
-      const checked = feedbackAllowed && feedbackInput.current?.checked === true;
       if (checked !== feedbackOn || checked !== !!v.suggestions ||
           (checked && (!data.abilities.includes("search_suggestions") ||
             !data.abilities.includes("request_status")))) {
@@ -142,7 +150,7 @@ export function GrantEditor({
     setBusy(true);
     setError("");
     try {
-      if (yes) await approve(data, name.trim());
+      if (yes) await approve(data, name.trim(), checked);
       else await decline();
     } catch (e) {
       setError(e instanceof Error ? e.message : "授权失败，请检查连接。");
@@ -169,13 +177,16 @@ export function GrantEditor({
         <fieldset className="grantStep">
           <legend>1　允许做什么？</legend>
           {!manual && v.scope !== "task" && eligible.length > 0 && (
-            <button type="button" className="grantAll" aria-label={`选择直发全部 ${eligible.length} 个公共域`} onClick={() => {
-              setChosen(true);
-              reset({ purpose: "public", scope: "commons", task: "", publish: true, publishSpaces: [...eligible] });
-            }}>
-              <b>选择直发全部 {eligible.length} 个公共域</b>
-              <small>仅限公共经验，可发布和撤回个人分享。下方可逐项调整，确认后生效。</small>
-            </button>
+            <>
+              <button type="button" className="grantAll" aria-label={`选择直发全部 ${eligible.length} 个公共域`} onClick={() => chooseAll(false)}>
+                <b>选择直发全部 {eligible.length} 个公共域</b>
+                <small>可发布和撤回个人分享，不改变自动反馈选择。</small>
+              </button>
+              <button type="button" className="grantAll" onClick={() => chooseAll(true)}>
+                <b>选择 {eligible.length} 域直发并开启自动反馈</b>
+                <small>同时允许向管理员反馈脱敏的星环使用问题。下方可取消，确认后才生效。</small>
+              </button>
+            </>
           )}
           <div className="grantChoices">
             {(Object.keys(purposes) as Purpose[]).map((p) => {

@@ -849,6 +849,28 @@ try {
       });
       eq(badAuto.statusCode, 422);
 
+      // Conflicting, malformed and unusable consent must leave this same request usable.
+      const feedbackOps = ["submit_suggestion", "search_suggestions", "request_status"];
+      for (const patch of [
+        { feedbackConsent: true, abilities: ["home"] },
+        { feedbackConsent: false, abilities: feedbackOps },
+        { feedbackConsent: "true", abilities: feedbackOps },
+        { feedbackConsent: true, abilities: ["submit_suggestion"] },
+        { feedbackConsent: true, abilities: feedbackOps, task: "locked" },
+      ]) {
+        const invalid: typeof badAuto = await testApp.inject({
+          method: "POST", url: "/oauth/authorize",
+          headers: {
+            host: "teahouse.wanba.internal", origin: "https://teahouse.wanba.internal",
+            "x-wb-csrf": csrf, "content-type": "application/json",
+          },
+          cookies: { wb_session: sessionCookie!.value },
+          payload: { req: reqId, decision: "approve", ...patch },
+        });
+        eq(invalid.statusCode, 422);
+        eq(invalid.json().redirectUrl, undefined);
+      }
+
       const approved = await testApp.inject({
         method: "POST",
         url: "/oauth/authorize",

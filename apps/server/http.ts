@@ -503,6 +503,7 @@ export async function application({
       req: b.req,
       decision: b.decision === "approve" ? "approve" : "deny",
       abilities: Array.isArray(b.abilities) ? b.abilities : undefined,
+      feedbackConsent: b.feedbackConsent,
       task: typeof b.task === "string" ? b.task : undefined,
       autonomous: b.autonomous === true,
       commonsOnly: b.commonsOnly === true,

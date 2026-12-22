@@ -366,6 +366,7 @@ export function oauthBroker({
         req: string;
         decision: "approve" | "deny";
         abilities?: string[];
+        feedbackConsent?: unknown;
         task?: string;
         autonomous?: boolean;
         commonsOnly?: boolean;
@@ -406,6 +407,17 @@ export function oauthBroker({
         (input.abilities || []).filter((a) => agentOps.includes(a)),
       );
       check(abilities.length > 0, "请至少勾选一项允许的客户端操作");
+      // Compare the separate UI consent signal before consuming the pending request.
+      // Never infer new permissions from this signal or the requested OAuth scope.
+      const feedbackGranted = abilities.includes("submit_suggestion");
+      if (input.feedbackConsent !== undefined) {
+        check(input.feedbackConsent === feedbackGranted,
+          "自动反馈选项与提交的操作权限不一致，请重新核对后确认。");
+      }
+      if (feedbackGranted) {
+        check(!input.task?.trim() && abilities.includes("search_suggestions") &&
+          abilities.includes("request_status"), "自动反馈需允许查询建议及核对请求，且不能锁定任务。");
+      }
       const durationHours = Number(input.durationHours ?? MAX_REFRESH_HOURS);
       check(
         Number.isInteger(durationHours) &&
@@ -511,11 +523,12 @@ export function oauthBroker({
         reason:
           (commonsOnly ? "仅公共经验域隔离 · " : "") +
           (task ? `锁定任务 ${task}` : "本人有权限任务") +
-          ` · ${abilities.length} 项权限 · ${durationHours}h`,
+          ` · ${abilities.length} 项权限 · ${durationHours}h · 自动反馈${feedbackGranted ? "开启" : "关闭"}` +
+          (input.feedbackConsent === undefined ? "（旧版请求）" : ""),
       });
       target.searchParams.set("code", rawCode);
       if (pending.state) target.searchParams.set("state", pending.state);
-      return { redirectUrl: target.href };
+      return { redirectUrl: target.href, feedbackGranted };
     },
 
     async exchangeToken(body: Record<string, unknown>) {

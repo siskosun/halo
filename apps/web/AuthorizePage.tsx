@@ -37,13 +37,16 @@ export function AuthorizePage({
       current = false;
     };
   }, [req]);
-  async function respond(decision: "approve" | "deny", grant?: object) {
+  async function respond(decision: "approve" | "deny", grant?: object, feedbackConsent?: boolean) {
     if (!req || info?.req !== req) throw Error("请求已变化，请重新连接。");
-    const result = await go<{ redirectUrl: string }>(
+    const result = await go<{ redirectUrl: string; feedbackGranted?: boolean }>(
       "/oauth/authorize",
-      { req, decision, ...grant },
+      { req, decision, ...grant, feedbackConsent },
       csrf,
     );
+    if (decision === "approve" && result.feedbackGranted !== feedbackConsent) {
+      throw Error("服务器返回的自动反馈权限与选择不一致，已停止连接。请从客户端重新发起授权。");
+    }
     window.location.assign(result.redirectUrl);
   }
   return (
@@ -90,7 +93,7 @@ export function AuthorizePage({
               key={req}
               home={home}
               client={info.clientName}
-              approve={(data) => respond("approve", data)}
+              approve={(data, _name, feedback) => respond("approve", data, feedback)}
               decline={() => respond("deny")}
             />
           </>

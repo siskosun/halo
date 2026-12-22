@@ -125,7 +125,12 @@ try {
       await all.click();
       assert.ok(!await optional.isChecked(), "new grant starts with feedback off");
       assert.match(await page.locator(".grantFeedback").innerText(), /自动反馈未开启/);
-      await optional.check();
+      if (mode === "sevenDesktop") {
+        await button(/选择 7 域直发并开启自动反馈/).click();
+        assert.ok(await optional.isChecked());
+      } else {
+        await optional.check();
+      }
       if (mode === "seven") {
         await button(/自定义权限/).click();
         await page.getByLabel("从常用组合开始").selectOption({ label: commonsOnlyPreset.label });
@@ -196,12 +201,21 @@ try {
     await fit();
     await page.mouse.move(0, 0);
     await s.shot(page, sevenDomains ? "grant-" + mode : direct ? "grant-auth-390" : "grant-auth-1440");
+    // Capture the real acknowledgement before the callback navigates away.
+    let granted: boolean | undefined;
+    await page.route(origin + "/oauth/authorize", async (route) => {
+      const response = await route.fetch();
+      granted = (await response.json()).feedbackGranted;
+      await route.fulfill({ response });
+    }, { times: 1 });
     const sent = page.waitForRequest(
       (r) => r.url() === origin + "/oauth/authorize" && r.method() === "POST",
     );
     await button(sevenDomains ? "确认授权直发 7 个域" + (feedback ? "（含自动反馈）" : "")
       : direct ? "确认授权直发 2 个域" : "确认仅查阅").click();
     const payload = (await sent).postDataJSON();
+    assert.equal(payload.feedbackConsent, feedback);
+
     assert.deepEqual(
       payload.abilities.sort(),
       (direct
@@ -220,6 +234,7 @@ try {
     assert.equal(payload.durationHours, direct ? 24 : 168);
     assert.equal(payload.autonomous, false);
     await page.waitForURL(redirect_uri + "*");
+    assert.equal(granted, feedback);
     const result = new URL(page.url());
     assert.equal(result.searchParams.get("state"), state);
     const code = result.searchParams.get("code")!;
@@ -285,6 +300,7 @@ try {
   assert.deepEqual(data.publishSpaces,["ENG-COMMON"]);
   assert.ok(!data.abilities.includes("create_task"));
   assert.ok(!data.abilities.includes("submit_suggestion"));
+  assert.ok(!("feedbackConsent" in data));
   assert.ok(data.commonsOnly && data.abilities.includes("share_experience"));
   await page.getByRole("heading", { name: "连接你的 Agent" }).waitFor();
   await page.goto(origin+"/#knowledge");
