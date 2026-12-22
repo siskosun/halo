@@ -1,3 +1,5 @@
+import { observe } from "./telemetry.ts";
+import { projectCards, cardOperations } from "./card-projection.ts";
 import { loadTraffic, sends } from "../domain/traffic.ts";
 import { collaborative } from "../domain/assistance.ts";
 import { govOps } from "../contracts/governance.ts";
@@ -60,7 +62,34 @@ export async function indexClaims(
     );
   }
 }
-export async function project(c: PoolClient, tenant: string, p: Scope) {
+type ProjectionClient = {
+  query(sql: string, args: unknown[]): Promise<import("pg").QueryResult>;
+};
+export async function project(c: ProjectionClient, tenant: string, p: Scope) {
+  const start = performance.now();
+  const heap = process.memoryUsage().heapUsed;
+  let returned = 0;
+  const query = async (sql: string, args: unknown[]) => {
+    const result = await c.query(sql, args);
+    returned += result.rows.length;
+    return result;
+  };
+  const metric = "projection_" + p.op;
+  try {
+    return await loadProjection(query, tenant, p);
+  } finally {
+    observe(metric + "_rows", returned);
+    observe(metric + "_ms", performance.now() - start);
+    // Process-wide samples, not bytes allocated by this request. GC can lower the second sample.
+    observe(metric + "_heap_growth_bytes", Math.max(0, process.memoryUsage().heapUsed - heap));
+  }
+}
+
+async function loadProjection(
+  query: (sql: string, args: unknown[]) => Promise<import("pg").QueryResult>,
+  tenant: string,
+  p: Scope,
+) {
   const { op, auth, b, key } = p,
     s = blank();
   const read = async (
@@ -68,7 +97,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
     args: unknown[] = [],
     table = "record",
   ) => {
-    const rows = await c.query(
+    const rows = await query(
       "select kind,id,body from " +
         table +
         " where tenant=$1 and (" +
@@ -94,7 +123,8 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
         [k, ids],
       );
   };
-  if (loadTraffic(op)) await read("kind='traffic'");
+  // Card operations load only the chain ledgers of referenced records.
+  if (loadTraffic(op)) await read(cardOperations.has(op) ? "kind='traffic' and id not like 'c-%'" : "kind='traffic'");
   else if (!auth.web) await getIds("traffic", ["u-" + hash(auth.uid)]);
   if (
     (sends.includes(op) && (!auth.web || !!auth.agent)) ||
@@ -109,7 +139,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
       "share_finding",
     ].includes(op)
   ) {
-    const pending = await c.query(
+    const pending = await query(
       "select body->>'product' product,count(*)::int waiting,sum(coalesce((body->>'cost')::int,15))::int minutes from record where tenant=$1 and kind='claims' and body->>'state'='pending' group by 1",
       [tenant],
     );
@@ -191,13 +221,13 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
     }
     if (op === "worker") {
       await loadCollaboration();
-      const status = await c.query(
+      const status = await query(
         "select dirty or last_sweep<$2 as sweep from upkeep where tenant=$1",
         [tenant, b.now - 21600000],
       );
       const full = !!status.rows[0]?.sweep;
       if (full)
-        await c.query(
+        await query(
           "update upkeep set dirty=false,last_sweep=$2 where tenant=$1",
           [tenant, b.now],
         );
@@ -390,7 +420,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
         // Push optional release filter and keyset pagination into SQL to avoid full-product scans on large tenants.
         const maxNodes = Math.min(5000, Math.max(1, Number(b.maxNodes ?? 500)));
         const sqlLimit = maxNodes + 1;
-        const claimRows = await c.query(
+        const claimRows = await query(
           "select id,body from record where tenant=$1 and kind='claims' and body->>'product'=$2 and ($3::text is null or body->>'release'=$3) and ($4::text is null or id>=$4) order by id limit $5",
           [tenant, product, b.release ?? null, b.cursor ?? null, sqlLimit],
         );
@@ -542,6 +572,10 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
     await loadDiscovery(op === "search_open_questions");
     return s;
   }
+  if (cardOperations.has(op)) {
+    await projectCards(s, p, prev, { read, journal, getIds, byClaim, loadBlindContext, query, tenant });
+    return s;
+  }
   const basic = [
     "traffic_status",
     "traffic_appeal",
@@ -611,20 +645,6 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
       ].includes(op)
     )
       await read("kind='issues' and body->>'product'=$2", [b.product]);
-    if (op === "review_queue") {
-      await read(
-        "kind='issues' and body->>'outcome'='success' and coalesce(body->>'verified','false')<>'true'",
-      );
-      const counts = await c.query(
-        "select body->>'claim' cid,count(*)::int n from record where tenant=$1 and kind='issues' group by 1",
-        [tenant],
-      );
-      for (const row of counts.rows)
-        if (s.claims[row.cid])
-          Object.defineProperty(s.claims[row.cid], "issueCount", {
-            value: row.n,
-          });
-    }
     if (op === "handover")
       await journal(
         "kind='audit' and body->>'op'='review' and body->>'product'=$2",
@@ -632,14 +652,9 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
       );
     else if (
       [
-        "review",
         "propose",
-        "promote_draft",
-        "quick_share",
-        "share_experience",
         "resume_draft",
         "submit_finding",
-        "review_queue",
         "capacity",
         "operations",
       ].includes(op)
@@ -691,11 +706,11 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
       .filter((p) => p.id !== "system" && isLightShare(s, p.id))
       .map((p) => p.id);
     const [claimCounts, needCounts] = await Promise.all([
-      c.query(
+      query(
         "select body->>'product' product,count(*)::int n from record where tenant=$1 and kind='claims' and ((body->>'state'='active' and body->>'reviewedBy' is not null) or (body->>'state'='shared' and body->>'product'=any($5::text[]))) and ($2::boolean = false or coalesce(body->>'restricted','false')<>'true') and (body->>'group' is null or body->>'group'=any($3::text[])) and (body->>'privateTo' is null or body->>'privateTo'=$4) group by 1",
         [tenant, ext, uGroups, auth.uid, lightProducts],
       ),
-      c.query(
+      query(
         "select body->>'product' product,count(*)::int n from record where tenant=$1 and kind='needs' and body->>'state' not in ('solved','cancelled') and (body->>'owner'=$2 or coalesce(body->>'visibility','open')<>'private') and (body->>'group' is null or body->>'group'=any($3::text[])) and (body->>'privateTo' is null or body->>'privateTo'=$2) group by 1",
         [tenant, auth.uid, uGroups],
       ),
@@ -919,7 +934,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
         else if (isCommonsTask) {
           const terms = prepare([b.query]).terms;
           const allRel = t.release === "通用" || t.release === "*";
-          const found = await c.query(
+          const found = await query(
             `with scope as materialized (select id from search_doc where tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用')) limit 201)
  select id from scope where (select count(*) from scope)<=200
  union all
@@ -930,7 +945,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
           claimIds.push(...found.rows.map((r) => r.id));
         } else {
           const terms = prepare([b.query]).terms;
-          const found = await c.query(
+          const found = await query(
             `with scope as materialized (select id from search_doc where tenant=$1 and product=$2 and release in ($3,'*') limit 201)
  select id from scope where (select count(*) from scope)<=200
  union all
@@ -955,7 +970,7 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
           );
         } else {
           const terms = prepare([b.query]).terms;
-          const found = await c.query(
+          const found = await query(
             `with scope as materialized (select id from search_doc where tenant=$1 and product=any($2::text[]) limit 201)
  select id from scope where (select count(*) from scope)<=200
  union all

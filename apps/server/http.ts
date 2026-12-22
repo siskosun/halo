@@ -344,7 +344,7 @@ export async function application({
           ...(g.agentProfileId ? { agentProfileId: g.agentProfileId } : {}),
           autonomous: g.autonomous === true,
           ...(g.commonsOnly === true ? { commonsOnly: true } : {}),
-          publishSpaces:g.publishSpaces,
+          publishSpaces: g.publishSpaces,
           ...(g.includeCommons === true ? { includeCommons: true } : {}),
           actions: g.actions,
           client: "grant:" + g.id,
@@ -354,7 +354,7 @@ export async function application({
           exp: g.exp,
           verified: true,
           external: true,
-        } as Auth;
+        } satisfies Auth;
       }
       if (raw.startsWith("wbo_at_")) {
         const oauthUser = await broker.authenticate(raw);

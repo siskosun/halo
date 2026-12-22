@@ -508,7 +508,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
         ...capsuleTerms,
       ];
       const primary = match(
-        [...fields, x.release, x.neutralTitle, x.scenario, x.subtopic].filter(Boolean),
+        [...fields, x.release, x.neutralTitle, x.scenario, x.subtopic].filter((v): v is string => !!v),
       );
       // 症状或已核别名只作为已批准版本的定位线索。搜索列表不回传命中词或原文片段。
       const linked = terms

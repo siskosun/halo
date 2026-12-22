@@ -50,7 +50,7 @@ export function acting(
     const g = get(s, "grants", auth.client.slice(6));
     c.autonomous = g.autonomous === true;
     if (g.commonsOnly === true) c.commonsOnly = true;
-    c.publishSpaces=g.publishSpaces;
+    c.publishSpaces = g.publishSpaces;
     if (g.includeCommons === true) c.includeCommons = true;
     if (g.agentProfileId) c.agentProfileId = g.agentProfileId;
     need(
@@ -210,9 +210,11 @@ function select(s: State, c: Ctx, p: Scope) {
     ].includes(op)
   )
     claims.add(b.id);
-  if (op === "review" && s.claims[b.id]?.base) claims.add(s.claims[b.id].base);
+  const baseId = s.claims[b.id]?.base;
+  if (op === "review" && baseId) claims.add(baseId);
   if (op === "resolve") claims.add(s.disputes[b.id]?.claim);
-  if (op === "publish_draft") add(s.topics[s.drafts[b.id]?.topic]);
+  const draftTopic = s.drafts[b.id]?.topic;
+  if (op === "publish_draft" && draftTopic) add(s.topics[draftTopic]);
   if (op === "promote_draft" || op === "share_experience") {
     const d = s.drafts[b.id];
     if (op === "share_experience") {
@@ -384,7 +386,8 @@ export async function authorize(db: Store, p: Scope) {
       if (op === "promote_draft" || op === "share_experience") {
         const d = s.drafts[b.id];
         const existingRefs = b.refs?.length ? b.refs : d?.fields?.refs || [];
-        const t = d ? s.tasks[d.fields?.task || d.task] : undefined;
+        const taskId = d?.fields?.task || d?.task;
+        const t = taskId ? s.tasks[taskId] : undefined;
         if (!existingRefs.length && t) {
           promoteSource = {
             source:

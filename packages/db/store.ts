@@ -1,3 +1,4 @@
+import type { PublicationScope } from "../domain/records.ts";
 import { Pool, type PoolClient } from "pg";
 import { readFile } from "node:fs/promises";
 import { project, indexClaims, type Scope } from "./projection.ts";
@@ -13,6 +14,7 @@ import {
   values,
   Problem,
   type Auth,
+  type RecordFor,
   type Flags,
   type Item,
   type Kind,
@@ -258,7 +260,7 @@ export class Store {
       ? { clientId: String(row.client_id), payload: row.payload as T }
       : undefined;
   }
-  async createOAuthToken(row: {
+  async createOAuthToken(row: PublicationScope & {
     id: string;
     accessHash: string;
     refreshHash: string;
@@ -272,7 +274,6 @@ export class Store {
     external: boolean;
     commonsOnly?: boolean;
     includeCommons?: boolean;
-    publishSpaces?: string[];
     agentProfileId?: string;
     accessExp: number;
     refreshExp: number;
@@ -327,7 +328,7 @@ export class Store {
       external: Boolean(r.external),
       commonsOnly: Boolean(r.commons_only),
       includeCommons: Boolean(r.include_commons),
-      publishSpaces:r.publish_spaces??undefined,
+      publishSpaces: (r.publish_spaces ?? undefined) as PublicationScope["publishSpaces"],
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
@@ -448,7 +449,7 @@ export class Store {
       external: Boolean(r.external),
       commonsOnly: Boolean(r.commons_only),
       includeCommons: Boolean(r.include_commons),
-      publishSpaces:r.publish_spaces??undefined,
+      publishSpaces: (r.publish_spaces ?? undefined) as PublicationScope["publishSpaces"],
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
@@ -841,14 +842,14 @@ export class Store {
     );
     return r.rows[0].due;
   }
-  async point(kind: Kind, key: string, digest = false) {
+  async point<K extends Kind>(kind: K, key: string, digest = false) {
     const row = await this.pool.query(
       "select body from record join workspace using(tenant) where tenant=$1 and ready and kind=$2 and " +
         (digest ? "body->>'digest'" : "id") +
         "=$3",
       [this.tenant, kind, key],
     );
-    return row.rows[0]?.body as Item | undefined;
+    return row.rows[0]?.body as RecordFor<K> | undefined;
   }
   async profile(a: Auth) {
     const s = blank(),

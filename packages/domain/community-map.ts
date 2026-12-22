@@ -264,7 +264,7 @@ export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
       ]).slice(0, 8);
       const clients = unique<string>(
         [
-          ...authored.map((x) => x.agent).filter(Boolean),
+          ...authored.map((x) => x.agent).filter((a): a is string => !!a),
           ...values(s.grants)
             .filter(
               (g) =>

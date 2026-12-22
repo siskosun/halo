@@ -70,15 +70,15 @@ export function budget(s: State, product: string, now: number) {
       (x) => x.op === "review" && x.product === product && x.slot === slot,
     )
     .reduce((n, x) => n + x.minutes, 0);
-  const remaining =
-    minutes - reserved - used - queue.reduce((n, x) => n + x.cost, 0);
+  const queuedMinutes = queue.reduce((n, x) => n + Number(x.cost), 0);
+  const remaining = minutes - reserved - used - queuedMinutes;
   return {
     cost,
     minutes,
     reserved,
     used,
     remaining: Math.max(0, remaining),
-    queuedMinutes: queue.reduce((sum, x) => sum + x.cost, 0),
+    queuedMinutes,
     slot,
     waiting: queue.length,
     oldest: queue.length ? Math.min(...queue.map((x) => x.at)) : null,
@@ -175,7 +175,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
     );
   const newScope =
     base &&
-    ["product", "release", "channel", "metric", "cohort"].some(
+    (["product", "release", "channel", "metric", "cohort"] as const).some(
       (k) => (base[k] || "") !== (t[k] || ""),
     );
   const limitedInputs = unique<string>(b.limitedInputs ?? []);
@@ -295,6 +295,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
       )
     : undefined;
   const item = put(s, "claims", {
+    state: "draft",
     id: series + "@v" + version,
     series,
     version,
@@ -548,7 +549,7 @@ export function review(s: State, c: Ctx, b: Obj) {
       base.state = "superseded";
       base.replacedBy = x.id;
     }
-    for (const field of ["neutralTitle", "scenario"]) {
+    for (const field of ["neutralTitle", "scenario"] as const) {
       if (b[field]) {
         const label = b[field];
         check(

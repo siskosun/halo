@@ -80,6 +80,22 @@ npm.cmd start
   - [排期待办与阶段演进记录](docs/排期待办.md)
   - [原始验收用例表](docs/验收用例.csv)
 
+## 日常检查与发布
+
+| 命令 | 范围 |
+| --- | --- |
+| `npm run verify:fast -- --plan` | 预览当前变更对应的检查，不执行。包含暂存、未暂存和未跟踪文件，干净工作树按最近一次提交选择 |
+| `npm run verify:fast -- unit` | TypeScript 类型检查和纯单元测试，无需浏览器或数据库 |
+| `npm run verify:fast -- cards` | 在单元检查基础上用独立 PostgreSQL 验证分享、草稿、审核和读取规模，无需浏览器 |
+| `npm run verify:fast` | 按文件路径追加相关检查。也可指定一个或多个模块，如 `npm run verify:fast -- cards web` |
+| `npm run verify:live` | 上线前完整回归，包含下述读取规模检查，不能由快速检查代替 |
+
+模块还包括 `oauth`、`discovery`、`search`、`traffic` 和 `review`，会启动相关集成测试，需准备测试数据库和浏览器。路径规则用于缩短日常反馈时间，未匹配路径仅做基础检查。不要并行运行共享测试实例。
+
+`npm run test:cards` 对比增加 11,000 条无关合成记录前后的数据加载情况，要求七个操作返回的行数和序列化状态大小不增长。结果在 `.artifacts/card-projection.json`，每个数组依次为 SQL 返回行数、状态 JSON 的 UTF-8 字节数和五次加载的中位毫秒数。耗时受环境影响，不设固定门槛。
+
+现有受保护的 `/metrics` 提供 `wanba_community_projection_<操作>_{rows,ms,heap_growth_bytes}_{count,sum,max}`。按每次加载计数，权限预查、事务重试可各计一次。rows 是传回应用的行数，不能推算数据库内部扫描量。堆增长取进程前后差的非负部分，受并发及垃圾回收影响，不能当作单请求分配量。图依赖超过 12 层时保留整类读取以免丢失上游或撤回通知。
+
 ## 全量验证
 
 请串行运行验证命令（避免多个测试进程同时争用同一 `.runtime` 实例），需要本机安装 Chrome 或 Edge（可通过 `WB_BROWSER` 指定路径）：

@@ -398,6 +398,7 @@ try {
         exp: 1,
         owner: "ops",
         digest: "expired",
+        agent: "archived", actions: [], autonomous: false, epoch: 1,
       };
     });
     const snapshot = await db.backup();

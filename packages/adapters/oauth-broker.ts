@@ -1,3 +1,4 @@
+import type { PublicationScope } from "../domain/records.ts";
 import { legacyPublicRead } from "./legacy-public-read.ts";
 import {publicationScope} from "../domain/commons.ts";
 import { timingSafeEqual } from "node:crypto";
@@ -123,7 +124,7 @@ export type PendingAuthorize = {
   scope?: string;
 };
 
-type CodePayload = {
+type CodePayload = PublicationScope & {
   uid: string;
   epoch: number;
   clientId: string;
@@ -137,7 +138,6 @@ type CodePayload = {
   external: boolean;
   commonsOnly?: boolean;
   includeCommons?: boolean;
-    publishSpaces?: string[];
   agentProfileId?: string;
   refreshMs: number;
 };
@@ -363,7 +363,7 @@ export function oauthBroker({
 
     async decideAuthorize(
       userAuth: Auth,
-      input: {
+      input: PublicationScope & {
         req: string;
         decision: "approve" | "deny";
         abilities?: string[];
@@ -372,7 +372,6 @@ export function oauthBroker({
         autonomous?: boolean;
         commonsOnly?: boolean;
         includeCommons?: boolean;
-    publishSpaces?: string[];
         durationHours?: number;
         agentProfileId?: string;
       },
@@ -581,7 +580,7 @@ export function oauthBroker({
           uid: p.uid,
           epoch: p.epoch,
           actions: p.actions,
-          publishSpaces:p.publishSpaces,
+          publishSpaces: p.publishSpaces,
           task: p.task,
           autonomous: p.autonomous,
           external: p.external,
@@ -670,7 +669,7 @@ export function oauthBroker({
         // Resolve once for HTTP, MCP listing, dispatch, and home. Do not mutate stored scopes.
         actions: compatible ? [...row.actions, "search_commons"] : row.actions,
         ...(compatible ? { legacyPublicRead: true } : {}),
-        publishSpaces:row.publishSpaces,
+        publishSpaces: row.publishSpaces,
         task: row.task,
         autonomous: row.autonomous,
         web: false,

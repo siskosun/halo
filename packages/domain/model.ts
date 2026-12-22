@@ -1,3 +1,4 @@
+import type { CoreRecords, PublicationScope } from "./records.ts";
 import { createHash, randomUUID } from "node:crypto";
 export type Obj = Record<string, any>;
 export type Member = {
@@ -14,7 +15,7 @@ export type Member = {
   admin?: boolean;
   validator?: boolean;
 };
-export type Auth = {
+export type Auth = PublicationScope & {
   uid: string;
   client: string;
   agent?: string;
@@ -31,7 +32,6 @@ export type Auth = {
   autonomous?: boolean;
   commonsOnly?: boolean;
   includeCommons?: boolean;
-    publishSpaces?: string[];
 };
 export type Ctx = Auth & {
   user: Member;
@@ -95,10 +95,11 @@ export const kinds = [
   "agentProfiles",
 ] as const;
 export type Kind = (typeof kinds)[number];
-export type State = Record<Kind, Record<string, Item>>;
+export type RecordFor<K extends Kind> = K extends keyof CoreRecords ? CoreRecords[K] : Item;
+export type State = { [K in Kind]: Record<string, RecordFor<K>> };
 export const blank = () =>
   Object.fromEntries(kinds.map((k) => [k, Object.create(null)])) as State;
-export const values = (v: Record<string, Item>) => Object.values(v);
+export const values = <T extends Item>(v: Record<string, T>): T[] => Object.values(v);
 export const id = (prefix: string) => prefix + "-" + randomUUID();
 export const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 export function canonical(data: any): string {
@@ -136,15 +137,16 @@ export function check(condition: unknown, msg: string): asserts condition {
 }
 export const belongs = (s: string[], k: string) =>
   s.includes(k) || s.includes("*");
-export const dict = (s: State, k: Kind, key: string) =>
-  Object.hasOwn(s[k], key) ? s[k][key] : undefined;
-export function get(s: State, k: Kind, key: string) {
+export const dict = <K extends Kind>(s: State, k: K, key: string): RecordFor<K> | undefined =>
+  Object.hasOwn(s[k], key) ? s[k][key] as RecordFor<K> : undefined;
+export function get<K extends Kind>(s: State, k: K, key: string): RecordFor<K> {
   let r = dict(s, k, key);
   need(r);
   return r;
 }
-export function put(s: State, k: Kind, r: Item) {
-  s[k][r.id] = r;
+export function put<K extends Kind>(s: State, k: K, r: RecordFor<NoInfer<K>>): RecordFor<K> {
+  const table: Record<string, Item> = s[k];
+  table[r.id] = r;
   return r;
 }
 export function context(s: State, a: Auth, now: number): Ctx {

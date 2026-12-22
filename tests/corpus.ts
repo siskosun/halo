@@ -22,6 +22,8 @@ export function seedCorpus(docs: Obj[]) {
       ...base,
       id: claim,
       series,
+      authors: ["dev"],
+      shareDecisions: {},
       topic: "Q-" + doc.id,
       version: 1,
       kind: "fact",

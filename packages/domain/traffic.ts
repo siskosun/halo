@@ -22,7 +22,7 @@ const norm = (x: unknown) =>
     .replace(/[\p{P}\p{Z}\p{Cf}\s]/gu, "");
 const digest = (...parts: unknown[]) => hash(canonical(parts));
 const staff = (uid: string) => "u-" + hash(uid);
-const chain = (root: string) => "c-" + hash(root);
+export const chain = (root: string) => "c-" + hash(root);
 export const limits = (s: State): Limits => ({
   ...defaults,
   ...s.traffic.config?.limits,

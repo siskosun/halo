@@ -220,7 +220,7 @@ export function privateDraft(s: State, c: Ctx, b: Obj, why: string) {
           : value;
   const row = put(s, "drafts", {
     action,
-    fields: sanitize(fields),
+    fields: sanitize(fields) as import("./records.ts").DraftFields,
     task: b.task,
     product: s.tasks[b.task]?.product || s.topics[b.topic]?.product,
     group: s.tasks[b.task]?.group || s.topics[b.topic]?.group,
@@ -231,6 +231,12 @@ export function privateDraft(s: State, c: Ctx, b: Obj, why: string) {
     why,
   });
   return { id: row.id, state: "draft", why };
+}
+export function publicationTitle(title: string | undefined, subtopic: string | undefined, body: string) {
+  return String(title || (subtopic ? `${subtopic}：${body}` : body)).slice(0, 120);
+}
+export function personalTitle(subtopic: string, draftId: string) {
+  return "个人锦囊 · " + subtopic + " · " + draftId.slice(-8);
 }
 export function addEvidence(s: State, c: Ctx, t: Item, b: Obj) {
   assertSpaceWritable(s, t.product);

@@ -218,6 +218,7 @@ try {
   dense.policies.system = { id: "system", cursor: 0 };
   dense.people.ops = { id: "ops", active: true, products: ["A"] };
   dense.claims.x = {
+    ...(await db.point("claims",data.claim))!,
     id: "x",
     refs: [],
     parents: [],

@@ -1,3 +1,4 @@
+import type { CapturedDraft, DraftRecord } from "./records.ts";
 import { discover, publicCounts } from "./discovery.ts";
 import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
@@ -87,6 +88,8 @@ import {
   canRead,
   readThread,
   addEvidence,
+  publicationTitle,
+  personalTitle,
   manageTopic,
   messageOK,
 } from "./community.ts";
@@ -177,9 +180,7 @@ function publishCardFromInput(
   let topicId = opts.topicId;
   if (!topicId) {
     const subtopic = capsule?.subtopic || opts.subtopicFallback;
-    const title = String(
-      b.title || (subtopic ? `${subtopic}：${opts.body}` : opts.body),
-    ).slice(0, 120);
+    const title = publicationTitle(b.title, subtopic, opts.body);
     const depts = b.depts?.length ? b.depts : [c.user.dept];
     const functions = b.functions?.length
       ? b.functions
@@ -521,9 +522,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       const capacity = budget(s, product, c.now);
       return {
         capacity,
-        minutesToClear: values(s.claims)
-          .filter((x) => x.product === product && x.state === "pending")
-          .reduce((n, y) => n + y.cost, 0),
+        minutesToClear: capacity.queuedMinutes,
         counts: totals(
           issues.map((r) => ({
             ...r,
@@ -858,7 +857,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         x.reviewReason = b.reason;
         return { id: x.id, state: x.state, series: x.series };
       }
-      const visible = (d: Item) =>
+      const visible = (d: DraftRecord): d is CapturedDraft =>
         own(d) &&
         d.action === "propose" &&
         d.fields?.task === t.id &&
@@ -894,7 +893,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           "trigger",
           "capsule",
           "checkGuide",
-        ])
+        ] as const)
           if (b[k] !== undefined) f[k] = b[k];
         for (const v of [f.body, f.limits, f.verify, f.trigger]) dataText(v);
       }
@@ -965,7 +964,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         runFallback: "draft-" + d.id,
         locatorFallback: t.release,
         b: {
-          title: "个人锦囊 · " + f.capsule.subtopic + " · " + d.id.slice(-8),
+          title: personalTitle(f.capsule.subtopic, d.id),
           locator: "repro:" + d.id,
           revision: "personal-" + d.id,
         },
