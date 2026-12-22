@@ -35,6 +35,10 @@ export type Choice = {
   includeCommons: boolean;
   custom: string[];
 };
+export function canSuggest(v: Pick<Choice, "scope" | "purpose">) {
+  return v.scope !== "task" && v.purpose !== "read";
+}
+
 export function initialChoice(manual: boolean, task: string): Choice {
   return {
     purpose: "read",
@@ -111,7 +115,7 @@ export function grantPlan(home: Home, v: Choice, manual: boolean) {
     base.filter((k) => Object.hasOwn(abilities, k) && k!=="submit_suggestion" && !publishKeys.includes(k)),
   );
   if (direct) for (const k of [...dependencies, ...publishKeys]) actions.add(k);
-  if (!locked && v.suggestions && v.purpose!=="read") {
+  if (canSuggest(v) && v.suggestions) {
     actions.add("submit_suggestion");
     actions.add("search_suggestions");
     actions.add("request_status");
@@ -140,7 +144,10 @@ export function grantPlan(home: Home, v: Choice, manual: boolean) {
     direct,
     error,
     profile,
-    dependencies: direct ? dependencies : [],
+    dependencies: [
+      ...(direct ? dependencies : []),
+      ...(actions.has("submit_suggestion") ? ["search_suggestions", "request_status"] : []),
+    ],
     payload: {
       ...(direct?{publishSpaces:selected}:{}),
       task: task?.id,

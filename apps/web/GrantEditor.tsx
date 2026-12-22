@@ -8,11 +8,13 @@ import {
 } from "lucide-react";
 import { abilities, delegatePresets } from "./abilities.ts";
 import {
+  canSuggest,
   grantPlan,
   initialChoice,
   publicScope,
   publicTask,
   publishKeys,
+  readPreset,
   purposes,
   type Purpose,
   type Choice,
@@ -70,19 +72,32 @@ export function GrantEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const submitting = useRef(false);
+  const feedbackInput = useRef<HTMLInputElement>(null);
+  const [feedbackCleared, setFeedbackCleared] = useState(false);
   const plan = grantPlan(home, v, manual);
   const data = plan.payload;
-  const update = (patch: Partial<Choice>) => {
+  const feedbackAllowed = chosen && canSuggest(v);
+  const feedbackOn = data.abilities.includes("submit_suggestion");
+  const update = (patch: Partial<Choice>, clearFeedback = false) => {
     setError("");
-    set((old) => ({ ...old, ...patch }));
+    const next = { ...v, ...patch };
+    // A change of publishing preset must not reset independent feedback consent.
+    // Crossing a task/read-only boundary always requires a new opt-in.
+    if (!canSuggest(next) || clearFeedback) {
+      if (v.suggestions) setFeedbackCleared(true);
+      next.suggestions = false;
+    } else if (patch.suggestions !== undefined) {
+      setFeedbackCleared(false);
+    }
+    set(next);
   };
-  const reset = (patch: Partial<Choice>) =>
+  const reset = (patch: Partial<Choice>, clearFeedback = false) =>
     update({
-      publish: false, publishSpaces:undefined,suggestions:false,
+      publish: false, publishSpaces:undefined,
       autonomous: false,
       includeCommons: false,
       ...patch,
-    });
+    }, clearFeedback);
   const profiles = home.myAgents?.filter((a) => a.active) ?? [];
   const tasks = home.tasks.filter(
     (t) => v.purpose !== "public" || publicTask(home, t),
@@ -114,6 +129,15 @@ export function GrantEditor({
   const valid = chosen && !plan.error && (!manual || !!name.trim());
   async function submit(yes: boolean) {
     if (submitting.current || (yes && !valid)) return;
+    if (yes) {
+      const checked = feedbackAllowed && feedbackInput.current?.checked === true;
+      if (checked !== feedbackOn || checked !== !!v.suggestions ||
+          (checked && (!data.abilities.includes("search_suggestions") ||
+            !data.abilities.includes("request_status")))) {
+        setError("自动反馈选择与授权内容不一致，请重新选择后再确认。");
+        return;
+      }
+    }
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -147,7 +171,7 @@ export function GrantEditor({
           {!manual && v.scope !== "task" && eligible.length > 0 && (
             <button type="button" className="grantAll" aria-label={`选择直发全部 ${eligible.length} 个公共域`} onClick={() => {
               setChosen(true);
-              reset({...allPublic, suggestions:!!v.suggestions, publish: true, publishSpaces: [...eligible]});
+              reset({ purpose: "public", scope: "commons", task: "", publish: true, publishSpaces: [...eligible] });
             }}>
               <b>选择直发全部 {eligible.length} 个公共域</b>
               <small>仅限公共经验，可发布和撤回个人分享。下方可逐项调整，确认后生效。</small>
@@ -190,7 +214,7 @@ export function GrantEditor({
                         ...("commonsOnly" in preset
                           ? publicScope(home, v)
                           : {}),
-                      });
+                      }, preset === readPreset);
                   }}
                 >
                   <option value="" disabled>
@@ -308,13 +332,6 @@ export function GrantEditor({
           {plan.canPublish&&<div className="grantChecks">{plan.available.map(id=>
             <label key={id}><input type="checkbox" disabled={!v.publish} checked={plan.direct&&plan.selected.includes(id)}
             onChange={e=>update({publishSpaces:e.target.checked?[...plan.selected,id]:plan.selected.filter(x=>x!==id)})}/>{home.catalog.find(x=>x.product===id)?.name||id}</label>)}</div>}
-          {chosen && v.purpose!=="read" && v.scope!=="task" && (
-            <label className="grantCheck">
-              <input type="checkbox" checked={!!v.suggestions} onChange={e=>update({suggestions:e.target.checked})}/>
-              <span><b>允许自动反馈星环使用问题</b>
-              <small>仅向管理员发送脱敏的操作障碍和复现步骤。每人每天最多新增一条，每周三条，不公开发帖。</small></span>
-            </label>
-          )}
           {v.purpose === "public" && !plan.error && !plan.canPublish && (
             <small>当前范围不支持委托直发，可以整理草稿。</small>
           )}
@@ -399,7 +416,6 @@ export function GrantEditor({
             {plan.direct
               ? "允许直接发布和撤回个人分享。直发范围："+(plan.selected.map(id=>home.catalog.find(x=>x.product===id)?.name||id).join("、")||"未选择")+"。"
               : "不能直接发布个人分享。"}
-            {data.abilities.includes("submit_suggestion") ? "允许自动提交脱敏的社区改进建议。" : ""}
             {data.autonomous ? "已开启协作广场自动动作。" : ""}
             {data.abilities.includes("create_task") ? "可创建个人任务。" : ""}
             不能代替本人签认。
@@ -416,6 +432,29 @@ export function GrantEditor({
         )}
         </>}
       </div>
+      {chosen && (
+        <div className="grantFeedback">
+          {feedbackAllowed && (
+            <label className="grantCheck">
+              <input
+                ref={feedbackInput}
+                type="checkbox"
+                disabled={busy}
+                checked={!!v.suggestions}
+                onChange={(e) => update({ suggestions: e.target.checked })}
+              />
+              <span>
+                <b>允许自动反馈星环使用问题</b>
+                <small>仅向管理员发送脱敏的操作障碍和复现步骤。每人每天最多新增一条，每周三条，不公开发帖。</small>
+              </span>
+            </label>
+          )}
+          <div role="status">
+            {feedbackOn ? "自动反馈已开启" : feedbackAllowed ? "自动反馈未开启" : "自动反馈在仅查阅或指定任务时不可用"}
+            {feedbackCleared && "。已清除之前的选择，如需开启请重新勾选。"}
+          </div>
+        </div>
+      )}
       {(error || plan.error) && (
         <div className="warn" role="alert">
           {error || plan.error}
@@ -436,6 +475,7 @@ export function GrantEditor({
           onClick={() => void submit(true)}
         >
           {busy ? "正在处理…" : manual ? "确认生成令牌" : !chosen ? "请先选择用途" : plan.direct ? `确认授权直发 ${plan.selected.length} 个域` : v.purpose === "read" ? "确认仅查阅" : v.purpose === "public" ? "确认授权（不含直发）" : "确认授权"}
+          {!busy && feedbackOn && "（含自动反馈）"}
         </button>
       </div>
     </div>
