@@ -37,6 +37,7 @@ export type Ctx = Auth & {
   now: number;
   taskRelease?: string;
   taskIsCommons?: boolean;
+  countsUnavailable?: boolean;
   commonsSpaces?: Set<string>;
   commonsReview?: Set<string>;
   tenant?: string;

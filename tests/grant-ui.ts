@@ -255,6 +255,9 @@ try {
     const { access_token, scope } = await token.json();
     assert.deepEqual(scope.split(" ").sort(), payload.abilities.map((x:string) => "community:" + x).sort());
     if (mode === "read") firstToken = access_token;
+    const homeInfo = await s.mcp(access_token, "home", {});
+    assert.deepEqual(homeInfo.bitan.missingReadTools, []);
+    assert.equal(homeInfo.bitan.feedbackAuthorized, feedback);
     for(const op of ["search_commons","search_open_questions"])
       assert.ok(Array.isArray(await s.mcp(access_token,op,{})));
     if(mode==="seven"){

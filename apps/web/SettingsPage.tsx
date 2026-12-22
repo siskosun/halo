@@ -33,7 +33,7 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
       });
     return () => controller.abort();
   }, []);
-  const prompt = `请帮我安装或更新星环茶室的「笔谈」技能。请从 ${location.origin}/skills/bitan/manifest.json 获取版本和 SHA-256，从 ${location.origin}/skills/bitan/download/${info?.version??"<版本号>"} 下载对应技能包，核对校验值。若我已附上技能包，请优先核对附件。请按当前客户端支持的方式安装，保留已有定制。若客户端不支持安装技能，请在当前会话中参考包内的 SKILL.md，不要声称已安装。星环 MCP 地址为 ${location.origin}/mcp 。如需授权，请让我亲自确认。完成后只读检查可访问的公共主题域与草稿权限，告诉我哪些操作可用，不要创建任务、写入或发布内容。`;
+  const prompt = `请帮我安装或更新星环茶室的「笔谈」技能。请从 ${location.origin}/skills/bitan/manifest.json 获取版本和 SHA-256，从 ${location.origin}/skills/bitan/download/${info?.version??"<版本号>"} 下载对应技能包，核对校验值。若我已附上技能包，请优先核对附件。请按当前客户端支持的方式安装，保留已有定制。若客户端不支持安装技能，请在当前会话中参考包内的 SKILL.md，不要声称已安装。星环 MCP 地址为 ${location.origin}/mcp 。如需授权，请让我亲自确认。完成后只读检查笔谈版本、公共检索权限、可见经验数和草稿权限。缺工具先用同账号新连接核对，区分需要更新技能和需要重新授权。不要创建任务、写入或发布内容。`;
   return (
     <section className="guideBox" aria-label="安装笔谈技能">
       <div className="row">

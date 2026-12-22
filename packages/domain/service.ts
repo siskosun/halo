@@ -1,4 +1,5 @@
-import { discover } from "./discovery.ts";
+import { discover, publicCounts } from "./discovery.ts";
+import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
 import {publicationScope,canDirect,withinGrant,validateLinks} from "./commons.ts";
 import { cardIssues, cardReadiness } from "../contracts/card.ts";
@@ -295,6 +296,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           .map((q) => q.owner),
       );
       return {
+        ...(!c.web ? { bitan: bitanStatus(c, b.bitanRevision) } : {}),
         subjects: s.policies.system.volunteers?.[c.uid] || [],
         vocabulary: {
           departments: c.commonsOnly
@@ -441,8 +443,15 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         notices: inbox(s, c, 0),
       };
     }
-    case "list_spaces":
-      return listSpaces(s, c, b);
+    case "list_spaces": {
+      const spaces = listSpaces(s, c, b);
+      if (!spaces.some((sp) => sp.spaceKind === "commons")) return spaces;
+      const counts = c.countsUnavailable ? null : publicCounts(s, c);
+      return spaces.map((sp) => sp.spaceKind !== "commons" ? sp : {
+        ...sp,
+        stats: { ...sp.stats, discoverableClaims: counts ? (counts.get(sp.id) ?? 0) : null },
+      });
+    }
     case "configure_space":
       return configureSpace(s, c, b);
     case "create_task": {
@@ -1696,6 +1705,7 @@ export class Service {
       );
         enforceSuspension(s, c, op, b);
         c.audience = permitted?.audience;
+        c.countsUnavailable = permitted?.countsUnavailable;
         Object.assign(c, {
           tenant: this.db.tenant,
           trust: this.db.flags.trustedReview,

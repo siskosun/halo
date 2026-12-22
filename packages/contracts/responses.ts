@@ -38,6 +38,8 @@ export type SpaceSummary = {
   canReview: boolean;
   stats: {
     activeClaims: number;
+    /** list_spaces only. Includes cross-listed public cards. Null when source checks are unavailable. */
+    discoverableClaims?: number | null;
     openNeeds: number;
   };
 };
@@ -181,7 +183,21 @@ export type Draft = {
   action?: string;
   fields?: Record<string, unknown>;
 };
+export type BitanStatus = {
+  serverVersion: string;
+  skillVersion: string;
+  skillRevision: number;
+  skillStatus: "unknown" | "current" | "update" | "ahead";
+  manifest: string;
+  taskLocked: boolean;
+  missingReadTools: string[];
+  reauthorizeFor: string[];
+  feedbackAuthorized: boolean;
+  guidance: string[];
+};
+
 export type Home = {
+  bitan?: BitanStatus;
   subjects: string[];
   user: {
     id: string;

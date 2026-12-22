@@ -177,7 +177,7 @@ const definitions: Record<string, z.ZodRawShape> = {
   ...trafficShapes(key),
   ...collaborationShapes(key),
   ...governanceShapes(key),
-  home: {},
+  home: { bitanRevision: z.number().int().positive().max(9999999999).optional().describe("笔谈技能 metadata.version 的数字值。未知时省略") },
   search_commons: discovery,
   search_open_questions: discovery,
   search_suggestions: {offset:z.number().int().min(0).max(100000).default(0),area:suggestionArea.optional(),query:discovery.query,history:z.boolean().optional()},
@@ -665,8 +665,8 @@ export const descriptions: Record<string, string> = {
   ...govTools,
   request_status: "通过原始请求号查询受理状态，不回放正文",
   risk: "单独提交敏感信息或风险线索，请勿附上敏感原值",
-  home: "查身份、任务与待办摘要",
-  list_spaces: "查业务产品与公共经验域目录及受控子专题",
+  home: "查身份、任务与待办。Agent 查看 bitan 核对公共检索权限和技能版本，旧连接缺工具先重连。",
+  list_spaces: "查业务产品、公共经验域与受控子专题。公共域 stats.discoverableClaims 含关联锦囊，按当前可见范围统计，null 表示未知。不可用 canWrite 判断检索权限。",
   create_task: "新建工作任务并返回任务号",
   list_topics: "按条件筛选可参与议题",
   read_thread: "读取议题讨论与依据（无正式引用权）",
@@ -680,7 +680,7 @@ export const descriptions: Record<string, string> = {
   propose: "提交一项待人工确认/复核的经验主张",
   challenge: "标记经验已过时、有反例、分母错误或范围不符",
   search_knowledge:
-    "检索经验与流程分享（严格模式仅返中性候选，轻量分享模式直出正文与警示）",
+    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。",
   inspect_knowledge:
     "只读查看经验当前版或固化版（轻量模式直出正文，严格模式需取用凭证）",
   checkout_knowledge: "按任务核验并登记发放可正式引用的经验正文",

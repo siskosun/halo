@@ -1,4 +1,4 @@
-import {archive,sha256,files,version,serverVersion} from "../../packages/domain/release.ts";
+import {archive,sha256,files,version,serverVersion,skillRevision} from "../../packages/domain/release.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -160,7 +160,7 @@ export function mountKnowledgePages(
   );
   // Keep discovery text separate: an installed SKILL.md must begin with YAML.
   app.get("/skills/bitan/manifest.json", async (_req, reply) =>
-    reply.header("Cache-Control", "no-store").send({ version, sha256, files, serverVersion }),
+    reply.header("Cache-Control", "no-store").send({ version, sha256, files, serverVersion, skillRevision }),
   );
   app.get("/skills/bitan/download/:version", async (req, reply) => {
     if ((req.params as { version: string }).version !== version)

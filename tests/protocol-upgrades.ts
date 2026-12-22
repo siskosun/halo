@@ -201,7 +201,7 @@ try {
     async () => {
       const manifest = (await (
         await fetch(origin + "/skills/bitan/manifest.json")
-      ).json()) as { version: string; sha256: string };
+      ).json()) as { version: string; sha256: string; skillRevision: number };
       const url = origin + "/skills/bitan/download/" + manifest.version;
       const zip = Buffer.from(await (await fetch(url)).arrayBuffer());
       eq(packageHash("sha256").update(zip).digest("hex"), manifest.sha256);
@@ -212,7 +212,10 @@ try {
       ]);
       for (const [path, bytes] of Object.entries(files))
         ok(Buffer.from(bytes).equals(skillFile("skills/" + path)));
-      ok(Buffer.from(files["bitan/SKILL.md"]).toString().startsWith("---"));
+      const skillText = Buffer.from(files["bitan/SKILL.md"]).toString();
+      ok(skillText.startsWith("---"));
+      ok(Number.isInteger(manifest.skillRevision) && skillText.includes('version: "' + manifest.skillRevision + '"'));
+      ok(skillText.includes("discoverableClaims") && skillText.includes("bitanRevision"));
       eq((await fetch(url + "old")).status, 404);
       for (const path of ["/skill.md", "/.well-known/skill.md"]) {
         const res = await fetchRaw(path);

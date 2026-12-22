@@ -20,9 +20,7 @@ import { active, available, rules } from "./routing.ts";
 import { canRead, blind } from "./community.ts";
 import { compileQuery } from "./chinese.ts";
 
-// Discovery is a read-only public summary. It never creates a task, an invitation or a citation.
-export function discover(s: State, c: Ctx, op: string, b: Obj) {
-  check(!hasLocalPathLeak(b), "公共查询请先移除本机路径和仓库地址");
+function publicScope(s: State, c: Ctx) {
   const spaces = visibleSpacesFor(s, c, {
     includeBusiness: false,
     includeArchived: false,
@@ -34,37 +32,47 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
     !x.privateTo &&
     !x.restricted &&
     !x.limitedInputs?.length;
-  const target = (x: Item) =>
-    allowed(x) &&
-    (!b.product || b.product === x.product) &&
-    (!b.subtopic || x.subtopic === b.subtopic);
+  return { spaces, allowed };
+}
+
+// A cross-listed card can be found in several spaces, but only once in each.
+// Keep the visibility and cross-listing rules identical for counts and searches.
+function publicCards(s: State, c: Ctx, b: Obj) {
+  const { spaces, allowed } = publicScope(s, c);
+  const hits = spaces.flatMap((product) =>
+    search(s, c, { id: "", product, release: "通用" },
+      { query: b.query, subtopic: b.subtopic }, true, true)
+  );
+  return hits
+    .filter(({ x, usable }) => usable && allowed(x) && !isBlindIsolated(s, c, x)
+      && (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind))
+    .map((hit) => {
+      const { x } = hit;
+      const products = new Set<string>([x.product]);
+      if (!c.task) {
+        for (const id of x.relatedSpaces ?? []) {
+          if (spaces.includes(id) && (x.state === "active" ||
+            (isLightShare(s, id) && !s.policies[id].moderate))) products.add(id);
+        }
+      }
+      return { ...hit, products };
+    });
+}
+
+export function publicCounts(s: State, c: Ctx) {
+  const counts = new Map<string, number>();
+  for (const { products } of publicCards(s, c, {})) {
+    for (const id of products) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+// Discovery is a read-only public summary. It never creates a task, an invitation or a citation.
+export function discover(s: State, c: Ctx, op: string, b: Obj) {
+  check(!hasLocalPathLeak(b), "公共查询请先移除本机路径和仓库地址");
   if (op === "search_commons") {
-    const hits = spaces.flatMap((product) =>
-      search(
-        s,
-        c,
-        { id: "", product, release: "通用" },
-        { query: b.query, subtopic: b.subtopic },
-        true,
-        true,
-      ),
-    );
-    return hits
-      .filter(
-        ({ x, usable }) =>
-          usable &&
-          allowed(x) &&
-          !isBlindIsolated(s, c, x) &&
-          (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
-          (!b.product ||
-            x.product === b.product ||
-            (!c.task &&
-              spaces.includes(b.product) &&
-              x.relatedSpaces?.includes(b.product) &&
-              (x.state === "active" ||
-                (isLightShare(s, b.product) &&
-                  !s.policies[b.product].moderate)))),
-      )
+    return publicCards(s, c, b)
+      .filter(({ products }) => !b.product || products.has(b.product))
       .sort((a, b) => b.score - a.score || b.x.at - a.x.at)
       .slice(0, b.limit)
       .map(({ x, hasDispute }) => {
@@ -86,6 +94,11 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
         };
       });
   }
+  const { allowed } = publicScope(s, c);
+  const target = (x: Item) =>
+    allowed(x) &&
+    (!b.product || b.product === x.product) &&
+    (!b.subtopic || x.subtopic === b.subtopic);
   const match = compileQuery(b.query);
   const rows: Obj[] = [];
   const safe = (text: string) =>

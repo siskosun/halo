@@ -122,7 +122,7 @@ function select(s: State, c: Ctx, p: Scope) {
   const { op, b } = p;
   const claims = new Set<string>(),
     evidence = new Set<string>(b.refs || []);
-  if(op==="search_commons" || op==="search_open_questions"){
+  if(op==="search_commons" || op==="search_open_questions" || op==="list_spaces"){
     if (op==="search_open_questions") return []; // Summary-only, no attachments or references.
     for (const x of values(s.claims)) {
       const policy=s.policies[x.product];
@@ -369,8 +369,7 @@ export async function authorize(db: Store, p: Scope) {
       "record_check",
       "manage_agent",
       "configure_space",
-      "list_spaces",
-    ].includes(op)
+    ].includes(op) || (op === "list_spaces" && b.spaceKind === "business")
   )
     return {
       granted: new Map<string, string>(),
@@ -510,7 +509,17 @@ export async function authorize(db: Store, p: Scope) {
     }
     return allowed;
   };
-  const granted = await check(auth, refs);
+  const granted = await check(auth, refs).catch((error) => {
+    // The directory remains available during a source outage. Never report a false zero.
+    if (op === "list_spaces" && error instanceof Problem && error.code === "source_unavailable")
+      return null;
+    throw error;
+  });
+  if (!granted) return {
+    granted: new Map<string, string>(),
+    audience: new Map<string, Set<string>>(),
+    countsUnavailable: true,
+  };
   if (needsPendingSource)
     need(granted.has("pending-source"), "原始来源未授权", 403);
   const audience = new Map<string, Set<string>>();

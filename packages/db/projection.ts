@@ -521,21 +521,25 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
     await read("kind='suggestions' or kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
     return s;
   }
-  if(op==="search_commons" || op==="search_open_questions"){
-    await read("kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
+  // Both public search and the space directory need the same access and blind-review context.
+  const loadDiscovery = async (questions: boolean) => {
     const products=values(s.policies).filter(x=>x.spaceKind==="commons" && x.openToAll!==false && !x.archived && !x.frozen).map(x=>x.id);
     await read("kind='topics' and body->>'product'=any($2::text[])",[products]);
-    if(op==="search_open_questions"){
+    if (questions) {
       await read("kind='needs' and body->>'visibility'='open' and body->>'product'=any($2::text[])",[products]);
       await getIds("tasks",values(s.needs).map(n=>n.task));
       await getIds("people",values(s.needs).map(n=>n.owner));
       await read("kind='invites' and body->>'owner'=$2",[auth.uid]);
-      return s;
+      return;
     }
     await read("kind in ('claims','evidence') and body->>'product'=any($2::text[])",[products]);
     await byClaim("disputes",Object.keys(s.claims));
     await byClaim("aliases",Object.keys(s.claims));
     await loadBlindContext();
+  };
+  if(op==="search_commons" || op==="search_open_questions"){
+    await read("kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
+    await loadDiscovery(op === "search_open_questions");
     return s;
   }
   const basic = [
@@ -706,6 +710,10 @@ export async function project(c: PoolClient, tenant: string, p: Scope) {
         ),
       },
     });
+  }
+  if (op === "list_spaces") {
+    if (b.spaceKind !== "business") await loadDiscovery(false);
+    return s;
   }
   if (op === "subscribe")
     await read("kind='subscriptions' and body->>'owner'=$2", [auth.uid]);

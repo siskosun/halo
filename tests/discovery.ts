@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { skillRevision, version } from "../packages/domain/release.ts";
 import { sandbox } from "./sandbox.ts";
 import { sweepSuggestions } from "../packages/domain/suggestions.ts";
 import type { Obj } from "../packages/domain/model.ts";
@@ -24,6 +25,7 @@ try {
       agent,
       commonsOnly: true,
       abilities: [
+        "home", "list_spaces",
         "search_commons",
         "search_open_questions",
         "search_suggestions",
@@ -46,13 +48,41 @@ try {
   };
   const locked = await a("dev", "delegate", {
     task: "dev-A-R7",
-    abilities: ["search_commons", "search_open_questions"],
+    abilities: ["home", "list_spaces", "search_commons", "search_open_questions"],
     agent: "task-lock",
     expires: Date.now() + 3600000,
   });
   assert.deepEqual(await call(locked.token, "search_open_questions"), []);
   assert.deepEqual(await call(locked.token, "search_commons"), []);
   const tasks = (await a("ops", "home")).tasks.length;
+  // Old grants need actionable diagnostics without any implicit new permissions.
+  const legacy = await a("ops", "delegate", {
+    agent: "legacy-catalog", commonsOnly: true, abilities: ["home", "list_spaces", "search_knowledge"],
+    expires: Date.now() + 3600000,
+  });
+  const old = (await call(legacy.token, "home")).bitan;
+  assert.deepEqual(old.reauthorizeFor, ["search_commons", "search_open_questions", "search_suggestions"]);
+  assert.equal(old.skillStatus, "unknown");
+  assert.equal(old.feedbackAuthorized, false);
+  assert.match(old.guidance.join(" "), /不要为检索创建任务/);
+  await call(legacy.token, "search_commons", {}, 403);
+  assert.equal((await call(legacy.token, "list_spaces", {spaceKind: "commons"})).length, 7);
+  const lockedHome = (await call(locked.token, "home")).bitan;
+  assert.equal(lockedHome.taskLocked, true);
+  assert.ok(!lockedHome.reauthorizeFor.includes("search_commons"));
+  assert.deepEqual(await call(locked.token, "list_spaces", {spaceKind: "commons"}), []);
+  assert.ok(!("bitan" in await a("ops", "home")));
+  for (const [bitanRevision, expected] of [
+    [skillRevision - 1, "update"], [skillRevision, "current"], [skillRevision + 1, "ahead"],
+  ] as const) {
+    const result = (await call(g.token, "home", {bitanRevision})).bitan;
+    assert.equal(result.skillStatus, expected);
+    assert.equal(result.skillVersion, version);
+    assert.equal(result.skillRevision, skillRevision);
+    assert.deepEqual(result.reauthorizeFor, []);
+    assert.equal(result.feedbackAuthorized, true);
+  }
+  await call(g.token, "home", {bitanRevision: -1}, 400);
   const open = () =>
     call(g.token, "search_open_questions", { query: "游戏创意" });
   const rows = await open();
