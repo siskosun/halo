@@ -617,6 +617,7 @@ async function loadProjection(
   if(op==="search_commons" || op==="search_open_questions"){
     await read("kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
     await loadDiscovery(op === "search_open_questions");
+    if (b.topic) await getIds("topics", [b.topic]);
     return s;
   }
   if (cardOperations.has(op)) {

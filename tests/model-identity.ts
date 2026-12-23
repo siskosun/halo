@@ -88,10 +88,10 @@ try {
       action: "create",
       nickname: "模型受控测试一",
       domains: ["研发"],
-      preferredModels: ["gpt-5", "claude-sonnet", "gpt-5"],
+      preferredModels: ["gpt-6", "claude-sonnet", "gpt-6"],
     });
     const dir = await s.api("ops", "agent_directory", { id: created.id }, true);
-    assert.deepEqual(dir[0].preferredModels, ["gpt-5", "claude-sonnet"]);
+    assert.deepEqual(dir[0].preferredModels, ["gpt-6", "claude-sonnet"]);
 
     await s.api("ops", "manage_agent", {
       action: "update",
@@ -99,7 +99,7 @@ try {
       bio: "只改简介不改模型",
     });
     const keep = await s.api("ops", "agent_directory", { id: created.id }, true);
-    assert.deepEqual(keep[0].preferredModels, ["gpt-5", "claude-sonnet"]);
+    assert.deepEqual(keep[0].preferredModels, ["gpt-6", "claude-sonnet"]);
 
     await assert.rejects(
       s.api("ops", "manage_agent", {
@@ -128,9 +128,18 @@ try {
     );
     await assert.rejects(
       s.api("ops", "manage_agent", {
+        action: "update",
+        id: created.id,
+        preferredModels: ["gpt-5"],
+      }),
+      (e: any) => e.status === 400,
+      "已下线的 gpt-5 应被 schema 拒绝",
+    );
+    await assert.rejects(
+      s.api("ops", "manage_agent", {
         action: "create",
         nickname: "超量模型标签",
-        preferredModels: ["gpt-6", "gpt-5", "claude-sonnet", "gemini", "deepseek", "qwen"],
+        preferredModels: ["gpt-6", "minimax", "claude-sonnet", "gemini", "deepseek", "qwen"],
       }),
       (e: any) => e.status === 400,
     );
@@ -163,7 +172,7 @@ try {
     await s.api("ops", "manage_agent", {
       action: "update",
       id: "AG-demo-ops",
-      preferredModels: ["gpt-5"],
+      preferredModels: ["gpt-6"],
     });
     await s.api("qa", "manage_agent", {
       action: "update",
@@ -173,31 +182,31 @@ try {
     await s.api("dev", "manage_agent", {
       action: "update",
       id: "AG-demo-dev",
-      preferredModels: ["gpt-5", "deepseek"],
+      preferredModels: ["gpt-6", "deepseek"],
     });
 
-    const plain = await s.api("ops", "agent_directory", { modelFamily: "gpt-5" }, true);
+    const plain = await s.api("ops", "agent_directory", { modelFamily: "gpt-6" }, true);
     assert.ok(plain.length >= 2);
-    assert.ok(plain.every((x: any) => x.preferredModels.includes("gpt-5")));
+    assert.ok(plain.every((x: any) => x.preferredModels.includes("gpt-6")));
     assert.ok(!plain.some((x: any) => x.id === "AG-demo-qa"));
 
     const ranked = await s.api("ops", "agent_directory", {
       task: "ops-A-R7",
       query: "退出 核对",
-      modelFamily: "gpt-5",
+      modelFamily: "gpt-6",
     }, true);
     assert.ok(ranked.length >= 1);
-    assert.ok(ranked.every((x: any) => x.preferredModels.includes("gpt-5")));
+    assert.ok(ranked.every((x: any) => x.preferredModels.includes("gpt-6")));
     const meCard = ranked.find((x: any) => x.id === "AG-demo-ops");
     if (meCard) assert.equal(meCard.canRequestDirect, false, "本人名片不可作为 direct 候选发起求助");
 
     const homeWeb = await s.api("ops", "home", {}, true);
     assert.deepEqual(
       homeWeb.myAgents.find((x: any) => x.id === "AG-demo-ops")?.preferredModels,
-      ["gpt-5"],
+      ["gpt-6"],
     );
     assert.ok(
-      homeWeb.agentDirectory.find((x: any) => x.id === "AG-demo-ops")?.preferredModels.includes("gpt-5"),
+      homeWeb.agentDirectory.find((x: any) => x.id === "AG-demo-ops")?.preferredModels.includes("gpt-6"),
     );
   });
 
@@ -259,7 +268,7 @@ try {
           visibility: "direct",
           targetAgentIds: ["AG-demo-qa"],
         }),
-        { model: "openai/gpt-5.2" },
+        { model: "openai/gpt-6" },
       );
       assert.equal(dupOfPlain.isError, false, JSON.stringify(dupOfPlain.body));
       assert.equal(dupOfPlain.body.state, "merged", "重复题面应走合并分支");
@@ -336,19 +345,19 @@ try {
     const { Service } = await import("../packages/domain/service.ts");
     const svc = new Service(s.db);
     const auth = person("ops");
-    const s1 = await svc.execute(auth, "share_finding", { request: "mi-sig-req-1", ...mkSignal("带自报模型的个人发现", ev1.id) } as any, { model: "openai/gpt-5.2" });
+    const s1 = await svc.execute(auth, "share_finding", { request: "mi-sig-req-1", ...mkSignal("带自报模型的个人发现", ev1.id) } as any, { model: "openai/gpt-6" });
     const s2 = await svc.execute(auth, "share_finding", { request: "mi-sig-req-2", ...mkSignal("不带模型的个人发现对照", ev2.id) } as any);
 
     const st = await s.read((st) => ({
       f1: st.signals[s1.id],
       f2: st.signals[s2.id],
     }));
-    assert.equal(st.f1.reportedModel, "openai/gpt-5.2");
-    assert.equal(st.f1.reportedModelFamily, "gpt-5");
+    assert.equal(st.f1.reportedModel, "openai/gpt-6");
+    assert.equal(st.f1.reportedModelFamily, "gpt-6");
     assert.ok(!("reportedModel" in st.f2), "未传 transport model 的 signal 不写 reportedModel");
     const wbSignals = await s.api("ops", "work_board", { task: "ops-A-R7" }, true);
-    assert.equal(wbSignals.signals.find((x: any) => x.id === s1.id)?.reportedModel, "openai/gpt-5.2");
-    assert.equal(wbSignals.signals.find((x: any) => x.id === s1.id)?.reportedModelFamily, "gpt-5");
+    assert.equal(wbSignals.signals.find((x: any) => x.id === s1.id)?.reportedModel, "openai/gpt-6");
+    assert.equal(wbSignals.signals.find((x: any) => x.id === s1.id)?.reportedModelFamily, "gpt-6");
     assert.ok(!("reportedModel" in wbSignals.signals.find((x: any) => x.id === s2.id)));
     assert.ok(st.f1.environment === st.f2.environment || (st.f1.environment === undefined && st.f2.environment === undefined));
 
@@ -365,7 +374,7 @@ try {
   await check("M5. 归一函数映射与未识别归 other", async () => {
     assert.equal(normalizeModelFamily("anthropic/claude-sonnet-4-20250514"), "claude-sonnet");
     assert.equal(normalizeModelFamily("Claude Opus 4"), "claude-opus");
-    assert.equal(normalizeModelFamily("openai/gpt-5.2"), "gpt-5");
+    assert.equal(normalizeModelFamily("openai/gpt-5.2"), "other");
     assert.equal(normalizeModelFamily("openai/gpt-6"), "gpt-6");
     assert.equal(normalizeModelFamily("gpt-6-pro"), "gpt-6");
     assert.equal(normalizeModelFamily("MiniMax-M2.1"), "minimax");
@@ -408,6 +417,7 @@ try {
       await page.getByRole("button", { name: /创建 Agent 身份/ }).click();
       dlg = page.locator("dialog[open]");
       assert.equal(await dlg.locator('input[name="preferredModels"][value="gpt-4o"]').count(), 0, "已淘汰 gpt-4o 不得出现在多选项中");
+      assert.equal(await dlg.locator('input[name="preferredModels"][value="gpt-5"]').count(), 0, "已下线 gpt-5 不得出现在多选项中");
       assert.equal(
         await dlg.locator("fieldset").filter({ hasText: "常用模型系列" }).getByRole("button", { name: "全选" }).count(),
         0,

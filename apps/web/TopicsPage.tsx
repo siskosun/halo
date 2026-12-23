@@ -21,6 +21,7 @@ export function TopicsPage({
   rows,
   topic,
   showTopic,
+  openTopicKnowledge,
   who,
   reason,
   loading,
@@ -99,7 +100,7 @@ export function TopicsPage({
           <h1>{topicName(topic.title)}</h1>
           <button
             className="link"
-            onClick={() => navTo("knowledge", undefined, topic.id)}
+            onClick={() => openTopicKnowledge(topic)}
           >
             查看关联经验 <ArrowRight size={15} />
           </button>
@@ -193,6 +194,9 @@ export function TopicsPage({
               </article>
               );
             })}
+            {!topic.messages.length && (
+              <Empty text="当前权限范围内暂无可显示的讨论内容" />
+            )}
           </section>
           <section className="sheet pad">
             <h2>原始材料</h2>

@@ -195,9 +195,15 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
         : view === "deep"
           ? commonsDeepView(s, c, x, hasDispute)
           : legacyCard(s, x, hasDispute);
+    const topic = b.topic ? s.topics[b.topic] : undefined;
+    const topicRefs = new Set<string>(topic?.refs || []);
     const pool = publicCards(s, c, b).filter(({ x, products }) =>
       (!b.product || products.has(b.product)) &&
-      (!b.series?.length || b.series.includes(x.series) || b.series.includes(x.id))
+      (!b.series?.length || b.series.includes(x.series) || b.series.includes(x.id)) &&
+      (!b.topic || (
+        x.topic === b.topic ||
+        (topicRefs.size > 0 && (x.refs || []).some((r: string) => topicRefs.has(r)))
+      ))
     );
     if (isBrowse) {
       const sorted = [...pool].sort(

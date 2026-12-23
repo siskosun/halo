@@ -1,6 +1,5 @@
 export const modelFamilyIds = [
   "gpt-6",
-  "gpt-5",
   "claude-sonnet",
   "claude-opus",
   "gemini",
@@ -17,7 +16,6 @@ export type ModelFamilyId = (typeof modelFamilyIds)[number];
 
 export const modelFamilyLabels: Record<ModelFamilyId, string> = {
   "gpt-6": "GPT-6 系列",
-  "gpt-5": "GPT-5 系列",
   "claude-sonnet": "Claude Sonnet 系列",
   "claude-opus": "Claude Opus 系列",
   gemini: "Gemini 系列",
@@ -32,6 +30,7 @@ export const modelFamilyLabels: Record<ModelFamilyId, string> = {
 
 const legacyModelFamilyLabels: Record<string, string> = {
   "gpt-4o": "GPT-4o 系列",
+  "gpt-5": "GPT-5 系列",
 };
 
 export const modelFamilyChoices: [string, string][] = modelFamilyIds.map(
@@ -52,7 +51,6 @@ export function normalizeModelFamily(raw: unknown): ModelFamilyId {
     .toLowerCase()
     .replace(/^[a-z0-9_-]+\//, "");
   if (/gpt-6/.test(s)) return "gpt-6";
-  if (/gpt-5/.test(s)) return "gpt-5";
   if (/claude/.test(s) && /opus/.test(s)) return "claude-opus";
   if (/claude/.test(s) || /sonnet/.test(s)) return "claude-sonnet";
   if (/gemini/.test(s)) return "gemini";

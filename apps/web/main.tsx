@@ -268,13 +268,15 @@ function useDesk() {
     );
   const webOnly = session.webOnly === true;
   const pilotRedirected = useRef(false);
+  const toastSeq = useRef(0);
   const toast = (text: string, tone: ToastTone = "info") => {
     if (!text) {
       setToasts([]);
       return;
     }
+    toastSeq.current += 1;
     const tid = newId();
-    setToasts((prev) => [...prev.slice(-2), { id: tid, text, tone }]);
+    setToasts([{ id: tid, text, tone }]);
     setTimeout(
       () => setToasts((prev) => prev.filter((x) => x.id !== tid)),
       4500,
@@ -334,6 +336,11 @@ function useDesk() {
   const currentTask = useRef("");
   currentTask.current = task;
   const knowledgeSourceRef = useRef<"task" | "commons">("task");
+  const knowledgeTopicRef = useRef<{ id: string; title: string } | null>(null);
+  const [knowledgeTopic, setKnowledgeTopic] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const commonsCursorRef = useRef<string | null>(null);
   const [checking, mask] = useState(false),
     [loading, wait] = useState(false);
@@ -449,6 +456,27 @@ function useDesk() {
               ...(refTarget.rev !== undefined ? { rev: refTarget.rev } : {}),
               ...(k ? { task: k } : {}),
             }),
+          );
+        } else if (knowledgeTopicRef.current) {
+          const kt = knowledgeTopicRef.current;
+          commonsCursorRef.current = null;
+          setCommonsNextCursor(null);
+          const res = await read("search_commons", {
+            topic: kt.id,
+            mode: "browse",
+            view: "card",
+            limit: 30,
+          });
+          if (seq.current !== n) return;
+          commonsCursorRef.current = Array.isArray(res) ? null : res.nextCursor;
+          setCommonsNextCursor(commonsCursorRef.current);
+          apply(results)(
+            mapCommonsToCandidates(
+              (Array.isArray(res) ? res : res.items) as (
+                | CommonsCardItem
+                | CommonsSearchItem
+              )[],
+            ),
           );
         } else if (knowledgeSourceRef.current === "commons") {
           const openCommons = new Set(
@@ -922,15 +950,17 @@ function useDesk() {
           subscribe: "订阅已更新",
           delegate: "授权已生成",
         };
-        toast(
-          r.why ||
-            r.reason ||
-            (["draft", "merged", "stopped"].includes(r.state || "")
-              ? label(r.state!)
-              : done[op] || "已保存"),
-        );
+        const toastBefore = toastSeq.current;
         if (after) await after(r);
         else await refresh();
+        if (toastSeq.current === toastBefore)
+          toast(
+            r.why ||
+              r.reason ||
+              (["draft", "merged", "stopped"].includes(r.state || "")
+                ? label(r.state!)
+                : done[op] || "已保存"),
+          );
       },
     });
   }
@@ -1734,7 +1764,11 @@ function useDesk() {
       )}
     </div>
   );
-  const runSearch = (query: string) =>
+  const runSearch = (query: string) => {
+    if (knowledgeTopicRef.current) {
+      knowledgeTopicRef.current = null;
+      setKnowledgeTopic(null);
+    }
     doIt(() =>
       jump(
         page === "topics" ? "topics" : "knowledge",
@@ -1744,6 +1778,7 @@ function useDesk() {
         filters,
       ),
     );
+  };
   const releaseOptions = Array.from(
     new Set(
       home.catalog
@@ -2084,12 +2119,33 @@ function useDesk() {
     );
   };
   const switchKnowledgeSource = (next: "task" | "commons") => {
+    knowledgeTopicRef.current = null;
+    setKnowledgeTopic(null);
     knowledgeSourceRef.current = next;
     setKnowledgeSourceState(next);
     commonsCursorRef.current = null;
     setCommonsNextCursor(null);
     setCard(undefined);
     doIt(() => jump("knowledge", undefined, q, task, next === "commons" ? {} : filters));
+  };
+  const openTopicKnowledge = (t: { id: string; title: string }) => {
+    const item = { id: t.id, title: topicName(t.title) };
+    knowledgeTopicRef.current = item;
+    setKnowledgeTopic(item);
+    knowledgeSourceRef.current = "commons";
+    setKnowledgeSourceState("commons");
+    commonsCursorRef.current = null;
+    setCommonsNextCursor(null);
+    setCard(undefined);
+    setQ("");
+    doIt(() => jump("knowledge", undefined, "", task, {}));
+  };
+  const clearKnowledgeTopic = () => {
+    knowledgeTopicRef.current = null;
+    setKnowledgeTopic(null);
+    commonsCursorRef.current = null;
+    setCommonsNextCursor(null);
+    doIt(() => jump("knowledge", undefined, q, task, {}));
   };
   const loadMoreCommons = () =>
     doIt(async () => {
@@ -2104,7 +2160,10 @@ function useDesk() {
         );
         const pickedProduct = filters.products?.find((pid) => openCommons.has(pid));
         const res = await read("search_commons", {
-          query: q || undefined,
+          query: knowledgeTopicRef.current ? undefined : q || undefined,
+          ...(knowledgeTopicRef.current
+            ? { topic: knowledgeTopicRef.current.id }
+            : {}),
           ...(pickedProduct ? { product: pickedProduct } : {}),
           subtopic: filters.subtopic?.[0],
           mode: "browse",
@@ -2135,6 +2194,9 @@ function useDesk() {
     filters,
     knowledgeSource,
     switchKnowledgeSource,
+    knowledgeTopic,
+    openTopicKnowledge,
+    clearKnowledgeTopic,
     commonsNextCursor,
     loadMoreCommons,
     webOnly,

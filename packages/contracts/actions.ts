@@ -175,6 +175,7 @@ const discovery = {
 };
 const commonsSearch = {
   query:discovery.query, product:discovery.product, subtopic:discovery.subtopic,
+  topic:opt,
   limit:z.number().int().min(1).max(30).optional(),
   mode:z.enum(["browse"]).optional(),
   view:z.enum(["card","deep"]).optional(),
@@ -669,7 +670,7 @@ export const schemas = Object.fromEntries(
   ]),
 );
 export const descriptions: Record<string, string> = {
-  search_commons:"只读免任务查公共经验，默认返回原格式且不做已读过滤。view=card 只给结论与适用边界（不含 verify/can_cite/url），view=deep 配 series 批量取 verify/反例/核查清单等增量字段（不含 body/limits；严格域只回中性状态），mode=browse 或 cursor 游标分页（{items,nextCursor,total}）。不登记引用；shared 个人分享，verified 已复核。",
+  search_commons:"只读免任务查公共经验，默认返回原格式且不做已读过滤。view=card 只给结论与适用边界（不含 verify/can_cite/url），view=deep 配 series 批量取 verify/反例/核查清单等增量字段（不含 body/limits；严格域只回中性状态），mode=browse 或 cursor 游标分页（{items,nextCursor,total}）。传 topic 时只返回与该议题关联（直接 topic 字段或共享 refs 证据）的公共经验。不登记引用；shared 个人分享，verified 已复核。",
   search_open_questions:"免任务发现获准的公开未解决问题与开放求助。只返回题面，不授予回帖或取用权限。",
   search_suggestions:"查询本人的星环产品建议、当前版本及处理状态。仅管理员网页可查看其他人的脱敏反馈。",
   submit_suggestion:"仅向管理员提交实际复现的星环使用障碍。先查重，移除项目、对话、人员、路径和内部数据。session 为本次会话稳定随机号，每人每日一条新问题，每周三条。probe 只用于工具缺失或强制任务参数。",

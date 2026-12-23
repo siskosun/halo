@@ -587,6 +587,90 @@ try {
       await page.close();
     }
   });
+
+  await check("HT-09", "操作单次浮窗与同文案去重、议题过滤占位帖与查看关联经验闭环", async () => {
+    const d = await setupDraftAndShare("ops", "TOPLINK");
+    const stubTopicId = await s.read((st) => st.claims[d.shareId]?.topic as string);
+    assert.ok(stubTopicId, "分享卡应生成关联议题");
+    const stubInfo = await s.read((st) => ({ title: st.topics[stubTopicId]?.title as string }));
+    assert.ok(stubInfo.title.startsWith("个人锦囊 · "));
+
+    const t = await s.api("ops", "create_task", {
+      product: "ENG-COMMON",
+      release: "通用",
+      title: "议题与关联经验回归任务",
+    }, true);
+    const askTitle = "跨部门核对退出口径时先对齐哪三个统计维度才能避免重复计数？";
+    const askBody = "在核对退出口径时发现不同同事统计的退出率存在差异，希望大家一起讨论先对齐统计起点、设备口径与去重窗口中的哪三项。";
+    const opDept = await s.read((st) => st.people.ops.dept as string);
+    const asked = await s.api("ops", "ask", {
+      task: t.id,
+      title: askTitle,
+      body: askBody,
+      depts: [opDept],
+      functions: ["测试与调试"],
+      subtopic: "测试与调试",
+    }, true);
+
+    const list = await s.api("ops", "list_topics", {}, true);
+    assert.ok(!list.some((x: any) => x.id === stubTopicId), "list_topics 默认不应混入个人锦囊索引占位帖");
+    assert.ok(list.some((x: any) => x.id === asked.id), "真实讨论议题应在 list_topics 中出现");
+
+    const linked = await s.api("ops", "search_commons", { topic: stubTopicId, mode: "browse", view: "card", limit: 30 }, true);
+    assert.ok(Array.isArray(linked.items) && linked.items.length >= 1, "search_commons 按 topic 应返回关联卡片");
+    assert.ok(linked.items.some((x: any) => x.series === d.series));
+    const linkedNone = await s.api("ops", "search_commons", { topic: asked.id, mode: "browse", view: "card", limit: 30 }, true);
+    assert.equal(linkedNone.items.length, 0);
+
+    const page = await loginWeb("ops", { width: 1440, height: 960 });
+    try {
+      await page.goto(s.origin + "/#agents");
+      await page.locator('article[data-testid="my-agent-card"]').first().waitFor({ timeout: 15000 });
+      for (let round = 0; round < 2; round++) {
+        await page.locator('article[data-testid="my-agent-card"]').first().getByRole("button", { name: "编辑身份" }).click();
+        const dlg = page.locator("dialog[open]");
+        await dlg.locator("footer").getByRole("button", { name: "确认提交" }).click();
+        await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
+        await page.locator(".toast").filter({ hasText: "Agent 身份资料已更新" }).waitFor({ timeout: 10000 });
+        assert.equal(await page.locator(".toast").count(), 1, `第 ${round + 1} 次保存后页面上只应有一个浮窗`);
+      }
+      assert.equal(await page.locator(".toast").count(), 1, "连续两次同文案提示不得堆叠出多个浮窗");
+
+      await page.goto(s.origin + "/#topics");
+      await page.locator(".topic", { hasText: askTitle }).first().waitFor({ timeout: 15000 });
+      const topicsBody = await page.locator("main#main-content").innerText();
+      assert.ok(!topicsBody.includes("个人锦囊 · "), "社区议题列表页不应展示个人锦囊占位帖标题");
+      await page.locator(".topic", { hasText: askTitle }).first().click();
+      await page.getByRole("heading", { name: askTitle }).waitFor({ timeout: 15000 });
+      assert.ok((await page.locator("main#main-content").innerText()).includes(askBody), "真实讨论议题点开应显示正文内容");
+
+      await page.getByRole("button", { name: "管理议题" }).click();
+      const mgDlg = page.locator("dialog[open]");
+      await mgDlg.locator('[name="state"]').selectOption("resolved");
+      await mgDlg.locator("footer").getByRole("button", { name: "确认提交" }).click();
+      await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
+      await page.locator(".toast").filter({ hasText: "已保存" }).waitFor({ timeout: 10000 });
+      assert.equal(await page.locator(".toast").count(), 1, "未自定义 toast 的表单默认提示也只弹一次");
+
+      await page.getByRole("button", { name: /查看关联经验/ }).click();
+      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
+      assert.equal(await page.getByLabel("搜索", { exact: true }).inputValue(), "", "跳转经验库后搜索框不得残留议题 UUID");
+      assert.ok((await page.locator("main#main-content").innerText()).includes("该议题暂未关联可见的经验卡"), "无关联经验的议题应给出明确空态说明");
+
+      await page.goto(s.origin + "/#topics?topic=" + stubTopicId);
+      await page.reload();
+      await page.locator("main#main-content h1").waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: /查看关联经验/ }).click();
+      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
+      await page.locator(".knowledgeList").filter({ hasText: d.shareBody.slice(0, 12) }).waitFor({ timeout: 15000 });
+      assert.ok(!(await page.locator('[data-testid="knowledge-topic-filter"]').innerText()).includes(stubTopicId.slice(2, 14)), "筛选条应显示可读标题而非原始 UUID");
+
+      await page.getByRole("button", { name: "清除议题筛选" }).click();
+      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ state: "hidden", timeout: 10000 });
+    } finally {
+      await page.close();
+    }
+  });
 } finally {
   await s.stop();
 }

@@ -54,6 +54,8 @@ export function KnowledgePage({
   openAuditArchive,
   knowledgeSource,
   switchKnowledgeSource,
+  knowledgeTopic,
+  clearKnowledgeTopic,
   commonsNextCursor,
   loadMoreCommons,
   jump,
@@ -1101,6 +1103,16 @@ export function KnowledgePage({
             {!commonsView && !isLightMode && <small>取用前自动核验</small>}
           </div>
         </header>
+        {knowledgeTopic && (
+          <div className="topicFilterNotice" data-testid="knowledge-topic-filter">
+            <span>
+              仅显示关联议题「{topicName(knowledgeTopic.title)}」的经验（{found.length} 条）
+            </span>
+            <button type="button" className="link" onClick={clearKnowledgeTopic}>
+              清除议题筛选
+            </button>
+          </div>
+        )}
         {!commonsView && !task ? (
           <div className="pad emptyGuide">
             <p>公共经验无需任务即可浏览；只有正式引用业务经验时才需要绑定任务。</p>
@@ -1378,9 +1390,11 @@ export function KnowledgePage({
         {!loading && found.length === 0 && (commonsView || task) && (
           <Empty
             text={
-              commonsView
-                ? "当前主题域或筛选条件下暂无可见公共经验，可清空筛选、留空搜索词浏览全部，或切换主题域。"
-                : `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
+              knowledgeTopic
+                ? "该议题暂未关联可见的经验卡，可点击上方「清除议题筛选」浏览全部公共经验。"
+                : commonsView
+                  ? "当前主题域或筛选条件下暂无可见公共经验，可清空筛选、留空搜索词浏览全部，或切换主题域。"
+                  : `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
             }
           />
         )}

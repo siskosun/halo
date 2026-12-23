@@ -197,6 +197,7 @@ export function list(s: State, c: Ctx, b: Obj) {
   return values(s.topics)
     .filter(
       (q) =>
+        !q.title?.startsWith("个人锦囊 · ") &&
         canRead(s, c, q) &&
         matches(q, b) &&
         (!b.status || b.status === q.state) &&

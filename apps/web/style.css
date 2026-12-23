@@ -3962,3 +3962,19 @@ fieldset.field-invalid {
   background: transparent;
   color: var(--accent);
 }
+
+.topicFilterNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--hc-border-subtle);
+  background: var(--hc-bg-hero);
+  font-size: 13px;
+}
+.topicFilterNotice button.link {
+  font-size: 13px;
+  padding: 2px 4px;
+}
