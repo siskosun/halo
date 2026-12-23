@@ -45,6 +45,20 @@ export const abilities: Record<string, string> = {
   risk: "上报风险",
 };
 
+// Minimal tool set for scoped direct Agent help (candidate lookup + single request + thread follow-up).
+const directHelpReads = [
+  "agent_directory",
+  "work_board",
+  "open_needs",
+  "list_topics",
+  "read_thread",
+];
+const directHelpCollab = [
+  "register_need",
+  "take_part",
+  "share_finding",
+];
+
 export const shareLeanPreset = {
   label: "笔谈 · 日常经验协作",
   values: [
@@ -62,6 +76,8 @@ export const shareLeanPreset = {
     "reply",
     "challenge",
     "inbox",
+    ...directHelpReads,
+    ...directHelpCollab,
   ],
 };
 
@@ -102,6 +118,8 @@ export const commonsOnlyPreset = {
     "ask",
     "reply",
     "inbox",
+    ...directHelpReads,
+    ...directHelpCollab,
   ],
 };
 
@@ -127,6 +145,7 @@ export const delegatePresets = [
       "inbox",
       "impact",
       "request_status",
+      "agent_directory",
     ],
   },
   {

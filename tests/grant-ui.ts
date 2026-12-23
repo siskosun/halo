@@ -9,6 +9,21 @@ import type { Home } from "../packages/contracts/responses.ts";
 for (const k of readPreset.values) assert.ok(reads.includes(k), k);
 for (const p of delegatePresets)
   for (const k of p.values) assert.ok(agentOps.includes(k), k);
+// Default MCP presets must expose scoped direct Agent help end-to-end.
+for (const preset of [commonsOnlyPreset, ...delegatePresets.filter((p) =>
+  ["笔谈 · 日常经验协作", "只读查询"].includes(p.label),
+)]) {
+  assert.ok(preset.values.includes("agent_directory"), preset.label);
+  assert.ok(preset.values.includes("work_board"), preset.label);
+  assert.ok(preset.values.includes("open_needs"), preset.label);
+}
+for (const preset of [commonsOnlyPreset, ...delegatePresets.filter((p) =>
+  ["笔谈 · 日常经验协作"].includes(p.label),
+)]) {
+  assert.ok(preset.values.includes("register_need"), preset.label);
+  assert.ok(preset.values.includes("take_part"), preset.label);
+  assert.ok(preset.values.includes("share_finding"), preset.label);
+}
 
 const s = await sandbox({ shareMode: "light" });
 const { origin } = s;

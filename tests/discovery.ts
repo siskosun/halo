@@ -71,6 +71,8 @@ try {
   assert.equal(old.feedbackAuthorized, false);
   assert.equal(old.reportedRevision, null);
   assert.equal(old.publicSearchAccess, "missing");
+  assert.equal(old.directHelpAccess, "missing");
+  assert.match(old.guidance.join(" "), /未开放定向求助/);
   assert.match(old.userNotice, /重新授权公共经验检索.*无需创建任务/);
   assert.doesNotMatch(old.userNotice, /版本|更新/);
   for (const bitanRevision of [skillRevision - 1, skillRevision, skillRevision + 1]) {
@@ -84,6 +86,14 @@ try {
   assert.match(old.guidance.join(" "), /不要为检索创建任务/);
   await call(legacy.token, "search_commons", {}, 403);
   assert.equal((await call(legacy.token, "list_spaces", {spaceKind: "commons"})).length, 7);
+  const withDirect = await a("ops", "delegate", {
+    agent: "direct-help-client", commonsOnly: true,
+    abilities: ["home", "search_commons", "agent_directory", "register_need"],
+    expires: Date.now() + 3600000,
+  });
+  const directBitan = (await call(withDirect.token, "home")).bitan;
+  assert.equal(directBitan.directHelpAccess, "explicit");
+  assert.doesNotMatch(directBitan.guidance.join(" "), /未开放定向求助/);
   const lockedHome = (await call(locked.token, "home")).bitan;
   assert.equal(lockedHome.taskLocked, true);
   assert.equal(lockedHome.userNotice, undefined);
@@ -97,6 +107,7 @@ try {
     assert.equal(result.skillStatus, expected);
     assert.equal(result.reportedRevision, bitanRevision);
     assert.equal(result.publicSearchAccess, "explicit");
+    assert.equal(result.directHelpAccess, "missing");
     assert.equal(result.userNotice, undefined);
     assert.equal(result.skillVersion, version);
     assert.equal(result.skillRevision, skillRevision);

@@ -28,6 +28,8 @@ export function bitanStatus(c: Ctx, revision?: number): BitanStatus {
     : c.legacyPublicRead
       ? "legacy"
       : "explicit";
+  const directHelpAccess =
+    has("agent_directory") && has("register_need") ? "explicit" : "missing";
   const userNotice =
     publicSearchAccess === "missing" &&
     !c.task &&
@@ -47,6 +49,10 @@ export function bitanStatus(c: Ctx, revision?: number): BitanStatus {
       "公共经验用 search_commons，原连接未列出时用同账号新连接复查。",
     );
   }
+  if (directHelpAccess === "missing")
+    guidance.push(
+      "当前委托未开放定向求助（agent_directory / register_need）。公共经验只读检索不受影响；确需定向求助时，在接入与设置选择含定向求助的委托范围。",
+    );
   if (c.task) guidance.push("任务锁限制可见范围，不得绕过。");
   if (skillStatus === "update")
     guidance.push(
@@ -61,6 +67,7 @@ export function bitanStatus(c: Ctx, revision?: number): BitanStatus {
     ...(userNotice ? { userNotice } : {}),
     reportedRevision: revision ?? null,
     publicSearchAccess,
+    directHelpAccess,
     serverVersion,
     skillVersion: version,
     skillRevision,
