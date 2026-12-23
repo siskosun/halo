@@ -180,7 +180,7 @@ async function loadProjection(
   };
   const loadCollaboration = async () => {
     await read(
-      "kind in ('needs','helpers','attempts','signals','matches','capabilities','links','visits','followups','people','tasks','policies')",
+      "kind in ('needs','helpers','attempts','signals','matches','capabilities','links','visits','followups','people','tasks','policies','agentProfiles')",
     );
     const subjects = [...values(s.needs), ...values(s.signals)];
     await getIds(
@@ -316,6 +316,22 @@ async function loadProjection(
       .map((g) => g.agentProfileId)
       .filter(Boolean);
     if (colGrantAgents.length) await getIds("agentProfiles", colGrantAgents);
+    await getIds("agentProfiles", [
+      ...(b.targetAgentIds || []),
+      ...values(s.needs).flatMap((n) => [
+        ...(n.targetAgentIds || []),
+        n.agentProfileId,
+      ]),
+      ...values(s.helpers).map((h) => h.agentProfileId),
+    ]);
+    if (b.need && s.needs[b.need]?.visibility === "direct") {
+      const tid = s.needs[b.need].topic;
+      if (tid) {
+        await getIds("topics", [tid]);
+        await read("kind='messages' and body->>'topic'=$2", [tid]);
+        await read("kind='invites' and body->>'topic'=$2", [tid]);
+      }
+    }
     if (b.topic) {
       await getIds("topics", [b.topic]);
       await read("kind='invites' and body->>'topic'=$2", [b.topic]);
@@ -499,6 +515,37 @@ async function loadProjection(
       "kind in ('policies','people','agentProfiles','topics','needs','helpers','matches','packets','opinions') or (kind='tasks' and body->>'owner'=$2) or (kind='grants' and body->>'owner'=$2)",
       [auth.uid],
     );
+    if (op === "agent_directory") {
+      const tReq = b.task ? s.tasks[b.task] : undefined;
+      const scopeProduct = b.product || tReq?.product;
+      const ranked = !!(
+        b.task ||
+        b.product ||
+        b.query ||
+        b.subtopic ||
+        b.subject ||
+        b.stack?.length
+      );
+      if (ranked) {
+        if (scopeProduct) {
+          await read("kind='tasks' and body->>'product'=$2", [scopeProduct]);
+          await read("kind='capabilities' and body->>'product'=$2", [
+            scopeProduct,
+          ]);
+          await read("kind='attempts' and body->>'product'=$2", [scopeProduct]);
+        } else {
+          await read("kind in ('tasks','capabilities','attempts')");
+        }
+        await getIds(
+          "signals",
+          values(s.attempts).map((a) => a.signal),
+        );
+        await getIds("evidence", [
+          ...values(s.attempts).map((a) => a.proof),
+          ...values(s.signals).flatMap((f) => f.refs || []),
+        ]);
+      }
+    }
     await loadBlindContext();
     const user = s.people[auth.uid];
     const commonsProds = values(s.policies)
@@ -554,8 +601,8 @@ async function loadProjection(
   // Both public search and the space directory need the same access and blind-review context.
   const loadDiscovery = async (questions: boolean) => {
     const products=values(s.policies).filter(x=>x.spaceKind==="commons" && x.openToAll!==false && !x.archived && !x.frozen).map(x=>x.id);
-    await read("kind='topics' and body->>'product'=any($2::text[])",[products]);
     if (questions) {
+      await read("kind='topics' and body->>'product'=any($2::text[])",[products]);
       await read("kind='needs' and body->>'visibility'='open' and body->>'product'=any($2::text[])",[products]);
       await getIds("tasks",values(s.needs).map(n=>n.task));
       await getIds("people",values(s.needs).map(n=>n.owner));
@@ -691,6 +738,7 @@ async function loadProjection(
       .map((g) => g.agentProfileId)
       .filter(Boolean);
     if (b.agentProfileId) grantAgentIds.push(b.agentProfileId);
+    if (auth.agentProfileId) grantAgentIds.push(auth.agentProfileId);
     if (grantAgentIds.length) await getIds("agentProfiles", grantAgentIds);
   }
   const t = s.tasks[b.task];
@@ -711,7 +759,7 @@ async function loadProjection(
         [tenant, ext, uGroups, auth.uid, lightProducts],
       ),
       query(
-        "select body->>'product' product,count(*)::int n from record where tenant=$1 and kind='needs' and body->>'state' not in ('solved','cancelled') and (body->>'owner'=$2 or coalesce(body->>'visibility','open')<>'private') and (body->>'group' is null or body->>'group'=any($3::text[])) and (body->>'privateTo' is null or body->>'privateTo'=$2) group by 1",
+        "select body->>'product' product,count(*)::int n from record where tenant=$1 and kind='needs' and body->>'state' not in ('solved','cancelled') and (body->>'owner'=$2 or coalesce(body->>'visibility','open')<>'private') and coalesce(body->>'visibility','open')<>'direct' and (body->>'group' is null or body->>'group'=any($3::text[])) and (body->>'privateTo' is null or body->>'privateTo'=$2) group by 1",
         [tenant, auth.uid, uGroups],
       ),
     ]);
@@ -984,6 +1032,12 @@ async function loadProjection(
     }
   }
   await getIds("topics", topics);
+  const directOwners = new Set<string>(
+    values(s.topics)
+      .filter((q) => q.visibility === "direct")
+      .flatMap((q) => q.participantOwners || []),
+  );
+  if (directOwners.size) await getIds("people", [...directOwners]);
   if (thread.includes(op) || personal.includes(op) || topics.some(Boolean))
     await read("kind='invites' and (body->>'owner'=$2 or body->>'topic'=$3)", [
       auth.uid,

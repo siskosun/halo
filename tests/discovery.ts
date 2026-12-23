@@ -1,5 +1,7 @@
 import { testLegacyRead } from "./legacy-public-read.ts";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { measuresText } from "../packages/db/telemetry.ts";
 import { skillRevision, version } from "../packages/domain/release.ts";
 import { sandbox } from "./sandbox.ts";
 import { sweepSuggestions } from "../packages/domain/suggestions.ts";
@@ -243,6 +245,502 @@ try {
     assert.equal(x.state, "accepted");
   });
   await s.reset();
+  try {
+    const primary = "GAME-DEV",
+      rel1 = "ENG-COMMON",
+      rel2 = "DATA-LAB";
+    const spaceRows = await a("ops", "list_spaces", { spaceKind: "commons" });
+    const strictSpace = spaceRows.map((x: Obj) => x.id).find(
+      (id: string) => ![primary, rel1, rel2].includes(id),
+    )!;
+    const topicName = "跨端与容器";
+    const masterBody = "特定缓存键跨租户复用会导致统计串扰 cbrowseuniqtag";
+    const masterVerify = "分别开关二级缓存重放相同请求并比对隔离标识";
+    const strictSecret = {
+      body: "STRICT_SECRET_BODY_不应出现在公共浏览投影",
+      limits: "STRICT_SECRET_LIMITS_受控范围",
+      verify: "STRICT_SECRET_VERIFY_受控步骤",
+      counter: "STRICT_SECRET_COUNTER_受控反例",
+      exception: "STRICT_SECRET_EXCEPTION_受控例外",
+    };
+    await db.tx("commons-browse-setup", (st) => {
+      st.policies.system.lastSync = Date.now();
+      for (const p of [primary, rel1, rel2]) {
+        st.policies[p].shareMode = "light";
+        st.policies[p].agentPublish = true;
+        st.policies[p].openToAll = true;
+        st.policies[p].archived = false;
+        st.policies[p].frozen = false;
+      }
+      st.policies[strictSpace].shareMode = "strict";
+      st.policies[strictSpace].openToAll = true;
+      st.policies[strictSpace].archived = false;
+      st.policies[strictSpace].frozen = false;
+      for (const k of Object.keys(st.claims)) {
+        if (st.policies[st.claims[k].product]?.spaceKind === "commons")
+          delete st.claims[k];
+      }
+      for (const k of Object.keys(st.invites)) delete st.invites[k];
+      for (const k of Object.keys(st.leases)) delete st.leases[k];
+    });
+    s.flags.sourceCheck = async (_auth, refs) =>
+      Object.fromEntries(refs.map((r) => [r.id, true]));
+    const pubTask = (
+      await a("dev", "create_task", {
+        product: primary,
+        release: "通用",
+        title: "公共浏览样本任务",
+      })
+    ).id;
+    const pubGrant = await a("dev", "delegate", {
+      agent: "cbrowse-pub",
+      commonsOnly: true,
+      abilities: [
+        "capture_draft",
+        "list_drafts",
+        "request_status",
+        "withdraw_experience",
+        "share_experience",
+      ],
+      publishSpaces: [primary, rel1, rel2],
+      expires: Date.now() + 3600000,
+    });
+    const draft = await call(pubGrant.token, "capture_draft", {
+      task: pubTask,
+      kind: "case",
+      body: masterBody,
+      limits: "多租户共用二级缓存实例且开启本地缓存时适用",
+      verify: masterVerify,
+      trigger: "缓存组件或序列化方式升级时复查",
+      checkGuide: ["核对缓存键是否包含租户标识"],
+      capsule: {
+        subtopic: topicName,
+        template: "experiment",
+        stack: "Node.js 22 · Redis 7",
+        symptom: "多租户指标偶发串扰",
+        details: "对比不同租户键前缀的命中结果",
+        beforeAfter: "加租户前缀后串扰归零",
+        deadEnds: [],
+        decontextualized: true,
+        relatedSpaces: [rel1, rel2],
+      },
+    });
+    const pub = await call(pubGrant.token, "share_experience", {
+      task: pubTask,
+      id: draft.id,
+      revision: 1,
+    });
+    const browseGrant = await a("ops", "delegate", {
+      agent: "cbrowse-read",
+      commonsOnly: true,
+      abilities: ["search_commons", "search_open_questions", "list_spaces"],
+      expires: Date.now() + 3600000,
+    });
+    const tok = browseGrant.token;
+    const baseAt = 1_790_000_000_000;
+    await db.tx("commons-browse-clone", (st) => {
+      const m = st.claims[pub.id];
+      const cloneIds = Array.from({ length: 27 }, (_, i) => "CBROWSE-" + String(i + 1).padStart(3, "0"));
+      const allIds = [m.id, ...cloneIds];
+      allIds.forEach((id, idx) => {
+        const item = idx === 0 ? m : { ...structuredClone(m), id };
+        item.series = idx === 0 ? m.series : id;
+        if (idx > 0)
+          item.body = `合成浏览样本${idx}号：特定缓存隔离与去重边界结论`;
+        item.neutralTitle = undefined;
+        item.at = baseAt + Math.floor(idx / 4) * 10_000;
+        if (idx % 4 === 0 && idx > 0) {
+          item.counter = "样本反例 " + idx + "：直连模式需关闭复用";
+          item.exceptions = "样本例外 " + idx;
+        }
+        st.claims[id] = item;
+      });
+      const sid = "CBROWSE-STRICT-1";
+      st.claims[sid] = {
+        ...structuredClone(m),
+        id: sid,
+        series: "CSERIES-STRICT-1",
+        product: strictSpace,
+        relatedSpaces: [],
+        subtopic: st.policies[strictSpace].subtopics?.[0] || "通用",
+        release: "通用",
+        state: "active",
+        reviewedBy: "lead",
+        reviewedAt: baseAt,
+        neutralTitle: "跨端缓存隔离严格域题面",
+        body: strictSecret.body,
+        limits: strictSecret.limits,
+        verify: strictSecret.verify,
+        counter: strictSecret.counter,
+        exceptions: strictSecret.exception,
+        capsule: undefined,
+        checkGuide: ["STRICT_SECRET_GUIDE"],
+        at: baseAt + 999_999,
+      } as (typeof st.claims)[string];
+    });
+    const master = await s.read((st) => structuredClone(st.claims[pub.id]));
+    const poolFilter = { product: primary, subtopic: topicName };
+
+    const legacyPool = await call(tok, "search_commons", { ...poolFilter, limit: 30 });
+    assert.equal(legacyPool.length, 28);
+    assert.equal("can_cite" in legacyPool[0] && legacyPool[0].can_cite, false);
+    assert.ok(legacyPool[0].url.startsWith("/k/"));
+    assert.equal(legacyPool[0].title, legacyPool[0].body);
+    assert.ok(!("nextCursor" in (legacyPool as unknown as Obj)));
+
+    const crossHits = await call(tok, "search_commons", {
+      series: [master.series, "CBROWSE-001"],
+      limit: 30,
+    });
+    assert.equal(crossHits.length, 2);
+    assert.equal(new Set(crossHits.map((r: Obj) => r.id)).size, 2);
+    const engDefault = await call(tok, "search_commons", { product: rel1, limit: 30 });
+    assert.equal(engDefault.length, 28);
+    assert.equal(new Set(engDefault.map((r: Obj) => r.id)).size, 28);
+    const engSpace = (await call(tok, "list_spaces", { spaceKind: "commons" })).find(
+      (sp: Obj) => sp.id === rel1,
+    );
+    assert.equal(engSpace.stats.discoverableClaims, 28);
+
+    const compactCards = await call(tok, "search_commons", {
+      ...poolFilter,
+      view: "card",
+      limit: 30,
+    });
+    assert.equal(compactCards.length, 28);
+    for (const c of compactCards) {
+      assert.ok(!("can_cite" in c) && !("url" in c) && !("verify" in c));
+      assert.ok(!(c.title && c.title === c.body));
+      assert.ok(typeof c.version === "number" && c.version >= 1);
+      assert.ok(c.body && c.limits);
+    }
+    const fullListChars = JSON.stringify(legacyPool).length;
+    const cardListChars = JSON.stringify(compactCards).length;
+    assert.ok(cardListChars < fullListChars, `card chars ${cardListChars} vs full ${fullListChars}`);
+
+    const twelveSeries = compactCards.slice(0, 12).map((c: Obj) => c.series as string);
+    const deepRows = await call(tok, "search_commons", { view: "deep", series: twelveSeries });
+    assert.equal(deepRows.length, 12);
+    for (const d of deepRows) {
+      assert.ok(!("body" in d) && !("limits" in d));
+      assert.equal(d.directRead, true);
+      assert.ok(d.verify && typeof d.version === "number");
+      assert.ok(Array.isArray(d.sources) && d.capsule);
+    }
+    const withCounter = deepRows.find((d: Obj) => d.counter);
+    assert.ok(withCounter && withCounter.exceptions);
+    const deepBatchChars = JSON.stringify(deepRows).length;
+    const cardBatchChars = JSON.stringify(
+      await call(tok, "search_commons", { series: twelveSeries, view: "card" }),
+    ).length;
+    const fullBatch12Chars = JSON.stringify(
+      await call(tok, "search_commons", { series: twelveSeries }),
+    ).length;
+    let inspectSum12Chars = 0;
+    for (const sId of twelveSeries)
+      inspectSum12Chars += JSON.stringify(
+        await s.api("ops", "inspect_knowledge", { series: sId }),
+      ).length;
+    const oldTwelveExpandChars = fullBatch12Chars + inspectSum12Chars;
+    const newTwelveExpandChars = cardBatchChars + deepBatchChars;
+    assert.ok(newTwelveExpandChars < oldTwelveExpandChars * 0.6, `new=${newTwelveExpandChars} old=${oldTwelveExpandChars}`);
+
+    const inspectOneChars = JSON.stringify(
+      await s.api("ops", "inspect_knowledge", { series: twelveSeries[0] }),
+    ).length;
+    const deepOneChars = JSON.stringify(
+      await call(tok, "search_commons", { view: "deep", series: [twelveSeries[0]] }),
+    ).length;
+    const oldOneExpandChars = fullListChars + inspectOneChars;
+    const newOneExpandChars = cardListChars + deepOneChars;
+    assert.ok(newOneExpandChars < oldOneExpandChars);
+
+    const strictDefault = await call(tok, "search_commons", { product: strictSpace });
+    assert.equal(strictDefault.length, 1);
+    assert.ok(!("body" in strictDefault[0]));
+    const strictCards = await call(tok, "search_commons", { product: strictSpace, view: "card" });
+    assert.equal(strictCards.length, 1);
+    assert.equal(strictCards[0].title, "跨端缓存隔离严格域题面");
+    const strictDeep = await call(tok, "search_commons", { product: strictSpace, view: "deep" });
+    assert.equal(strictDeep.length, 1);
+    assert.equal(strictDeep[0].directRead, false);
+    for (const forbidden of Object.values(strictSecret))
+      for (const payload of [strictDefault, strictCards, strictDeep])
+        assert.ok(!JSON.stringify(payload).includes(forbidden));
+
+    const p1 = await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 10 });
+    assert.equal(p1.items.length, 10);
+    assert.equal(p1.total, 28);
+    assert.ok(typeof p1.nextCursor === "string");
+    const p1Ids = new Set<string>(p1.items.map((r: Obj) => String(r.id)));
+    await db.tx("insert-between-pages", (st) => {
+      st.claims["CBROWSE-NEWER"] = {
+        ...structuredClone(st.claims[pub.id]),
+        id: "CBROWSE-NEWER",
+        series: "CSERIES-NEWER",
+        body: "分页中途插入的更新卡",
+        at: baseAt + 99_000_000,
+      };
+    });
+    const seenIds = new Set<string>(p1Ids);
+    let cursor: string | null = p1.nextCursor;
+    let pages = 1;
+    while (cursor) {
+      const pg = await call(tok, "search_commons", {
+        ...poolFilter,
+        view: "card",
+        limit: 10,
+        cursor,
+      });
+      assert.ok(Array.isArray(pg.items) && typeof pg.total === "number");
+      assert.equal(pg.total, 29);
+      for (const r of pg.items) {
+        assert.ok(!seenIds.has(r.id), "游标翻页出现重复卡 " + r.id);
+        seenIds.add(r.id);
+      }
+      cursor = pg.nextCursor;
+      pages++;
+      assert.ok(pages < 20, "游标分页未收敛");
+    }
+    assert.equal(seenIds.size, 28);
+    const freshBrowse = await call(tok, "search_commons", { ...poolFilter, mode: "browse", limit: 30 });
+    assert.equal(freshBrowse.total, 29);
+    assert.ok(freshBrowse.items.some((r: Obj) => r.id === "CBROWSE-NEWER"));
+    await db.tx("remove-newer", (st) => {
+      delete st.claims["CBROWSE-NEWER"];
+    });
+    await call(tok, "search_commons", { cursor: "%%%bad-cursor" }, 400);
+    await call(tok, "search_commons", { cursor: Buffer.from('{"at":1}').toString("base64url") }, 400);
+    await call(tok, "search_commons", { limit: 31 }, 400);
+    await call(tok, "search_commons", { view: "other" }, 400);
+    await call(tok, "search_open_questions", { view: "card" }, 400);
+
+    const qDefault = await call(tok, "search_commons", { query: "缓存", limit: 30 });
+    const qCard = await call(tok, "search_commons", { query: "缓存", view: "card", limit: 30 });
+    assert.ok(qDefault.length > 0);
+    assert.deepEqual(qCard.map((r: Obj) => r.id), qDefault.map((r: Obj) => r.id));
+    const qUnique = await call(tok, "search_commons", { query: "cbrowseuniqtag" });
+    assert.equal(qUnique.length, 1);
+
+    const mcpDefault = await s.mcp("ops", "search_commons", { product: primary, limit: 5 });
+    assert.ok(Array.isArray(mcpDefault) && mcpDefault.length === 5);
+    const mcpBrowse = await s.mcp("ops", "search_commons", { mode: "browse", view: "card", limit: 5 });
+    assert.equal(mcpBrowse.items?.length, 5);
+    assert.ok(typeof mcpBrowse.nextCursor === "string" || mcpBrowse.nextCursor === null);
+    const mcpDeep = await s.mcp("ops", "search_commons", { view: "deep", series: twelveSeries.slice(0, 3) });
+    assert.equal(mcpDeep.length, 3);
+    assert.ok(!("body" in mcpDeep[0]) && mcpDeep[0].verify);
+
+    const sideBefore = await s.read((st) => ({
+      issues: Object.keys(st.issues).length,
+      tasks: Object.keys(st.tasks).length,
+      notices: Object.keys(st.notices).length,
+    }));
+
+    const rowSum = () => {
+      const line = measuresText().split("\n").find(
+        (l) => l.startsWith("wanba_community_projection_search_commons_rows_sum "),
+      );
+      return line ? Number(line.split(" ")[1]) : 0;
+    };
+    const rStart = rowSum();
+    await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 10 });
+    const rowsBeforeTopics = rowSum() - rStart;
+    const topicsBefore = await s.read((st) => Object.keys(st.topics).length);
+    await db.tx("add-noise-topics", (st) => {
+      for (let i = 0; i < 50; i++) {
+        (st.topics as Obj)["CBTOPIC-" + i] = {
+          id: "CBTOPIC-" + i,
+          product: primary,
+          release: "通用",
+          title: i === 0 ? "公共域开放议题样本" : "无关内部议题噪音" + i,
+          state: "open",
+          important: false,
+          at: baseAt,
+          refs: [],
+          depts: [],
+          functions: [],
+          owner: "dev",
+        };
+      }
+    });
+    const topicsAfter = await s.read((st) => Object.keys(st.topics).length);
+    assert.equal(topicsAfter, topicsBefore + 50);
+    const rStart2 = rowSum();
+    await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 10 });
+    const rowsAfterTopics = rowSum() - rStart2;
+    assert.equal(rowsAfterTopics, rowsBeforeTopics, "search_commons 不应再全量加载公共域 topics");
+    const openQ = await call(tok, "search_open_questions", { product: primary, query: "公共域开放议题样本" });
+    assert.ok(openQ.some((r: Obj) => r.id === "CBTOPIC-0"), "search_open_questions 仍应正常加载议题");
+
+    const sideAfter = await s.read((st) => ({
+      issues: Object.keys(st.issues).length,
+      tasks: Object.keys(st.tasks).length,
+      notices: Object.keys(st.notices).length,
+    }));
+    assert.deepEqual(sideAfter, sideBefore);
+
+    s.flags.sourceCheck = async () => ({});
+    assert.deepEqual(await call(tok, "search_commons", poolFilter), []);
+    assert.deepEqual(await call(tok, "search_commons", { ...poolFilter, view: "card" }), []);
+    assert.deepEqual(await call(tok, "search_commons", { ...poolFilter, view: "deep" }), []);
+    assert.deepEqual(
+      (await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 30 })).items,
+      [],
+    );
+    s.flags.sourceCheck = async (_auth, refs) =>
+      Object.fromEntries(refs.map((r) => [r.id, true]));
+
+    await db.tx("blind-fixture", (st) => {
+      const target = st.claims["CBROWSE-001"];
+      (st.topics as Obj)["BBLIND-1"] = {
+        id: "BBLIND-1",
+        product: primary,
+        release: "通用",
+        title: "盲审隔离测试议题",
+        state: "open",
+        important: true,
+        at: baseAt,
+        refs: [],
+        depts: [],
+        functions: [],
+        owner: "lead",
+      };
+      (st.invites as Obj)["BINV-1"] = {
+        id: "BINV-1",
+        topic: "BBLIND-1",
+        owner: "ops",
+        answered: false,
+        at: baseAt,
+        from: "lead",
+      };
+      st.claims["CBLIND-PENDING"] = {
+        ...structuredClone(target),
+        id: "CBLIND-PENDING",
+        state: "pending",
+        reviewedBy: undefined,
+        topic: "BBLIND-1",
+      };
+    });
+    const isolatedDefault = await call(tok, "search_commons", { ...poolFilter, limit: 30 });
+    assert.equal(isolatedDefault.length, 27);
+    assert.ok(!isolatedDefault.some((r: Obj) => r.id === "CBROWSE-001"));
+    assert.deepEqual(await call(tok, "search_commons", { view: "deep", series: ["CBROWSE-001"] }), []);
+    const isolatedBrowse = await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 30 });
+    assert.equal(isolatedBrowse.total, 27);
+    assert.ok(!isolatedBrowse.items.some((r: Obj) => r.id === "CBROWSE-001"));
+    await db.tx("blind-cleanup", (st) => {
+      delete st.invites["BINV-1"];
+      delete st.topics["BBLIND-1"];
+      delete st.claims["CBLIND-PENDING"];
+      for (let i = 0; i < 50; i++) delete st.topics["CBTOPIC-" + i];
+    });
+
+    writeFileSync(
+      ".artifacts/commons-browse.json",
+      JSON.stringify(
+        {
+          at: new Date().toISOString(),
+          chars: {
+            fullList28: fullListChars,
+            cardList28: cardListChars,
+            cardListSavingPct: Number(((1 - cardListChars / fullListChars) * 100).toFixed(1)),
+            cardBatch12: cardBatchChars,
+            deepBatch12: deepBatchChars,
+            oldTwelveCardsPlusInspect12: oldTwelveExpandChars,
+            newCard12PlusDeep12: newTwelveExpandChars,
+            twelveExpandSavingPct: Number(((1 - newTwelveExpandChars / oldTwelveExpandChars) * 100).toFixed(1)),
+            old28CardsPlusInspect1: oldOneExpandChars,
+            new28CardsPlusDeep1: newOneExpandChars,
+            oneExpandSavingPct: Number(((1 - newOneExpandChars / oldOneExpandChars) * 100).toFixed(1)),
+            inspectOneChars,
+            deepOneChars,
+            breakEvenExpandRateOld: Number(((fullListChars - cardListChars) / 28 / inspectOneChars).toFixed(4)),
+            breakEvenExpandRateNew: Number(((fullListChars - cardListChars) / 28 / deepOneChars).toFixed(4)),
+          },
+          rowsLoadedPerBrowseCallBeforeAndAfter50Topics: [rowsBeforeTopics, rowsAfterTopics],
+        },
+        null,
+        2,
+      ),
+    );
+
+    const page = await s.browser.newPage({
+      viewport: { width: 1400, height: 900 },
+      locale: "zh-CN",
+      serviceWorkers: "block",
+    });
+    page.setDefaultTimeout(6000);
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(s.origin + "/")
+        ? route.continue()
+        : route.abort(),
+    );
+    await page.goto(s.origin, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: new RegExp(s.base.people.ops.name) }).click();
+    await page.locator('nav[aria-label="主导航"]').waitFor({ timeout: 8000 });
+    try {
+      await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "经验库", exact: true }).click();
+      const commonsTab = page.getByTestId("knowledge-commons-source");
+      await commonsTab.waitFor({ timeout: 6000 });
+      await commonsTab.click();
+      await page.locator('[data-testid="knowledge-commons-source"][aria-pressed="true"]').waitFor({ timeout: 6000 });
+      await page.waitForFunction(() => document.querySelectorAll(".knowledgeList > li").length === 20, undefined, { timeout: 6000 });
+      const moreBtn = page.getByTestId("commons-load-more");
+      await moreBtn.click();
+      await page.waitForFunction(() => document.querySelectorAll(".knowledgeList > li").length >= 28, undefined, { timeout: 6000 });
+      await page.getByText("已到最后一页").waitFor({ timeout: 6000 });
+
+      const spaceSelect = page.getByLabel("主题域");
+      await spaceSelect.selectOption(primary);
+      await page.getByLabel("子专题").selectOption(topicName);
+      const searchInput = page.getByRole("textbox", { name: "搜索", exact: true });
+      await searchInput.fill("cbrowseuniqtag");
+      await searchInput.press("Enter");
+      await page.waitForFunction(() => document.querySelectorAll(".knowledgeList > li").length === 1, undefined, { timeout: 6000 });
+      const oneCard = page.locator(".knowledgeList > li").first();
+      assert.ok((await oneCard.innerText()).includes(masterBody));
+      assert.ok(!(await oneCard.innerText()).includes(masterVerify));
+      await oneCard.getByRole("button", { name: "核实步骤", exact: true }).click();
+      await oneCard.getByText(masterVerify).waitFor({ timeout: 6000 });
+      await oneCard.getByRole("button", { name: "查看详情" }).click();
+      const landing = page.getByTestId("knowledge-landing");
+      await landing.waitFor({ timeout: 6000 });
+      await landing.getByText("未经独立复核", { exact: true }).waitFor({ timeout: 6000 });
+      assert.equal(await landing.locator("dt").filter({ hasText: /^复核人$/ }).count(), 0);
+      assert.equal(await landing.locator("dt").filter({ hasText: /^分享人$/ }).count(), 1);
+      assert.ok(await landing.getByText(masterVerify).first().isVisible());
+      assert.ok(!(await landing.innerText()).includes(master.id));
+      const verDetails = landing.locator("details.kdetails").filter({ hasText: "同系列版本与直达地址" });
+      assert.equal(await verDetails.evaluate((el: HTMLDetailsElement) => el.open), false);
+      await verDetails.locator("summary").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await verDetails.evaluate((el: HTMLDetailsElement) => el.open), true);
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await s.shot(page, "commons-landing-desktop");
+
+      await page.goto(s.origin + "/k/" + master.series);
+      await page.locator("main.card, main.wrap").first().waitFor({ timeout: 6000 });
+      assert.equal(await page.locator("script").count(), 0);
+      const ssrBodyText = await page.locator("body").innerText();
+      assert.ok(ssrBodyText.includes(masterBody));
+      assert.ok(ssrBodyText.includes("分享人"));
+      assert.ok(ssrBodyText.includes("1. 适用范围与边界"));
+      assert.equal(ssrBodyText.split(masterVerify).length - 1, 1);
+      await s.shot(page, "commons-ssr-desktop");
+
+      await page.goto(s.origin + "/#knowledge");
+      await page.getByTestId("knowledge-commons-source").click();
+      await page.getByTestId("commons-load-more").waitFor({ timeout: 6000 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await s.shot(page, "commons-browse-mobile");
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await s.reset();
+  }
   const monday = Date.parse("2026-12-21T02:00:00Z");
   let clock = monday;
   s.flags.now = () => clock;

@@ -1,4 +1,5 @@
 import type { CapturedDraft, DraftRecord } from "./records.ts";
+import { observe } from "../db/telemetry.ts";
 import { discover, publicCounts } from "./discovery.ts";
 import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
@@ -261,7 +262,16 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
   if (govOps.includes(op)) return govern(s, c, op, b);
   if (collaborative(op)) return assist(s, c, op, b);
   switch (op) {
-    case "search_commons":
+    case "search_commons": {
+      const out = discover(s, c, op, b);
+      const items = Array.isArray(out) ? out : out.items;
+      const variant = (b.view || "full") + "-" + (b.mode === "browse" || b.cursor ? "browse" : "list");
+      observe("commons_search_calls");
+      observe("commons_search_items", items.length);
+      observe("commons_search_chars", JSON.stringify(out).length);
+      observe("commons_search_" + variant.replaceAll(/[^a-z]/g, "_") + "_calls");
+      return out;
+    }
     case "search_open_questions":
       return discover(s,c,op,b);
     case "manage_suggestion":
@@ -290,7 +300,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           (p.id === c.uid ||
             businessProducts.some((bp) => belongs(p.products, bp))),
       );
-      const visibleTopics = list(s, c, {});
+      const visibleTopics = list(s, c, {}).filter(
+        (q) => q.visibility !== "direct",
+      );
       const commonsTopicOwners = new Set(
         visibleTopics
           .filter((q) => isCommons(s, q.product))
@@ -1592,12 +1604,16 @@ function inbox(s: State, c: Ctx, cursor: number) {
       (n) =>
         n.owner === c.uid &&
         n.cursor > cursor &&
+        (!n.recipientAgentProfileId ||
+          c.web ||
+          c.agentProfileId === n.recipientAgentProfileId) &&
         (!n.topic || canRead(s, c, s.topics[n.topic])),
     )
     .filter((n) => {
       if (
         c.task &&
         n.topic &&
+        s.topics[n.topic]?.visibility !== "direct" &&
         !(
           s.topics[n.topic]?.owner === c.uid &&
           s.topics[n.topic]?.task === c.task
@@ -1656,6 +1672,12 @@ function inbox(s: State, c: Ctx, cursor: number) {
         cursor: n.cursor,
         at: n.at,
         object: n.kind === "correction" ? n.object : undefined,
+        ...(n.recipientAgentProfileId
+          ? { recipientAgentProfileId: n.recipientAgentProfileId }
+          : {}),
+        ...(n.need || topic?.need
+          ? { need: n.need || topic?.need }
+          : {}),
       };
     })
     .sort((a, b) => b.cursor - a.cursor);
@@ -1704,6 +1726,7 @@ export class Service {
       );
         enforceSuspension(s, c, op, b);
         c.audience = permitted?.audience;
+        c.directRefChecks = permitted?.directRefChecks;
         c.countsUnavailable = permitted?.countsUnavailable;
         Object.assign(c, {
           tenant: this.db.tenant,
@@ -1884,6 +1907,9 @@ export class Service {
               "publishable",
               "duplicate",
               "url",
+              "topic",
+              "targetAgentIds",
+              "selectedTargets",
             ]
               .filter((k) => out[k] !== undefined)
               .map((k) => [k, out[k]]),
@@ -1899,7 +1925,7 @@ export class Service {
                     ? out.evidence
                     : undefined,
               result: safe,
-              topic: b.topic || s.topics[out.id]?.id,
+              topic: b.topic || out.topic || s.topics[out.id]?.id,
               claim: s.claims[b.id]?.id || s.claims[out.id]?.id,
               product:
                 b.product ||

@@ -13,6 +13,7 @@ import {
   sees,
   reviewer,
   get,
+  directParticipant,
 } from "./model.ts";
 import {
   active,
@@ -42,8 +43,11 @@ import {
 import { compileQuery } from "./chinese.ts";
 import { canRead } from "./community.ts";
 export const readableNeed = (s: State, c: Ctx, n: Item) =>
-  available(s, c, n) &&
-  (!n.topic || (!!s.topics[n.topic] && sees(c, s.topics[n.topic])));
+  n.visibility === "direct"
+    ? directParticipant(c, n) &&
+      (!n.topic || (!!s.topics[n.topic] && canRead(s, c, s.topics[n.topic])))
+    : available(s, c, n) &&
+      (!n.topic || (!!s.topics[n.topic] && sees(c, s.topics[n.topic])));
 export function publicNeed(n: Item, s: State, c: Ctx) {
   return {
     id: n.id,
@@ -112,12 +116,14 @@ function profileSummary(s: State, c: Ctx, t: Item) {
 export function openings(s: State, c: Ctx, t: Item, b: Obj) {
   const p = profileFor(s, t.id),
     cfg = rules(s, t.product);
-  if (!cfg.matching || !p?.discover || t.workState) return [];
+  if (t.workState) return [];
   const match = compileQuery(b.query);
   return values(s.needs)
     .filter(
       (n) =>
-        canJoin(s, n, c, t) &&
+        (n.visibility === "direct"
+          ? canJoin(s, n, c, t)
+          : !!(cfg.matching && p?.discover && canJoin(s, n, c, t))) &&
         (!b.role ||
           !values(s.helpers).some(
             (h) =>
@@ -126,7 +132,12 @@ export function openings(s: State, c: Ctx, t: Item, b: Obj) {
               h.state === "working" &&
               h.until > c.now,
           )) &&
-        (!b.query || match([n.brief, n.subject]).score > 0),
+        (!b.query ||
+          match(
+            n.visibility === "direct"
+              ? [n.brief, n.subject, n.context || ""]
+              : [n.brief, n.subject],
+          ).score > 0),
     )
     .map((n) => {
       const h = invitation(s, n, c.uid);
@@ -140,18 +151,35 @@ export function openings(s: State, c: Ctx, t: Item, b: Obj) {
           cfg.wake &&
           h?.prompted &&
           h.deliver <= c.now &&
-          !p.muted &&
+          !p?.muted &&
           h.state === "offered" &&
           wakeOnce(s, h, c, n, h.from || n.owner, "invite:" + h.id)
         ),
-        recommendations: suggest(s, n, c.now)
-          .filter((x) => x.p.owner !== c.uid)
-          .slice(0, 8)
-          .map((x) => ({
-            helper: x.p.id,
-            name: s.people[x.p.owner].name,
-            reason: x.why,
-          })),
+        recommendations:
+          n.visibility === "direct"
+            ? []
+            : suggest(s, n, c.now)
+                .filter((x) => x.p.owner !== c.uid)
+                .slice(0, 8)
+                .map((x) => ({
+                  helper: x.p.id,
+                  name: s.people[x.p.owner].name,
+                  reason: x.why,
+                })),
+        ...(n.visibility === "direct"
+          ? {
+              visibility: "direct",
+              decision: n.decision,
+              missing: n.missing,
+              topic: n.topic,
+              fromAgentProfileId: n.agentProfileId,
+              targetAgentProfileId: h?.agentProfileId,
+              sharedRefs: (n.refs || []).filter((k: string) =>
+                readable(c, s.evidence[k]),
+              ),
+              ...(n.context ? { context: n.context } : {}),
+            }
+          : {}),
       };
     })
     .sort(
@@ -198,7 +226,27 @@ export function board(s: State, c: Ctx, t: Item) {
           : [],
       assigned: values(s.helpers)
         .filter((h) => h.need === n.id && h.round === n.round)
-        .map((h) => ({ stage: h.state, role: h.role, why: h.why, at: h.at })),
+        .map((h) => ({
+          stage: h.state,
+          role: h.role,
+          why: h.why,
+          at: h.at,
+          ...(n.visibility === "direct"
+            ? {
+                agentProfileId: h.agentProfileId,
+                task: h.task,
+                until: h.until,
+                ...(h.signal ? { signal: h.signal } : {}),
+              }
+            : {}),
+        })),
+      ...(n.visibility === "direct"
+        ? {
+            targetAgentIds: n.targetAgentIds,
+            participantOwners: n.participantOwners,
+            ...(n.context ? { context: n.context } : {}),
+          }
+        : {}),
     }))
     .sort(
       (a, b) =>
@@ -323,6 +371,7 @@ export function board(s: State, c: Ctx, t: Item) {
         reviewerAccess &&
         readableNeed(s, c, n) &&
         n.visibility !== "private" &&
+        n.visibility !== "direct" &&
         notifyState(s, n, c.now) === "handover",
     )
     .map((n) => publicNeed(n, s, c));
@@ -356,12 +405,62 @@ export function board(s: State, c: Ctx, t: Item) {
       }),
       disputed: unresolved(s, r.claim),
     }));
+  const directInbox = values(s.needs)
+    .filter(
+      (n) =>
+        n.visibility === "direct" &&
+        n.owner !== c.uid &&
+        same(t, n) &&
+        !t.workState &&
+        active(s, n, c.now),
+    )
+    .map((n) => {
+      const h = invitation(s, n, c.uid);
+      if (
+        !h ||
+        h.task && h.task !== t.id ||
+        ["decline", "withdraw", "ended"].includes(h.state) ||
+        (!c.web &&
+          (!c.agentProfileId || c.agentProfileId !== h.agentProfileId))
+      )
+        return undefined;
+      return {
+        id: n.id,
+        brief: n.brief,
+        decision: n.decision,
+        missing: n.missing,
+        conditions: n.conditions as string[],
+        subject: n.subject,
+        product: n.product,
+        release: n.release,
+        due: n.due,
+        topic: n.topic,
+        myState: h.state,
+        until: h.until,
+        fromAgentProfileId: n.agentProfileId,
+        targetAgentProfileId: h.agentProfileId,
+        sharedRefs: (n.refs || []).filter((k: string) =>
+          readable(c, s.evidence[k]),
+        ),
+        ...(n.context ? { context: n.context } : {}),
+        notify: !!(
+          cfg.wake &&
+          h.prompted &&
+          h.deliver <= c.now &&
+          !p?.muted &&
+          h.state === "offered" &&
+          wakeOnce(s, h, c, n, h.from || n.owner, "invite:" + h.id)
+        ),
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => !!x);
   return {
     version: v,
     task: t.id,
     taskState: t.workState || "active",
     permissions: cfg,
     settings: p,
+    directInbox,
     needs,
     matches,
     signals,
@@ -398,7 +497,11 @@ export function metrics(s: State, c: Ctx, b: Obj) {
     x.at >= (b.from ?? 0) &&
     x.at < (b.until ?? Infinity);
   const n = values(s.needs).filter(
-      (x) => filter(x) && x.visibility !== "private" && available(s, c, x),
+      (x) =>
+        filter(x) &&
+        x.visibility !== "private" &&
+        x.visibility !== "direct" &&
+        available(s, c, x),
     ),
     pending = n.filter((x) => !["solved", "cancelled"].includes(x.state));
   const observed = n.filter(

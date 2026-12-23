@@ -44,6 +44,7 @@ export type Ctx = Auth & {
   tenant?: string;
   trust?: Flags["trustedReview"];
   audience?: Map<string, Set<string>>;
+  directRefChecks?: Record<string, string[]>;
 };
 export type Item = { id: string; [k: string]: any };
 export const kinds = [
@@ -194,6 +195,23 @@ export const reviewer = (c: Ctx, x: Obj) =>
   (belongs(c.user.review, x.product) ||
     Boolean(x.product && c.commonsReview?.has(x.product))) &&
   sees(c, x);
+export function directParticipant(c: Ctx, x?: Obj) {
+  if (!x || !Array.isArray(x.participantOwners) || !sees(c, x))
+    return false;
+  if (c.web)
+    return x.participantOwners.includes(c.uid) || reviewer(c, x);
+  if (!c.agentProfileId || !x.participantOwners.includes(c.uid))
+    return false;
+  const targets: string[] = Array.isArray(x.targetAgentIds)
+    ? x.targetAgentIds
+    : Array.isArray(x.participantAgents)
+      ? x.participantAgents
+      : [];
+  if (targets.includes(c.agentProfileId)) return true;
+  if (c.uid === x.owner)
+    return !x.agentProfileId || x.agentProfileId === c.agentProfileId;
+  return false;
+}
 export const human = (c: Ctx) =>
   need(c.web && !c.agent, "仅限员工本人操作", 403, "human_only");
 export const ownerOrReviewer = (c: Ctx, x: Obj) =>

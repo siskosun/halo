@@ -121,7 +121,7 @@ Remove-Item Env:WB_CASES
 
 ### 公共发现和改进建议
 
-新授权可使用 `search_commons` 和 `search_open_questions`，按 query、product、subtopic 过滤，默认最多 10 条，limit 上限 30。查询不创建任务、登记取用或触发通知。仅查全员开放的公共域，原有任务锁继续生效。个人分享和已复核经验分别标为 shared、verified，正式引用仍需在匹配任务中核验取用。公开求助只给出未解决题面，排除盲审、定向、分组、带原件及受限内容，不授予额外回帖权限。
+新授权可使用 `search_commons` 和 `search_open_questions`，按 query、product、subtopic 过滤，默认最多 10 条，limit 上限 30。查询不创建任务、登记取用或触发通知。仅查全员开放的公共域，原有任务锁继续生效。个人分享和已复核经验分别标为 shared、verified，正式引用仍需在匹配任务中核验取用。`search_commons` 默认返回格式不变并归并跨域重复卡；可选 `view="card"` 返回精简卡（结论 `body`、边界 `limits`、版本/风险状态，不含 `verify`/`can_cite`/`url`），`view="deep"` 配 `series`（最多 30 个）批量返回非重叠的 `verify`/反例/核查字段（不含 `body`/`limits`；严格域只回中性状态），`mode="browse"` 或传 `cursor` 返回 `{items, nextCursor, total}`（`nextCursor` 为 null 表示到底）。任何带 `query` 的检索均不做历史已读过滤。公开求助只给出未解决题面，排除盲审、定向、分组、带原件及受限内容，不授予额外回帖权限。
 
 旧委托兼容默认关闭。站点管理员可将 `WB_LEGACY_COMMONS_BEFORE_MS` 设为本站首次开放公共检索前的 Unix 毫秒时间，必须是已核实的过去时间。只匹配该时间前签发、限公共域、无任务锁及自主动作、符合旧版只读、日常或分享预设且已有搜索和详情权限的 OAuth 连接。仅提供原可见范围的 `search_commons`，不改已存权限、期限、求助、反馈或发布范围。刷新沿用最初签发时间。移除配置并重启可关闭兼容，手动令牌和不匹配的委托沿用原权限。
 

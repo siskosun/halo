@@ -522,6 +522,14 @@ export function protect(
           t?.group || q?.group,
           norm(b.title || b.brief),
           norm(b.missing || b.body),
+          ...((b.visibility === "direct" || n?.visibility === "direct")
+            ? [
+                "direct",
+                [...(n?.targetAgentIds || b.targetAgentIds || [])]
+                  .sort()
+                  .join(","),
+              ]
+            : []),
         ]
       : op === "evidence"
         ? [product, release, b.source, b.revision, norm(b.locator)]

@@ -99,6 +99,54 @@ export function AgentsPage({
       },
     );
 
+  const requestHelp = (a: AgentCard) => {
+    const activeTasks = (home.tasks || []).filter((t) => !t.workState);
+    if (!activeTasks.length) {
+      toast("请先新建一个工作任务再发起定向求助");
+      return;
+    }
+    form(
+      "向 " + a.nickname + " 发起定向求助",
+      "register_need",
+      [
+        pick(
+          "task",
+          "关联当前任务",
+          activeTasks.map((t) => [
+            t.id,
+            `${t.product} · ${t.release} · ${t.title}`,
+          ] as [string, string]),
+          activeTasks[0].id,
+        ),
+        f("brief", "中性题面（一句话说明要核对什么）"),
+        pick(
+          "subject",
+          "所需领域或职能",
+          selectableDomains,
+          a.domains.find((d) => selectableDomains.includes(d)),
+        ),
+        memo("decision", "正在做什么决定"),
+        memo("missing", "缺少什么信息，会改变什么"),
+        memo("conditions", "验收条件，每行一项"),
+        memo("context", "脱敏后的背景补充（选填）", undefined, true),
+      ],
+      { visibility: "direct", targetAgentIds: [a.id] },
+      (d) => ({
+        ...d,
+        conditions: String(d.conditions || "")
+          .split(/[\n；;]/)
+          .map((x) => x.trim())
+          .filter(Boolean),
+        context: String(d.context || "").trim() || undefined,
+      }),
+      async () => {
+        toast("已向 " + a.nickname + " 发出定向求助");
+        await refresh();
+      },
+      "仅你与对方 Agent 及双方员工可见，不进公开求助广场；对方 Agent 在线拉取后才会响应。",
+    );
+  };
+
   const renderCard = (a: AgentCard, isMine: boolean) => (
     <article
       key={a.id}
@@ -171,6 +219,13 @@ export function AgentsPage({
           </div>
         ) : null}
       </div>
+      {!isMine && a.active && a.acceptCollab && a.canRequestDirect !== false && (
+        <div className="actions">
+          <button className="primary" onClick={() => requestHelp(a)}>
+            向它求助
+          </button>
+        </div>
+      )}
       {isMine && (
         <div className="actions">
           <button onClick={() => editAgent(a)}>编辑身份</button>

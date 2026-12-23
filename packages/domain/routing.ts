@@ -147,7 +147,32 @@ export function newRound(s: State, n: Item) {
 }
 export const invitation = (s: State, n: Item, owner: string) =>
   s.helpers[roundKey(n, owner)];
+export function canJoinDirect(s: State, n: Item, c: Ctx, t: Item) {
+  if (
+    !n ||
+    n.visibility !== "direct" ||
+    !sees(c, n) ||
+    !active(s, n, c.now)
+  )
+    return false;
+  if (
+    !t ||
+    t.owner !== c.uid ||
+    n.owner === c.uid ||
+    !validTask(s, { ...t, task: t.id }) ||
+    !same(t, n)
+  )
+    return false;
+  const h = invitation(s, n, c.uid);
+  if (!h || ["ended", "decline", "withdraw"].includes(h.state)) return false;
+  if (h.task && h.task !== t.id) return false;
+  if (profileFor(s, t.id)?.muted) return false;
+  if (!c.web && (!c.agentProfileId || c.agentProfileId !== h.agentProfileId))
+    return false;
+  return true;
+}
 export function canJoin(s: State, n: Item, c: Ctx, t: Item) {
+  if (n?.visibility === "direct") return canJoinDirect(s, n, c, t);
   const p = profileFor(s, t.id),
     h = n && invitation(s, n, c.uid);
   return (
@@ -280,6 +305,7 @@ export function invite(
     !cfg.matching ||
     !cfg.wake ||
     n.visibility === "private" ||
+    n.visibility === "direct" ||
     !eligible(s, n, p, now) ||
     depth > cfg.depth ||
     values(s.helpers).filter((h) => h.need === n.id && h.prompted).length >=
@@ -326,7 +352,8 @@ export function fanout(s: State, n: Item, at: number) {
     !active(s, n, at) ||
     !cfg.matching ||
     !cfg.wake ||
-    n.visibility === "private"
+    n.visibility === "private" ||
+    n.visibility === "direct"
   )
     return;
   const live = values(s.helpers).filter(
@@ -343,6 +370,16 @@ export function fanout(s: State, n: Item, at: number) {
 }
 export const fields = ["metric", "cohort", "channel", "window", "denominator"];
 export function pair(s: State, n: Item, f: Item, at: number) {
+  if (n?.visibility === "direct") {
+    if (
+      !f ||
+      f.mode !== "answer" ||
+      f.need !== n.id ||
+      f.round !== n.round ||
+      !(n.targetOwners || []).includes(f.owner)
+    )
+      return;
+  }
   if (
     !active(s, n, at) ||
     isolated(s, n.owner, at) ||
@@ -431,16 +468,31 @@ export function schedule(s: State, now: number) {
   for (const h of values(s.helpers))
     if (h.state === "working" && h.until <= now) h.state = "expired";
   for (const n of values(s.needs)) {
-    if (!["open", "waiting", "checking", "disputed"].includes(n.state))
+    if (!["open", "waiting", "checking", "disputed"].includes(n.state)) {
+      if (n.visibility === "direct") syncDirectTopicState(s, n);
       continue;
+    }
     if (!validTask(s, n)) {
-      n.state = "handover";
+      n.state = n.visibility === "direct" ? "cancelled" : "handover";
+      if (n.visibility === "direct") {
+        for (const h of values(s.helpers))
+          if (h.need === n.id && ["offered", "working"].includes(h.state))
+            h.state = "ended";
+        syncDirectTopicState(s, n);
+      }
       continue;
     }
     if (n.due && n.due <= now) {
       n.state = "expired";
+      if (n.visibility === "direct") {
+        for (const h of values(s.helpers))
+          if (h.need === n.id && ["offered", "working"].includes(h.state))
+            h.state = "ended";
+        syncDirectTopicState(s, n);
+      }
       continue;
     }
+    if (n.visibility === "direct") continue;
     if (n.topic && s.topics[n.topic]?.state !== "open") {
       if (n.state !== "waiting") n.state = "waiting";
       n.stage = 3;
@@ -465,6 +517,40 @@ export function schedule(s: State, now: number) {
       fanout(s, n, now);
     }
   }
+}
+export function syncDirectTopicState(s: State, n: Item) {
+  if (n.visibility !== "direct" || !n.topic || !s.topics[n.topic]) return;
+  const q = s.topics[n.topic];
+  if (q.state === "pending" || q.rejected) return;
+  q.state = ["open", "checking", "waiting", "disputed"].includes(n.state)
+    ? "open"
+    : n.state === "solved"
+      ? "resolved"
+      : "archived";
+}
+export function convergeDirectHelp(s: State) {
+  let converged = 0;
+  const needIds = new Set<string>();
+  for (const n of values(s.needs)) {
+    if (n.visibility !== "direct") continue;
+    needIds.add(n.id);
+    converged++;
+    n.visibility = "private";
+    if (!["solved", "cancelled"].includes(n.state)) n.state = "cancelled";
+    n.reason = "回滚收敛：定向求助转为仅本人历史记录";
+    if (n.topic && s.topics[n.topic]) {
+      s.topics[n.topic].state = "archived";
+      s.topics[n.topic].rejected = true;
+      s.topics[n.topic].refs = [];
+    }
+  }
+  for (const h of values(s.helpers))
+    if (needIds.has(h.need) && ["offered", "working"].includes(h.state))
+      h.state = "ended";
+  return { converged };
+}
+export function directHelpEnabled() {
+  return process.env.WB_DIRECT_HELP !== "0";
 }
 export function notifyState(s: State, n: Item, now: number) {
   if (!validTask(s, n) && !["cancelled", "solved"].includes(n.state))

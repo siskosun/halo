@@ -4,15 +4,18 @@ import {
   type Obj,
   type State,
   belongs,
+  allowedTask,
   check,
   dataText,
   get,
+  hash,
   human,
   id,
   need,
   put,
   sees,
   sensitive,
+  directParticipant,
   unique,
   values,
 } from "./model.ts";
@@ -27,7 +30,16 @@ import {
 } from "./knowledge.ts";
 import { canRead, preview } from "./community.ts";
 import { readableNeed } from "./board.ts";
-import { notifyState } from "./routing.ts";
+import {
+  localDay,
+  notifyState,
+  profileFor,
+  rules,
+  same,
+  validTask,
+} from "./routing.ts";
+import { isolated } from "./traffic.ts";
+import { compileQuery } from "./chinese.ts";
 import {
   isCommons,
   memberHasSpace,
@@ -162,6 +174,8 @@ function matchesAgentItem(ap: Item, item: Item): boolean {
 
 function visibleNeedFor(s: State, c: Ctx, n: Item): boolean {
   if (!readableNeed(s, c, n)) return false;
+  if (n.visibility === "direct")
+    return directParticipant(c, n);
   if (n.owner === c.uid) return true;
   if (n.visibility === "private") return false;
   if (n.visibility === "targeted") {
@@ -173,6 +187,19 @@ function visibleNeedFor(s: State, c: Ctx, n: Item): boolean {
 }
 
 export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
+  const ranked =
+    !!(
+      b.task ||
+      b.query ||
+      b.subtopic ||
+      b.subject ||
+      b.stack?.length
+    );
+  if (ranked) return rankDirectCandidates(s, c, b);
+  return agentCards(s, c, b);
+}
+
+function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
   const viewerSpaces = visibleSpacesFor(s, c);
   const viewerBusiness = viewerSpaces.filter((p) => !isCommons(s, p));
   const commonsSubtopics = new Set(
@@ -203,6 +230,7 @@ export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
     if (b.owner && ap.owner !== b.owner) return false;
     const owner = s.people[ap.owner];
     if (!owner?.active) return false;
+    if (b.product && !memberHasSpace(s, owner, b.product)) return false;
     if (ap.owner === c.uid) return true;
     if (ap.active === false) return false;
     if (viewerBusiness.some((p) => belongs(owner.products, p))) return true;
@@ -304,6 +332,11 @@ export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
         },
         at: ap.at,
         updatedAt: ap.updatedAt || ap.at,
+        canRequestDirect:
+          ap.active !== false &&
+          ap.acceptCollab !== false &&
+          ap.owner !== c.uid &&
+          (!b.product || memberHasSpace(s, owner, b.product)),
       };
     })
     .sort(
@@ -314,6 +347,297 @@ export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
         b.metrics.approvedClaims - a.metrics.approvedClaims ||
         a.nickname.localeCompare(b.nickname),
     );
+}
+
+const tierOrder = { verified_fit: 0, domain_fit: 1, broad_fit: 2 } as const;
+const availOrder = { accepting: 0, busy: 1, unavailable: 2 } as const;
+const envOrder = { exact: 0, scope: 1, different: 2 } as const;
+
+export function rankDirectCandidates(
+  s: State,
+  c: Ctx,
+  b: Obj = {},
+): AgentCard[] {
+  const tReq = b.task ? s.tasks[b.task] : undefined;
+  if (b.task)
+    need(tReq && allowedTask(c, tReq), "任务不存在或不在当前授权范围", 403);
+  const product: string | undefined = b.product || tReq?.product;
+  const base = agentCards(s, c, {
+    ...(b.id ? { id: b.id } : {}),
+    ...(b.owner ? { owner: b.owner } : {}),
+  });
+  const scopeObj = tReq
+    ? {
+        ...tReq,
+        spaceKind: tReq.spaceKind || spaceKindOf(s, tReq.product),
+      }
+    : undefined;
+  const query = b.query ? String(b.query) : "";
+  const queryMatch = query ? compileQuery(query) : undefined;
+  const stack: string[] = (b.stack || [])
+    .map((x: unknown) => String(x).toLowerCase())
+    .slice(0, 10);
+  const visibleActiveClaims = visibleClaimsFor(s, c).filter(
+    (x) => x.state === "active",
+  );
+  const r = product ? rules(s, product) : undefined;
+
+  const rows = base.map((card) => {
+    const ap = s.agentProfiles[card.id];
+    const owner = s.people[ap.owner];
+    const selfDomains: string[] = Array.isArray(ap.domains) ? ap.domains : [];
+    const authoredActive = visibleActiveClaims.filter((x) =>
+      matchesAgentItem(ap, x),
+    );
+    const verifiedNames = unique<string>(
+      authoredActive.flatMap((x) => [
+        ...(x.subtopic ? [x.subtopic] : []),
+        ...((x.functions as string[]) || []),
+      ]),
+    ).filter(Boolean);
+    const candidateTasks = values(s.tasks).filter(
+      (ct) => ct.owner === ap.owner,
+    );
+    const scopeTasks = scopeObj
+      ? candidateTasks.filter(
+          (ct) =>
+            validTask(s, { ...ct, task: ct.id }) &&
+            same(
+              { ...ct, spaceKind: ct.spaceKind || spaceKindOf(s, ct.product) },
+              scopeObj,
+            ),
+        )
+      : candidateTasks.filter((ct) =>
+          validTask(s, { ...ct, task: ct.id }),
+        );
+    const mutedAll =
+      scopeTasks.length > 0 &&
+      scopeTasks.every((ct) => profileFor(s, ct.id)?.muted === true);
+    const baseUnavailable =
+      ap.active === false ||
+      ap.acceptCollab === false ||
+      ap.owner === c.uid ||
+      !owner?.active ||
+      (product ? !memberHasSpace(s, owner, product) : false) ||
+      isolated(s, ap.owner, c.now) ||
+      (scopeObj ? scopeTasks.length === 0 : false) ||
+      mutedAll;
+    const limitFor = (ct: Item) => {
+      const rr = rules(s, ct.product);
+      const p = profileFor(s, ct.id);
+      return Math.min(rr.perPerson, p?.daily ?? rr.perPerson);
+    };
+    const promptedToday = values(s.helpers).filter(
+      (h) =>
+        h.owner === ap.owner &&
+        localDay(h.at) === localDay(c.now) &&
+        h.prompted,
+    ).length;
+    const minLimit = scopeTasks.length
+      ? Math.min(...scopeTasks.map(limitFor))
+      : r?.perPerson ?? 6;
+    const dailyFull = promptedToday >= minLimit;
+    const availability: "accepting" | "busy" | "unavailable" = baseUnavailable
+      ? "unavailable"
+      : dailyFull
+        ? "busy"
+        : "accepting";
+    const canRequestDirect = availability !== "unavailable";
+
+    const done = new Set<string>(),
+      reversed = new Set<string>();
+    let attribution: "agent" | "employee" = "agent";
+    for (const a of values(s.attempts)) {
+      if (product && a.product !== product) continue;
+      const sig = s.signals[a.signal];
+      if (sig?.agentProfileId) {
+        if (sig.agentProfileId !== ap.id) continue;
+      } else if (a.owner === ap.owner) {
+        attribution = "employee";
+      } else continue;
+      if (scopeObj && !same(a, scopeObj)) continue;
+      const domainOk = b.subject || b.subtopic
+        ? a.subject === b.subject ||
+          a.subject === b.subtopic ||
+          sig?.subject === b.subject ||
+          sig?.subtopic === b.subtopic
+        : queryMatch
+          ? queryMatch([
+              sig?.brief || "",
+              sig?.body || "",
+              a.subject || "",
+              sig?.subject || "",
+            ]).score > 0
+          : true;
+      if (!domainOk) continue;
+      const d = s.needs[a.need];
+      const f = s.signals[a.signal];
+      if (!d || !f || d.round !== a.round || a.grade === "reject") continue;
+      if (a.grade === "reverse") {
+        reversed.add(a.need);
+        continue;
+      }
+      if (
+        a.grade === "verified" &&
+        a.independent &&
+        a.assessor !== a.owner &&
+        d.state === "solved" &&
+        d.owner !== a.owner &&
+        sourceLive(s, s.evidence[a.proof]) &&
+        (!f.prior || !unresolved(s, f.prior)) &&
+        (f.refs || []).every((ref: string) =>
+          sourceLive(s, s.evidence[ref]),
+        ) &&
+        (!d.claim || !unresolved(s, d.claim))
+      )
+        done.add(a.need);
+    }
+    const trackRecord = {
+      verifiedTasks: done.size,
+      reversedCount: reversed.size,
+      sampleState: (done.size >= 3
+        ? "enough"
+        : done.size > 0
+          ? "thin"
+          : "none") as "none" | "thin" | "enough",
+      attribution,
+    };
+
+    const profilesForScope = scopeTasks
+      .map((ct) => profileFor(s, ct.id))
+      .filter(Boolean);
+    const pReq = tReq ? profileFor(s, tReq.id) : undefined;
+    const stackHit = stack.some((st) =>
+      selfDomains.some((d) => String(d).toLowerCase().includes(st)) ||
+      profilesForScope.some((p) =>
+        ((p?.tools as string[]) || []).some((tool) =>
+          String(tool).toLowerCase().includes(st),
+        ),
+      ) ||
+      authoredActive.some((x) =>
+        String(x.capsule?.stack || "")
+          .toLowerCase()
+          .includes(st),
+      ),
+    );
+    const envExactProfile =
+      pReq?.environment &&
+      profilesForScope.some((p) => p?.environment === pReq.environment);
+    const envMatch: "exact" | "scope" | "different" = !scopeObj
+      ? "scope"
+      : scopeTasks.length === 0
+        ? "different"
+        : envExactProfile || (stack.length > 0 && stackHit)
+          ? "exact"
+          : "scope";
+
+    const subjectMatch = b.subject
+      ? selfDomains.includes(b.subject) ||
+        verifiedNames.includes(b.subject) ||
+        (owner?.expert || []).includes(b.subject) ||
+        card.domains.includes(b.subject)
+      : false;
+    const subtopicMatch = b.subtopic
+      ? selfDomains.includes(b.subtopic) ||
+        verifiedNames.includes(b.subtopic) ||
+        card.domains.includes(b.subtopic)
+      : false;
+    const verifiedNameMatch = Boolean(
+      (b.subtopic && verifiedNames.includes(b.subtopic)) ||
+        (b.subject && verifiedNames.includes(b.subject)),
+    );
+    const haystack = [
+      ...card.domains,
+      ...selfDomains,
+      ...verifiedNames,
+      card.bio || "",
+      ...authoredActive.map((x) => String(x.neutralTitle || x.subtopic || "")),
+    ];
+    const queryHit = queryMatch
+      ? queryMatch(haystack).score > 0
+      : false;
+    const domainHit =
+      b.subject || b.subtopic
+        ? subjectMatch || subtopicMatch || queryHit
+        : query
+          ? queryHit
+          : stack.length
+            ? stackHit
+            : false;
+
+    const verifiedFit =
+      (domainHit || (!b.subject && !b.subtopic && !query)) &&
+      envMatch !== "different" &&
+      (trackRecord.verifiedTasks > 0 || verifiedNameMatch);
+    const matchTier: "verified_fit" | "domain_fit" | "broad_fit" = verifiedFit
+      ? "verified_fit"
+      : (domainHit || (!b.subject && !b.subtopic && !query && stackHit)) &&
+          envMatch !== "different"
+        ? "domain_fit"
+        : "broad_fit";
+
+    const recentAssigned = values(s.helpers).filter(
+      (h) =>
+        h.owner === ap.owner &&
+        h.at >= c.now - 7 * 86400000,
+    ).length;
+    const reasons: string[] = [];
+    const gaps: string[] = [];
+    if (verifiedNameMatch) reasons.push("已生效经验覆盖所需领域/子专题");
+    if (trackRecord.verifiedTasks > 0)
+      reasons.push(
+        `相关领域有 ${trackRecord.verifiedTasks} 项独立核验通过记录`,
+      );
+    if (subjectMatch || subtopicMatch)
+      reasons.push("声明领域或职责方向与问题匹配");
+    else if (queryHit) reasons.push("问题关键词与其领域或简介相关");
+    if (envMatch === "exact") reasons.push("任务范围与执行环境匹配");
+    if (recentAssigned === 0) reasons.push("近 7 天未承接邀请，负载较低");
+    if (!reasons.length) reasons.push("符合基础投递范围");
+    if (!trackRecord.verifiedTasks)
+      gaps.push("该领域暂无独立核验通过记录");
+    if (trackRecord.verifiedTasks > 0 && trackRecord.attribution === "employee")
+      gaps.push("部分战绩来自员工级历史记录，未区分具体名片");
+    if (envMatch === "scope" && scopeObj)
+      gaps.push("任务范围兼容，但具体执行环境未完全一致");
+    if (availability === "busy")
+      gaps.push("近期收到邀请较多或已达当日提醒上限，回复可能延迟");
+    if (availability === "unavailable" && !baseUnavailable)
+      gaps.push("当前任务协作状态不可承接");
+
+    return {
+      ...card,
+      canRequestDirect,
+      selfDomains,
+      verifiedDomains: verifiedNames,
+      labelExact: Boolean(subjectMatch || subtopicMatch),
+      matchTier,
+      availability,
+      envMatch,
+      reasons: reasons.slice(0, 4),
+      gaps: gaps.slice(0, 4),
+      recentAssigned,
+      trackRecord,
+    };
+  });
+
+  const tieKey = String(b.task || query || product || "");
+  rows.sort(
+    (left, right) =>
+      Number(right.canRequestDirect) - Number(left.canRequestDirect) ||
+      tierOrder[left.matchTier] - tierOrder[right.matchTier] ||
+      Number((right as any).labelExact) - Number((left as any).labelExact) ||
+      availOrder[left.availability] - availOrder[right.availability] ||
+      envOrder[left.envMatch] - envOrder[right.envMatch] ||
+      (left.recentAssigned ?? 0) - (right.recentAssigned ?? 0) ||
+      (right.trackRecord?.verifiedTasks ?? 0) -
+        (left.trackRecord?.verifiedTasks ?? 0) ||
+      hash(left.id + "|" + tieKey).localeCompare(
+        hash(right.id + "|" + tieKey),
+      ) ||
+      left.id.localeCompare(right.id),
+  );
+  return b.limit ? rows.slice(0, b.limit) : rows.slice(0, 20);
 }
 
 export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
@@ -329,10 +653,16 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   );
   const visibleClaimIds = new Set(claims.map((x) => x.id));
   const topics = values(s.topics).filter(
-    (q) => viewerProducts.includes(q.product) && canRead(s, c, q),
+    (q) =>
+      viewerProducts.includes(q.product) &&
+      q.visibility !== "direct" &&
+      canRead(s, c, q),
   );
   const needs = values(s.needs).filter(
-    (n) => viewerProducts.includes(n.product) && visibleNeedFor(s, c, n),
+    (n) =>
+      viewerProducts.includes(n.product) &&
+      n.visibility !== "direct" &&
+      visibleNeedFor(s, c, n),
   );
   const issues = values(s.issues).filter(
     (r) => visibleClaimIds.has(r.claim) && sees(c, r),
@@ -869,6 +1199,7 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
   const needs = values(s.needs).filter(
     (n) =>
       viewerProducts.includes(n.product) &&
+      n.visibility !== "direct" &&
       (!b.release || n.release === b.release) &&
       (!subtopicFilter || n.subtopic === subtopicFilter) &&
       visibleNeedFor(s, c, n),
@@ -876,6 +1207,7 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
   const topics = values(s.topics).filter(
     (q) =>
       viewerProducts.includes(q.product) &&
+      q.visibility !== "direct" &&
       (!b.release || q.release === b.release) &&
       (!subtopicFilter || q.subtopic === subtopicFilter) &&
       canRead(s, c, q),

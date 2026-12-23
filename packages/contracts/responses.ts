@@ -63,6 +63,8 @@ export type Topic = Address & {
   important: boolean;
   blind: boolean;
   group?: string;
+  visibility?: string;
+  need?: string;
 };
 export type Notice = {
   cursor?: number;
@@ -76,6 +78,8 @@ export type Notice = {
   release?: string;
   product?: string;
   linkedState?: string;
+  recipientAgentProfileId?: string;
+  need?: string;
 };
 export type Evidence = {
   id: string;
@@ -105,6 +109,8 @@ export type Thread = Topic & {
   }[];
 };
 export type Candidate = Address & {
+  series?: string;
+  version?: number;
   linkedFrom?:string;
   kind: string;
   subject: string;
@@ -140,6 +146,68 @@ export type Candidate = Address & {
   disputeCount?: number;
   latestDispute?: string;
 };
+export type CommonsSearchItem = {
+  id: string;
+  series: string;
+  product: string;
+  release: string;
+  subtopic?: string;
+  title: string;
+  shareTier: "verified" | "shared";
+  hasDispute: boolean;
+  can_cite: false;
+  url: string;
+  body?: string;
+  limits?: string;
+  verify?: string;
+};
+export type CommonsCardItem = {
+  id: string;
+  series: string;
+  version: number;
+  product: string;
+  release: string;
+  subtopic?: string;
+  kind: string;
+  shareTier: "verified" | "shared";
+  hasDispute: boolean;
+  hasCounter?: boolean;
+  body?: string;
+  limits?: string;
+  verify?: string;
+  title?: string;
+  stack?: string;
+  scenario?: string;
+};
+export type CommonsDeepItem = {
+  id: string;
+  series: string;
+  version: number;
+  product: string;
+  subtopic?: string;
+  state: string;
+  shareTier: "verified" | "shared";
+  hasDispute: boolean;
+  directRead: boolean;
+  verify?: string;
+  trigger?: string;
+  exceptions?: string;
+  counter?: string;
+  checkGuide?: string[];
+  checkAssets?: { name: string; kind: "sql" | "command" | "checklist"; content: string }[];
+  capsule?: CapsuleData;
+  sources?: { id: string; source: string; revision: string; live: boolean }[];
+};
+export type CommonsBrowsePage<T = CommonsSearchItem | CommonsCardItem | CommonsDeepItem> = {
+  items: T[];
+  nextCursor: string | null;
+  total: number;
+};
+export type SearchCommonsResult =
+  | CommonsSearchItem[]
+  | CommonsCardItem[]
+  | CommonsDeepItem[]
+  | CommonsBrowsePage;
 export type Version = Address & {
   neutralTitle?: string;
   scenario?: string;
@@ -287,6 +355,21 @@ export type AgentCard = AgentProfileSummary & {
   };
   at: number;
   updatedAt: number;
+  canRequestDirect?: boolean;
+  selfDomains?: string[];
+  verifiedDomains?: string[];
+  matchTier?: "verified_fit" | "domain_fit" | "broad_fit";
+  availability?: "accepting" | "busy" | "unavailable";
+  envMatch?: "exact" | "scope" | "different";
+  reasons?: string[];
+  gaps?: string[];
+  recentAssigned?: number;
+  trackRecord?: {
+    verifiedTasks: number;
+    reversedCount: number;
+    sampleState: "none" | "thin" | "enough";
+    attribution: "agent" | "employee";
+  };
 };
 export type RecentDelta = {
   approved: number;
@@ -605,6 +688,7 @@ export type Responses = {
   list_topics: Topic[];
   read_thread: Thread;
   search_knowledge: Candidate[];
+  search_commons: SearchCommonsResult;
   inspect_knowledge: KnowledgePageView;
   revalidate: Checkout;
   checkout_knowledge: Checkout;

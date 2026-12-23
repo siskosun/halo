@@ -2,7 +2,7 @@ import { collabNames } from "../../packages/contracts/collaboration.ts";
 import { govTools } from "../../packages/contracts/governance.ts";
 
 export const abilities: Record<string, string> = {
-  search_commons:"免任务搜索公共经验",
+  search_commons:"免任务搜索或浏览公共经验",
   search_open_questions:"浏览全员公开的待解问题题面",
   search_suggestions:"查看本人提交的社区建议",
   submit_suggestion:"向管理员提交脱敏的社区使用建议",
@@ -151,6 +151,7 @@ export const delegatePresets = [
       "challenge",
       "work_board",
       "open_needs",
+      "agent_directory",
       "record_check",
       "register_need",
       "share_finding",

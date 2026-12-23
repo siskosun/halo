@@ -66,6 +66,8 @@ import type {
   AgentCard,
   CommunityMapView,
   HelpPlazaView,
+  CommonsCardItem,
+  CommonsSearchItem,
 } from "../../packages/contracts/responses.ts";
 import { HomePage } from "./HomePage.tsx";
 import { KnowledgePage } from "./KnowledgePage.tsx";
@@ -201,6 +203,39 @@ class ErrorBoundary extends Component<
   }
 }
 
+function mapCommonsToCandidates(
+  rows: (CommonsCardItem | CommonsSearchItem)[],
+): Candidate[] {
+  return rows.map((r) => {
+    const direct = Boolean(r.body);
+    return {
+      id: r.id,
+      product: r.product,
+      release: r.release,
+      kind: "kind" in r && r.kind ? String(r.kind) : "method",
+      subject: direct ? String(r.body) : r.title || r.subtopic || r.product,
+      scenario: "scenario" in r ? r.scenario : undefined,
+      spaceKind: "commons",
+      subtopic: r.subtopic,
+      series: r.series,
+      version: "version" in r ? r.version : undefined,
+      stack: "stack" in r ? r.stack : undefined,
+      depts: [],
+      functions: [],
+      reason: direct ? "公共经验直读" : "中性题面 · 正文需核验",
+      state: r.shareTier === "shared" ? "shared" : "active",
+      usable: true,
+      shareTier: r.shareTier,
+      directRead: direct,
+      body: r.body,
+      limits: r.limits,
+      verify: r.verify,
+      hasDispute: r.hasDispute,
+      hasCounter: "hasCounter" in r ? Boolean(r.hasCounter) : undefined,
+    };
+  });
+}
+
 function useDesk() {
   const [session, setSession] = useState<Session>({ demo: false }),
     [home, setHome] = useState<Home>(),
@@ -291,11 +326,15 @@ function useDesk() {
     [view, setView] = useState<Detail>(),
     [drawer, show] = useState(false),
     [filters, filter] = useState<Filters>({}),
+    [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">("task"),
+    [commonsNextCursor, setCommonsNextCursor] = useState<string | null>(null),
     [panel, updatePanel] = useState("pending"),
     [showMoreFilters, setShowMoreFilters] = useState(false),
     [oauthReq, setOauthReq] = useState<string>();
   const currentTask = useRef("");
   currentTask.current = task;
+  const knowledgeSourceRef = useRef<"task" | "commons">("task");
+  const commonsCursorRef = useRef<string | null>(null);
   const [checking, mask] = useState(false),
     [loading, wait] = useState(false);
   const seq = useRef(0),
@@ -411,7 +450,30 @@ function useDesk() {
               ...(k ? { task: k } : {}),
             }),
           );
+        } else if (knowledgeSourceRef.current === "commons") {
+          const openCommons = new Set(
+            (h.spaces || [])
+              .filter((sp) => sp.spaceKind === "commons" && sp.openToAll !== false && !sp.archived)
+              .map((sp) => sp.id),
+          );
+          const pickedProduct = filterValues.products?.find((pid) => openCommons.has(pid));
+          const res = await read("search_commons", {
+            query: query || undefined,
+            ...(pickedProduct ? { product: pickedProduct } : {}),
+            subtopic: cleanArr(filterValues.subtopic)?.[0],
+            mode: "browse",
+            view: "card",
+            limit: 20,
+          });
+          apply(setCommonsNextCursor)(
+            Array.isArray(res) ? null : res.nextCursor,
+          );
+          if (seq.current !== n) return;
+          commonsCursorRef.current = Array.isArray(res) ? null : res.nextCursor;
+          results(mapCommonsToCandidates((Array.isArray(res) ? res : res.items) as (CommonsCardItem | CommonsSearchItem)[]));
         } else if (k) {
+          commonsCursorRef.current = null;
+          setCommonsNextCursor(null);
           const searchPayload = {
             query: query || undefined,
             products: cleanArr(filterValues.products),
@@ -429,6 +491,10 @@ function useDesk() {
           apply(results)(
             await read("search_knowledge", { task: k, ...searchPayload }),
           );
+        } else {
+          commonsCursorRef.current = null;
+          setCommonsNextCursor(null);
+          apply(results)([]);
         }
       }
       if (target === "topics") {
@@ -1588,6 +1654,12 @@ function useDesk() {
         <small>
           {[
             label(x.kind),
+            x.recipientAgentProfileId
+              ? "收件身份：" +
+                (home.agentDirectory?.find(
+                  (a) => a.id === x.recipientAgentProfileId,
+                )?.nickname || "指定 Agent")
+              : undefined,
             spaceName(home, x.product),
             x.release,
             x.linkedState && label(x.linkedState),
@@ -1867,7 +1939,13 @@ function useDesk() {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         aria-label="搜索"
-        placeholder={page === "topics" ? "搜索议题" : "搜索经验"}
+        placeholder={
+          page === "topics"
+            ? "搜索议题"
+            : knowledgeSource === "commons"
+              ? "搜索公共经验，留空看最新"
+              : "搜索经验"
+        }
       />
       {q && (
         <button
@@ -1956,8 +2034,60 @@ function useDesk() {
       spaceMeta?.spaceKind==="commons"?"关联主题域、反例与复查条件":"补充反例、例外条件与复查触发",
     );
   };
+  const switchKnowledgeSource = (next: "task" | "commons") => {
+    knowledgeSourceRef.current = next;
+    setKnowledgeSourceState(next);
+    commonsCursorRef.current = null;
+    setCommonsNextCursor(null);
+    setCard(undefined);
+    doIt(() => jump("knowledge", undefined, q, task, next === "commons" ? {} : filters));
+  };
+  const loadMoreCommons = () =>
+    doIt(async () => {
+      const cursor = commonsCursorRef.current;
+      if (!cursor || knowledgeSourceRef.current !== "commons") return;
+      wait(true);
+      try {
+        const openCommons = new Set(
+          (home?.spaces || [])
+            .filter((sp) => sp.spaceKind === "commons" && sp.openToAll !== false && !sp.archived)
+            .map((sp) => sp.id),
+        );
+        const pickedProduct = filters.products?.find((pid) => openCommons.has(pid));
+        const res = await read("search_commons", {
+          query: q || undefined,
+          ...(pickedProduct ? { product: pickedProduct } : {}),
+          subtopic: filters.subtopic?.[0],
+          mode: "browse",
+          view: "card",
+          limit: 20,
+          cursor,
+        });
+        if (Array.isArray(res)) {
+          commonsCursorRef.current = null;
+          setCommonsNextCursor(null);
+          return;
+        }
+        commonsCursorRef.current = res.nextCursor;
+        setCommonsNextCursor(res.nextCursor);
+        const added = mapCommonsToCandidates(res.items as (CommonsCardItem | CommonsSearchItem)[]);
+        results((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...added.filter((x) => !seen.has(x.id))];
+        });
+      } finally {
+        wait(false);
+      }
+    });
+
   const desk = {
     home,
+    q,
+    filters,
+    knowledgeSource,
+    switchKnowledgeSource,
+    commonsNextCursor,
+    loadMoreCommons,
     webOnly,
     copyText,
     page,

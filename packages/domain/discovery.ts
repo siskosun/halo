@@ -1,5 +1,6 @@
 import {
   check,
+  Problem,
   type Ctx,
   type Item,
   type Obj,
@@ -15,7 +16,7 @@ import {
   SAFE_COMMONS_KINDS,
 } from "./commons.ts";
 import { isLightShare, isVisibleShareClaim } from "./share-mode.ts";
-import { search, isBlindIsolated } from "./knowledge.ts";
+import { search, readable, isBlindIsolated } from "./knowledge.ts";
 import { active, available, rules } from "./routing.ts";
 import { canRead, blind } from "./community.ts";
 import { compileQuery } from "./chinese.ts";
@@ -43,22 +44,132 @@ function publicCards(s: State, c: Ctx, b: Obj) {
     search(s, c, { id: "", product, release: "通用" },
       { query: b.query, subtopic: b.subtopic }, true, true)
   );
-  return hits
-    .filter(({ x, usable }) => usable && allowed(x) && !isBlindIsolated(s, c, x)
-      // Legacy discovery must stay within inspect_knowledge visibility.
-      && (!c.legacyPublicRead || isVisibleShareClaim(s, x))
-      && (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind))
-    .map((hit) => {
-      const { x } = hit;
-      const products = new Set<string>([x.product]);
-      if (!c.task) {
-        for (const id of x.relatedSpaces ?? []) {
-          if (spaces.includes(id) && (x.state === "active" ||
-            (isLightShare(s, id) && !s.policies[id].moderate))) products.add(id);
-        }
+  const byId = new Map<string, { hit: (typeof hits)[number]; products: Set<string> }>();
+  for (const hit of hits) {
+    const { x, usable } = hit;
+    if (!usable || !allowed(x) || isBlindIsolated(s, c, x)) continue;
+    // Legacy discovery must stay within inspect_knowledge visibility.
+    if (c.legacyPublicRead && !isVisibleShareClaim(s, x)) continue;
+    if (!(SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind)) continue;
+    const products = new Set<string>([x.product]);
+    if (!c.task) {
+      for (const id of x.relatedSpaces ?? []) {
+        if (spaces.includes(id) && (x.state === "active" ||
+          (isLightShare(s, id) && !s.policies[id].moderate))) products.add(id);
       }
-      return { ...hit, products };
-    });
+    }
+    const prev = byId.get(x.id);
+    if (prev) {
+      for (const id of products) prev.products.add(id);
+    } else {
+      byId.set(x.id, { hit, products });
+    }
+  }
+  return [...byId.values()].map(({ hit, products }) => ({ ...hit, products }));
+}
+
+type CommonsView = "card" | "deep" | undefined;
+
+function shareTierOf(x: Item): "verified" | "shared" {
+  return x.state === "active" ? "verified" : "shared";
+}
+
+function legacyCard(s: State, x: Item, hasDispute: boolean) {
+  const direct = isLightShare(s, x.product);
+  return {
+    id: x.id,
+    series: x.series,
+    product: x.product,
+    release: x.release,
+    subtopic: x.subtopic,
+    title: x.neutralTitle || (direct ? x.body : x.subtopic),
+    shareTier: shareTierOf(x),
+    hasDispute,
+    can_cite: false,
+    url: "/k/" + x.series,
+    ...(direct ? { body: x.body, limits: x.limits, verify: x.verify } : {}),
+  };
+}
+
+function commonsCardView(s: State, x: Item, hasDispute: boolean) {
+  const base = {
+    id: x.id,
+    series: x.series,
+    version: x.version,
+    product: x.product,
+    release: x.release,
+    ...(x.subtopic ? { subtopic: x.subtopic } : {}),
+    kind: x.kind,
+    shareTier: shareTierOf(x),
+    hasDispute,
+    ...(x.counter ? { hasCounter: true } : {}),
+  };
+  if (isLightShare(s, x.product)) {
+    return {
+      ...base,
+      body: x.body,
+      limits: x.limits,
+      ...(x.neutralTitle && x.neutralTitle !== x.body ? { title: x.neutralTitle } : {}),
+      ...(x.capsule?.stack ? { stack: x.capsule.stack } : {}),
+    };
+  }
+  return {
+    ...base,
+    title: x.neutralTitle || x.subtopic,
+    ...(x.scenario ? { scenario: x.scenario } : {}),
+  };
+}
+
+function commonsDeepView(s: State, c: Ctx, x: Item, hasDispute: boolean) {
+  const base = {
+    id: x.id,
+    series: x.series,
+    version: x.version,
+    product: x.product,
+    ...(x.subtopic ? { subtopic: x.subtopic } : {}),
+    state: x.state,
+    shareTier: shareTierOf(x),
+    hasDispute,
+  };
+  if (!isLightShare(s, x.product)) return { ...base, directRead: false };
+  const sources = (x.refs || [])
+    .map((r: string) => s.evidence[r])
+    .filter((e: Item | undefined): e is Item => !!e && readable(c, e))
+    .map((e: Item) => ({ id: e.id, source: e.source, revision: e.revision, live: e.live !== false }));
+  return {
+    ...base,
+    directRead: true,
+    verify: x.verify,
+    ...(x.trigger ? { trigger: x.trigger } : {}),
+    ...(x.exceptions ? { exceptions: x.exceptions } : {}),
+    ...(x.counter ? { counter: x.counter } : {}),
+    ...(x.checkGuide?.length ? { checkGuide: x.checkGuide } : {}),
+    ...(x.checkAssets?.length ? { checkAssets: x.checkAssets } : {}),
+    ...(x.capsule ? { capsule: x.capsule } : {}),
+    sources,
+  };
+}
+
+function encodeCursor(x: Item): string {
+  return Buffer.from(JSON.stringify({ at: Number(x.at || 0), id: x.id }), "utf8").toString("base64url");
+}
+
+function decodeCursor(raw: string): { at: number; id: string } {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      Number.isFinite(parsed.at) &&
+      parsed.at >= 0 &&
+      typeof parsed.id === "string" &&
+      parsed.id.length > 0 &&
+      parsed.id.length <= 200
+    ) {
+      return { at: parsed.at, id: parsed.id };
+    }
+  } catch {}
+  throw new Problem(400, "无效的分页游标", "invalid_cursor");
 }
 
 export function publicCounts(s: State, c: Ctx) {
@@ -73,28 +184,47 @@ export function publicCounts(s: State, c: Ctx) {
 export function discover(s: State, c: Ctx, op: string, b: Obj) {
   check(!hasLocalPathLeak(b), "公共查询请先移除本机路径和仓库地址");
   if (op === "search_commons") {
-    return publicCards(s, c, b)
-      .filter(({ products }) => !b.product || products.has(b.product))
-      .sort((a, b) => b.score - a.score || b.x.at - a.x.at)
-      .slice(0, b.limit)
-      .map(({ x, hasDispute }) => {
-        const direct = isLightShare(s, x.product);
-        return {
-          id: x.id,
-          series: x.series,
-          product: x.product,
-          release: x.release,
-          subtopic: x.subtopic,
-          title: x.neutralTitle || (direct ? x.body : x.subtopic),
-          shareTier: x.state === "active" ? "verified" : "shared",
-          hasDispute,
-          can_cite: false,
-          url: "/k/" + x.series,
-          ...(direct
-            ? { body: x.body, limits: x.limits, verify: x.verify }
-            : {}),
-        };
-      });
+    const limit: number =
+      b.limit ?? (b.series?.length ? Math.min(30, b.series.length) : 10);
+    const view = b.view as CommonsView;
+    const isBrowse = b.mode === "browse" || b.cursor !== undefined;
+    const cursor = b.cursor !== undefined ? decodeCursor(String(b.cursor)) : undefined;
+    const project = (x: Item, hasDispute: boolean) =>
+      view === "card"
+        ? commonsCardView(s, x, hasDispute)
+        : view === "deep"
+          ? commonsDeepView(s, c, x, hasDispute)
+          : legacyCard(s, x, hasDispute);
+    const pool = publicCards(s, c, b).filter(({ x, products }) =>
+      (!b.product || products.has(b.product)) &&
+      (!b.series?.length || b.series.includes(x.series) || b.series.includes(x.id))
+    );
+    if (isBrowse) {
+      const sorted = [...pool].sort(
+        (a, b) => Number(b.x.at || 0) - Number(a.x.at || 0) || a.x.id.localeCompare(b.x.id),
+      );
+      const remaining = cursor
+        ? sorted.filter(({ x }) => {
+            const at = Number(x.at || 0);
+            return at < cursor.at || (at === cursor.at && x.id.localeCompare(cursor.id) > 0);
+          })
+        : sorted;
+      const windowRows = remaining.slice(0, limit + 1);
+      const page = windowRows.slice(0, limit);
+      const nextCursor =
+        windowRows.length > limit && page.length
+          ? encodeCursor(page[page.length - 1].x)
+          : null;
+      return {
+        items: page.map(({ x, hasDispute }) => project(x, hasDispute)),
+        nextCursor,
+        total: sorted.length,
+      };
+    }
+    return [...pool]
+      .sort((a, b) => b.score - a.score || b.x.at - a.x.at || a.x.id.localeCompare(b.x.id))
+      .slice(0, limit)
+      .map(({ x, hasDispute }) => project(x, hasDispute));
   }
   const { allowed } = publicScope(s, c);
   const target = (x: Item) =>
@@ -107,6 +237,7 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
     !!text && !sensitive(text) && !hasLocalPathLeak(text);
   const visible = (q: Item) =>
     q &&
+    q.visibility !== "direct" &&
     allowed(q) &&
     q.state === "open" &&
     !q.important &&

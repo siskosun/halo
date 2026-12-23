@@ -377,7 +377,7 @@ export async function authorize(db: Store, p: Scope) {
       granted: new Map<string, string>(),
       audience: new Map<string, Set<string>>(),
     };
-  const { refs, recipients, promoteSource } = await db.tx(
+  const { refs, recipients, promoteSource, directRefChecks } = await db.tx(
     "refs",
     (s) => {
       const c = acting(s, auth, db.flags.now?.() ?? Date.now(), op, true);
@@ -462,6 +462,28 @@ export async function authorize(db: Store, p: Scope) {
             );
         }
       }
+      const directRefChecks: Record<string, string[]> = {};
+      const directTargetOwners: string[] =
+        op === "reply" && b.topic
+          ? s.topics[b.topic]?.visibility === "direct"
+            ? s.topics[b.topic].participantOwners || []
+            : []
+          : op === "share_finding" && b.need
+            ? s.needs[b.need]?.visibility === "direct"
+              ? s.needs[b.need].participantOwners || []
+              : []
+            : [];
+      if (directTargetOwners.length && b.refs?.length) {
+        const keys = [...closure(s, b.refs)];
+        for (const uid of directTargetOwners) {
+          if (uid === c.uid) continue;
+          recipients.set(
+            uid,
+            refs.filter((x) => keys.includes(x.id)),
+          );
+          directRefChecks[uid] = keys;
+        }
+      }
       if (
         op === "manage_need" &&
         b.action === "handover" &&
@@ -476,7 +498,7 @@ export async function authorize(db: Store, p: Scope) {
       }
       if (op === "acknowledge" && b.action === "reassign" && b.assignee)
         recipients.set(b.assignee, refs);
-      return { refs, recipients, promoteSource };
+      return { refs, recipients, promoteSource, directRefChecks };
     },
     true,
     false,
@@ -539,5 +561,5 @@ export async function authorize(db: Store, p: Scope) {
     for (const [uid, expected, ok] of chunk)
       if (ok.size === expected) audience.set(uid, new Set(ok.keys()));
   }
-  return { granted, audience };
+  return { granted, audience, directRefChecks };
 }

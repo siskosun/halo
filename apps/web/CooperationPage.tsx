@@ -1,5 +1,6 @@
 import { SourceDetails, spaceName, topicName, sourceName } from "./presentation.tsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { AgentCard } from "../../packages/contracts/responses.ts";
 import {
   Binoculars,
   ArrowUpRight,
@@ -129,6 +130,35 @@ export function CooperationPage({
   toast,
 }: Desk) {
   const [tab, select] = useState(0);
+  const [directCandidates, setDirectCandidates] = useState<AgentCard[]>([]);
+  useEffect(() => {
+    if (!task) return;
+    let alive = true;
+    (api("agent_directory", { task, limit: 30 }) as Promise<AgentCard[]>)
+      .then((rows) => {
+        if (alive && Array.isArray(rows)) setDirectCandidates(rows);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [task]);
+  const targetChoices: [string, string][] = directCandidates
+    .filter((a) => a.canRequestDirect !== false)
+    .map((a) => [
+      a.id,
+      `${a.nickname}（${a.ownerName}）${
+        a.matchTier === "verified_fit"
+          ? " · 核验对口"
+          : a.matchTier === "domain_fit"
+            ? " · 领域对口"
+            : ""
+      }`,
+    ]);
+  const agentLabel = (id?: string) =>
+    id
+      ? directCandidates.find((a) => a.id === id)?.nickname || "指定 Agent"
+      : "员工本人";
   if (!t) return <button onClick={newTask}>新建工作任务</button>;
   if (!collab || collab.board.task !== task) return null;
   const { board: b, offers, analytics } = collab,
@@ -290,8 +320,16 @@ export function CooperationPage({
         pick("visibility", "可见范围", [
           ["private", "仅本人"],
           ["targeted", "限定范围邀请"],
+          ["direct", "定向求助指定 Agent（仅参与者可见）"],
           ["open", "允许逐步开放给同范围志愿者"],
         ]),
+        multi(
+          "targetAgentIds",
+          "指定接收 Agent（direct 时选 1～3 位，不可选本人名下）",
+          targetChoices,
+          true,
+        ),
+        memo("context", "补充背景（去敏后的上下文，direct 首条讨论内容）", undefined, true),
         yes("necessary", "关键依赖，未满足前保留未决"),
         yes("checkOnly", "仅预检相似需求（不立即建单）"),
         adv(deadline("due", "截止日期")),
@@ -301,7 +339,18 @@ export function CooperationPage({
         ...dims,
       ],
       { task },
-      (d) => ({ ...d, conditions: lines(d.conditions) }),
+      (d) => {
+        const ids = Array.isArray(d.targetAgentIds) ? d.targetAgentIds : [];
+        if (d.visibility === "direct" && (ids.length < 1 || ids.length > 3))
+          throw Error("定向求助需选择 1 至 3 位其他员工的 Agent");
+        return {
+          ...d,
+          conditions: lines(d.conditions),
+          targetAgentIds: d.visibility === "direct" ? ids : undefined,
+          topic: d.visibility === "direct" ? undefined : d.topic,
+          context: String(d.context || "").trim() || undefined,
+        };
+      },
       async (r: any) => {
         if (r.state === "preview") {
           toast(
@@ -508,6 +557,9 @@ export function CooperationPage({
             <section className="sheet pad" key={n.id}>
               <div className="line">
                 <span className="tea-badge">{lbl(n.state)}</span>
+                {n.visibility === "direct" && (
+                  <span className="chip">定向求助 · 仅双方可见</span>
+                )}
                 <small>
                   {topicName(n.subject)} · {n.necessary ? "必要依赖" : "可选补充"}{" "}
                   {n.due ? " · 截止 " + date(n.due) : ""}
@@ -528,7 +580,15 @@ export function CooperationPage({
               <small>
                 {n.assigned
                   .map((x) =>
-                    [x.why, x.role, lbl(x.stage)].filter(Boolean).join(" · "),
+                    [
+                      n.visibility === "direct" && x.agentProfileId
+                        ? agentLabel(x.agentProfileId)
+                        : x.why,
+                      x.role,
+                      lbl(x.stage),
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
                   )
                   .join("　") || "暂无认领"}{" "}
                 {n.revisit ? " · 复查 " + date(n.revisit) : ""}
@@ -537,7 +597,7 @@ export function CooperationPage({
               <div className="actions">
                 {n.topic && (
                   <button onClick={() => navTo("topics", n.topic)}>
-                    查看议题
+                    {n.visibility === "direct" ? "查看定向讨论" : "查看议题"}
                   </button>
                 )}
                 {[
@@ -666,9 +726,15 @@ export function CooperationPage({
                 {topicName(n.subject)} · {n.why} {n.myState && " · " + lbl(n.myState)}
               </small>
               <h3>{n.brief}</h3>
+              {"missing" in n && n.missing && <p>缺口：{n.missing}</p>}
               <p>{n.conditions.join("　")}</p>
               {n.until && <small>认领至 {date(n.until)}</small>}
               <div className="actions">
+                {"topic" in n && n.topic && n.myState && (
+                  <button onClick={() => navTo("topics", n.topic)}>
+                    查看/回复讨论
+                  </button>
+                )}
                 {n.myState === "working" ? (
                   <>
                     <button onClick={evidence}>登记依据</button>

@@ -670,6 +670,7 @@ export function listSpaces(s: State, c: Ctx, b: Obj = {}) {
         (n) =>
           !["solved", "cancelled"].includes(n.state) &&
           (n.owner === c.uid || n.visibility !== "private") &&
+          n.visibility !== "direct" &&
           sees(c, n),
       );
 

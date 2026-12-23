@@ -24,10 +24,13 @@ export function tools(
         "操作以本连接实际工具与任务范围为准。不得使用界面自动化补权限。",
         has("home") ? "首次使用、换连接、安装或更新后读取本机笔谈 metadata.version，转数字传给 home 的 bitanRevision，核对 reportedRevision。未知时省略。unknown 只表示本次没收到版本号，版本与权限互不影响。" : "",
         has("list_spaces") ? "查公共经验先看 list_spaces 的 stats.discoverableClaims（含关联锦囊）。目标域为 0 时直接报当前可见 0 条，不重复试词、不要求更新或授权。未知不当作零，不能断言全库为空。" : "",
-        has("search_commons") ? "公共经验优先 search_commons，跨域只需查询一次。只报告用户所问结果，不因缺少其他工具要求重新授权。按 shareTier 区分个人分享和复核结论，搜索无需创建任务。"
+        has("search_commons") ? "公共经验优先 search_commons，跨域检索一次即可，搜索无需创建任务。主动浏览在 schema 支持时用 mode=browse+view=card 配 nextCursor 翻页，深读核实项用 view=deep 配 series 批量取；带 query 的检索不做已读过滤。按 shareTier 区分个人分享和复核结论。"
           : "不为只读检索创建任务或要求编号。确需检索时先用同账号新连接复查，仍缺检索权限再提示本人授权。",
         has("search_open_questions") ? "有新证据时可用 search_open_questions 发现相关公开问题，仅查题面，不自动发帖。" : "",
         has("submit_suggestion") ? "用户允许时，仅对可复现的星环自身问题先查重，再提交脱敏建议。每次会话最多一条。" : "",
+        has("register_need") && has("agent_directory")
+          ? "向其他员工的指定 Agent 求助：先用 agent_directory 传 task 与 query/subtopic 查看 matchTier、reasons、gaps、availability，默认只选 1 位最对口且 accepting 的候选（跨领域或独立对照才选 2～3 位），canRequestDirect=false 或本人名下的 Agent 不可选。再 register_need(visibility='direct', targetAgentIds=[...])，不传 topic、不写文本 @；无 verified_fit/domain_fit 候选时改发 open 或问员工，不硬点 broad_fit。收到方在 work_board.directInbox 或 open_needs 查看并用 take_part 认领；讨论用 read_thread/reply（平铺回复，autonomous=true 委托必须传 auto=true），证据核验用 share_finding(mode='answer')。direct 不支持转推、移交或原地扩大，关闭与定级由员工完成。"
+          : "",
         has("capture_draft")
           ? "capture_draft 只保存私稿。body 限一句、最多340字，步骤填 verify 或 capsule.details。发现 issues 先修订。"
           : "",

@@ -303,6 +303,12 @@ export async function processEvent(
     waiting,
     due: b.due.filter((x: Obj) => x.state === "due").map((x: Obj) => x.id),
     alerts: b.matches.filter((x: Obj) => x.notify).map((x: Obj) => x.id),
+    directOffers: (b.directInbox || [])
+      .filter((x: Obj) => x.notify && x.myState === "offered")
+      .map((x: Obj) => x.id),
+    directWorking: (b.directInbox || [])
+      .filter((x: Obj) => x.myState === "working")
+      .map((x: Obj) => x.id),
   };
   const can = (k: string) =>
     abilities.includes(k) &&
@@ -375,7 +381,9 @@ export async function processEvent(
         d.choice === "contest" &&
         !["failed", "counter"].includes(p.outcome)) ||
       (op === "share_finding" && p.mode === "match" && e.group !== "D") ||
-      (op === "register_need" && e.hasTopic && !p.topic) ||
+      (op === "register_need" &&
+        ((p.visibility !== "direct" && e.hasTopic && !p.topic) ||
+          (p.visibility === "direct" && !!p.topic))) ||
       (op === "ask" && (!p.invite?.length || !e.checked || e.hasTopic)) ||
       (op === "manage_need" && p.action !== "unresolved")
     )

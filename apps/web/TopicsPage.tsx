@@ -89,6 +89,9 @@ export function TopicsPage({
         <section className="sheet pad">
           <div className="line">
             <State v={topic.state} />
+            {topic.visibility === "direct" && (
+              <span className="chip">定向求助 · 仅参与者可见</span>
+            )}
             <small>
               {spaceName(home, topic.product)} · {topic.release}　{topic.depts.join(" / ")}
             </small>
@@ -109,9 +112,12 @@ export function TopicsPage({
               回复议题
             </button>
             <button onClick={addSource}>补充证据</button>
-            <button onClick={() => propose()}>提交主张</button>
-            {(topic.owner === home.user.id ||
-              home.user.review.includes(topic.product)) && (
+            {topic.visibility !== "direct" && (
+              <button onClick={() => propose()}>提交主张</button>
+            )}
+            {topic.visibility !== "direct" &&
+              (topic.owner === home.user.id ||
+                home.user.review.includes(topic.product)) && (
               <button
                 onClick={() =>
                   form(

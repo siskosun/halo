@@ -3459,3 +3459,251 @@ fieldset.field-invalid {
 }
 
 .bitanPrompt {overflow-wrap:anywhere;line-height:1.7;user-select:all}
+
+.knowledgeControls {
+  display: grid;
+  gap: 12px;
+}
+.scopeSwitch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  width: fit-content;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--hc-bg-canvas);
+  border: 1px solid var(--hc-border-subtle);
+}
+.scopeSwitch button {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 7px 14px;
+  font-weight: 600;
+  color: var(--hc-ink-muted);
+  border-radius: 9px;
+}
+.scopeSwitch button[aria-pressed="true"] {
+  background: var(--hc-bg-surface);
+  color: var(--hc-secondary-text);
+  border-color: var(--hc-secondary-text);
+  box-shadow: 0 1px 3px rgba(27, 22, 66, 0.08);
+}
+.scopeSwitch button:focus-visible,
+.commonsFilters select:focus-visible {
+  outline: 3px solid var(--hc-secondary-text);
+  outline-offset: 2px;
+}
+.scopeHint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--hc-ink-muted);
+  max-width: 78ch;
+}
+.commonsFilters {
+  margin-top: 0;
+  align-items: center;
+}
+.commonsFilters label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hc-ink-body);
+}
+.knowledgeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.knowledgeList > li {
+  list-style: none;
+}
+.cardVerify {
+  background: var(--hc-bg-canvas);
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.cardVerify summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hc-secondary-text);
+}
+.cardVerify p {
+  margin: 8px 0 2px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--hc-ink-body);
+  white-space: pre-wrap;
+}
+.khero h1 {
+  margin: 10px 0 8px;
+  font-size: 22px;
+  line-height: 1.45;
+}
+.kdetails {
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: 10px;
+  padding: 0 14px;
+  margin: 10px 0;
+  background: var(--hc-bg-canvas);
+}
+.kdetails > summary {
+  padding: 10px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--hc-ink-strong);
+}
+.kdetails .kv {
+  margin: 4px 0 12px;
+}
+.kdetails .kverify {
+  margin-bottom: 12px;
+}
+.kdetails summary:focus-visible,
+.cardVerify summary:focus-visible {
+  outline: 3px solid var(--hc-secondary-text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.prewrap {
+  white-space: pre-wrap;
+}
+.mutedHint {
+  font-size: 13px;
+  color: var(--hc-ink-muted);
+}
+.emptyGuide {
+  font-size: 14px;
+  color: var(--hc-ink-body);
+}
+.loadMoreBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--hc-border-subtle);
+}
+@media (max-width: 720px) {
+  .khero h1 {
+    font-size: 19px;
+  }
+  .scopeSwitch {
+    width: 100%;
+  }
+  .scopeSwitch button {
+    flex: 1;
+  }
+  .loadMoreBar {
+    padding: 14px 16px;
+  }
+}
+
+.sheet.pad > header.khero {
+  display: block;
+  padding: 0 0 12px;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.sheet.pad > header.khero .line {
+  margin-bottom: 4px;
+}
+.sheet.pad > header.khero h1 {
+  font-size: 21px;
+  line-height: 1.5;
+  margin: 8px 0 10px;
+  max-width: 36ch;
+  overflow-wrap: anywhere;
+}
+.compactDirect {
+  gap: 10px;
+  padding: 14px 18px;
+  align-items: flex-start;
+}
+.compactDirect .directBody {
+  gap: 7px;
+}
+.compactDirect .directTitle {
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+.compactDirect .directGrid {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.compactDirect .compactKv {
+  padding: 7px 10px;
+  background: var(--hc-bg-canvas);
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--hc-ink-body);
+}
+.compactDirect .compactKv small {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hc-ink-muted);
+  margin-right: 6px;
+}
+.compactDirect .compactKv span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.compactDirect .compactGridPlain {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.compactDirect .compactDeepBtn {
+  min-height: 28px;
+  padding: 3px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hc-secondary-text);
+}
+.compactDirect .directActions {
+  margin-top: 2px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.compactDirect .actions.directActions button {
+  padding: 5px 9px;
+  font-size: 12.5px;
+  min-height: 30px;
+}
+@media (max-width: 720px) {
+  .compactDirect {
+    padding: 12px 14px;
+  }
+  .sheet.pad > header.khero h1 {
+    font-size: 18px;
+  }
+}
+
+.kpage .kv {
+  grid-template-columns: 100px minmax(0, 1fr);
+}
+.compactDirect .directActions {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.compactDirect .actions.directActions button {
+  flex: 1;
+  justify-content: center;
+  padding: 5px 6px;
+  white-space: nowrap;
+}
+.compactDirect .actions.directActions svg {
+  display: none;
+}
+@media (max-width: 720px) {
+  .compactDirect .row .avatar,
+  .compactDirect > .avatar {
+    display: none;
+  }
+  .kpage .kv {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+}

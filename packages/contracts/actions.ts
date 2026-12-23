@@ -172,13 +172,21 @@ const discovery = {
   query:z.string().trim().max(160).optional(), product:key.optional(), subtopic:labelOpt,
   limit:z.number().int().min(1).max(30).default(10),
 };
+const commonsSearch = {
+  query:discovery.query, product:discovery.product, subtopic:discovery.subtopic,
+  limit:z.number().int().min(1).max(30).optional(),
+  mode:z.enum(["browse"]).optional(),
+  view:z.enum(["card","deep"]).optional(),
+  series:z.array(z.string().trim().min(1).max(120)).min(1).max(30).optional(),
+  cursor:z.string().trim().min(1).max(200).optional(),
+};
 const suggestionArea=z.enum(["search","questions","access","sharing","skill","other"]);
 const definitions: Record<string, z.ZodRawShape> = {
   ...trafficShapes(key),
   ...collaborationShapes(key),
   ...governanceShapes(key),
   home: { bitanRevision: z.number().int().positive().max(9999999999).optional().describe("笔谈技能 metadata.version 的数字值。未知时省略") },
-  search_commons: discovery,
+  search_commons: commonsSearch,
   search_open_questions: discovery,
   search_suggestions: {offset:z.number().int().min(0).max(100000).default(0),area:suggestionArea.optional(),query:discovery.query,history:z.boolean().optional()},
   submit_suggestion:{
@@ -562,6 +570,13 @@ const definitions: Record<string, z.ZodRawShape> = {
   agent_directory: {
     id: opt,
     owner: opt,
+    task: opt,
+    product: opt,
+    query: discovery.query,
+    subtopic: labelOpt,
+    subject: labelOpt,
+    stack: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+    limit: z.number().int().min(1).max(30).optional(),
   },
   community_map: {
     dimension: z.enum(["product", "dept", "function"]).optional(),
@@ -651,7 +666,7 @@ export const schemas = Object.fromEntries(
   ]),
 );
 export const descriptions: Record<string, string> = {
-  search_commons:"只读免任务检索获准的全员公共经验，可选 product、subtopic、query。不登记引用；shared 是个人分享，verified 已复核。",
+  search_commons:"只读免任务查公共经验，默认返回原格式且不做已读过滤。view=card 只给结论与适用边界（不含 verify/can_cite/url），view=deep 配 series 批量取 verify/反例/核查清单等增量字段（不含 body/limits；严格域只回中性状态），mode=browse 或 cursor 游标分页（{items,nextCursor,total}）。不登记引用；shared 个人分享，verified 已复核。",
   search_open_questions:"免任务发现获准的公开未解决问题与开放求助。只返回题面，不授予回帖或取用权限。",
   search_suggestions:"查询本人的星环产品建议、当前版本及处理状态。仅管理员网页可查看其他人的脱敏反馈。",
   submit_suggestion:"仅向管理员提交实际复现的星环使用障碍。先查重，移除项目、对话、人员、路径和内部数据。session 为本次会话稳定随机号，每人每日一条新问题，每周三条。probe 只用于工具缺失或强制任务参数。",
@@ -669,9 +684,9 @@ export const descriptions: Record<string, string> = {
   list_spaces: "查业务产品、公共经验域与受控子专题。公共域 stats.discoverableClaims 含关联锦囊，按当前可见范围统计，null 表示未知。目标域为零时直接报告当前可见零条，勿重复试词。不可用 canWrite 判断检索权限。",
   create_task: "新建工作任务并返回任务号",
   list_topics: "按条件筛选可参与议题",
-  read_thread: "读取议题讨论与依据（无正式引用权）",
+  read_thread: "读取议题讨论与依据（无正式引用权）；direct 定向线程仅参与者及绑定身份可读",
   ask: "发起跨部门提问或求助",
-  reply: "回复议题或补充新依据",
+  reply: "回复议题或补充新依据；direct 线程平铺回复，全自动委托须传 auto=true",
   evidence: "登记最小原始依据及来源版本",
   supplement: "为当前议题补充一条新依据",
   evidence_detail: "按权限核实原始依据",
@@ -690,7 +705,7 @@ export const descriptions: Record<string, string> = {
   impact: "查个人发放记录与纠错待办",
   patrol_health: "只读健康巡检断源、环路与有效期重叠",
   impact_graph: "按权限查经验上下游影响图",
-  agent_directory: "查授权范围内的 Agent 身份与贡献",
+  agent_directory: "查授权范围内的 Agent 身份与贡献；传 task/query/subtopic/subject/stack 时按可承接范围、领域证据、核验战绩与环境匹配分档推荐定向求助对象",
   community_map: "聚合跨部门知识分布与协作动态",
   help_plaza: "发现待补证缺口与跨部门求助",
   inbox: "按游标读取站内待办与纠错提醒",

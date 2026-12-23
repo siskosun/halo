@@ -127,6 +127,7 @@ function enqueue(s: State, x: Item, c: Ctx) {
 }
 export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
   const q = thread(s, c, b.topic);
+  check(q.visibility !== "direct", "定向求助线程请独立整理后再提交经验提案");
   check(
     !s.policies[t.product]?.frozen && q.state !== "pending",
     "当前不可提交",

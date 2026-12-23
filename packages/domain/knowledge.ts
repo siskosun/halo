@@ -883,10 +883,15 @@ export function notice(
   object: string,
   now: number,
   topic?: string,
+  extra?: { recipientAgentProfileId?: string; need?: string; localOnly?: boolean },
 ) {
   const k = hash([owner, event, kind, object].join("/"));
   if (s.notices[k]) {
-    if (!s.outbox[k] && s.notices[k].state !== "seen")
+    if (
+      !extra?.localOnly &&
+      !s.outbox[k] &&
+      s.notices[k].state !== "seen"
+    )
       put(s, "outbox", { ...s.notices[k], tries: 0, next: now });
     return;
   }
@@ -909,8 +914,13 @@ export function notice(
     cursor,
     topic,
     state: "pending",
+    ...(extra?.recipientAgentProfileId
+      ? { recipientAgentProfileId: extra.recipientAgentProfileId }
+      : {}),
+    ...(extra?.need ? { need: extra.need } : {}),
   });
-  put(s, "outbox", { ...n, tries: 0, next: now });
+  if (!extra?.localOnly)
+    put(s, "outbox", { ...n, tries: 0, next: now });
 }
 function walk(s: State, roots: string[]) {
   const children = new Map<string, string[]>();

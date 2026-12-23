@@ -592,8 +592,10 @@ export function renderKnowledgeHtml(
 
   const sec2Rows: [string, string][] = [
     ["当前状态", view.statusLabel],
-    ["最后核验日期", fmtKnowledgeTime(view.reviewedAt)],
-    ["复核人", view.reviewedByName],
+    [view.shareTier === "shared" ? "分享日期" : "最后核验日期", fmtKnowledgeTime(view.reviewedAt)],
+    view.shareTier === "shared"
+      ? (["分享人", view.ownerName || view.owner || "团队成员"] as [string, string])
+      : (["复核人", view.reviewedByName] as [string, string]),
     ["独立任务反馈", peerFeedback(view.peerSignals)],
     ...(view.authorized && c
       ? ([
@@ -625,16 +627,18 @@ export function renderKnowledgeHtml(
       ? `<div class="ev"><strong>跨版本通用核查路径（不含旧版结论，请在目标版本独立复验）</strong><ul>${view.crossScopeGuide.map((s) => `<li>${escHtml(s)}</li>`).join("")}</ul></div>`
       : "";
 
+  const foldCapsule = (html: string) =>
+    html ? `<details open class="fold"><summary>环境、排障与实测细节</summary>${html}</details>` : "";
   const sec3Html =
     view.authorized && c
       ? `<p class="prose">${escHtml(c.verify)}</p>
-${capsuleHtml}
+${foldCapsule(capsuleHtml)}
 ${assetsHtml}
 <p class="muted">可在工作台登记引用、关联交付物或报告反例。</p>`
       : dc
         ? `<p class="prose">${escHtml(dc.verify)}</p>
-${dc.capsule ? renderCapsuleHtml(dc.capsule) : ""}
-<p class="muted">本经验为轻量跨部门流程分享，请在本地系统复验；如流程已变更或有反例，请在 <a href="${escHtml(spaHash)}">星环茶室工作台</a> 一键标记过时/反例。</p>`
+${foldCapsule(dc.capsule ? renderCapsuleHtml(dc.capsule) : "")}
+<p class="muted">本经验为轻量跨部门流程分享，正文可直接参考，请在本地系统复验；只有需要登记正式引用或关联交付物时才需绑定任务核验。如流程已变更或有反例，可在 <a href="${escHtml(spaHash)}">星环茶室工作台</a> 标记过时/反例。</p>`
         : `${
             view.taskCheck
               ? `<div class="banner ${view.taskCheck.canCheckout ? "ok" : "warn"}"><strong>当前任务预检（${escHtml(defaultSpaceName(view.taskCheck.product))} · ${escHtml(view.taskCheck.release)}）：</strong>${escHtml(view.taskCheck.message)}</div>`
@@ -749,11 +753,21 @@ ul{margin:8px 0;padding-left:20px}
 li{margin:5px 0;color:#3A3D52}
 a{color:#523EE8}
 .audit{border-color:#F6D28B;background:#FFFDF8}
+.skip{position:fixed;top:-60px;left:16px;background:#3D2EB8;color:#FFFFFF;padding:8px 14px;border-radius:8px;z-index:20;text-decoration:none}
+.skip:focus{top:12px}
+.ctaRow{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.btnPrimary{display:inline-block;background:#3D2EB8;color:#FFFFFF;padding:9px 16px;border-radius:10px;font-weight:600;text-decoration:none}
+.btnLink{display:inline-block;border:1px solid #D8DCF0;background:#F7F8FC;color:#3D2EB8;padding:9px 14px;border-radius:10px;font-weight:600;text-decoration:none}
+.fold{border:1px solid #E5E8F3;border-radius:10px;padding:0 14px;margin:10px 0;background:#FBFBFE}
+.fold>summary{padding:11px 0;font-weight:600;color:#231B52}
+.fold .kv{margin-bottom:14px}
+summary:focus-visible,.skip:focus-visible,a:focus-visible{outline:3px solid #5B4CE6;outline-offset:3px}
 @media(max-width:640px){.kv{grid-template-columns:1fr;gap:2px}.kv dd{margin-bottom:8px}.card{padding:18px}}
 </style>
 </head>
 <body>
-<main class="wrap">
+<a class="skip" href="#content">跳到正文内容</a>
+<main id="content" class="wrap" tabindex="-1">
 <nav class="bar" aria-label="导航">
   <div class="barBrand"><img src="/brand/logo-mark.png" alt="星环茶室"><a href="${escHtml(spaHash)}">← 在星环茶室工作台打开</a></div>
   <div>
@@ -766,13 +780,17 @@ a{color:#523EE8}
   ${topBanners.join("")}
   <div class="meta">
     <span class="badge ${view.usable ? "ok" : "warn"}">${escHtml(view.statusLabel)}</span>
-    第 ${view.version} 版 · 最后核验 ${escHtml(fmtKnowledgeTime(view.reviewedAt))}
+    ${view.shareTier === "shared" ? `第 ${view.version} 版 · 分享于 ${escHtml(fmtKnowledgeTime(view.reviewedAt))}` : `第 ${view.version} 版 · 最后核验 ${escHtml(fmtKnowledgeTime(view.reviewedAt))}`}
   </div>
   <h1>${escHtml(heading)}</h1>
   ${bannerParts.join("")}
+  <div class="ctaRow">
+    <a class="btnPrimary" href="${escHtml(spaHash)}">${view.authorized ? "打开工作台登记引用 / 反馈" : "在星环茶室工作台打开"}</a>
+    <a class="btnLink" href="${escHtml(mdLink)}">同源 Markdown</a>
+  </div>
 </section>
 <section class="card">
-  <h2>${view.authorized && c ? "1. 结论与适用条件" : "1. 适用条件（未核验）"}</h2>
+  <h2>${view.authorized && c ? "1. 结论与适用条件" : dc ? "1. 适用范围与边界" : "1. 适用条件（未核验）"}</h2>
   ${contractWarn}
   ${kvHtml(sec1Rows.map(([key, value]) => [key, key === "产品" || key === "公共主题域" ? defaultSpaceName(value) : value]))}
 </section>
@@ -796,7 +814,7 @@ a{color:#523EE8}
     <dt>固化版地址</dt><dd><a href="${escHtml(view.revisionUrl)}">${escHtml(fullUrl(origin, view.revisionUrl))}</a></dd>
   </dl>
   </details>
-  <ul>${revisionsHtml}</ul>
+  ${view.revisions.length > 1 ? `<details class="fold"><summary>同系列版本记录（${view.revisions.length} 个版本）</summary><ul>${revisionsHtml}</ul></details>` : ""}
 </section>
 ${auditHtml}
 </main>

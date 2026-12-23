@@ -587,6 +587,7 @@ export function govern(s: State, c: Ctx, op: string, b: Obj): any {
         s.needs[b.need] &&
           same(s.needs[b.need], x) &&
           s.needs[b.need].visibility !== "private" &&
+          s.needs[b.need].visibility !== "direct" &&
           s.needs[b.need].refs.every((k: string) => readable(c, s.evidence[k])),
       );
     for (const k of b.refs ?? []) {

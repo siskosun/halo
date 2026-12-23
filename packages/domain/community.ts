@@ -7,6 +7,7 @@ import {
   unique,
   sees,
   reviewer,
+  directParticipant,
   ownerOrReviewer,
   values,
   stamp,
@@ -39,7 +40,21 @@ import {
   spaceKindOf,
   validateCommonsSubtopic,
 } from "./commons.ts";
+export function canReadDirect(s: State, c: Ctx, q: Item) {
+  if (!directParticipant(c, q)) return false;
+  if (q.state === "pending" || q.rejected) return ownerOrReviewer(c, q);
+  if (c.task) {
+    const t = s.tasks[c.task];
+    if (!t || t.owner !== c.uid || t.product !== q.product) return false;
+    const relOk = isCommons(s, q.product)
+      ? commonsReleaseFits(q.release, t.release)
+      : t.release === q.release;
+    if (!relOk) return false;
+  }
+  return true;
+}
 export function canRead(s: State, c: Ctx, q: Item) {
+  if (q?.visibility === "direct") return canReadDirect(s, c, q);
   if (
     !q ||
     !sees(c, q) ||
@@ -115,6 +130,9 @@ export function preview(s: State, c: Ctx, q: Item) {
     group,
     blind: !!hidden,
     title: hidden ? q.brief || product + " · 独立核实任务" : q.title,
+    ...(q.visibility === "direct"
+      ? { visibility: "direct", need: q.need }
+      : {}),
   };
 }
 export function messageOK(s: State, c: Ctx, q: Item, m: Item) {
@@ -389,6 +407,7 @@ export function suggested(s: State, c: Ctx, q: Item) {
 }
 import { canInvite } from "./traffic.ts";
 export function distribute(s: State, c: Ctx, q: Item) {
+  if (q.visibility === "direct") return;
   const entitled = (p: Item) =>
     q.refs.every((key: string) => {
       const e = s.evidence[key];
@@ -449,6 +468,59 @@ export function distribute(s: State, c: Ctx, q: Item) {
       )
         notice(s, p.id, q.id, "following", q.id, c.now, q.id);
     }
+}
+export function assertDirectRefs(
+  s: State,
+  c: Ctx,
+  refs: string[],
+  participantOwners: string[],
+) {
+  if (!refs.length) return;
+  const closureKeys = new Set<string>();
+  for (const key of refs) {
+    closureKeys.add(key);
+    let e = s.evidence[key];
+    const seen = new Set<string>();
+    while (e?.origin && !seen.has(e.id) && s.evidence[e.origin]) {
+      seen.add(e.id);
+      e = s.evidence[e.origin];
+      closureKeys.add(e.id);
+    }
+  }
+  for (const key of closureKeys) {
+    const e = s.evidence[key];
+    need(
+      e && !e.restricted && !sensitive(e.body || ""),
+      "定向讨论不能附带受限或敏感来源，请改用脱敏文字说明",
+      403,
+    );
+  }
+  for (const uid of participantOwners.filter((x) => x !== c.uid)) {
+    const required = c.directRefChecks?.[uid];
+    if (c.directRefChecks) {
+      const allowed = c.audience?.get(uid);
+      need(
+        (required ?? [...closureKeys]).every((key) => allowed?.has(key)),
+        "部分来源对方无权查看，请移除 refs 并改用脱敏文字说明",
+        403,
+      );
+    } else {
+      const person = s.people[uid];
+      const viewer = {
+        uid,
+        user: person,
+        web: false,
+        external: true,
+        commonsSpaces: c.commonsSpaces,
+      } as Ctx;
+      need(
+        person &&
+          [...closureKeys].every((key) => readable(viewer, s.evidence[key])),
+        "部分来源对方无权查看，请移除 refs 并改用脱敏文字说明",
+        403,
+      );
+    }
+  }
 }
 export function post(s: State, c: Ctx, b: Obj, t?: Item) {
   const refs: string[] = unique(b.refs || []);
@@ -563,6 +635,7 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
     const prior = values(s.messages).filter((m) => m.topic === q.id);
     const known = unique(prior.flatMap((m) => m.roots));
     if (
+      q.visibility !== "direct" &&
       b.kind !== "counter" &&
       ((roots.length &&
         roots.every((k) => known.includes(k)) &&
@@ -576,6 +649,7 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
     )
       return { id: q.id, state: "merged", independent: 0 };
     if (
+      q.visibility !== "direct" &&
       c.agent &&
       !b.auto &&
       ["answer", "guess"].includes(b.kind) &&
@@ -586,7 +660,7 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
       )
     )
       return { id: q.id, state: "stopped", reason: "请补充独立依据" };
-    if (b.auto || (c.agent && b.kind === "question")) {
+    if (q.visibility !== "direct" && (b.auto || (c.agent && b.kind === "question"))) {
       if (q.round >= 2 || !roots.some((k) => !known.includes(k)))
         return {
           id: q.id,
@@ -601,10 +675,52 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
     deps.every(
       (e) =>
         e.product === q.product &&
-        e.release === q.release &&
+        (isCommons(s, q.product)
+          ? commonsReleaseFits(q.release, e.release)
+          : e.release === q.release) &&
         (!e.group || e.group === q.group),
     ),
   );
+  if (!t && q.visibility === "direct") {
+    const topicPrior = values(s.messages).filter((m) => m.topic === q.id);
+    if (
+      topicPrior.some(
+        (m) =>
+          m.body === b.body &&
+          m.owner === c.uid &&
+          (m.agentProfileId || undefined) === (c.agentProfileId || undefined),
+      )
+    )
+      return { id: q.id, state: "merged", independent: 0 };
+    need(
+      ["answer", "evidence", "supplement", "counter", "question"].includes(
+        b.kind,
+      ),
+      "定向讨论只支持答复、补充、证据、反例或提问",
+      422,
+    );
+    need(q.state === "open", "求助讨论已结束，不能继续回复", 422);
+    assertDirectRefs(s, c, refs, q.participantOwners as string[]);
+    const last = [...topicPrior]
+      .filter((m) => m.state === "published")
+      .sort((a, b) => Number(b.at) - Number(a.at))[0];
+    if (!c.web && b.kind === "question") {
+      if (q.round >= 2)
+        return {
+          id: q.id,
+          state: "stopped",
+          reason: "定向讨论追问已达 2 轮上限，请交员工处理",
+        };
+      q.round++;
+    } else if (!c.web && b.kind !== "question") {
+      if (
+        last &&
+        last.owner === c.uid &&
+        (last.agentProfileId || undefined) === (c.agentProfileId || undefined)
+      )
+        return { id: q.id, state: "stopped", reason: "对方尚未回复，请勿连续自答" };
+    }
+  }
   const row = put(s, "messages", {
     id: id("M"),
     topic: q.id,
@@ -621,13 +737,34 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
   });
   if (t && q.state === "open") distribute(s, c, q);
   if (!t) {
-    q.refs = unique([...q.refs, ...refs]);
-    q.roots = unique([...q.roots, ...roots]);
+    if (q.visibility !== "direct") {
+      q.refs = unique([...q.refs, ...refs]);
+      q.roots = unique([...q.roots, ...roots]);
+    }
     const i = values(s.invites).find(
       (i) => i.topic === q.id && i.owner === c.uid,
     );
     if (i) i.answered = true;
-    if (q.owner !== c.uid)
+    if (q.visibility === "direct") {
+      for (const uid of q.participantOwners as string[]) {
+        if (uid === c.uid) continue;
+        notice(
+          s,
+          uid,
+          row.id,
+          b.kind === "counter" ? "counter" : "reply",
+          q.id,
+          c.now,
+          q.id,
+          {
+            ...(q.profileByOwner?.[uid]
+              ? { recipientAgentProfileId: q.profileByOwner[uid] }
+              : {}),
+            ...(q.need ? { need: q.need } : {}),
+          },
+        );
+      }
+    } else if (q.owner !== c.uid)
       notice(
         s,
         q.owner,
@@ -649,6 +786,8 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
 export function manageTopic(s: State, c: Ctx, op: string, b: Obj) {
   const q = thread(s, c, b.id || b.topic);
   human(c);
+  if (q.visibility === "direct")
+    need(false, "定向求助讨论状态由求助单统一管理", 403);
   if (op === "moderate") {
     need(reviewer(c, q) && q.owner !== c.uid && q.state === "pending");
     q.rejected = b.decision !== "publish";
