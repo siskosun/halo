@@ -836,11 +836,17 @@ async function loadProjection(
     if (op === "moderate") await read("kind='subscriptions'");
   }
   if (personal.includes(op)) {
-    if (op === "home")
+    if (op === "home") {
       await read(
         "kind in ('topics','agentProfiles') or (kind in ('subscriptions','drafts') and body->>'owner'=$2)",
         [auth.uid],
       );
+      if (auth.web)
+        await read(
+          "kind='claims' and body->>'owner'=$2 and body->>'state' in ('shared','active')",
+          [auth.uid],
+        );
+    }
     if (op !== "impact")
       await read("kind='notices' and body->>'owner'=$2", [auth.uid]);
     await read("kind='effects' and body->>'owner'=$2", [auth.uid]);

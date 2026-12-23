@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { Bot, Plus, Settings2, ShieldCheck, Sparkles } from "lucide-react";
-import type { AgentCard } from "../../packages/contracts/responses.ts";
+import type { AgentCard, Home, MyShareSummary } from "../../packages/contracts/responses.ts";
+import { spaceName } from "./presentation.tsx";
+
+type DraftRow = Home["drafts"][number] & {
+  product?: string;
+  subtopic?: string;
+  task?: string;
+};
 import { f, memo, multi, pick, yes } from "./forms.tsx";
 import { Empty } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
@@ -27,6 +34,30 @@ export function AgentsPage({
   toast,
 }: Desk) {
   const [domainFilter, setDomainFilter] = useState("");
+  const [confirmDraftId, setConfirmDraftId] = useState("");
+
+  const draftRows = (home.drafts || []) as DraftRow[];
+  const shareRows: MyShareSummary[] = home.myShares || [];
+  const unverifiedShareCount = shareRows.filter((s) => s.canWithdraw).length;
+
+  const withdrawShare = (s: MyShareSummary) => {
+    if (!s.task) return;
+    form(
+      "撤回未复核个人分享",
+      "withdraw_experience",
+      [memo("reason", "撤回原因", "本人确认撤回此未复核分享")],
+      { task: s.task, id: s.id },
+      undefined,
+      async () => {
+        toast("已撤回该未复核分享");
+        await refresh();
+      },
+      "撤回后其他成员不再能通过公共检索看到该卡；已打开过的历史链接会显示已撤回。",
+      "确认撤回",
+      undefined,
+      true,
+    );
+  };
   if (page !== "agents") return null;
 
   const list = agents ?? [];
@@ -269,6 +300,107 @@ export function AgentsPage({
             <button onClick={() => navTo("settings")}>
               <Settings2 size={15} /> {webOnly ? "授权管理与流控设置" : "客户端接入与流控设置"}
             </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="sheet pad" data-testid="my-pub-drafts">
+        <header>
+          <div>
+            <h2>我的发布与草稿</h2>
+            <small>
+              汇总你在所有客户端连接下留下的私稿与已发布个人分享，可随时查看和撤回
+            </small>
+          </div>
+        </header>
+        <p>
+          <small>
+            未发布草稿 {draftRows.length} 份 · 已发布记录 {shareRows.length} 条（其中可撤回未复核分享{" "}
+            {unverifiedShareCount} 条）
+          </small>
+        </p>
+        <div className="columns">
+          <div>
+            <h3>未发布的私稿</h3>
+            {draftRows.length ? (
+              draftRows.map((d) => (
+                <article className="row" key={d.id} style={{ alignItems: "flex-start" }}>
+                  <div className="flex">
+                    <strong>{d.body || d.why}</strong>
+                    <small>
+                      {[
+                        d.product ? spaceName(home, d.product) : undefined,
+                        d.subtopic,
+                        d.revision && d.revision > 1 ? "第 " + d.revision + " 版草稿" : "私稿 · 仅本人可见",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </div>
+                  {confirmDraftId === d.id ? (
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="danger-action"
+                        onClick={() =>
+                          doIt(async () => {
+                            await api("discard_draft", { id: d.id });
+                            setConfirmDraftId("");
+                            toast("已删除草稿");
+                            await refresh();
+                          })
+                        }
+                      >
+                        确认删除
+                      </button>
+                      <button type="button" onClick={() => setConfirmDraftId("")}>
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setConfirmDraftId(d.id)}>
+                      删除草稿
+                    </button>
+                  )}
+                </article>
+              ))
+            ) : (
+              <Empty text="没有待处理的私稿" />
+            )}
+          </div>
+          <div>
+            <h3>已发布的分享与经验</h3>
+            {shareRows.length ? (
+              shareRows.map((s) => (
+                <article className="row" key={s.id} style={{ alignItems: "flex-start" }}>
+                  <div className="flex">
+                    <strong>{s.title}</strong>
+                    <small>
+                      {[
+                        s.shareTier === "verified" ? "已复核经验" : "个人分享（未复核）",
+                        spaceName(home, s.product),
+                        s.subtopic,
+                        s.release,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
+                  </div>
+                  <div className="actions">
+                    <a href={s.url} target="_blank" rel="noreferrer">
+                      查看卡片 ↗
+                    </a>
+                    {s.canWithdraw && s.task && (
+                      <button type="button" onClick={() => withdrawShare(s)}>
+                        撤回分享
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))
+            ) : (
+              <Empty text="你名下还没有可见的个人分享" />
+            )}
           </div>
         </div>
       </section>

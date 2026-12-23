@@ -56,6 +56,11 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
       <p className="bitanPrompt">{prompt}</p>
       <button type="button" onClick={()=>void copyText(prompt,"已复制笔谈安装提示词")}>复制安装提示词</button>
       <p>已有连接若未列出新工具，请先刷新连接。自动反馈需要在授权时单独勾选，默认关闭。</p>
+      <p>
+        <a href="/skill.md" target="_blank" rel="noreferrer">
+          在线查看笔谈技能说明（/skill.md） ↗
+        </a>
+      </p>
       <p>安装后试试输入「请用笔谈查看各公共主题域的可见经验数量，推荐最多三条现有经验，区分已复核结论和个人分享，不创建任务」。不支持安装的 Agent 可在当前对话参考说明，实际访问星环仍需支持 MCP 并完成授权。</p>
       {info && (
         <details>

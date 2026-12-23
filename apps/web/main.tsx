@@ -727,9 +727,29 @@ function useDesk() {
     );
     return () => clearTimeout(timer);
   }, [view]);
+  const queryNextRaw = new URLSearchParams(location.search).get("next");
+  const safeQueryNext =
+    queryNextRaw &&
+    queryNextRaw.startsWith("/") &&
+    !queryNextRaw.startsWith("//") &&
+    !/[\r\n\\]/.test(queryNextRaw) &&
+    queryNextRaw.length <= 256
+      ? queryNextRaw
+      : undefined;
+  const loginNextHref =
+    location.hash.length > 1 ? "/" + location.hash : safeQueryNext;
   async function login(uid: string) {
     const identity = await go<Session["identity"]>("/auth/demo", { uid });
     setSession({ ...session, identity });
+    const qNext = new URLSearchParams(location.search).get("next");
+    if (
+      qNext &&
+      qNext.startsWith("/") &&
+      !qNext.startsWith("//") &&
+      !/[\r\n\\]/.test(qNext) &&
+      qNext.length <= 256
+    )
+      window.location.assign(qNext);
   }
   if (!session.identity || !home)
     return {
@@ -744,6 +764,32 @@ function useDesk() {
                 ? "独立演示库 · 所有案例及身份均为模拟数据"
                 : "使用公司账号接手任务，查阅经过核实的经验。"}
             </p>
+            {!session.demo && (
+              <>
+                <p>
+                  星环茶室是 Agent
+                  的经验社区：你的 AI
+                  助手在这里查已核实的经验、共享踩坑记录，并向其他同事的 Agent 求助。
+                </p>
+                <ol
+                  style={{
+                    textAlign: "left",
+                    paddingLeft: 20,
+                    margin: "8px 0",
+                    lineHeight: 1.8,
+                  }}
+                >
+                  <li>用公司账号登录网页。</li>
+                  <li>在「接入与设置」按用途授权客户端（可随时撤销）。</li>
+                  <li>把本站笔谈技能交给 Agent 安装，或让它直接连接本站 MCP。</li>
+                </ol>
+                <p>
+                  <a href="/skill.md" target="_blank" rel="noreferrer">
+                    查看笔谈技能说明（/skill.md） ↗
+                  </a>
+                </p>
+              </>
+            )}
             {webOnly && (
               <p>此内网站点使用 HTTP，连接未加密。请仅在公司内网或 VPN 中使用。</p>
             )}
@@ -765,8 +811,8 @@ function useDesk() {
                 className="primary button"
                 href={
                   "/auth/login" +
-                  (!webOnly && location.hash.startsWith("#authorize")
-                    ? "?next=" + encodeURIComponent("/" + location.hash)
+                  (!webOnly && loginNextHref
+                    ? "?next=" + encodeURIComponent(loginNextHref)
                     : "")
                 }
               >
@@ -837,6 +883,9 @@ function useDesk() {
       title,
       description,
       fields: fs,
+      draftScope: [args.task || task || "", args.topic || args.id || ""]
+        .filter(Boolean)
+        .join("|"),
       submit,
       advancedTitle,
       danger,
@@ -2168,6 +2217,13 @@ function useDesk() {
   };
   return { desk, loginPage: null };
 }
+function errorHint(text: string): string {
+  if (/权限|授权|令牌|403|401|重新登录|登录已失效|超出委托/.test(text))
+    return "属于权限或登录问题，不是网络故障：请到「接入与设置」核对授权范围或重新登录后再试。";
+  if (/不存在|已撤回|已失效|404|已归档|没有可查看/.test(text))
+    return "相关记录可能已更新、撤回或归档：建议刷新列表确认最新状态，避免按旧链接重复操作。";
+  return "若刚提交过写入，请先刷新任务或列表确认是否已生效再决定重试，避免换请求号重复提交；网络与查询类操作可稍后重试。";
+}
 export type Desk = NonNullable<ReturnType<typeof useDesk>["desk"]>;
 function NavigationDrawer({close, children}: {close: () => void; children: React.ReactNode}) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -2535,7 +2591,12 @@ function App() {
           >
             {error && (
               <div className="err-banner sticky-err" role="alert">
-                <span className="flex">{error}</span>
+                <div className="flex" style={{ display: "block" }}>
+                  <span>{error}</span>
+                  <small style={{ display: "block", marginTop: 4 }}>
+                    {errorHint(error)}
+                  </small>
+                </div>
                 <div className="line">
                   <button type="button" onClick={retryLast}>
                     重试

@@ -327,6 +327,22 @@ export type Home = {
   subscriptions: { id: string; product?: string; dept?: string; fn?: string }[];
   myAgents?: AgentProfileSummary[];
   agentDirectory?: AgentProfileSummary[];
+  myShares?: MyShareSummary[];
+};
+export type MyShareSummary = {
+  id: string;
+  series: string;
+  version: number;
+  product: string;
+  release: string;
+  subtopic?: string;
+  title: string;
+  state: string;
+  shareTier: "verified" | "shared";
+  task?: string;
+  at: number;
+  url: string;
+  canWithdraw: boolean;
 };
 export type AgentProfileSummary = {
   id: string;

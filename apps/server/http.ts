@@ -637,6 +637,7 @@ export async function application({
     origin,
     sessionKey,
     lan,
+    demo,
     authenticateBearer: (r) => authenticate(r, false),
   });
   if (existsSync(dist + "/index.html"))

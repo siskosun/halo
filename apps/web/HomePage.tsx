@@ -229,6 +229,8 @@ export function HomePage({
         dimension={mapDim}
         onDimension={setMapDim}
         onOpenAgents={() => navTo("agents")}
+        onExploreKnowledge={() => navTo("knowledge")}
+        onCreateTask={newTask}
         onDrillPlaza={(g) =>
           doIt(() =>
             jump("plaza", undefined, "", task, {
@@ -373,6 +375,13 @@ export function HomePage({
             </button>
           </header>
           {notices.slice(0, 4).map(inboxItem)}
+          {notices.length > 4 && (
+            <div className="pad" style={{ paddingTop: 0 }}>
+              <button className="link" onClick={() => navTo("inbox")}>
+                查看全部 {notices.length} 条待办 <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
           {!notices.length && <Empty text="待办已清空" />}
           <div className="pad" style={{ borderTop: "1px solid #edf0f5" }}>
             <small>当前工作范围：{t?.title || "请先创建工作任务"}</small>

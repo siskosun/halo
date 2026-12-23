@@ -21,6 +21,7 @@ type MountOptions = {
   origin: string;
   sessionKey: (r: FastifyRequest) => string | undefined;
   lan: boolean;
+  demo?: boolean;
   authenticateBearer: (r: FastifyRequest) => Promise<Auth>;
 };
 
@@ -44,6 +45,7 @@ function sendError(
   format: Format,
   status: number,
   message: string,
+  loginHref?: string,
 ) {
   reply.header("Vary", "Accept, Authorization, Cookie");
   if (format === "json")
@@ -53,21 +55,28 @@ function sendError(
       .code(status)
       .type("text/markdown; charset=utf-8")
       .send(`# ${status === 401 ? "需要登录" : "无法查看"}\n\n${message}\n`);
-  const safe = message
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  const esc = (v: string) =>
+    v
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  const safe = esc(message);
+  const bodyHtml =
+    status === 401
+      ? `<h1>请先登录后查看</h1><p>${safe}</p><p>这是一条受控经验链接。为保护经验内容与存在性，需登录后按你的空间、任务与来源权限查看；若你不在对应权限范围内，登录后仍会提示无法访问，这并不代表账号异常。</p><p><a class="btn" href="${esc(loginHref || "/auth/login")}">登录并返回这条经验 →</a></p><p><a href="/">先去工作台 / 首页（不保留本条链接）</a></p>`
+      : `<h1>没有可查看的记录</h1><p>${safe}</p><p><a href="/">返回星环茶室登录 / 工作台 →</a></p>`;
   return reply
     .code(status)
     .type("text/html; charset=utf-8")
     .send(
-      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="/brand/favicon-64.png"><title>${status === 401 ? "需要登录" : "无法查看"} · 星环茶室</title><style>body{font-family:"Inter","Plus Jakarta Sans","PingFang SC","Microsoft YaHei UI",sans-serif;background:#F7F8FC;color:#231B52;margin:0;padding:48px 20px}.box{max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #ECEEF6;border-radius:16px;padding:28px;box-shadow:0 2px 10px rgba(35,27,82,0.03)}.brand{display:flex;align-items:center;gap:10px;margin-bottom:16px}.brand img{width:34px;height:34px;border-radius:9px;background:#F3F1FE;padding:3px;border:1px solid #E5E0FA}.brand b{font-size:16px;color:#231B52}h1{margin:0 0 12px;font-size:20px;color:#231B52}p{color:#3A3D52;line-height:1.7}a{color:#523EE8;font-weight:600;text-decoration:none}a:hover{text-decoration:underline}</style></head><body><main class="box"><div class="brand"><img src="/brand/logo-mark.png" alt="星环茶室"><b>星环茶室 · HALO COMMONS</b></div><h1>${status === 401 ? "请先登录后查看" : "没有可查看的记录"}</h1><p>${safe}</p><p><a href="/">返回星环茶室登录 / 工作台 →</a></p></main></body></html>`,
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="/brand/favicon-64.png"><title>${status === 401 ? "需要登录" : "无法查看"} · 星环茶室</title><style>body{font-family:"Inter","Plus Jakarta Sans","PingFang SC","Microsoft YaHei UI",sans-serif;background:#F7F8FC;color:#231B52;margin:0;padding:48px 20px}.box{max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #ECEEF6;border-radius:16px;padding:28px;box-shadow:0 2px 10px rgba(35,27,82,0.03)}.brand{display:flex;align-items:center;gap:10px;margin-bottom:16px}.brand img{width:34px;height:34px;border-radius:9px;background:#F3F1FE;padding:3px;border:1px solid #E5E0FA}.brand b{font-size:16px;color:#231B52}h1{margin:0 0 12px;font-size:20px;color:#231B52}p{color:#3A3D52;line-height:1.7}a{color:#523EE8;font-weight:600;text-decoration:none}a:hover{text-decoration:underline}.btn{display:inline-block;background:#523EE8;color:#fff;padding:10px 18px;border-radius:10px;margin:6px 0}.btn:hover{text-decoration:underline}</style></head><body><main class="box"><div class="brand"><img src="/brand/logo-mark.png" alt="星环茶室"><b>星环茶室 · HALO COMMONS</b></div>${bodyHtml}</main></body></html>`,
     );
 }
 
 export function mountKnowledgePages(
   app: FastifyInstance,
-  { db, service, origin, sessionKey, lan, authenticateBearer }: MountOptions,
+  { db, service, origin, sessionKey, lan, demo = false, authenticateBearer }: MountOptions,
 ) {
   async function authReadOnly(req: FastifyRequest): Promise<Auth> {
     if (req.headers.authorization) return authenticateBearer(req);
@@ -98,6 +107,7 @@ export function mountKnowledgePages(
     }
     const format = pickFormat(req, forcedMd);
     reply.header("Vary", "Accept, Authorization, Cookie");
+    let returnTo: string | undefined;
     try {
       // Strictly separate /k/:series (root series only) and /k/:series/revisions/:rev
       if (!series || series.includes("@")) {
@@ -113,6 +123,10 @@ export function mountKnowledgePages(
           throw new Problem(404, "没有可查看的记录", "not_found");
         rev = Number(revStr);
       }
+      returnTo =
+        "/k/" +
+        encodeURIComponent(series) +
+        (rev !== undefined ? "/revisions/" + rev : "");
       const auth = await authReadOnly(req);
       const q = (req.query as Record<string, string | undefined>) || {};
       const input: Record<string, unknown> = { series };
@@ -143,7 +157,13 @@ export function mountKnowledgePages(
           `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api"`,
         );
       }
-      return sendError(reply, format, status, message);
+      const loginHref =
+        status === 401 && returnTo
+          ? demo
+            ? "/?next=" + encodeURIComponent(returnTo)
+            : "/auth/login?next=" + encodeURIComponent(returnTo)
+          : undefined;
+      return sendError(reply, format, status, message, loginHref);
     }
   }
 

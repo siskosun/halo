@@ -27,6 +27,8 @@ type Props = {
   ) => void;
   onDrillPlaza: (g: CommunityGalaxy) => void;
   onOpenAgents: () => void;
+  onExploreKnowledge?: () => void;
+  onCreateTask?: () => void;
 };
 
 type TimeWindow = "all" | "7d";
@@ -205,6 +207,8 @@ export function StarMap({
   onDrillKnowledge,
   onDrillPlaza,
   onOpenAgents,
+  onExploreKnowledge,
+  onCreateTask,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [listMode, setListMode] = useState(
@@ -447,7 +451,35 @@ export function StarMap({
       </div>
 
       {!galaxies.length ? (
-        <div className="starmapEmpty">当前权限范围内暂无可展示的星系节点。</div>
+        <div className="starmapEmpty">
+          <p>当前权限范围内暂无可展示的星系节点。</p>
+          {(onExploreKnowledge || onCreateTask) && (
+            <div
+              className="actions"
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                gap: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              {onExploreKnowledge && (
+                <button
+                  type="button"
+                  className="starBtn active"
+                  onClick={onExploreKnowledge}
+                >
+                  去经验库看看
+                </button>
+              )}
+              {onCreateTask && (
+                <button type="button" className="starBtn" onClick={onCreateTask}>
+                  新建任务
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       ) : listMode ? (
         <div className="starListGrid" role="list" aria-label="星系列表">
           {galaxies.map((g, idx) => {
