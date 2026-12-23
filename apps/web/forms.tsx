@@ -20,6 +20,7 @@ export type Field = {
   versions?: Record<string, string[]>;
   hint?: string;
   presets?: Preset[];
+  noBulk?: boolean;
 };
 export type Spec = {
   title: string;
@@ -342,7 +343,7 @@ export function Modal({
             {a.label}
             {!a.optional && <span className="req-mark" aria-hidden="true"> *</span>}
           </legend>
-          {(a.presets?.length || (a.choices?.length ?? 0) >= 8) && (
+          {!a.noBulk && (a.presets?.length || (a.choices?.length ?? 0) >= 8) && (
             <div className="presets">
               {a.presets?.map((p) => (
                 <button

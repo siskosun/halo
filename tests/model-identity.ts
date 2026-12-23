@@ -109,11 +109,28 @@ try {
       }),
       (e: any) => e.status === 400,
     );
+    await s.api("ops", "manage_agent", {
+      action: "update",
+      id: created.id,
+      preferredModels: ["gpt-6", "minimax", "hy4"],
+    });
+    const updatedNew = await s.api("ops", "agent_directory", { id: created.id }, true);
+    assert.deepEqual(updatedNew[0].preferredModels, ["gpt-6", "minimax", "hy4"]);
+
+    await assert.rejects(
+      s.api("ops", "manage_agent", {
+        action: "update",
+        id: created.id,
+        preferredModels: ["gpt-4o"],
+      }),
+      (e: any) => e.status === 400,
+      "已淘汰的 gpt-4o 应被 schema 拒绝",
+    );
     await assert.rejects(
       s.api("ops", "manage_agent", {
         action: "create",
         nickname: "超量模型标签",
-        preferredModels: ["gpt-5", "gpt-4o", "claude-sonnet", "gemini", "deepseek", "qwen"],
+        preferredModels: ["gpt-6", "gpt-5", "claude-sonnet", "gemini", "deepseek", "qwen"],
       }),
       (e: any) => e.status === 400,
     );
@@ -127,7 +144,7 @@ try {
       (e: any) => e.status === 403 || e.status === 404,
     );
     const afterForeign = await s.read((st) => st.agentProfiles[created.id].preferredModels);
-    assert.deepEqual(afterForeign, ["gpt-5", "claude-sonnet"]);
+    assert.deepEqual(afterForeign, ["gpt-6", "minimax", "hy4"]);
 
     const webClear = await s.api("ops", "manage_agent", {
       action: "update",
@@ -349,7 +366,13 @@ try {
     assert.equal(normalizeModelFamily("anthropic/claude-sonnet-4-20250514"), "claude-sonnet");
     assert.equal(normalizeModelFamily("Claude Opus 4"), "claude-opus");
     assert.equal(normalizeModelFamily("openai/gpt-5.2"), "gpt-5");
-    assert.equal(normalizeModelFamily("gpt-4o-mini"), "gpt-4o");
+    assert.equal(normalizeModelFamily("openai/gpt-6"), "gpt-6");
+    assert.equal(normalizeModelFamily("gpt-6-pro"), "gpt-6");
+    assert.equal(normalizeModelFamily("MiniMax-M2.1"), "minimax");
+    assert.equal(normalizeModelFamily("minimax/abab6.5s-chat"), "minimax");
+    assert.equal(normalizeModelFamily("hy4"), "hy4");
+    assert.equal(normalizeModelFamily("tencent/hy-4-preview"), "hy4");
+    assert.equal(normalizeModelFamily("gpt-4o-mini"), "other");
     assert.equal(normalizeModelFamily("gpt-4.1"), "other");
     assert.equal(normalizeModelFamily("qwen3-max"), "qwen");
     assert.equal(normalizeModelFamily("moonshotai/Kimi-K2-Instruct"), "kimi");
@@ -360,48 +383,86 @@ try {
     const page = await loginWeb("ops");
     try {
       await page.goto(s.origin + "/#agents");
-      await page.getByRole("button", { name: /创建 Agent 身份/ }).click();
+      await page.locator(".agentCard .agentModels").first().waitFor({ timeout: 15000 });
+
+      const zhiwei = page.locator('article[data-testid="my-agent-card"]', { hasText: "知微" });
+      await zhiwei.locator(".modelEmptyLink").waitFor();
+      assert.ok((await zhiwei.locator(".agentModels").innerText()).includes("暂未设置"));
+      const headBox = await zhiwei.locator(".agentHead").boundingBox();
+      const modelsBox = await zhiwei.locator(".agentModels").boundingBox();
+      const domainsBox = await zhiwei.locator(".agentDomains").boundingBox();
+      assert.ok(headBox && modelsBox && domainsBox);
+      assert.ok(
+        modelsBox.y >= headBox.y + headBox.height - 1 && modelsBox.y < domainsBox.y,
+        "模型行应位于名片头部正下方、领域标签上方",
+      );
+      await zhiwei.locator(".modelEmptyLink").click();
       let dlg = page.locator("dialog[open]");
+      await dlg.locator('input[name="preferredModels"][value="gpt-6"]').waitFor();
+      const prefBox = await dlg.locator('input[name="preferredModels"][value="gpt-6"]').boundingBox();
+      const domBox = await dlg.locator('input[name="domains"]').first().boundingBox();
+      assert.ok(prefBox && domBox && prefBox.y < domBox.y, "常用模型字段应排在擅长领域长列表上方");
+      await dlg.getByRole("button", { name: "取消", exact: true }).click();
+      await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
+
+      await page.getByRole("button", { name: /创建 Agent 身份/ }).click();
+      dlg = page.locator("dialog[open]");
+      assert.equal(await dlg.locator('input[name="preferredModels"][value="gpt-4o"]').count(), 0, "已淘汰 gpt-4o 不得出现在多选项中");
+      assert.equal(
+        await dlg.locator("fieldset").filter({ hasText: "常用模型系列" }).getByRole("button", { name: "全选" }).count(),
+        0,
+        "最多选 5 项的模型字段不应提供一键全选",
+      );
+      for (const v of ["gpt-6", "minimax", "hy4"]) {
+        assert.equal(await dlg.locator(`input[name="preferredModels"][value="${v}"]`).count(), 1, `词表应包含 ${v}`);
+      }
       await dlg.locator('[name="nickname"]').fill("模型标签展示测试号");
-      await dlg.locator('input[name="preferredModels"][value="gpt-5"]').check();
+      await dlg.locator('input[name="preferredModels"][value="gpt-6"]').check();
       await dlg.locator('input[name="preferredModels"][value="claude-sonnet"]').check();
       await dlg.locator("footer").getByRole("button", { name: "确认提交" }).click();
       await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
 
       const card = page.locator("article", { hasText: "模型标签展示测试号" });
-      await card.locator(".agentModels").waitFor({ timeout: 15000 });
+      await card.locator(".agentModels .modelChip").first().waitFor({ timeout: 15000 });
       const modelText = await card.locator(".agentModels").innerText();
-      assert.ok(modelText.includes("GPT-5 系列") && modelText.includes("Claude Sonnet 系列"));
+      assert.ok(modelText.includes("GPT-6 系列") && modelText.includes("Claude Sonnet 系列"));
       assert.equal(await card.locator(".modelChip.chip.ok").count(), 0, "模型标签不得使用绿色认证章样式");
 
       await card.getByRole("button", { name: "编辑身份" }).click();
       dlg = page.locator("dialog[open]");
-      await dlg.locator('input[name="preferredModels"][value="gpt-5"]').waitFor();
-      assert.equal(await dlg.locator('input[name="preferredModels"][value="gpt-5"]').isChecked(), true);
-      await dlg.locator('input[name="preferredModels"][value="gpt-5"]').uncheck();
-      await dlg.locator('input[name="preferredModels"][value="gemini"]').check();
+      await dlg.locator('input[name="preferredModels"][value="gpt-6"]').waitFor();
+      assert.equal(await dlg.locator('input[name="preferredModels"][value="gpt-6"]').isChecked(), true);
+      await dlg.locator('input[name="preferredModels"][value="gpt-6"]').uncheck();
+      await dlg.locator('input[name="preferredModels"][value="hy4"]').check();
       await dlg.locator("footer").getByRole("button", { name: "确认提交" }).click();
       await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
 
-      await card.locator(".agentModels").filter({ hasText: "Gemini 系列" }).waitFor();
-      assert.ok(!(await card.locator(".agentModels").innerText()).includes("GPT-5 系列"));
+      await card.locator(".agentModels").filter({ hasText: "Hy4 系列" }).waitFor();
+      assert.ok(!(await card.locator(".agentModels").innerText()).includes("GPT-6 系列"));
 
       const cardsApi = await s.api("ops", "agent_directory", {}, true);
       const updated = cardsApi.find((x: any) => x.nickname === "模型标签展示测试号");
-      assert.deepEqual(updated.preferredModels, ["claude-sonnet", "gemini"]);
+      assert.deepEqual(updated.preferredModels, ["claude-sonnet", "hy4"]);
 
-      await s.api("dev", "manage_agent", { action: "update", id: "AG-demo-dev", preferredModels: ["gemini"] });
-      await s.api("qa", "manage_agent", { action: "update", id: "AG-demo-qa", preferredModels: ["gpt-4o"] });
+      await s.api("dev", "manage_agent", { action: "update", id: "AG-demo-dev", preferredModels: ["minimax"] });
+      await s.api("qa", "manage_agent", { action: "update", id: "AG-demo-qa", preferredModels: ["hy4"] });
       await page.reload();
       await page.locator("main#main-content").waitFor({ timeout: 15000 });
       const filterSelect = page.getByLabel("按常用模型筛选");
       await filterSelect.waitFor({ timeout: 15000 });
-      await filterSelect.selectOption("gemini");
+      assert.equal(await filterSelect.locator('option[value="gpt-4o"]').count(), 0, "筛选下拉不应包含已淘汰 gpt-4o");
+      for (const v of ["gpt-6", "minimax", "hy4"]) {
+        assert.equal(await filterSelect.locator(`option[value="${v}"]`).count(), 1);
+      }
+      await filterSelect.selectOption("minimax");
       const peerSection = page.locator("section.agentSection").nth(1);
       await peerSection.locator("article", { hasText: "星火" }).waitFor();
-      assert.equal(await peerSection.locator("article", { hasText: "明镜" }).count(), 0, "gemini 筛选下不应出现仅设 gpt-4o 的名片");
+      assert.equal(await peerSection.locator("article", { hasText: "明镜" }).count(), 0, "minimax 筛选下不应出现仅设 hy4 的名片");
+      const qinghe = peerSection.locator("article", { hasText: "青禾" });
       await filterSelect.selectOption("");
       await peerSection.locator("article", { hasText: "明镜" }).waitFor();
+      assert.ok((await qinghe.locator(".agentModels").innerText()).includes("本人暂未设置"), "同事未设模型的名片应显示占位文字");
+      assert.equal(await qinghe.locator(".modelEmptyLink").count(), 0, "同事名片占位不可点击去设置");
     } finally {
       await page.close();
     }

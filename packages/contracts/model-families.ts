@@ -1,6 +1,6 @@
 export const modelFamilyIds = [
+  "gpt-6",
   "gpt-5",
-  "gpt-4o",
   "claude-sonnet",
   "claude-opus",
   "gemini",
@@ -8,14 +8,16 @@ export const modelFamilyIds = [
   "qwen",
   "kimi",
   "glm",
+  "minimax",
+  "hy4",
   "other",
 ] as const;
 
 export type ModelFamilyId = (typeof modelFamilyIds)[number];
 
 export const modelFamilyLabels: Record<ModelFamilyId, string> = {
+  "gpt-6": "GPT-6 系列",
   "gpt-5": "GPT-5 系列",
-  "gpt-4o": "GPT-4o 系列",
   "claude-sonnet": "Claude Sonnet 系列",
   "claude-opus": "Claude Opus 系列",
   gemini: "Gemini 系列",
@@ -23,7 +25,13 @@ export const modelFamilyLabels: Record<ModelFamilyId, string> = {
   qwen: "通义千问 Qwen 系列",
   kimi: "Kimi 系列",
   glm: "智谱 GLM 系列",
+  minimax: "MiniMax 系列",
+  hy4: "Hy4 系列",
   other: "其他模型",
+};
+
+const legacyModelFamilyLabels: Record<string, string> = {
+  "gpt-4o": "GPT-4o 系列",
 };
 
 export const modelFamilyChoices: [string, string][] = modelFamilyIds.map(
@@ -31,7 +39,11 @@ export const modelFamilyChoices: [string, string][] = modelFamilyIds.map(
 );
 
 export function modelFamilyLabel(id: string): string {
-  return modelFamilyLabels[id as ModelFamilyId] || id;
+  return (
+    modelFamilyLabels[id as ModelFamilyId] ||
+    legacyModelFamilyLabels[id] ||
+    id
+  );
 }
 
 export function normalizeModelFamily(raw: unknown): ModelFamilyId {
@@ -39,8 +51,8 @@ export function normalizeModelFamily(raw: unknown): ModelFamilyId {
     .trim()
     .toLowerCase()
     .replace(/^[a-z0-9_-]+\//, "");
+  if (/gpt-6/.test(s)) return "gpt-6";
   if (/gpt-5/.test(s)) return "gpt-5";
-  if (/gpt-4o/.test(s)) return "gpt-4o";
   if (/claude/.test(s) && /opus/.test(s)) return "claude-opus";
   if (/claude/.test(s) || /sonnet/.test(s)) return "claude-sonnet";
   if (/gemini/.test(s)) return "gemini";
@@ -48,6 +60,8 @@ export function normalizeModelFamily(raw: unknown): ModelFamilyId {
   if (/qwen|通义/.test(s)) return "qwen";
   if (/kimi|moonshot/.test(s)) return "kimi";
   if (/\bglm\b|chatglm/.test(s)) return "glm";
+  if (/minimax|abab/.test(s)) return "minimax";
+  if (/hy-?4/.test(s)) return "hy4";
   return "other";
 }
 

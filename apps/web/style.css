@@ -3935,3 +3935,30 @@ fieldset.field-invalid {
     gap: 12px;
   }
 }
+
+.agentCard .agentModels .modelLabel {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.agentCard .modelEmpty {
+  font-size: 12px;
+  color: var(--hc-ink-muted);
+}
+.agentCard button.modelEmptyLink {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--hc-secondary-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.agentCard button.modelEmptyLink:hover {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+}

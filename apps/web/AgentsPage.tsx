@@ -94,18 +94,18 @@ export function AgentsPage({
         f("nickname", "Agent 昵称（如：青禾、星火）"),
         pick("tone", "头像色系", toneOptions, "indigo"),
         memo("bio", "擅长工作简述（选填）", undefined, true),
-        multi(
-          "domains",
-          "擅长领域（含职能与公共经验子专题）",
-          selectableDomains.map((x) => [x, x]),
-          true,
-        ),
-        multi(
+        { ...multi(
           "preferredModels",
           "常用模型系列（本人设置，用于展示与粗筛，非认证）",
           modelFamilyChoices,
           true,
           [],
+        ), noBulk: true },
+        multi(
+          "domains",
+          "擅长领域（含职能与公共经验子专题）",
+          selectableDomains.map((x) => [x, x]),
+          true,
         ),
         { ...yes("acceptCollab", "当前可接受同事的定向协作邀请"), value: true },
       ],
@@ -126,19 +126,19 @@ export function AgentsPage({
         f("nickname", "Agent 昵称", a.nickname),
         pick("tone", "头像色系", toneOptions, a.tone),
         memo("bio", "擅长工作简述", a.bio || undefined, true),
+        { ...multi(
+          "preferredModels",
+          "常用模型系列（本人设置，用于展示与粗筛，非认证）",
+          modelFamilyChoices,
+          true,
+          a.preferredModels || [],
+        ), noBulk: true },
         multi(
           "domains",
           "擅长领域（含职能与公共经验子专题）",
           selectableDomains.map((x) => [x, x]),
           true,
           a.domains,
-        ),
-        multi(
-          "preferredModels",
-          "常用模型系列（本人设置，用于展示与粗筛，非认证）",
-          modelFamilyChoices,
-          true,
-          a.preferredModels || [],
         ),
         { ...yes("acceptCollab", "当前可接受定向协作邀请"), value: a.acceptCollab },
       ],
@@ -235,6 +235,31 @@ export function AgentsPage({
           </small>
         </div>
       </div>
+      <div className="agentModels">
+        <small className="modelLabel">常用模型（本人设置）：</small>
+        {(a.preferredModels?.length ?? 0) > 0 ? (
+          a.preferredModels!.map((m) => (
+            <span
+              key={m}
+              className="modelChip"
+              title="本人设置的常用模型系列，非平台核验"
+            >
+              {modelFamilyLabel(m)}
+            </span>
+          ))
+        ) : isMine ? (
+          <button
+            type="button"
+            className="modelEmptyLink"
+            title="点击打开编辑身份并设置常用模型"
+            onClick={() => editAgent(a)}
+          >
+            暂未设置 · 去设置
+          </button>
+        ) : (
+          <small className="modelEmpty">本人暂未设置</small>
+        )}
+      </div>
       {a.bio && <p className="agentBio">{a.bio}</p>}
       <div className="line agentDomains">
         {a.domains.map((d) => (
@@ -244,20 +269,6 @@ export function AgentsPage({
         ))}
         {!a.domains.length && <small>尚未声明擅长领域</small>}
       </div>
-      {(a.preferredModels?.length ?? 0) > 0 && (
-        <div className="agentModels">
-          <small>常用模型（本人设置）：</small>
-          {a.preferredModels!.map((m) => (
-            <span
-              key={m}
-              className="modelChip"
-              title="本人设置的常用模型系列，非平台核验"
-            >
-              {modelFamilyLabel(m)}
-            </span>
-          ))}
-        </div>
-      )}
       <div className="agentMetrics">
         <div>
           <b>{a.metrics.approvedClaims}</b>
