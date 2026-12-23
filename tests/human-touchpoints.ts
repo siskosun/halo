@@ -110,8 +110,12 @@ async function setupDraftAndShare(uid: string, tag: string) {
     shareBody: draftBody,
   };
 }
-async function loginWeb(uid: string) {
-  const page = await s.browser.newPage({ viewport: { width: 1280, height: 900 } });
+async function loginWeb(
+  uid: string,
+  viewport: { width: number; height: number } = { width: 1280, height: 900 },
+  deviceScaleFactor = 1,
+) {
+  const page = await s.browser.newPage({ viewport, deviceScaleFactor });
   await page.goto(s.origin + "/");
   const name = s.base.people[uid].name as string;
   await page.getByRole("button", { name: new RegExp(name) }).first().click();
@@ -399,6 +403,88 @@ try {
       await page.waitForTimeout(800);
       const dlg2 = await openCreate();
       assert.equal(await dlg2.locator('[name="brief"]').inputValue(), "", "不同任务的草稿不应互相串入");
+    } finally {
+      await page.close();
+    }
+  });
+  await check("HT-07", "Agent 卡片头部间距、字形与胶囊对齐及多宽度无溢出几何回归", async () => {
+    await s.api("ops", "manage_agent", {
+      action: "create",
+      nickname: "星火长昵称测试身份号",
+      domains: ["研发"],
+    });
+    const page = await loginWeb("ops", { width: 1280, height: 900 }, 2);
+    try {
+      await page.goto(s.origin + "/#agents");
+      const section = page.locator("section.agentSection").first();
+      await section.locator(".agentCard .agentNameRow").first().waitFor({ timeout: 15000 });
+
+      for (const width of [1280, 820, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(150);
+        const m = await section.evaluate((sec) => {
+          const header = sec.querySelector(":scope > header") as HTMLElement;
+          const cards = Array.from(sec.querySelectorAll(".agentCard")) as HTMLElement[];
+          const hs = getComputedStyle(header);
+          return {
+            headerBorder: hs.borderBottomWidth,
+            headerToGrid:
+              (cards[0].getBoundingClientRect().top || 0) -
+              header.getBoundingClientRect().bottom,
+            pageFits:
+              document.documentElement.scrollWidth <= window.innerWidth + 1,
+            cards: cards.map((c) => {
+              const cb = c.getBoundingClientRect();
+              const hb = (c.querySelector(".agentHead") as HTMLElement).getBoundingClientRect();
+              const nb = (c.querySelector(".agentNameRow") as HTMLElement).getBoundingClientRect();
+              const sb = (c.querySelector(".agentName") as HTMLElement).getBoundingClientRect();
+              const chipB = (c.querySelector(".agentNameRow .chip") as HTMLElement).getBoundingClientRect();
+              const smallB = (c.querySelector(".agentMeta") as HTMLElement).getBoundingClientRect();
+              return {
+                headH: hb.height,
+                chipH: chipB.height,
+                centerDiff: Math.abs((sb.top + sb.bottom) / 2 - (chipB.top + chipB.bottom) / 2),
+                nameToMeta: smallB.top - nb.bottom,
+                nameOverlapsChip: sb.right > chipB.left + 0.5,
+                chipWithinCard: chipB.right <= cb.right,
+                smallWithinCard: smallB.right <= cb.right + 0.5 && smallB.left >= cb.left,
+                metricsOk: Array.from(c.querySelectorAll(".agentMetrics > div")).every((cell) => {
+                  const label = cell.querySelector("small")!;
+                  return label.getBoundingClientRect().height <= 18 && cell.scrollWidth <= cell.clientWidth + 1;
+                }),
+              };
+            }),
+          };
+        });
+        assert.equal(m.headerBorder, "0px", `宽度 ${width} 不应再有通栏分隔线`);
+        assert.ok(
+          m.headerToGrid >= 10 && m.headerToGrid <= 14,
+          `标题与卡片区间距应在 12px 左右，实测 ${m.headerToGrid}`,
+        );
+        assert.ok(m.pageFits, `宽度 ${width} 页面不应横向溢出`);
+        for (const c of m.cards) {
+          assert.ok(c.chipH <= 23, `胶囊高度应收紧，实测 ${c.chipH}`);
+          assert.ok(c.centerDiff <= 1, `昵称与胶囊中心差应≤1px，实测 ${c.centerDiff}`);
+          assert.ok(
+            c.nameToMeta >= 2 && c.nameToMeta <= 5,
+            `昵称行与副标题间距应在 3px 左右，实测 ${c.nameToMeta}`,
+          );
+          assert.ok(!c.nameOverlapsChip, "昵称不应与胶囊重叠");
+          assert.ok(c.chipWithinCard && c.smallWithinCard, "卡片内容不应超出卡片边界");
+          assert.ok(c.metricsOk, "指标标签不应单字折行或横向溢出");
+          if (width >= 1280) assert.ok(c.headH < 48, `桌面卡片头部应紧凑，实测 ${c.headH}`);
+        }
+
+        if (width === 1280) {
+          await section.screenshot({
+            path: ".artifacts/agent-card-fixed-1280@2x.png",
+          });
+        } else if (width === 390) {
+          await section.screenshot({
+            path: ".artifacts/agent-card-fixed-390.png",
+          });
+        }
+      }
     } finally {
       await page.close();
     }

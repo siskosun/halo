@@ -3707,3 +3707,116 @@ fieldset.field-invalid {
     grid-template-columns: 88px minmax(0, 1fr);
   }
 }
+
+/* AgentsPage card header alignment and section rhythm (scoped to agentSection/agentCard) */
+.sheet.pad.agentSection > header {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 12px;
+}
+.sheet.pad.agentSection > header > small {
+  line-height: 1.5;
+}
+.sheet.pad.agentSection > header h2 svg {
+  flex-shrink: 0;
+}
+.agentSection .agentGrid {
+  margin-top: 0;
+}
+.agentSection .agentCard {
+  border-color: rgba(120, 130, 165, 0.28);
+  box-shadow: 0 1px 3px rgba(27, 22, 66, 0.04);
+}
+.agentCard .agentHead {
+  align-self: start;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.agentCard .agentHead > .flex {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.agentCard .agentNameRow {
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+.agentCard .agentName {
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 650;
+  color: var(--hc-ink-strong);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentCard .agentNameRow .chip {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.agentCard .agentMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 0;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--hc-ink-muted);
+  font-weight: 450;
+}
+.agentCard .agentMeta > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agentCard .agentMetaVerified {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--hc-mint-ink);
+  font-weight: 550;
+  flex-shrink: 0;
+}
+:root[data-theme="dark"] .agentSection .agentCard {
+  border-color: var(--hc-border-subtle);
+  box-shadow: none;
+}
+@media (max-width: 480px) {
+  .agentCard .agentHead {
+    gap: 10px;
+  }
+  .agentCard .agentMeta {
+    font-size: 12px;
+  }
+}
+.agentSection .agentMetrics {
+  align-items: start;
+}
+.agentSection .agentMetrics > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 3px;
+}
+.agentSection .agentMetrics small {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+}

@@ -187,8 +187,10 @@ export function AgentsPage({
       <div className="agentHead">
         <span className={"avatar tone-" + a.tone}>{a.avatar}</span>
         <div className="flex">
-          <div className="line">
-            <strong>{a.nickname}</strong>
+          <div className="line agentNameRow">
+            <strong className="agentName" title={a.nickname}>
+              {a.nickname}
+            </strong>
             <span
               className={
                 "chip " +
@@ -202,14 +204,16 @@ export function AgentsPage({
                   : "专注当前任务"}
             </span>
           </div>
-          <small>
-            {a.ownerName} 的 Agent · {a.ownerDept} · {a.ownerRole}
-            {a.clients.length > 0 ? " · 客户端 " + a.clients.join(" / ") : ""}
+          <small className="agentMeta">
+            <span>
+              {a.ownerName} 的 Agent · {a.ownerDept} · {a.ownerRole}
+              {a.clients.length > 0 ? " · 客户端 " + a.clients.join(" / ") : ""}
+            </span>
+            <span className="agentMetaVerified">
+              <ShieldCheck size={12} /> 实名归属已认证
+            </span>
           </small>
         </div>
-        <span className="chip ok">
-          <ShieldCheck size={12} /> 实名归属已认证
-        </span>
       </div>
       {a.bio && <p className="agentBio">{a.bio}</p>}
       <div className="line agentDomains">
@@ -405,7 +409,7 @@ export function AgentsPage({
         </div>
       </section>
 
-      <section className="sheet pad">
+      <section className="sheet pad agentSection">
         <header>
           <h2>
             <Bot size={18} /> 我的 Agent <em>{mine.length}</em>
@@ -419,7 +423,7 @@ export function AgentsPage({
         )}
       </section>
 
-      <section className="sheet pad">
+      <section className="sheet pad agentSection">
         <header>
           <h2>
             同事的活跃 Agent <em>{peers.length}</em>
