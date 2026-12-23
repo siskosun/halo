@@ -610,7 +610,10 @@ export async function application({
   app.post("/mcp", async (r, reply) => {
     const u = await authenticate(r, true);
     await db.profile(u);
-    const srv = tools((op, input) => service.execute(u, op, input), u.actions);
+    const srv = tools(
+      (op, input, transport) => service.execute(u, op, input, transport),
+      u.actions,
+    );
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

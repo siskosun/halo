@@ -594,6 +594,9 @@ export function CooperationPage({
                 {n.revisit ? " · 复查 " + date(n.revisit) : ""}
               </small>
               {n.reason && <p>{n.reason}</p>}
+              {n.reportedModel && (
+                <small>记录模型（客户端自报）：{n.reportedModel}</small>
+              )}
               <div className="actions">
                 {n.topic && (
                   <button onClick={() => navTo("topics", n.topic)}>
@@ -907,6 +910,9 @@ export function CooperationPage({
                 {lbl(x.mode)} · {x.kind} · {lbl(x.state)}　{date(x.at)}
               </small>
               <h3>{x.brief}</h3>
+              {x.reportedModel && (
+                <small>记录模型（客户端自报）：{x.reportedModel}</small>
+              )}
               <p>{x.body}</p>
               <dl className="kv">
                 <dt>适用范围</dt>

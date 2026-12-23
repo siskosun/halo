@@ -67,6 +67,7 @@ import { budget, propose } from "./review.ts";
 import { assess } from "./fit.ts";
 import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
 import { assistanceOps, collabReads } from "../contracts/collaboration.ts";
+import { normalizeModelFamily } from "../contracts/model-families.ts";
 import {
   assertSpaceWritable,
   commonsAllowedSubjects,
@@ -201,6 +202,12 @@ function stop(s: State, n: Item) {
     if (m.need === n.id && !m.grade && m.state !== "adopt") m.state = "dismiss";
 }
 const receipt = (x: Item) => ({ id: x.id, state: x.state, applied: true });
+const attachReportedModel = (row: Item, c: Ctx) => {
+  const m = (c as Obj).transportModel;
+  if (typeof m !== "string") return;
+  row.reportedModel = m;
+  row.reportedModelFamily = normalizeModelFamily(m);
+};
 const merged = (x: Item) => ({ id: x.id, state: "merged", applied: false });
 const humanFields = [
   "decision",
@@ -659,6 +666,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         b.kind === "single" ? 1 : (b.limit ?? (b.kind === "joint" ? 3 : 2)),
       openNow: b.visibility === "open" && b.kind === "challenge",
     });
+    attachReportedModel(n, c);
     if (directPlan) {
       n.limit = b.limit ?? directPlan.ids.length;
       n.due = b.due ?? c.now + day;
@@ -1105,6 +1113,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       trigger: b.trigger,
       counted,
     });
+    attachReportedModel(f, c);
     if (n && h) {
       h.state = "submitted";
       h.signal = f.id;

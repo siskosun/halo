@@ -5,6 +5,7 @@ import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
 import {publicationScope,canDirect,withinGrant,validateLinks} from "./commons.ts";
 import { cardIssues, cardReadiness } from "../contracts/card.ts";
+import { cleanReportedModel } from "../contracts/model-families.ts";
 import {
   enforceSuspension,
   governTraffic,
@@ -379,6 +380,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
                 tone: ap.tone || "indigo",
                 bio: ap.bio || "",
                 domains: ap.domains || [],
+                preferredModels: Array.isArray(ap.preferredModels) ? ap.preferredModels : [],
                 acceptCollab: ap.acceptCollab !== false,
                 active: ap.active !== false,
               }))
@@ -411,6 +413,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
               tone: ap.tone || "indigo",
               bio: ap.bio || "",
               domains: ap.domains || [],
+              preferredModels: Array.isArray(ap.preferredModels) ? ap.preferredModels : [],
               acceptCollab: ap.acceptCollab !== false,
               active: ap.active !== false,
             };
@@ -1745,7 +1748,12 @@ function inbox(s: State, c: Ctx, cursor: number) {
 }
 export class Service {
   constructor(public db: Store) {}
-  async execute(auth: Auth, op: string, raw: unknown) {
+  async execute(
+    auth: Auth,
+    op: string,
+    raw: unknown,
+    transport?: { model?: unknown },
+  ) {
     const schema = Object.hasOwn(schemas, op) ? schemas[op] : null;
     need(schema);
     const parsed = schema.safeParse(raw);
@@ -1760,6 +1768,12 @@ export class Service {
       );
     }
     const b: Obj = parsed.data;
+    const transportModel =
+      transport && Object.prototype.hasOwnProperty.call(transport, "model")
+        ? cleanReportedModel(transport.model)
+        : undefined;
+    if (transport && Object.prototype.hasOwnProperty.call(transport, "model"))
+      need(transportModel !== undefined, "_meta.model 模型标识格式不符", 400);
     const read = reads.includes(op);
     if (!auth.web)
       need(
@@ -1787,6 +1801,8 @@ export class Service {
       );
         enforceSuspension(s, c, op, b);
         c.audience = permitted?.audience;
+        if (transportModel !== undefined)
+          (c as Obj).transportModel = transportModel;
         c.directRefChecks = permitted?.directRefChecks;
         c.countsUnavailable = permitted?.countsUnavailable;
         Object.assign(c, {

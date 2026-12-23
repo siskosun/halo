@@ -3820,3 +3820,34 @@ fieldset.field-invalid {
   line-height: 1.35;
   white-space: nowrap;
 }
+
+.agentCard .agentModels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.agentCard .agentModels small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.agentCard .modelChip {
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(100, 116, 139, 0.32);
+  background: rgba(100, 116, 139, 0.08);
+  color: var(--hc-ink-body);
+  font-weight: 500;
+}
+.agentModelFilter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+.agentModelFilter small {
+  font-weight: 400;
+}

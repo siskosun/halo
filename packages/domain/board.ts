@@ -61,6 +61,14 @@ export function publicNeed(n: Item, s: State, c: Ctx) {
     stage: n.stage,
     product: n.product,
     release: n.release,
+    ...(n.reportedModel
+      ? {
+          reportedModel: n.reportedModel,
+          ...(n.reportedModelFamily
+            ? { reportedModelFamily: n.reportedModelFamily }
+            : {}),
+        }
+      : {}),
   };
 }
 export function matchVisible(s: State, c: Ctx, t: Item, m: Item) {
@@ -336,6 +344,14 @@ export function board(s: State, c: Ctx, t: Item) {
       limits: f.limits,
       trigger: f.trigger,
       refs: f.refs as string[],
+      ...(f.reportedModel
+        ? {
+            reportedModel: f.reportedModel,
+            ...(f.reportedModelFamily
+              ? { reportedModelFamily: f.reportedModelFamily }
+              : {}),
+          }
+        : {}),
     }));
   const due = values(s.followups)
     .filter(

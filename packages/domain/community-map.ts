@@ -85,6 +85,9 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
       tone,
       bio: b.bio ? String(b.bio).trim() : "",
       domains,
+      preferredModels: Array.isArray(b.preferredModels)
+        ? unique<string>(b.preferredModels)
+        : [],
       acceptCollab: b.acceptCollab !== false,
       active: true,
       at: c.now,
@@ -132,6 +135,8 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
     row.bio = bio;
   }
   if (Array.isArray(b.domains)) row.domains = unique<string>(b.domains).slice(0, 8);
+  if (Array.isArray(b.preferredModels))
+    row.preferredModels = unique<string>(b.preferredModels);
   if (typeof b.acceptCollab === "boolean") row.acceptCollab = b.acceptCollab;
   row.updatedAt = c.now;
   return { id: row.id, state: row.active ? "active" : "disabled", nickname: row.nickname };
@@ -231,6 +236,13 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
     const owner = s.people[ap.owner];
     if (!owner?.active) return false;
     if (b.product && !memberHasSpace(s, owner, b.product)) return false;
+    if (
+      b.modelFamily &&
+      !(Array.isArray(ap.preferredModels) ? ap.preferredModels : []).includes(
+        b.modelFamily,
+      )
+    )
+      return false;
     if (ap.owner === c.uid) return true;
     if (ap.active === false) return false;
     if (viewerBusiness.some((p) => belongs(owner.products, p))) return true;
@@ -316,6 +328,9 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
         tone: ap.tone || "indigo",
         bio: ap.bio || "",
         domains: verifiedDomains,
+        preferredModels: Array.isArray(ap.preferredModels)
+          ? (ap.preferredModels as string[])
+          : [],
         acceptCollab: ap.acceptCollab !== false,
         active: ap.active !== false,
         clients,
@@ -365,6 +380,7 @@ export function rankDirectCandidates(
   const base = agentCards(s, c, {
     ...(b.id ? { id: b.id } : {}),
     ...(b.owner ? { owner: b.owner } : {}),
+    ...(b.modelFamily ? { modelFamily: b.modelFamily } : {}),
   });
   const scopeObj = tReq
     ? {

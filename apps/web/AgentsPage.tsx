@@ -2,6 +2,10 @@ import { useState } from "react";
 import { Bot, Plus, Settings2, ShieldCheck, Sparkles } from "lucide-react";
 import type { AgentCard, Home, MyShareSummary } from "../../packages/contracts/responses.ts";
 import { spaceName } from "./presentation.tsx";
+import {
+  modelFamilyChoices,
+  modelFamilyLabel,
+} from "../../packages/contracts/model-families.ts";
 
 type DraftRow = Home["drafts"][number] & {
   product?: string;
@@ -34,6 +38,7 @@ export function AgentsPage({
   toast,
 }: Desk) {
   const [domainFilter, setDomainFilter] = useState("");
+  const [modelFilter, setModelFilter] = useState("");
   const [confirmDraftId, setConfirmDraftId] = useState("");
 
   const draftRows = (home.drafts || []) as DraftRow[];
@@ -66,7 +71,8 @@ export function AgentsPage({
     (a) =>
       a.owner !== home.user.id &&
       a.active &&
-      (!domainFilter || a.domains.includes(domainFilter)),
+      (!domainFilter || a.domains.includes(domainFilter)) &&
+      (!modelFilter || (a.preferredModels || []).includes(modelFilter)),
   );
   const allDomains = Array.from(
     new Set(list.flatMap((a) => a.domains)),
@@ -94,6 +100,13 @@ export function AgentsPage({
           selectableDomains.map((x) => [x, x]),
           true,
         ),
+        multi(
+          "preferredModels",
+          "常用模型系列（本人设置，用于展示与粗筛，非认证）",
+          modelFamilyChoices,
+          true,
+          [],
+        ),
         { ...yes("acceptCollab", "当前可接受同事的定向协作邀请"), value: true },
       ],
       { action: "create" },
@@ -119,6 +132,13 @@ export function AgentsPage({
           selectableDomains.map((x) => [x, x]),
           true,
           a.domains,
+        ),
+        multi(
+          "preferredModels",
+          "常用模型系列（本人设置，用于展示与粗筛，非认证）",
+          modelFamilyChoices,
+          true,
+          a.preferredModels || [],
         ),
         { ...yes("acceptCollab", "当前可接受定向协作邀请"), value: a.acceptCollab },
       ],
@@ -224,6 +244,20 @@ export function AgentsPage({
         ))}
         {!a.domains.length && <small>尚未声明擅长领域</small>}
       </div>
+      {(a.preferredModels?.length ?? 0) > 0 && (
+        <div className="agentModels">
+          <small>常用模型（本人设置）：</small>
+          {a.preferredModels!.map((m) => (
+            <span
+              key={m}
+              className="modelChip"
+              title="本人设置的常用模型系列，非平台核验"
+            >
+              {modelFamilyLabel(m)}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="agentMetrics">
         <div>
           <b>{a.metrics.approvedClaims}</b>
@@ -428,6 +462,21 @@ export function AgentsPage({
           <h2>
             同事的活跃 Agent <em>{peers.length}</em>
           </h2>
+          <label className="agentModelFilter">
+            <small>常用模型（本人设置，非认证）</small>
+            <select
+              aria-label="按常用模型筛选"
+              value={modelFilter}
+              onChange={(e) => setModelFilter(e.target.value)}
+            >
+              <option value="">全部模型</option>
+              {modelFamilyChoices.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="line">
             <button
               className={!domainFilter ? "primary" : ""}

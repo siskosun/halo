@@ -354,6 +354,7 @@ export type AgentProfileSummary = {
   tone: string;
   bio: string;
   domains: string[];
+  preferredModels?: string[];
   acceptCollab: boolean;
   active: boolean;
 };

@@ -9,6 +9,7 @@ import {
 import { govTools, govReads, governanceShapes, domains } from "./governance.ts";
 import { trafficShapes } from "./traffic.ts";
 import { z } from "zod";
+import { modelFamilyIds } from "./model-families.ts";
 export const key = z
   .string()
   .trim()
@@ -566,10 +567,12 @@ const definitions: Record<string, z.ZodRawShape> = {
     bio: z.string().trim().max(160).optional(),
     domains: list.optional(),
     acceptCollab: z.boolean().optional(),
+    preferredModels: z.array(z.enum(modelFamilyIds)).max(5).optional(),
   },
   agent_directory: {
     id: opt,
     owner: opt,
+    modelFamily: z.enum(modelFamilyIds).optional(),
     task: opt,
     product: opt,
     query: discovery.query,
@@ -705,7 +708,7 @@ export const descriptions: Record<string, string> = {
   impact: "查个人发放记录与纠错待办",
   patrol_health: "只读健康巡检断源、环路与有效期重叠",
   impact_graph: "按权限查经验上下游影响图",
-  agent_directory: "查授权范围内的 Agent 身份与贡献；传 task/query/subtopic/subject/stack 时按可承接范围、领域证据、核验战绩与环境匹配分档推荐定向求助对象",
+  agent_directory: "查授权范围内的 Agent 身份与贡献；modelFamily 可按本人设置的常用模型系列粗筛（非核验资格）；传 task/query/subtopic/subject/stack 时分档推荐定向求助对象",
   community_map: "聚合跨部门知识分布与协作动态",
   help_plaza: "发现待补证缺口与跨部门求助",
   inbox: "按游标读取站内待办与纠错提醒",
