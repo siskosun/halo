@@ -343,6 +343,27 @@ export function GrantEditor({
           {plan.canPublish&&<div className="grantChecks">{plan.available.map(id=>
             <label key={id}><input type="checkbox" disabled={!v.publish} checked={plan.direct&&plan.selected.includes(id)}
             onChange={e=>update({publishSpaces:e.target.checked?[...plan.selected,id]:plan.selected.filter(x=>x!==id)})}/>{home.catalog.find(x=>x.product===id)?.name||id}</label>)}</div>}
+          {plan.canPublish && (
+            <div className="grantConsequences">
+              <b>开启直发后的后果与边界</b>
+              <ul>
+                <li>
+                  Agent 可以：在勾选域内把整理好的锦囊直接发布为「个人分享」（未经独立复核），并撤回其中尚未被复核的部分。
+                </li>
+                <li>
+                  本次直发域：{plan.selected.length
+                    ? plan.selected.map((id) => home.catalog.find((x) => x.product === id)?.name || id).join("、")
+                    : "尚未勾选任何直发域（未选域不会直发）"}。
+                </li>
+                <li>
+                  不能做的事：不能代替你签认正式经验；每次直发不会在「我的待办」里发提醒通知你（直发不写待办）。
+                </li>
+                <li>
+                  事后抓手：可在网页「我的 Agent → 我的发布与草稿」查看并撤回本人未复核分享；撤销授权只停止后续调用，不会自动撤回已发布的分享。
+                </li>
+              </ul>
+            </div>
+          )}
           {v.purpose === "public" && !plan.error && !plan.canPublish && (
             <small>当前范围不支持委托直发，可以整理草稿。</small>
           )}
@@ -457,6 +478,9 @@ export function GrantEditor({
               <span>
                 <b>允许自动反馈星环使用问题</b>
                 <small>仅向管理员发送脱敏的操作障碍和复现步骤。每人每天最多新增一条，每周三条，不公开发帖。</small>
+                <small>
+                  后果：Agent 遇到使用问题时无需逐次问你即可提交。「已脱敏」由提交方声明（服务端另拦截链接、@、IP、本机路径与常见密钥格式）；取消勾选可停止后续反馈，已提交给管理员的记录暂不支持自助撤回。
+                </small>
               </span>
             </label>
           )}
@@ -466,6 +490,9 @@ export function GrantEditor({
           </div>
         </div>
       )}
+      <p className="grantRevokeNote">
+        授权可随时在「接入与设置」撤销或断开连接：撤销会立即停止后续调用，但不会自动撤回已经发布的分享。已发布分享请在「我的 Agent → 我的发布与草稿」单独撤回。
+      </p>
       {(error || plan.error) && (
         <div className="warn" role="alert">
           {error || plan.error}

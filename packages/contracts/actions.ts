@@ -675,7 +675,7 @@ export const descriptions: Record<string, string> = {
     "按当前 revision 修订私有锦囊，body 只写一句，步骤放 capsule.details 或 verify",
   share_experience:
     "仅在用户点名、已获公开委托时按草稿 id 与 revision 发布轻量公共域个人分享",
-  withdraw_experience: "撤回同一委托在指定任务发布的未复核个人分享并记录原因",
+  withdraw_experience: "撤回未复核个人分享并记录原因（Agent 限同一委托在该任务发布的；员工网页限本人在该任务发布的）",
   ...collabNames,
   ...govTools,
   request_status: "通过原始请求号查询受理状态，不回放正文",

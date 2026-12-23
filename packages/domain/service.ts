@@ -454,6 +454,47 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         },
         spaces,
         notices: inbox(s, c, 0),
+        ...(c.web
+          ? {
+              myShares: values(s.claims)
+                .filter(
+                  (x) =>
+                    x.owner === c.uid &&
+                    ["shared", "active"].includes(x.state) &&
+                    sees(c, x) &&
+                    pathAccess(s, c, x),
+                )
+                .sort(
+                  (a, b) =>
+                    Number(b.sharedAt || b.at) - Number(a.sharedAt || a.at),
+                )
+                .slice(0, 200)
+                .map((x) => ({
+                  id: x.id,
+                  series: x.series,
+                  version: x.version,
+                  product: x.product,
+                  release: x.release,
+                  ...(x.subtopic || x.capsule?.subtopic
+                    ? { subtopic: x.subtopic || x.capsule?.subtopic }
+                    : {}),
+                  title: x.neutralTitle || String(x.body || "").slice(0, 60),
+                  state: x.state,
+                  shareTier:
+                    x.state === "active" && x.reviewedBy
+                      ? ("verified" as const)
+                      : ("shared" as const),
+                  ...(x.task ? { task: x.task } : {}),
+                  at: x.sharedAt || x.at,
+                  url: "/k/" + x.series,
+                  canWithdraw:
+                    x.state === "shared" &&
+                    !x.reviewedBy &&
+                    !!x.delegated &&
+                    !!x.task,
+                })),
+            }
+          : {}),
       };
     }
     case "list_spaces": {
@@ -832,6 +873,26 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     case "withdraw_experience":
     case "update_draft": {
       const t = task();
+      if (op === "withdraw_experience" && c.web) {
+        human(c);
+        const x = card();
+        need(
+          x.owner === c.uid &&
+            x.delegated &&
+            x.state === "shared" &&
+            !x.reviewedBy &&
+            x.task === t.id &&
+            t.product === x.product,
+          "只能撤回本人在该任务下发布的未复核个人分享",
+          403,
+        );
+        dataText(b.reason);
+        check(!hasLocalPathLeak(b.reason), "请移除本机路径");
+        invalidate(s, c, x.id, b.reason);
+        x.state = "withdrawn";
+        x.reviewReason = b.reason;
+        return { id: x.id, state: x.state, series: x.series };
+      }
       // Client is the issued OAuth connection / grant ID, never the display name.
       need(
         !c.web &&

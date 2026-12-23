@@ -1,0 +1,418 @@
+import assert from "node:assert/strict";
+import { sandbox } from "./sandbox.ts";
+import type { Obj } from "../packages/domain/model.ts";
+
+process.env.WB_SHARE_MODE = "light";
+const s = await sandbox({ shareMode: "light" });
+
+async function tokenFor(
+  uid: string,
+  task: string,
+  abilities: string[],
+  commonsOnly = false,
+  publishSpaces?: string[],
+) {
+  const r = await s.api(
+    uid,
+    "delegate",
+    {
+      task,
+      agent: "ht-agent-" + uid,
+      expires: Date.now() + 3600000,
+      abilities,
+      autonomous: false,
+      ...(commonsOnly ? { commonsOnly: true } : {}),
+      ...(publishSpaces ? { publishSpaces } : {}),
+    },
+    true,
+  );
+  return r.token as string;
+}
+
+const httpOk = async (tk: string, op: string, b: Obj = {}) => {
+  const r = await s.http(tk, op, b);
+  assert.equal(r.status, 200, `${op} failed ${r.status}: ${JSON.stringify(r.body)}`);
+  return r.body;
+};
+
+const SHARE_ABILITIES = [
+  "home",
+  "capture_draft",
+  "update_draft",
+  "list_drafts",
+  "share_experience",
+  "withdraw_experience",
+  "request_status",
+];
+
+const draftPayload = (taskId: string, bodyText: string) => ({
+  task: taskId,
+  kind: "method",
+  body: bodyText,
+  limits: "仅适用于 Node.js 22 构建脚本在测试工作目录中的核对",
+  verify: "在同一环境重新执行构建脚本并对比产物摘要",
+  trigger: "构建工具版本升级时复查",
+  checkGuide: ["分别记录两次构建输出的文件摘要"],
+  capsule: {
+    template: "method",
+    methodLevel: "practice",
+    subtopic: "构建与工具链",
+    stack: "Node.js 22",
+    symptom: "不同工作目录下两次构建的产物摘要存在差异",
+    deadEnds: [],
+    details: "先清理构建缓存并固定工作目录，再连续执行两次打包并对比输出摘要。",
+    decontextualized: true,
+  },
+});
+
+let nSeq = 0;
+async function setupDraftAndShare(uid: string, tag: string) {
+  const t = await s.api(
+    uid,
+    "create_task",
+    { product: "ENG-COMMON", release: "通用", title: "人类触点测试任务 " + tag },
+    true,
+  );
+  const tk = await tokenFor(
+    uid,
+    t.id,
+    SHARE_ABILITIES,
+    true,
+    ["ENG-COMMON"],
+  );
+  const draftBody = `固定构建目录并清理缓存可消除构建摘要差异样本${tag}${++nSeq}`;
+  const draft = await httpOk(
+    tk,
+    "capture_draft",
+    draftPayload(t.id, draftBody),
+  );
+  const pub = await httpOk(tk, "share_experience", {
+    task: t.id,
+    id: draft.id,
+    revision: draft.revision ?? 1,
+  });
+  assert.equal(pub.state, "shared", JSON.stringify(pub));
+
+  const onlyText = `仅留私稿不发布样本${tag}${++nSeq}`;
+  const draftOnly = await httpOk(
+    tk,
+    "capture_draft",
+    draftPayload(t.id, onlyText),
+  );
+  return {
+    uid,
+    taskId: t.id,
+    token: tk,
+    draftOnlyId: draftOnly.id as string,
+    draftOnlyBody: onlyText,
+    shareId: pub.id as string,
+    series: pub.series as string,
+    shareBody: draftBody,
+  };
+}
+async function loginWeb(uid: string) {
+  const page = await s.browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.goto(s.origin + "/");
+  const name = s.base.people[uid].name as string;
+  await page.getByRole("button", { name: new RegExp(name) }).first().click();
+  await page.locator("main#main-content").waitFor({ timeout: 20000 });
+  await page.evaluate(async () => {
+    sessionStorage.setItem(
+      "contract-test-csrf",
+      (await (await fetch("/auth/session")).json()).identity.csrf,
+    );
+  });
+  return page;
+}
+
+async function pollUntil(fn: () => Promise<boolean>, ms = 8000) {
+  const start = Date.now();
+  while (Date.now() - start < ms) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.fail("pollUntil timed out");
+}
+
+const results: { id: string; name: string; ok: boolean; error?: string }[] = [];
+async function check(id: string, name: string, fn: () => Promise<void>) {
+  await s.reset();
+  try {
+    await fn();
+    results.push({ id, name, ok: true });
+    console.log("OK  ", id, name);
+  } catch (e: any) {
+    results.push({ id, name, ok: false, error: e?.stack || String(e) });
+    console.error("FAIL", id, name, "\n", e?.stack || e);
+  }
+}
+
+try {
+  await check("HT-01", "401 HTML 带登录回跳且不泄露存在性或正文，md/json 契约不变", async () => {
+    const { series, shareBody } = await setupDraftAndShare("ops", "A");
+    const htmlRes = await fetch(s.origin + "/k/" + series, {
+      headers: { accept: "text/html" },
+    });
+    assert.equal(htmlRes.status, 401);
+    assert.ok(String(htmlRes.headers.get("content-type")).includes("text/html"));
+    const html = await htmlRes.text();
+    assert.ok(html.includes("next="), html);
+    assert.ok(html.includes(encodeURIComponent("/k/" + series)), html);
+    assert.ok(html.includes("若你不在对应权限范围内"));
+    assert.ok(!html.includes(shareBody), "401 页面不得泄露卡片正文");
+
+    const revRes = await fetch(
+      s.origin + "/k/" + series + "/revisions/1",
+      { headers: { accept: "text/html" } },
+    );
+    assert.equal(revRes.status, 401);
+    const revHtml = await revRes.text();
+    assert.ok(
+      revHtml.includes(encodeURIComponent("/k/" + series + "/revisions/1")),
+    );
+
+    const missing = await fetch(
+      s.origin + "/k/WB-K-nonexistent-probe-0001",
+      { headers: { accept: "text/html" } },
+    );
+    assert.equal(missing.status, 401, "未登录对不存在编号同样返回 401 防枚举");
+
+    const mdRes = await fetch(s.origin + "/k/" + series + ".md");
+    assert.equal(mdRes.status, 401);
+    assert.ok(String(mdRes.headers.get("content-type")).includes("text/markdown"));
+    const md = await mdRes.text();
+    assert.ok(md.startsWith("# 需要登录") && !md.includes("<html"));
+
+    const jsonRes = await fetch(s.origin + "/k/" + series + "?format=json");
+    assert.equal(jsonRes.status, 401);
+    const json = await jsonRes.json();
+    assert.equal(json.error, "unavailable");
+  });
+
+  await check("HT-02", "Playwright 401 页登录后自动回到原经验链接", async () => {
+    const { series, shareBody } = await setupDraftAndShare("ops", "B");
+    const page = await s.browser.newPage({
+      viewport: { width: 1280, height: 900 },
+    });
+    try {
+      await page.goto(s.origin + "/k/" + series);
+      await page.getByRole("heading", { name: "请先登录后查看" }).waitFor();
+      await page.locator("a.btn").click();
+      const opsName = s.base.people.ops.name as string;
+      await page
+        .getByRole("button", { name: new RegExp(opsName) })
+        .first()
+        .click();
+      await page.waitForURL(
+        (u) => u.pathname === "/k/" + series && !u.search.includes("next="),
+        { timeout: 20000 },
+      );
+      await pollUntil(async () => {
+        const text = await page.locator("body").innerText();
+        return text.includes(shareBody.slice(0, 12));
+      }, 15000);
+      assert.ok(!(await page.locator("body").innerText()).includes("请先登录后查看"));
+    } finally {
+      await page.close();
+    }
+  });
+
+  await check("HT-03", "home.myShares 仅网页本人可见，网页本人撤回与越权拦截生效", async () => {
+    const a = await setupDraftAndShare("ops", "C1");
+    const b = await setupDraftAndShare("qa", "C2");
+
+    const agentHome = await httpOk(a.token, "home");
+    assert.ok(!("myShares" in agentHome), "Agent home 不携带网页 myShares 字段");
+
+    const opsHome = await s.api("ops", "home", {}, true);
+    assert.ok(opsHome.myShares.some((x: any) => x.id === a.shareId && x.canWithdraw));
+    assert.ok(!opsHome.myShares.some((x: any) => x.id === b.shareId));
+    assert.ok(opsHome.drafts.some((d: any) => d.id === a.draftOnlyId));
+
+    const qaHome = await s.api("qa", "home", {}, true);
+    assert.ok(qaHome.myShares.some((x: any) => x.id === b.shareId));
+    assert.ok(!qaHome.myShares.some((x: any) => x.id === a.shareId));
+
+    await assert.rejects(
+      s.api("ops", "withdraw_experience", {
+        task: "ops-A-R7",
+        id: a.shareId,
+        reason: "错误任务撤回应被拒",
+      }, true),
+      (e: any) => e.status === 403,
+    );
+    await assert.rejects(
+      s.api("qa", "withdraw_experience", {
+        task: a.taskId,
+        id: a.shareId,
+        reason: "越权撤回他人分享应被拒",
+      }, true),
+      (e: any) => e.status === 403 || e.status === 404,
+    );
+
+    const page = await loginWeb("ops");
+    try {
+      const h = await s.web(page, "home", {});
+      assert.equal(h.status, 200);
+      assert.ok(h.body.myShares.some((x: any) => x.id === a.shareId));
+      const w = await s.web(page, "withdraw_experience", {
+        task: a.taskId,
+        id: a.shareId,
+        reason: "本人网页 HTTP 撤回验证",
+      });
+      assert.equal(w.status, 200, JSON.stringify(w.body));
+      assert.equal(w.body.state, "withdrawn");
+      const h2 = await s.web(page, "home", {});
+      assert.ok(!h2.body.myShares.some((x: any) => x.id === a.shareId));
+
+      const search = await s.api("qa", "search_commons", { query: a.shareBody }, true);
+      assert.ok(!search.some((x: any) => x.series === a.series));
+
+      const agentW = await httpOk(b.token, "withdraw_experience", {
+        task: b.taskId,
+        id: b.shareId,
+        reason: "原 Agent 委托撤回回归验证",
+      });
+      assert.equal(agentW.state, "withdrawn");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await check("HT-04", "UI 我的发布与草稿面板：展示、二次确认删草稿、弹窗撤回与窄屏适配", async () => {
+    const d = await setupDraftAndShare("ops", "D");
+    const page = await loginWeb("ops");
+    try {
+      await page.goto(s.origin + "/#agents");
+      const panel = page.locator('[data-testid="my-pub-drafts"]');
+      await panel.waitFor({ timeout: 15000 });
+      await pollUntil(async () => {
+        const text = await panel.innerText();
+        return text.includes(d.draftOnlyBody.slice(0, 10)) && text.includes(d.shareBody.slice(0, 10));
+      });
+
+      const shareRow = panel.locator("article", { hasText: d.shareBody.slice(0, 10) });
+      assert.ok((await shareRow.locator('a[href="/k/' + d.series + '"]').count()) >= 1);
+      await shareRow.getByRole("button", { name: "撤回分享" }).click();
+      const dialog = page.locator("dialog[open]");
+      await dialog.getByRole("button", { name: "确认撤回" }).click();
+      await dialog.waitFor({ state: "hidden", timeout: 15000 });
+      await pollUntil(async () =>
+        (await s.read((st) => st.claims[d.shareId]?.state)) === "withdrawn",
+      );
+
+      const draftRow = panel.locator("article", { hasText: d.draftOnlyBody.slice(0, 10) });
+      await draftRow.getByRole("button", { name: "删除草稿" }).click();
+      await draftRow.getByRole("button", { name: "确认删除" }).click();
+      await pollUntil(async () =>
+        (await s.read((st) => !!st.drafts[d.draftOnlyId])) === false,
+      );
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(200);
+      const fits = await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      );
+      assert.ok(fits, "移动端宽度下页面不应横向溢出");
+    } finally {
+      await page.close();
+    }
+  });
+
+  await check("HT-05", "授权页后果说明与接入页 /skill.md 链接可见", async () => {
+    const page = await loginWeb("ops");
+    try {
+      await page.goto(s.origin + "/#settings");
+      const skillLink = page.locator('.guideBox a[href="/skill.md"]');
+      await skillLink.first().waitFor({ timeout: 15000 });
+      const mdHead = await page.request.get(s.origin + "/skill.md");
+      assert.equal(mdHead.status(), 200);
+
+      await page.locator("summary", { hasText: "高级接入 · 手动生成令牌" }).click();
+      await page.locator("button", { hasText: "生成接入令牌" }).click();
+      const dialog = page.locator("dialog.manualGrant");
+      await dialog.waitFor();
+      await dialog.locator(".grantRevokeNote").waitFor();
+      assert.ok((await dialog.locator(".grantRevokeNote").innerText()).includes("不会自动撤回已经发布的分享"));
+
+      await dialog.getByRole("button", { name: /公共经验分享/ }).click();
+      await dialog.getByRole("button", { name: "仅公共工坊", exact: true }).click();
+      await dialog.locator(".grantConsequences").waitFor();
+      const text = await dialog.locator(".grantConsequences").innerText();
+      assert.ok(text.includes("开启直发后的后果与边界"));
+      assert.ok(text.includes("我的发布与草稿"));
+      await dialog.getByRole("button", { name: "取消" }).click();
+    } finally {
+      await page.close();
+    }
+  });
+
+  await check("HT-06", "含 subtopic 的长表单自动保存草稿、刷新恢复且跨任务隔离", async () => {
+    const t1 = await s.api("ops", "create_task", {
+      product: "ENG-COMMON",
+      release: "通用",
+      title: "草稿隔离任务一",
+    }, true);
+    const t2 = await s.api("ops", "create_task", {
+      product: "ENG-COMMON",
+      release: "通用",
+      title: "草稿隔离任务二",
+    }, true);
+    const page = await loginWeb("ops");
+    const selTask = page.locator('select[aria-label="当前任务"]');
+    const openCreate = async () => {
+      await page.getByRole("button", { name: /登记.*需求/ }).first().click();
+      const dlg = page.locator("dialog[open]");
+      await dlg.locator('[name="brief"]').waitFor();
+      return dlg;
+    };
+    try {
+      await page.goto(s.origin + "/#coop");
+      await selTask.waitFor({ timeout: 15000 });
+      await selTask.selectOption(t1.id);
+      await page.waitForTimeout(800);
+
+      const dlg1 = await openCreate();
+      await dlg1.locator('[name="brief"]').fill("草稿隔离测试题面甲");
+      await page.waitForTimeout(200);
+
+      const savedKeys = await page.evaluate(() =>
+        Object.keys(sessionStorage).filter((k) => k.startsWith("wb-form-draft:")),
+      );
+      assert.ok(
+        savedKeys.some((k) => k.includes(t1.id)),
+        "带 subtopic 的长表单也应写入带任务作用域的草稿键: " + JSON.stringify(savedKeys),
+      );
+
+      page.once("dialog", (d) => d.accept().catch(() => {}));
+      await page.reload();
+      await page.locator('select[aria-label="当前任务"]').selectOption(t1.id);
+      await page.waitForTimeout(800);
+      const dlgAfter = await openCreate();
+      assert.equal(await dlgAfter.locator('[name="brief"]').inputValue(), "草稿隔离测试题面甲");
+      await dlgAfter.getByText("已恢复上次未提交的本地草稿").waitFor();
+
+      await dlgAfter.locator("footer").getByRole("button", { name: "取消" }).click();
+      await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 10000 });
+
+      await page.locator('select[aria-label="当前任务"]').selectOption(t2.id);
+      await page.waitForTimeout(800);
+      const dlg2 = await openCreate();
+      assert.equal(await dlg2.locator('[name="brief"]').inputValue(), "", "不同任务的草稿不应互相串入");
+    } finally {
+      await page.close();
+    }
+  });
+} finally {
+  await s.stop();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(
+  JSON.stringify({
+    total: results.length,
+    passed: results.length - failed.length,
+    failed: failed.map((f) => ({ id: f.id, name: f.name, error: f.error?.split("\n").slice(0, 4).join("\n") })),
+  }),
+);
+if (failed.length) process.exit(1);

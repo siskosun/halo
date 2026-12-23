@@ -24,6 +24,7 @@ export type Field = {
 export type Spec = {
   title: string;
   description?: string;
+  draftScope?: string;
   fields: Field[];
   submit?: string;
   advancedTitle?: string;
@@ -133,12 +134,11 @@ export function Modal({
   const dialog = useRef<HTMLDialogElement>(null),
     formRef = useRef<HTMLFormElement>(null),
     uid = useId();
-  const isLongForm =
-    spec.fields.length >= 6 &&
-    !spec.fields.some(
-      (field) => field.key === "capsule_stack" || field.key === "subtopic",
-    );
-  const draftKey = "wb-form-draft:" + spec.title;
+  const isLongForm = spec.fields.length >= 5;
+  const draftKey =
+    "wb-form-draft:" +
+    (spec.draftScope ? spec.draftScope + ":" : "") +
+    spec.title;
   const [savedDraft, setSavedDraft] = useState<Record<string, unknown> | null>(
     () => (isLongForm ? readFormDraft(draftKey) : null),
   );
@@ -197,6 +197,15 @@ export function Modal({
       if (d.open) d.close();
     };
   }, [checking]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   function snapshotDraft() {
     if (!isLongForm || !formRef.current) return;

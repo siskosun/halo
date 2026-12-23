@@ -248,3 +248,25 @@ dialog.manualGrant {
   border-radius: 10px;
 }
 .grantAll small { color: var(--hc-muted); font-weight: normal; }
+.grantConsequences {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--hc-bg-base);
+  border: 1px solid rgba(120, 130, 150, 0.22);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.grantConsequences ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.grantConsequences li + li {
+  margin-top: 4px;
+}
+.grantRevokeNote {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  opacity: 0.88;
+}
