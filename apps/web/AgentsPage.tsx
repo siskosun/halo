@@ -357,13 +357,13 @@ export function AgentsPage({
             {unverifiedShareCount} 条）
           </small>
         </p>
-        <div className="columns">
-          <div>
+        <div className="pubDraftGrid">
+          <div className="pubDraftCol">
             <h3>未发布的私稿</h3>
             {draftRows.length ? (
               draftRows.map((d) => (
-                <article className="row" key={d.id} style={{ alignItems: "flex-start" }}>
-                  <div className="flex">
+                <article className="pubDraftItem" key={d.id}>
+                  <div className="pubDraftText">
                     <strong>{d.body || d.why}</strong>
                     <small>
                       {[
@@ -375,43 +375,45 @@ export function AgentsPage({
                         .join(" · ")}
                     </small>
                   </div>
-                  {confirmDraftId === d.id ? (
-                    <div className="actions">
-                      <button
-                        type="button"
-                        className="danger-action"
-                        onClick={() =>
-                          doIt(async () => {
-                            await api("discard_draft", { id: d.id });
-                            setConfirmDraftId("");
-                            toast("已删除草稿");
-                            await refresh();
-                          })
-                        }
-                      >
-                        确认删除
+                  <div className="pubDraftActions">
+                    {confirmDraftId === d.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="danger-action"
+                          onClick={() =>
+                            doIt(async () => {
+                              await api("discard_draft", { id: d.id });
+                              setConfirmDraftId("");
+                              toast("已删除草稿");
+                              await refresh();
+                            })
+                          }
+                        >
+                          确认删除
+                        </button>
+                        <button type="button" onClick={() => setConfirmDraftId("")}>
+                          取消
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmDraftId(d.id)}>
+                        删除草稿
                       </button>
-                      <button type="button" onClick={() => setConfirmDraftId("")}>
-                        取消
-                      </button>
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => setConfirmDraftId(d.id)}>
-                      删除草稿
-                    </button>
-                  )}
+                    )}
+                  </div>
                 </article>
               ))
             ) : (
               <Empty text="没有待处理的私稿" />
             )}
           </div>
-          <div>
+          <div className="pubDraftCol">
             <h3>已发布的分享与经验</h3>
             {shareRows.length ? (
               shareRows.map((s) => (
-                <article className="row" key={s.id} style={{ alignItems: "flex-start" }}>
-                  <div className="flex">
+                <article className="pubDraftItem" key={s.id}>
+                  <div className="pubDraftText">
                     <strong>{s.title}</strong>
                     <small>
                       {[
@@ -424,7 +426,7 @@ export function AgentsPage({
                         .join(" · ")}
                     </small>
                   </div>
-                  <div className="actions">
+                  <div className="pubDraftActions">
                     <a href={s.url} target="_blank" rel="noreferrer">
                       查看卡片 ↗
                     </a>

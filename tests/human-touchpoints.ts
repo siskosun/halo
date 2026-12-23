@@ -489,6 +489,104 @@ try {
       await page.close();
     }
   });
+
+  await check("HT-08", "我的发布与草稿宽屏等宽双列、长标题分行与按钮不挤压文字几何回归", async () => {
+    const t = await s.api("ops", "create_task", {
+      product: "ENG-COMMON",
+      release: "通用",
+      title: "发布与草稿排版测试任务",
+    }, true);
+    const tk = await tokenFor(
+      "ops",
+      t.id,
+      SHARE_ABILITIES,
+      true,
+      ["ENG-COMMON"],
+    );
+    const longTitle = "MCP 重新授权后，旧连接可能仍显示原权限，可用同一账号的新连接对照验证。";
+    const longDraft = "草稿区固定构建缓存与运行时版本后重复打包产物摘要一致的长标题验证样本";
+    for (const body of [longTitle, "第二条已发布分享用于验证多卡片列表排版稳定不串行不重叠"]) {
+      const d = await httpOk(tk, "capture_draft", draftPayload(t.id, body));
+      await httpOk(tk, "share_experience", { task: t.id, id: d.id, revision: d.revision ?? 1 });
+    }
+    await httpOk(tk, "capture_draft", draftPayload(t.id, longDraft));
+
+    const page = await loginWeb("ops", { width: 1440, height: 960 }, 2);
+    try {
+      await page.goto(s.origin + "/#agents");
+      const panel = page.locator('[data-testid="my-pub-drafts"]');
+      await panel.locator(".pubDraftItem").first().waitFor({ timeout: 15000 });
+      await pollUntil(async () => (await panel.locator(".pubDraftItem").count()) >= 3);
+
+      for (const width of [1600, 1280, 1024, 390]) {
+        await page.setViewportSize({ width, height: 960 });
+        await page.waitForTimeout(150);
+        const m = await panel.evaluate((p) => {
+          const cols = Array.from(p.querySelectorAll(".pubDraftCol")) as HTMLElement[];
+          const items = Array.from(p.querySelectorAll(".pubDraftItem")) as HTMLElement[];
+          return {
+            pageFits: document.documentElement.scrollWidth <= window.innerWidth + 1,
+            colWidths: cols.map((c) => c.getBoundingClientRect().width),
+            items: items.map((it) => {
+              const ir = it.getBoundingClientRect();
+              const textEl = it.querySelector(".pubDraftText") as HTMLElement;
+              const strong = it.querySelector(".pubDraftText strong") as HTMLElement;
+              const small = it.querySelector(".pubDraftText small") as HTMLElement;
+              const actions = it.querySelector(".pubDraftActions") as HTMLElement;
+              const tr = textEl.getBoundingClientRect();
+              const sr = strong.getBoundingClientRect();
+              const smr = small.getBoundingClientRect();
+              const ar = actions.getBoundingClientRect();
+              const a = actions.querySelector("a") as HTMLAnchorElement | null;
+              const btn = actions.querySelector("button") as HTMLButtonElement | null;
+              const arLink = a ? a.getBoundingClientRect() : null;
+              const brBtn = btn ? btn.getBoundingClientRect() : null;
+              return {
+                itemW: ir.width,
+                textW: tr.width,
+                strongH: sr.height,
+                smallBelowStrong: smr.top >= sr.bottom - 1,
+                actionsBelowText: ar.top >= smr.bottom - 1,
+                linkNoUnderline: a ? getComputedStyle(a).textDecorationLine === "none" : true,
+                linkNotDefaultBlue: a ? getComputedStyle(a).color !== "rgb(0, 0, 238)" : true,
+                linkBtnAligned:
+                  arLink && brBtn
+                    ? Math.abs(arLink.height - brBtn.height) <= 1 &&
+                      Math.abs(arLink.top - brBtn.top) <= 1
+                    : true,
+              };
+            }),
+          };
+        });
+
+        assert.ok(m.pageFits, `宽度 ${width} 页面不应横向溢出`);
+        assert.equal(m.colWidths.length, 2);
+        if (width > 1100) {
+          const [w0, w1] = m.colWidths;
+          assert.ok(Math.min(w0, w1) / Math.max(w0, w1) >= 0.92, `宽度 ${width} 双栏应近似等宽，实测 ${w0} vs ${w1}`);
+          assert.ok(Math.min(w0, w1) >= 320, `宽度 ${width} 每栏宽度应充足，实测 ${w0}, ${w1}`);
+        } else {
+          assert.ok(m.colWidths[1] > m.colWidths[0] - 2 && m.colWidths[0] > width * 0.7, `宽度 ${width} 应收为接近满宽的单列`);
+        }
+        for (const it of m.items) {
+          assert.ok(it.textW >= it.itemW * 0.95, `文字容器应占满行宽不被按钮挤压，实测 ${it.textW} / ${it.itemW}`);
+          assert.ok(it.strongH <= 75, `标题不应被压成竖排窄条（最多 3 行），实测高度 ${it.strongH}`);
+          assert.ok(it.smallBelowStrong, "标题与元信息 small 应上下分行");
+          assert.ok(it.actionsBelowText, "操作按钮组应在文字下方而非同行挤压文字");
+          assert.ok(it.linkNoUnderline && it.linkNotDefaultBlue, "查看卡片链接应使用按钮样式而非默认蓝色下划线");
+          assert.ok(it.linkBtnAligned, "查看卡片链接与撤回分享按钮应等高且顶对齐");
+        }
+
+        if (width === 1600) {
+          await panel.screenshot({ path: ".artifacts/pub-drafts-fixed-1600@2x.png" });
+        } else if (width === 390) {
+          await panel.screenshot({ path: ".artifacts/pub-drafts-fixed-390.png" });
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  });
 } finally {
   await s.stop();
 }
