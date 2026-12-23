@@ -257,6 +257,7 @@ export type BitanStatus = {
   skillRevision: number;
   reportedRevision: number | null;
   publicSearchAccess: "explicit" | "legacy" | "missing";
+  directHelpAccess: "explicit" | "missing";
   skillStatus: "unknown" | "current" | "update" | "ahead";
   manifest: string;
   taskLocked: boolean;
