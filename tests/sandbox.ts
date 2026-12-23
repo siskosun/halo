@@ -15,8 +15,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium, type Page } from "playwright-core";
 import { existsSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 export async function sandbox(opts: { shareMode?: "strict" | "light" } = {}) {
+  // The HTTP server only serves the SPA when dist/index.html exists; fail before
+  // starting the embedded database so browser tests never hang on a locator
+  // timeout or leak a Postgres cluster when the bundle is missing.
+  const distIndex = fileURLToPath(new URL("../dist/index.html", import.meta.url));
+  if (!existsSync(distIndex))
+    throw new Error("Web bundle missing: run `npm run build` before browser tests");
   // Existing acceptance/regression suites verify strict mode unless overridden.
   process.env.WB_SHARE_MODE ??= opts.shareMode ?? "strict";
   const pg = await cluster("test-acceptance");
