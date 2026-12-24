@@ -1743,8 +1743,36 @@ function useDesk() {
       </button>
     );
   };
+  const acceptDirectInvite = (x: Notice) =>
+    doIt(async () => {
+      if (!x.need || !x.product) return;
+      const rel = x.release || "通用";
+      const existing = (home?.tasks || []).find(
+        (t) => !t.workState && t.product === x.product && t.release === rel,
+      );
+      let taskId: string | undefined = existing?.id;
+      let created = false;
+      if (!taskId) {
+        const nt = (await api("create_task", {
+          product: x.product,
+          release: rel,
+          title: `承接：${topicName(x.summary)}`.slice(0, 40),
+        })) as { id: string };
+        taskId = nt.id;
+        created = true;
+      }
+      await api("take_part", {
+        task: taskId,
+        id: x.need,
+        action: "start",
+        role: "事实核对",
+        reason: "本人在网页接受定向求助",
+      });
+      toast(created ? "已新建承接任务并接受求助" : "已接受定向求助");
+      await refresh();
+    });
   const inboxItem = (x: Notice) => (
-    <div className="row" key={x.id}>
+    <div className="row" key={x.id} style={{ flexWrap: "wrap" }}>
       <button
         className="link flex"
         onClick={() =>
@@ -1755,6 +1783,7 @@ function useDesk() {
         }
       >
         <strong>{topicName(x.summary)}</strong>
+        {x.note && <small className="inboxNote">{x.note}</small>}
         <small>
           {[
             label(x.kind),
@@ -1773,7 +1802,41 @@ function useDesk() {
             .join(" · ")}
         </small>
       </button>
-      {x.state === "pending" ? (
+      {x.kind === "direct_invite" && x.need && x.myState === "offered" ? (
+        <div className="actions" style={{ marginTop: 0 }}>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => acceptDirectInvite(x)}
+          >
+            接受求助
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              form(
+                "婉拒定向求助",
+                "take_part",
+                [f("reason", "婉拒原因（选填，会告知发起人）", undefined, true)],
+                { id: x.need, action: "decline" },
+                undefined,
+                async () => {
+                  toast("已婉拒并通知发起人");
+                  await refresh();
+                },
+                "婉拒后对方会收到提醒；你也可以在回复里说明是否愿意在后续协助。",
+                "确认婉拒",
+              )
+            }
+          >
+            拒绝
+          </button>
+        </div>
+      ) : x.kind === "direct_invite" && x.myState === "working" ? (
+        <small>已接受</small>
+      ) : x.kind === "direct_invite" && x.myState === "decline" ? (
+        <small>已婉拒</small>
+      ) : x.state === "pending" ? (
         <button
           onClick={() =>
             doIt(async () => {

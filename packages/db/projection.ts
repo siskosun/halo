@@ -311,6 +311,7 @@ async function loadProjection(
     !["submit_finding", "collaboration_metrics"].includes(op)
   ) {
     await loadCollaboration();
+    await read("kind='notices' and body->>'need' is not null");
     await read("kind='grants' and body->>'owner'=$2", [auth.uid]);
     const colGrantAgents = values(s.grants)
       .map((g) => g.agentProfileId)
@@ -635,6 +636,7 @@ async function loadProjection(
     "delegate",
     "revoke_grant",
     "manage_agent",
+    "setup_agent_profile",
     "list_spaces",
     "configure_space",
     "channels",
@@ -732,7 +734,9 @@ async function loadProjection(
     "kind='policies' or (kind='people' and ($2::boolean or id=$3)) or (kind='tasks' and body->>'owner'=$3) or (kind='grants' and body->>'owner'=$3)",
     [allUsers, auth.uid],
   );
-  if (op === "manage_agent")
+  if (op === "setup_agent_profile")
+    await read("kind='agentProfiles'");
+  else if (op === "manage_agent")
     await read("kind='agentProfiles' and body->>'owner'=$2", [auth.uid]);
   else {
     const grantAgentIds = values(s.grants)
@@ -850,6 +854,8 @@ async function loadProjection(
     }
     if (op !== "impact")
       await read("kind='notices' and body->>'owner'=$2", [auth.uid]);
+    if (op === "inbox" || op === "home")
+      await read("kind='helpers' and body->>'owner'=$2", [auth.uid]);
     await read("kind='effects' and body->>'owner'=$2", [auth.uid]);
     if (op === "impact")
       await read("kind='issues' and body->>'owner'=$2", [auth.uid]);

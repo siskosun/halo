@@ -222,6 +222,20 @@ try {
         const res = await fetchRaw(path);
         eq(res.status, 200);
         ok(res.contentType.includes("text/markdown"));
+        ok(res.text.startsWith("---"), path + " 必须以 YAML frontmatter 开头");
+        assert.equal(res.text, skillText, path + " 必须与技能包内 SKILL.md 字节一致");
+      }
+      {
+        const headRes = await fetch(origin + "/skill.md");
+        const etag = headRes.headers.get("etag") || "";
+        assert.ok(etag.length > 0, "skill.md 应返回 ETag");
+        ok((headRes.headers.get("cache-control") || "").includes("no-cache"), "skill.md 缓存必须协商校验而非陈旧 max-age");
+        const notModified = await fetch(origin + "/skill.md", { headers: { "if-none-match": etag } });
+        eq(notModified.status, 304);
+        eq((notModified.headers.get("etag") || ""), etag);
+      }
+      for (const path of ["/skill.md", "/.well-known/skill.md"]) {
+        const res = await fetchRaw(path);
         ok(res.text.includes("星环茶室"));
         ok(res.text.includes("/.well-known/oauth-authorization-server"));
         ok(res.text.includes("/mcp"));

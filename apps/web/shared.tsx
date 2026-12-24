@@ -68,6 +68,9 @@ const labels: Record<string, string> = {
   similar: "别名",
   merged: "同源已归并",
   cancelled: "已取消",
+  direct_invite: "定向求助邀请",
+  direct_accept: "对方接受求助",
+  direct_decline: "对方婉拒求助",
 };
 export const date = (v?: number | null) =>
   v

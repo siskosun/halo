@@ -2,9 +2,14 @@ import { createHash } from "node:crypto";
 import { zipSync } from "fflate";
 import { readFileSync } from "node:fs";
 export const files = ["SKILL.md", "agents/openai.yaml"] as const;
+export const rawSkill = readFileSync(
+  new URL("../../skills/bitan/SKILL.md", import.meta.url),
+);
+export const skillFileSha256 = createHash("sha256")
+  .update(rawSkill)
+  .digest("hex");
 // A monotonic skill revision can be compared without embedding a ZIP's own hash in it.
-const metadata = readFileSync(new URL("../../skills/bitan/SKILL.md", import.meta.url), "utf8")
-  .split(/^---\s*$/m)[1];
+const metadata = rawSkill.toString("utf8").split(/^---\s*$/m)[1];
 export const skillRevision = Number(metadata?.match(/^  version: "(\d{10})"\s*$/m)?.[1]);
 if (!Number.isSafeInteger(skillRevision)) throw new Error("Missing Bitan metadata.version");
 
@@ -13,7 +18,9 @@ export const archive = Buffer.from(
     Object.fromEntries(
       files.map((name) => [
         "bitan/" + name,
-        readFileSync(new URL("../../skills/bitan/" + name, import.meta.url)),
+        name === "SKILL.md"
+          ? rawSkill
+          : readFileSync(new URL("../../skills/bitan/" + name, import.meta.url)),
       ]),
     ),
     { mtime: new Date(2020, 0, 1), level: 6 },

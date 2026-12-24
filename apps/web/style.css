@@ -4094,3 +4094,10 @@ fieldset.field-invalid {
 }
 
 
+
+.row .inboxNote {
+  color: var(--hc-ink-body);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

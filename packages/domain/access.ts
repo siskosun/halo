@@ -370,6 +370,7 @@ export async function authorize(db: Store, p: Scope) {
       "review_participation",
       "record_check",
       "manage_agent",
+      "setup_agent_profile",
       "configure_space",
     ].includes(op) || (op === "list_spaces" && b.spaceKind === "business")
   )

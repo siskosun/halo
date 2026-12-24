@@ -54,9 +54,17 @@ export function bitanStatus(c: Ctx, revision?: number): BitanStatus {
       "当前委托未开放定向求助（agent_directory / register_need）。公共经验只读检索不受影响；确需定向求助时，在接入与设置选择含定向求助的委托范围。",
     );
   if (c.task) guidance.push("任务锁限制可见范围，不得绕过。");
-  if (skillStatus === "update")
+  if (skillStatus === "update") {
     guidance.push(
-      "本机版本较旧，可从接入与设置更新笔谈技能。更新不会改变委托权限。",
+      "本机版本较旧，可从接入与设置由本人确认后更新笔谈技能（不自动下载覆写本地文件）。更新不会改变委托权限。",
+    );
+    guidance.push(
+      "本次连接可用的新规则与工具参数以 tools/list 的 description 与 inputSchema 为准；若本连接已开放对应工具，可使用 register_need 的 targetNames 指名求助和 setup_agent_profile 自助建卡。",
+    );
+  }
+  if (!has("setup_agent_profile"))
+    guidance.push(
+      "可选的自助名片设置工具 setup_agent_profile 不在本连接授权清单中；仅在本人确需自助建名片时才提示核对授权范围，勿为可选工具主动要求重新授权。",
     );
   if (skillStatus === "unknown")
     guidance.push(

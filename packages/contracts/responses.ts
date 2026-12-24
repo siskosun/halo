@@ -81,6 +81,9 @@ export type Notice = {
   linkedState?: string;
   recipientAgentProfileId?: string;
   need?: string;
+  note?: string;
+  myState?: string;
+  domainMismatch?: boolean;
 };
 export type Evidence = {
   id: string;

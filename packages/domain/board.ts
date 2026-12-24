@@ -459,6 +459,9 @@ export function board(s: State, c: Ctx, t: Item) {
           readable(c, s.evidence[k]),
         ),
         ...(n.context ? { context: n.context } : {}),
+        ...(n.domainNotes?.[h.agentProfileId]
+          ? { domainMismatch: true, domainNote: n.domainNotes[h.agentProfileId] }
+          : {}),
         notify: !!(
           cfg.wake &&
           h.prompted &&
@@ -470,7 +473,40 @@ export function board(s: State, c: Ctx, t: Item) {
       };
     })
     .filter((x): x is NonNullable<typeof x> => !!x);
+  const directPending = values(s.needs)
+    .filter(
+      (n) =>
+        n.visibility === "direct" &&
+        n.owner !== c.uid &&
+        active(s, n, c.now) &&
+        (n.targetOwners || []).includes(c.uid),
+    )
+    .map((n) => {
+      const h = invitation(s, n, c.uid);
+      if (!h || ["decline", "withdraw", "ended"].includes(h.state)) return undefined;
+      if (!c.web && (!c.agentProfileId || c.agentProfileId !== h.agentProfileId)) return undefined;
+      const domainNote = n.domainNotes?.[h.agentProfileId];
+      return {
+        id: n.id,
+        brief: n.brief,
+        decision: n.decision,
+        missing: n.missing,
+        subject: n.subject,
+        product: n.product,
+        release: n.release,
+        due: n.due,
+        topic: n.topic,
+        myState: h.state,
+        why: h.why,
+        originTask: n.task,
+        fromAgentProfileId: n.agentProfileId,
+        targetAgentProfileId: h.agentProfileId,
+        ...(domainNote ? { domainNote, domainMismatch: true } : {}),
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => !!x);
   return {
+    directPending,
     version: v,
     task: t.id,
     taskState: t.workState || "active",

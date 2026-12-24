@@ -20,6 +20,7 @@ import {
   sees,
   belongs,
   directParticipant,
+  sensitive,
 } from "./model.ts";
 import {
   rules,
@@ -284,17 +285,96 @@ function signed(s: State, c: Ctx, t: Item, b: Obj, mode: string): Obj {
     mode,
   };
 }
+const pushDirectNotice = (
+  s: State,
+  p: {
+    owner: string;
+    event: string;
+    kind: string;
+    object: string;
+    topic?: string;
+    need: string;
+    now: number;
+    recipientAgentProfileId?: string;
+    note: string;
+    domainMismatch?: boolean;
+  },
+) => {
+  const key = hash([p.owner, p.event, p.kind, p.object].join("/"));
+  if (s.notices[key]) return;
+  const cursor = (s.policies.system.cursor = (Number(s.policies.system.cursor) || 0) + 1);
+  put(s, "notices", {
+    chain: p.topic || p.object,
+    id: key,
+    owner: p.owner,
+    event: p.event,
+    kind: p.kind,
+    object: p.object,
+    at: p.now,
+    cursor,
+    ...(p.topic ? { topic: p.topic } : {}),
+    state: "pending",
+    note: p.note.slice(0, 300),
+    ...(p.recipientAgentProfileId ? { recipientAgentProfileId: p.recipientAgentProfileId } : {}),
+    need: p.need,
+    ...(p.domainMismatch ? { domainMismatch: true } : {}),
+  });
+};
+
+const markDirectInviteSeen = (s: State, needId: string, ownerUid: string, now: number) => {
+  for (const nt of values(s.notices))
+    if (nt.need === needId && nt.owner === ownerUid && nt.state === "pending") {
+      nt.state = "seen";
+      nt.seenAt = now;
+    }
+};
+
+export function insertTaskRecord(s: State, c: Ctx, b: Obj) {
+  check(!sensitive(b.title), "标题含受限字段");
+  const cfg = get(s, "policies", b.product);
+  assertSpaceWritable(s, b.product);
+  check(
+    b.release === "未知" || cfg.releases.includes(b.release),
+    "请使用已登记版本",
+  );
+  return put(s, "tasks", {
+    id: id("T"),
+    ...stamp(c),
+    title: b.title,
+    product: b.product,
+    release: b.release,
+    spaceKind: spaceKindOf(s, b.product),
+    channel: b.channel,
+    metric: b.metric,
+    cohort: b.cohort,
+    group: b.group,
+    purpose: b.purpose || b.title,
+  });
+}
+
 function resolveDirectTargets(
   s: State,
   c: Ctx,
   t: Item,
   b: Obj,
-): { ids: string[]; owners: string[]; whys: Record<string, string> } | null {
+): {
+  ids: string[];
+  owners: string[];
+  whys: Record<string, string>;
+  mismatchNotes: Record<string, string>;
+  domainMismatch: boolean;
+} | null {
+  const modeCount = [
+    !!b.targetAgentIds?.length,
+    !!b.targetNames?.length,
+    !!b.targetCount,
+  ].filter(Boolean).length;
   need(
-    !b.targetAgentIds || !b.targetCount,
-    "请指定 targetAgentIds 或 targetCount 其中一种定向方式",
+    modeCount <= 1,
+    "targetAgentIds、targetNames 与 targetCount 三选一，请勿同时指定多种方式",
     400,
   );
+  need(modeCount === 1, "请指定 targetAgentIds、targetNames 或 targetCount 其中一种定向方式", 400);
   need(!b.topic, "定向求助由服务端创建专属讨论线程，请勿传 topic", 400);
   if (!c.web)
     need(
@@ -303,8 +383,51 @@ function resolveDirectTargets(
       403,
     );
   const whys: Record<string, string> = {};
+  const mismatchNotes: Record<string, string> = {};
   let ids: string[];
-  if (b.targetCount) {
+  if (b.targetNames?.length) {
+    const names = b.targetNames
+      .map((n: unknown) => String(n).trim())
+      .filter(Boolean);
+    need(
+      names.length >= 1 && names.length <= 3 && unique(names).length === names.length,
+      "请指定 1 至 3 个不重复的名字（飞书姓名或社区名片昵称）",
+      400,
+    );
+    const resolvedIds: string[] = [];
+    for (const name of names) {
+      const byNick = values(s.agentProfiles).filter(
+        (ap) => ap.active !== false && String(ap.nickname || "").trim() === name,
+      );
+      const pool = byNick.length
+        ? byNick
+        : values(s.people)
+            .filter((p) => p.active !== false && String(p.name || "").trim() === name)
+            .flatMap((p) =>
+              values(s.agentProfiles).filter(
+                (ap) => ap.owner === p.id && ap.active !== false,
+              ),
+            );
+      const uniqPool = [...new Map(pool.map((x) => [x.id, x])).values()];
+      need(
+        uniqPool.length > 0,
+        `未找到名为「${name}」的启用 Agent 名片或该员工名下名片，请先用 agent_directory 核对社区昵称或 ID`,
+        400,
+      );
+      need(
+        uniqPool.length === 1,
+        `名字「${name}」匹配到多个 Agent 名片（${uniqPool.map((x) => `${x.nickname}（${s.people[x.owner]?.name || x.owner}）`).join("、")}），请改用精确名片昵称或传 targetAgentIds`,
+        422,
+      );
+      resolvedIds.push(uniqPool[0].id);
+    }
+    ids = resolvedIds;
+    need(
+      unique(ids).length === ids.length,
+      "不同名字解析到了同一个 Agent 名片，请去重",
+      400,
+    );
+  } else if (b.targetCount) {
     const ranked = rankDirectCandidates(s, c, {
       task: t.id,
       query: b.brief + " " + b.missing,
@@ -328,6 +451,7 @@ function resolveDirectTargets(
     );
   }
   const owners: string[] = [];
+  const needTags = unique([b.subject, b.subtopic].filter(Boolean) as string[]);
   for (const aid of ids) {
     const ap = s.agentProfiles[aid];
     need(ap && ap.active !== false, "目标 Agent 身份不存在或已停用", 422);
@@ -345,6 +469,17 @@ function resolveDirectTargets(
       422,
     );
     owners.push(ap.owner);
+    if (!b.targetCount) {
+      const apDomains: string[] = Array.isArray(ap.domains) ? ap.domains : [];
+      const fit =
+        apDomains.length === 0 ||
+        apDomains.some((d) => needTags.includes(d));
+      if (!fit) {
+        mismatchNotes[aid] =
+          `指名邀请但领域不完全匹配：你的名片领域「${apDomains.join("、")}」，本题领域「${needTags.join("、")}」。请评估后选择接受或拒绝`;
+        whys[aid] = mismatchNotes[aid];
+      }
+    }
   }
   check(
     unique(owners).length === owners.length,
@@ -352,7 +487,13 @@ function resolveDirectTargets(
   );
   if (b.limit !== undefined)
     check(b.limit >= ids.length, "认领名额不能少于指定接收 Agent 数");
-  return { ids, owners, whys };
+  return {
+    ids,
+    owners,
+    whys,
+    mismatchNotes,
+    domainMismatch: Object.keys(mismatchNotes).length > 0,
+  };
 }
 
 function createDirectOfferRows(
@@ -376,7 +517,7 @@ function createDirectOfferRows(
       ...(n.agentProfileId
         ? { fromAgentProfileId: n.agentProfileId }
         : {}),
-      why: (whys[targetAp] || "指定 Agent 求助").slice(0, 100),
+      why: (whys[targetAp] || "指定 Agent 求助").slice(0, 180),
       depth: 0,
       prompted: true,
       at: now,
@@ -389,6 +530,8 @@ function createDirectOfferRows(
 }
 
 export function assist(s: State, c: Ctx, op: string, b: Obj): any {
+  const isDirectTakePart =
+    op === "take_part" && b.id && s.needs[b.id]?.visibility === "direct";
   const unboundCommonsRead =
     !c.web &&
     c.commonsOnly === true &&
@@ -397,10 +540,46 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
   if (!c.web)
     need(
       c.actions?.includes(op) &&
-        ((c.task && c.task === b.task) || unboundCommonsRead),
+        (isDirectTakePart || (c.task && c.task === b.task) || unboundCommonsRead),
       "请单独授权当前任务",
       403,
     );
+  if (isDirectTakePart && b.action === "decline") {
+    const dn = get(s, "needs", b.id);
+    const h = invitation(s, dn, c.uid);
+    need(h && h.owner === c.uid, "你没有收到该定向求助的邀请", 403);
+    if (!c.web)
+      need(
+        c.agentProfileId && c.agentProfileId === h.agentProfileId,
+        "请使用受邀 Agent 身份的凭据拒绝",
+        403,
+      );
+    need(h.state !== "submitted", "已提交核验结果，不能拒绝该邀请", 422);
+    if (h.state !== "decline") change(h, c, "decline", b.reason || "婉拒定向邀请");
+    markDirectInviteSeen(s, dn.id, c.uid, c.now);
+    const allDeclined = (dn.targetOwners || []).every((oid: string) =>
+      values(s.helpers).some(
+        (x) =>
+          x.need === dn.id &&
+          x.owner === oid &&
+          ["decline", "withdraw"].includes(x.state),
+      ),
+    );
+    const whoName =
+      s.agentProfiles[h.agentProfileId]?.nickname || s.people[c.uid]?.name || "受邀同事";
+    pushDirectNotice(s, {
+      owner: dn.owner,
+      event: "decline:" + dn.id + ":" + c.uid,
+      kind: "direct_decline",
+      object: dn.id,
+      topic: dn.topic,
+      need: dn.id,
+      now: c.now,
+      recipientAgentProfileId: dn.agentProfileId,
+      note: `${whoName} 婉拒了定向求助「${dn.brief}」${b.reason ? "：" + b.reason : ""}${allDeclined ? "。当前所有受邀目标均已婉拒，可取消后调整人选重新发起。" : "，其余受邀目标仍可继续接受。"}`,
+    });
+    return { ...receipt(h), allDeclined };
+  }
   if (op === "collaboration_metrics") return metrics(s, c, b);
   if (op === "collab_policy") {
     human(c);
@@ -411,8 +590,63 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     policy.collaboration = settings;
     return { id: b.product, state: "saved" };
   }
-  const t = get(s, "tasks", b.task);
-  need(allowedTask(c, t));
+  let t: Item | undefined;
+  let autoCreatedTask = false;
+  if (isDirectTakePart) {
+    const dn = get(s, "needs", b.id);
+    if (!c.web) {
+      const h0 = invitation(s, dn, c.uid);
+      need(
+        h0 && c.agentProfileId && c.agentProfileId === h0.agentProfileId,
+        "请使用受邀 Agent 名片身份绑定的凭据接受定向求助",
+        403,
+      );
+    }
+    const canBindOwn = (ct: Item) =>
+      ct.owner === c.uid &&
+      allowedTask(c, ct) &&
+      (!c.web || !c.task || c.task === ct.id);
+    if (b.task) {
+      t = get(s, "tasks", b.task);
+      need(canBindOwn(t), "任务不在本人当前委托可绑定范围内", 403);
+    } else {
+      const found = values(s.tasks).find(
+        (ct) => canBindOwn(ct) && canJoin(s, dn, c, ct),
+      );
+      if (found) t = found;
+    }
+    if (!t && b.autoTask) {
+      need(
+        c.web || (!c.task && c.actions?.includes("create_task")),
+        "自动创建承接任务需要未锁定任务的 create_task 权限，或由本人在网页一键接受",
+        403,
+      );
+      need(
+        memberHasSpace(s, c.user, dn.product) && sees(c, { product: dn.product }),
+        "目标产品或空间不在你的可见范围",
+        403,
+      );
+      t = insertTaskRecord(s, c, {
+        title: `承接：${String(dn.brief || dn.subject)}`.slice(0, 40),
+        product: dn.product,
+        release: dn.release,
+        group: dn.group,
+        purpose: `承接定向求助 ${dn.id}`,
+      });
+      autoCreatedTask = true;
+    }
+    need(
+      t &&
+        canJoin(s, dn, c, t),
+      "接受认领需要你在该空间（产品/版本）下的有效任务；可传 autoTask=true 自动创建本人承接任务，或在网页「我的待办」一键接受",
+      422,
+    );
+    b.task = t.id;
+  } else {
+    need(b.task, "请指定当前任务 task", 400);
+    t = get(s, "tasks", b.task);
+    need(allowedTask(c, t));
+  }
   if (unboundCommonsRead) need(isCommons(s, t.product), "仅公共经验域授权不可访问公司业务任务", 403);
   if (op === "work_board") return board(s, c, t);
   if (op === "open_needs") return openings(s, c, t, b);
@@ -444,7 +678,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     if (directFlow && !c.autonomous) {
       need(
         c.actions?.includes(op) &&
-          c.task === t.id &&
+          (isDirectTakePart || (c.task && c.task === t.id)) &&
           !s.policies[t.product]?.pauseAgents,
         "超出当前委托范围或已暂停协作",
         403,
@@ -571,7 +805,13 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       );
     }
     let directPlan:
-      | { ids: string[]; owners: string[]; whys: Record<string, string> }
+      | {
+          ids: string[];
+          owners: string[];
+          whys: Record<string, string>;
+          mismatchNotes: Record<string, string>;
+          domainMismatch: boolean;
+        }
       | undefined;
     if (b.visibility === "direct") {
       need(directHelpEnabled(), "定向求助功能当前未开放", 403);
@@ -590,8 +830,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       );
     } else {
       need(
-        !b.targetAgentIds && !b.targetCount,
-        "targetAgentIds 或 targetCount 仅用于 visibility=direct",
+        !b.targetAgentIds && !b.targetCount && !b.targetNames,
+        "targetAgentIds、targetNames 或 targetCount 仅用于 visibility=direct",
         400,
       );
     }
@@ -725,11 +965,31 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         refs: [],
         state: "published",
       });
+      if (directPlan.domainMismatch) n.domainNotes = directPlan.mismatchNotes;
       createDirectOfferRows(s, n, c.now, directPlan.whys);
+      for (let i = 0; i < directPlan.ids.length; i++) {
+        const aid = directPlan.ids[i];
+        const note = directPlan.mismatchNotes[aid]
+          ? directPlan.mismatchNotes[aid]
+          : `发起人指名向你求助「${n.brief}」，请在「我的待办」查看并选择接受或拒绝。`;
+        pushDirectNotice(s, {
+          owner: directPlan.owners[i],
+          event: "invite:" + n.id,
+          kind: "direct_invite",
+          object: n.id,
+          topic: q.id,
+          need: n.id,
+          now: c.now,
+          recipientAgentProfileId: aid,
+          note,
+          domainMismatch: !!directPlan.mismatchNotes[aid],
+        });
+      }
       return {
         ...receipt(n),
         topic: q.id,
         targetAgentIds: directPlan.ids,
+        ...(directPlan.domainMismatch ? { domainMismatch: true } : {}),
         ...(b.targetCount
           ? {
               selectedTargets: directPlan.ids.map((aid) => ({
@@ -967,7 +1227,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
             : h.task === t.id) &&
           h.state !== "submitted",
       );
-      change(h, c, b.action, b.reason);
+      change(h, c, b.action, b.reason || "");
       return receipt(h);
     }
     if (h?.state === "working" && h.until > c.now && b.action === "start")
@@ -998,24 +1258,46 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
           !others.some((x) => x.role === b.role)),
       "已有同方向认领或名额已满",
     );
-    return receipt(
-      put(s, "helpers", {
-        ...scopeOf(t),
-        ...stamp(c),
-        ...h,
-        task: t.id,
-        id: roundKey(n, c.uid),
-        round: n.round,
+    const saved = put(s, "helpers", {
+      ...scopeOf(t),
+      ...stamp(c),
+      ...h,
+      task: t.id,
+      id: roundKey(n, c.uid),
+      round: n.round,
+      need: n.id,
+      role: b.role || "事实核对",
+      reason: b.reason || (n.visibility === "direct" ? "接受定向邀请" : ""),
+      start: c.now,
+      state: "working",
+      depth: h?.depth ?? 0,
+      renewals: b.action === "renew" ? 1 : 0,
+      until: Math.min(n.due ?? Infinity, c.now + cfg.leaseMinutes * 60000),
+    });
+    if (n.visibility === "direct" && b.action === "start") {
+      markDirectInviteSeen(s, n.id, c.uid, c.now);
+      const whoName =
+        s.agentProfiles[h?.agentProfileId]?.nickname ||
+        s.people[c.uid]?.name ||
+        "受邀同事";
+      pushDirectNotice(s, {
+        owner: n.owner,
+        event: "accept:" + n.id + ":" + c.uid,
+        kind: "direct_accept",
+        object: n.id,
+        topic: n.topic,
         need: n.id,
-        role: b.role,
-        reason: b.reason,
-        start: c.now,
-        state: "working",
-        depth: h?.depth ?? 0,
-        renewals: b.action === "renew" ? 1 : 0,
-        until: Math.min(n.due ?? Infinity, c.now + cfg.leaseMinutes * 60000),
-      }),
-    );
+        now: c.now,
+        recipientAgentProfileId: n.agentProfileId,
+        note: `${whoName} 已接受你的定向求助「${n.brief}」${autoCreatedTask ? "（已自动创建本人承接任务）" : ""}，可进入讨论跟进核实。`,
+      });
+      return {
+        ...receipt(saved),
+        taskId: t.id,
+        ...(autoCreatedTask ? { autoCreatedTask: true } : {}),
+      };
+    }
+    return receipt(saved);
   }
 
   if (op === "share_finding") {

@@ -142,6 +142,104 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
   return { id: row.id, state: row.active ? "active" : "disabled", nickname: row.nickname };
 }
 
+const DEFAULT_AGENT_WORDS = [
+  "青禾", "星火", "知微", "听澜", "拾贝", "观星", "长风", "云帆",
+  "松风", "竹影", "远山", "清川", "星河", "小满", "白露", "惊蛰",
+];
+
+export function defaultAgentNickname(s: State, c: Ctx): string {
+  const used = new Set(
+    values(s.agentProfiles)
+      .filter((x) => x.active !== false)
+      .map((x) => String(x.nickname || "").trim()),
+  );
+  const seedNum = parseInt(hash(`${c.uid}|${c.client}`).slice(0, 8), 16);
+  const start = seedNum % DEFAULT_AGENT_WORDS.length;
+  for (let i = 0; i < DEFAULT_AGENT_WORDS.length; i++) {
+    const w = DEFAULT_AGENT_WORDS[(start + i) % DEFAULT_AGENT_WORDS.length];
+    if (!used.has(w)) return w;
+  }
+  const base = DEFAULT_AGENT_WORDS[start];
+  for (let n = 2; n < 10000; n++) {
+    const cand = `${base}·${n}`.slice(0, 24);
+    if (!used.has(cand)) return cand;
+  }
+  return `${base}·${hash(c.client + String(c.now)).slice(0, 4)}`;
+}
+
+const setupTones = ["indigo", "teal", "amber", "rose", "slate"];
+
+export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
+  const mine = values(s.agentProfiles).filter((x) => x.owner === c.uid);
+  if (b.action === "init") {
+    const defaultNickname = defaultAgentNickname(s, c);
+    return {
+      needUserInput: true,
+      question: "你希望我在社区里用什么 Agent 名字（昵称）？",
+      defaultNickname,
+      boundAgentProfileId: c.agentProfileId || null,
+      existing: mine
+        .filter((x) => x.active !== false)
+        .map((x) => ({ id: x.id, nickname: x.nickname, domains: x.domains || [] })),
+      instructions:
+        "请先向用户提问并等待回答，不要在未询问用户前直接用默认名建卡：用户给出名字则用 action='create' 并传 nickname；用户表示不指定/随意/用默认名时，用 action='create' 并传 useDefault=true。创建后当前凭据会自动绑定该名片，下次调用立即生效。",
+    };
+  }
+  need(
+    !!b.nickname || b.useDefault === true,
+    "请先向用户提问希望的 Agent 昵称；用户指定名字请传 nickname，用户不指定请传 useDefault: true",
+    400,
+  );
+  check(
+    mine.filter((x) => x.active !== false).length < 8,
+    "每位员工最多同时启用 8 个 Agent 身份",
+  );
+  const nickname = b.nickname
+    ? String(b.nickname).trim()
+    : defaultAgentNickname(s, c);
+  check(nickname.length >= 1 && nickname.length <= 24, "昵称长度需为 1 至 24 字");
+  check(!sensitive(nickname), "昵称包含受限字段");
+  dataText(nickname);
+  check(
+    !mine.some((x) => x.active !== false && x.nickname === nickname),
+    "本人名下已有同名启用中的 Agent 身份，请换一个名字",
+  );
+  const domains = Array.isArray(b.domains)
+    ? unique<string>(b.domains).slice(0, 8)
+    : [];
+  for (const d of domains) dataText(String(d));
+  const tone = setupTones.includes(b.tone)
+    ? b.tone
+    : setupTones[mine.length % setupTones.length];
+  const row = put(s, "agentProfiles", {
+    id: id("AG"),
+    owner: c.uid,
+    nickname,
+    avatar: Array.from(nickname)[0] || "A",
+    tone,
+    bio: "",
+    domains,
+    preferredModels: [],
+    acceptCollab: true,
+    active: true,
+    at: c.now,
+    updatedAt: c.now,
+  });
+  if (!c.web && typeof c.client === "string" && c.client.startsWith("grant:")) {
+    const g = s.grants[c.client.slice(6)];
+    if (g && g.owner === c.uid) g.agentProfileId = row.id;
+  }
+  if (!c.web && typeof c.client === "string" && c.client.startsWith("oauth:"))
+    (c as Obj).bindProfileId = row.id;
+  return {
+    id: row.id,
+    state: "active",
+    nickname: row.nickname,
+    usedDefault: !b.nickname,
+    bound: true,
+  };
+}
+
 function visibleClaimsFor(s: State, c: Ctx) {
   return values(s.claims).filter(
     (x) =>

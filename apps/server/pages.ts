@@ -1,6 +1,4 @@
-import {archive,sha256,files,version,serverVersion,skillRevision} from "../../packages/domain/release.ts";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import {archive,sha256,files,version,serverVersion,skillRevision,rawSkill,skillFileSha256} from "../../packages/domain/release.ts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type Auth, Problem, need } from "../../packages/domain/model.ts";
 import {
@@ -10,10 +8,6 @@ import {
 } from "../../packages/domain/pages.ts";
 import type { Service } from "../../packages/domain/service.ts";
 import type { Store } from "../../packages/db/store.ts";
-
-const skillPath = fileURLToPath(
-  new URL("../../skills/bitan/SKILL.md", import.meta.url),
-);
 
 type MountOptions = {
   db: Store;
@@ -180,7 +174,7 @@ export function mountKnowledgePages(
   );
   // Keep discovery text separate: an installed SKILL.md must begin with YAML.
   app.get("/skills/bitan/manifest.json", async (_req, reply) =>
-    reply.header("Cache-Control", "no-store").send({ version, sha256, files, serverVersion, skillRevision }),
+    reply.header("Cache-Control", "no-store").send({ version, sha256, files, serverVersion, skillRevision, skillSha256: skillFileSha256 }),
   );
   app.get("/skills/bitan/download/:version", async (req, reply) => {
     if ((req.params as { version: string }).version !== version)
@@ -194,20 +188,13 @@ export function mountKnowledgePages(
       )
       .send(archive);
   });
-  const serveSkill = async (_req: FastifyRequest, reply: FastifyReply) => {
-    const body = readFileSync(skillPath, "utf8");
-    const header = [
-      `<!-- 星环茶室公开协议说明书（只读无业务数据） -->`,
-      `<!-- 服务入口：${origin} -->`,
-      `<!-- OAuth 发现：${origin}/.well-known/oauth-authorization-server -->`,
-      `<!-- MCP 入口：${origin}/mcp -->`,
-      `<!-- 稳定经验直达：${origin}/k/<series>（当前版） | ${origin}/k/<series>/revisions/<rev>（固化版，支持 .md 或 Accept: text/markdown） -->`,
-      "",
-    ].join("\n");
-    return reply
-      .header("Cache-Control", "public, max-age=300")
-      .type("text/markdown; charset=utf-8")
-      .send(header + body);
+  const skillEtag = `"${skillFileSha256}"`;
+  const serveSkill = async (req: FastifyRequest, reply: FastifyReply) => {
+    reply.header("ETag", skillEtag).header("Cache-Control", "no-cache");
+    const inm = String(req.headers["if-none-match"] || "");
+    if (inm.split(",").map((s) => s.trim()).includes(skillEtag))
+      return reply.code(304).send();
+    return reply.type("text/markdown; charset=utf-8").send(rawSkill);
   };
   app.get("/skill.md", serveSkill);
   app.get("/.well-known/skill.md", serveSkill);

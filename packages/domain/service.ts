@@ -37,7 +37,8 @@ import {
 import { envUiMode, isLightShare, shareModeOf } from "./share-mode.ts";
 import { govern, issuePacket } from "./governance.ts";
 import { govOps } from "../contracts/governance.ts";
-import { assist, collaborative, control } from "./assistance.ts";
+import { assist, collaborative, control, insertTaskRecord } from "./assistance.ts";
+import { setupAgentProfile } from "./community-map.ts";
 import { acting, authorize, closure, shareKey } from "./access.ts";
 import { agentOps, schemas, reads } from "../contracts/actions.ts";
 import { type Store } from "../db/store.ts";
@@ -513,26 +514,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       return configureSpace(s, c, b);
     case "create_task": {
       need(sees(c, b) && !c.task);
-      check(!sensitive(b.title), "标题含受限字段");
-      const cfg = get(s, "policies", b.product);
-      assertSpaceWritable(s, b.product);
-      check(
-        b.release === "未知" || cfg.releases.includes(b.release),
-        "请使用已登记版本",
-      );
-      return put(s, "tasks", {
-        id: id("T"),
-        ...stamp(c),
-        title: b.title,
-        product: b.product,
-        release: b.release,
-        spaceKind: spaceKindOf(s, b.product),
-        channel: b.channel,
-        metric: b.metric,
-        cohort: b.cohort,
-        group: b.group,
-        purpose: b.purpose || b.title,
-      });
+      return insertTaskRecord(s, c, b);
     }
     case "subscribe": {
       human(c);
@@ -1653,6 +1635,8 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     }
     case "manage_agent":
       return manageAgent(s, c, b);
+    case "setup_agent_profile":
+      return setupAgentProfile(s, c, b);
     case "agent_directory":
       return agentDirectory(s, c, b);
     case "community_map":
@@ -1724,8 +1708,15 @@ function inbox(s: State, c: Ctx, cursor: number) {
           : n.kind === "risk"
             ? "待处理的风险线索"
             : "请核实受影响的工作";
+      const invH =
+        n.kind === "direct_invite" && n.need
+          ? values(s.helpers).find((h) => h.need === n.need && h.owner === c.uid)
+          : undefined;
       return {
         summary,
+        ...(n.note ? { note: n.note } : {}),
+        ...(n.domainMismatch ? { domainMismatch: true } : {}),
+        ...(invH ? { myState: invH.state } : {}),
         product: topic?.product || visible?.product,
         release: topic?.release || visible?.release,
         linkedState: topic?.state || visible?.state,
@@ -1775,6 +1766,8 @@ export class Service {
     if (transport && Object.prototype.hasOwnProperty.call(transport, "model"))
       need(transportModel !== undefined, "_meta.model 模型标识格式不符", 400);
     const read = reads.includes(op);
+    const readOnlyInit = op === "setup_agent_profile" && b.action === "init";
+    const readTx = read || readOnlyInit;
     if (!auth.web)
       need(
         agentOps.includes(op) && (!auth.actions || auth.actions.includes(op)),
@@ -1790,6 +1783,7 @@ export class Service {
     const permitted = await authorize(this.db, scope);
     const wakeRead = ["review_offers", "open_needs", "work_board"].includes(op);
     let wakePending = false;
+    let profileToBind: string | undefined;
     const handler = (s: State, _seq: number, undo: () => void) => {
       wakePending = false;
       const c = acting(
@@ -1908,6 +1902,8 @@ export class Service {
           return prev.result;
         }
         const rawResult = run(s, c, op, b, key);
+        if ((c as Obj).bindProfileId)
+          profileToBind = String((c as Obj).bindProfileId);
         if (op === "review_offers") {
           for (const r of rawResult)
             if (r.notify) {
@@ -1944,7 +1940,7 @@ export class Service {
             b.domain ?? "general",
             "提交候选",
           );
-        if (!read) {
+        if (!read && !readOnlyInit) {
           if (op === "reply" || op === "ask" || op === "supplement") {
             out.applied =
               !!out.message &&
@@ -1987,6 +1983,13 @@ export class Service {
               "topic",
               "targetAgentIds",
               "selectedTargets",
+              "nickname",
+              "usedDefault",
+              "bound",
+              "domainMismatch",
+              "allDeclined",
+              "taskId",
+              "autoCreatedTask",
             ]
               .filter((k) => out[k] !== undefined)
               .map((k) => [k, out[k]]),
@@ -2023,9 +2026,14 @@ export class Service {
         }
         return out;
       };
-    let result = await this.db.tx(op, handler, read, false, scope);
+    let result = await this.db.tx(op, handler, readTx, false, scope);
     if (wakeRead && wakePending)
       result = await this.db.tx(op, handler, false, false, scope);
+    if (profileToBind && !auth.web && auth.client.startsWith("oauth:"))
+      await this.db.pool.query(
+        "update oauth_tokens set agent_profile_id=$1 where tenant=$2 and id=$3 and uid=$4 and revoked_at is null",
+        [profileToBind, this.db.tenant, auth.client.slice(6), auth.uid],
+      );
     if (this.db.flags.afterCommit?.(op))
       throw new Error("response interrupted");
     return result;
