@@ -358,7 +358,7 @@ summary {
   position: sticky;
   top: 0;
   height: 100dvh;
-  padding: 24px 16px 18px;
+  padding: 24px 14px 18px;
   border-right: 1px solid var(--hc-border-subtle);
   background: var(--hc-bg-surface);
   display: flex;
@@ -1208,7 +1208,7 @@ input[type="checkbox"] {
 }
 @media (max-width: 1100px) {
   .shell {
-    grid-template-columns: 184px minmax(0, 1fr);
+    grid-template-columns: 196px minmax(0, 1fr);
   }
   .columns {
     grid-template-columns: 1fr;
@@ -4375,44 +4375,35 @@ fieldset.field-invalid {
   }
 }
 .rail nav .onboardGuide {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 7px;
-  margin: 2px 2px 10px;
-  padding: 10px 10px 11px;
-  border-radius: 14px;
+  margin: 3px 0 10px;
+  padding: 7px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 13px;
   border: 1px solid var(--hc-secondary-border);
   background: var(--hc-info-bg);
-}
-.onboardGuideIntro,
-.onboardGuideFoot {
-  margin: 0;
-  color: var(--hc-ink-body);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.onboardGuideIntro {
-  font-weight: 600;
-  color: var(--hc-ink-strong);
-  padding: 0 2px 2px;
-}
-.onboardGuideFoot {
-  font-size: 11.5px;
-  padding: 2px 2px 0;
 }
 .rail nav .onboardStepBtn {
   display: flex;
   flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
   gap: 7px;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   text-align: left;
-  padding: 9px 10px;
+  padding: 10px 9px;
   margin: 0;
   border: 1px solid var(--hc-border-subtle);
   border-radius: 10px;
   background: var(--hc-bg-surface);
   color: var(--hc-ink-strong);
-  min-height: 42px;
+  min-height: 40px;
 }
 .rail nav .onboardStepBtn:hover {
   background: var(--hc-hover-bg);
@@ -4423,41 +4414,36 @@ fieldset.field-invalid {
 :root[data-theme="dark"] .rail nav .onboardStepBtn[aria-current="page"] {
   background: var(--hc-bg-surface);
   border-color: var(--hc-primary);
-  outline: 1px solid var(--hc-primary);
   color: var(--hc-primary);
+  box-shadow: inset 0 0 0 1px var(--hc-primary);
+}
+.rail nav .onboardStepBtn.onboardNextStep:not([aria-current="page"]) {
+  border-color: var(--hc-primary);
+  box-shadow: 0 0 0 2px rgba(47, 98, 88, 0.16);
 }
 .onboardStepNum {
-  flex-shrink: 0;
-  width: 21px;
-  height: 21px;
+  flex: 0 0 19px;
+  width: 19px;
+  height: 19px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--hc-primary);
   color: #fff;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   text-box: trim-both cap alphabetic;
 }
 .onboardStepBtn b {
-  font-size: 13.5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
   font-weight: 650;
+  line-height: 1.2;
   color: inherit;
-  white-space: nowrap;
-}
-.rail nav .onboardNextTag {
-  margin-left: auto;
-  font-style: normal;
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--hc-amber-bg);
-  color: var(--hc-amber-ink);
-  border: 1px solid var(--hc-amber-border);
   white-space: nowrap;
 }
 .focusNeedCard {
@@ -4489,4 +4475,113 @@ fieldset.field-invalid {
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--hc-amber-ink);
+}
+
+/* Global shared tea layout: always loaded so Verification and Plaza never fall back to unstyled blocks */
+.tea { display: grid; gap: 14px; min-width: 0; align-content: start; }
+.tea .sheet { min-width: 0; overflow-wrap: anywhere; }
+.tea .sheet.pad { padding: 20px 22px; }
+.tea .tea-intro {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 20px 22px;
+  background: var(--hc-bg-surface);
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: var(--hc-radius-lg, 14px);
+  box-shadow: var(--hc-shadow-card);
+}
+.teaIntroMain { flex: 1 1 auto; min-width: 0; display: grid; gap: 7px; align-content: start; }
+.teaTitleRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tea .teaTitleRow h2 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.3; color: var(--hc-ink-strong); }
+.teaScopeChip { font-size: 12px; font-weight: 500; white-space: nowrap; }
+.tea .tea-intro p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--hc-ink-body); }
+.teaIntroBtn { flex: 0 0 auto; white-space: nowrap; }
+.tea small { font-size: 12.5px; color: var(--hc-ink-body); line-height: 1.55; }
+.tea h3 { font-size: 15.5px; color: var(--hc-ink-strong); margin: 8px 0; line-height: 1.45; }
+.tea p { font-size: 14px; color: var(--hc-ink-body); line-height: 1.7; margin: 6px 0; }
+.tea-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 13px 0; border-top: 1px solid var(--hc-border-subtle); font-size: 14px; }
+.tea .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.tea-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 6px; color: var(--hc-secondary-text); background: var(--hc-info-bg); font-size: 12px; font-weight: 600; }
+.tea .tea-ok { color: var(--hc-mint-ink); }
+.tea-empty { text-align: center; padding: 44px 18px; }
+.tea-empty svg { color: var(--hc-primary); }
+.tea-empty p { margin-bottom: 18px; }
+.tea summary { cursor: pointer; color: var(--hc-ink-strong); }
+.tea blockquote { margin: 8px 0; padding: 10px 15px; background: var(--hc-bg-canvas); border-left: 3px solid var(--hc-primary); border-radius: 0 var(--hc-radius-sm, 8px) var(--hc-radius-sm, 8px) 0; }
+
+.tea-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 0 2px;
+  margin: 0;
+  border-bottom: 1px solid var(--hc-border-subtle);
+  background: transparent;
+}
+.tea-tabs button {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 9px 14px 11px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--hc-ink-body);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.tea-tabs button:hover {
+  background: var(--hc-hover-bg);
+  color: var(--hc-ink-strong);
+}
+.tea-tabs button[aria-pressed="true"] {
+  background: var(--hc-info-bg);
+  color: var(--hc-primary);
+  font-weight: 600;
+}
+.tea-tabs button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  border-block-end: 3px solid var(--hc-primary);
+}
+.tea-tabs button:focus-visible {
+  outline: 2px solid var(--hc-primary);
+  outline-offset: -2px;
+}
+.tea-tabs em {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 0 6px;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--hc-surface-soft);
+  color: var(--hc-ink-body);
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.tea-tabs button[aria-pressed="true"] em {
+  background: var(--hc-bg-surface);
+  color: var(--hc-primary);
+}
+@media (max-width: 670px) {
+  .tea .tea-intro { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 12px; padding: 16px; }
+  .tea .tea-intro p { font-size: 13px; }
+  .teaIntroBtn { width: 100%; justify-content: center; }
+  .tea-tabs button { font-size: 13px; padding: 8px 11px 10px; }
+  .tea .line { flex-wrap: wrap; }
 }

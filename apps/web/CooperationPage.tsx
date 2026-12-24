@@ -25,7 +25,6 @@ import {
 import { date, split, Empty } from "./shared.tsx";
 import { COLLAB_PHASE_LABELS } from "../../packages/contracts/status-labels.ts";
 import type { Desk } from "./main.tsx";
-import "./cooperation.css";
 const lbl = (k: string) =>
   COLLAB_PHASE_LABELS[k as keyof typeof COLLAB_PHASE_LABELS] || k;
 const deadline = (k: string, name: string, optional = true): Field => ({
@@ -554,7 +553,7 @@ export function CooperationPage({
           </button>
         </div>
       </div>
-      <div className="tea-tabs" aria-label="协作分类">
+      <div className="tea-tabs" role="group" aria-label="协作分类">
         {[
           "我的需求",
           "我能帮忙",
@@ -563,7 +562,7 @@ export function CooperationPage({
           "回访与记录",
           ...(analytics ? ["效果与治理"] : []),
         ].map((k, i) => (
-          <button key={k} aria-pressed={tab === i} onClick={() => select(i)}>
+          <button type="button" key={k} aria-pressed={tab === i} onClick={() => select(i)}>
             {k}
             {counts[i] > 0 && <em>{counts[i]}</em>}
           </button>

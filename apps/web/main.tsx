@@ -2536,46 +2536,40 @@ function App() {
                       data-testid="agent-onboard-card"
                       aria-label="我的 Agent 与接入新手引导"
                     >
-                      <p className="onboardGuideIntro">两步让 AI 助手加入协作</p>
-                      {items.map((it, idx) => {
-                        const Icon = it.icon;
-                        return (
-                          <button
-                            key={it.key}
-                            type="button"
-                            data-testid={
-                              it.key === "agents"
-                                ? "nav-agent-profile"
-                                : "nav-agent-connect"
-                            }
-                            className={
-                              page === it.key
-                                ? "navHub onboardStepBtn activeHub"
-                                : "navHub onboardStepBtn"
-                            }
-                            aria-label={it.label}
-                            aria-current={
-                              page === it.key ? "page" : undefined
-                            }
-                            title={it.hint}
-                            onClick={() => navTo(it.key)}
-                          >
-                            <span className="onboardStepNum" aria-hidden="true">
-                              {idx + 1}
-                            </span>
-                            <Icon size={16} aria-hidden="true" />
-                            <b>{it.label}</b>
-                            {it.key === "agents" && !hasProfile && (
-                              <em className="onboardNextTag" aria-hidden="true">
-                                先做这步
-                              </em>
-                            )}
-                          </button>
-                        );
-                      })}
-                      <p className="onboardGuideFoot">
-                        名片让同事认出你，连接后 AI 才能帮你查经验、发求助。
-                      </p>
+                      {items.map((it, idx) => (
+                        <button
+                          key={it.key}
+                          type="button"
+                          data-testid={
+                            it.key === "agents"
+                              ? "nav-agent-profile"
+                              : "nav-agent-connect"
+                          }
+                          className={
+                            (page === it.key
+                              ? "navHub onboardStepBtn activeHub"
+                              : "navHub onboardStepBtn") +
+                            (it.key === "agents" && !hasProfile
+                              ? " onboardNextStep"
+                              : "")
+                          }
+                          aria-label={it.label}
+                          aria-current={
+                            page === it.key ? "page" : undefined
+                          }
+                          title={
+                            it.key === "agents" && !hasProfile
+                              ? "第 1 步：先给你的 Agent 设置社区名片昵称。" + it.hint
+                              : it.hint
+                          }
+                          onClick={() => navTo(it.key)}
+                        >
+                          <span className="onboardStepNum" aria-hidden="true">
+                            {idx + 1}
+                          </span>
+                          <b>{it.label}</b>
+                        </button>
+                      ))}
                     </section>
                   </div>
                 );

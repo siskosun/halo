@@ -1,6 +1,5 @@
 import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { useState } from "react";
-import { ScanSearch } from "lucide-react";
 import type { Responses } from "../../packages/contracts/responses.ts";
 import { defaults } from "../../packages/contracts/governance.ts";
 import {
@@ -74,9 +73,6 @@ export function VerificationPage({
   if (!t) return <button onClick={newTask}>新建工作任务</button>;
   if (!reviewData || reviewData.task !== task) return null;
   const { pref, offers, limited, audit, metrics } = reviewData;
-  const scopeLabel = t.title.startsWith(t.product)
-    ? t.title
-    : spaceName(home, t.product) + " · " + t.release + "　" + t.title;
   const setup = () => {
     let cached: Record<string, any> = {};
     try {
@@ -263,25 +259,38 @@ export function VerificationPage({
         </div>
       )}
       <section className="sheet tea-intro">
-        <div>
-          <small>
-            <ScanSearch size={16} /> {scopeLabel}
-          </small>
-          <h2>复验任务</h2>
-          <p>对分配给你的经验做交叉复验：先核对原件，再封存独立意见。新经验入库前的提案审核请去「经验审核」。</p>
+        <div className="teaIntroMain">
+          <div className="teaTitleRow">
+            <h2>复验任务</h2>
+            <span className="chip teaScopeChip">
+              {spaceName(home, t.product)} · {t.release}
+            </span>
+          </div>
+          <p>
+            先核对原件，再封存独立意见（对已有经验做交叉复验，新经验入库审核请去「经验审核」）。
+          </p>
         </div>
-        <button onClick={setup}>
+        <button
+          type="button"
+          className="teaIntroBtn"
+          onClick={setup}
+        >
           {pref.enabled ? "管理参与范围" : "选择参与范围"}
         </button>
       </section>
-      <div className="tea-tabs">
+      <div className="tea-tabs" role="group" aria-label="复验任务分类">
         {[
           "我的核验",
           "限定验证",
           ...(pref.canAudit ? ["审核与抽检"] : []),
           "策略",
         ].map((x, i) => (
-          <button key={x} aria-pressed={tab === i} onClick={() => show(i)}>
+          <button
+            key={x}
+            type="button"
+            aria-pressed={tab === i}
+            onClick={() => show(i)}
+          >
             {x}
           </button>
         ))}

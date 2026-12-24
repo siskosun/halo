@@ -299,10 +299,11 @@ export function HelpPlazaPage({
         )}
       </section>
 
-      <div className="tea-tabs" aria-label="知识缺口分类">
+      <div className="tea-tabs" role="group" aria-label="知识缺口分类">
         {tabs.map(([k, title, n]) => (
           <button
             key={k}
+            type="button"
             aria-pressed={tab === k}
             onClick={() => setTab(k)}
           >

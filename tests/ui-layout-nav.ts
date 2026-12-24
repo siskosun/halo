@@ -76,6 +76,7 @@ try {
       assert.notEqual(cardBg, "rgba(0, 0, 0, 0)");
       assert.equal(await card.locator(".onboardStepNum").nth(0).innerText(), "1");
       assert.equal(await card.locator(".onboardStepNum").nth(1).innerText(), "2");
+      assert.equal(await card.locator("small, p").count(), 0, "引导卡内不得再放首尾灰色小字");
 
       await page.getByTestId("nav-agent-profile").click();
       await page.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 10000 });
@@ -339,6 +340,118 @@ try {
       assert.ok(cTitle >= 4.5, "深色下标题对比度不足: " + cTitle.toFixed(2));
     } finally {
       await page.close();
+    }
+  });
+
+  await run("UIN-07 复验/求助/协作共享样式全局加载且布局不随访问顺序退化，引导卡各宽度不溢出无小字", async () => {
+    // Enter verify directly without visiting coop first; check desktop, narrow rail, and mobile.
+    for (const [label, vp] of [
+      ["wide", { width: 1440, height: 960 }],
+      ["narrowRail", { width: 1024, height: 840 }],
+    ] as const) {
+      const page = await s.login("lead");
+      try {
+        await page.setViewportSize(vp);
+        await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
+        await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "复验任务", exact: true }).click();
+        await page.getByRole("heading", { name: "复验任务", exact: true }).waitFor({ timeout: 10000 });
+        const m = await page.evaluate(() => {
+          const intro = document.querySelector(".tea-intro") as HTMLElement;
+          const ir = intro.getBoundingClientRect();
+          const h2 = intro.querySelector("h2")!.getBoundingClientRect();
+          const btn = (intro.querySelector(".teaIntroBtn") as HTMLElement).getBoundingClientRect();
+          const tabs = document.querySelector(".tea-tabs") as HTMLElement;
+          const tcs = getComputedStyle(tabs);
+          const fb = tabs.querySelector("button")!.getBoundingClientRect();
+          const afterW = getComputedStyle(tabs.querySelector('[aria-pressed="true"]')!, "::after").borderBottomWidth;
+          const card = document.querySelector('[data-testid="agent-onboard-card"]') as HTMLElement;
+          const cr = card.getBoundingClientRect();
+          const btns = [...card.querySelectorAll("button")].map((b) => {
+            const br = b.getBoundingClientRect();
+            const be = b.querySelector("b") as HTMLElement;
+            const l = be.getBoundingClientRect();
+            return { ok: l.right <= br.right - 4 && br.right <= cr.right + 0.5 && be.scrollWidth <= be.clientWidth + 1 && l.height < 22 };
+          });
+          return {
+            introDisplay: getComputedStyle(intro).display,
+            introH: ir.height,
+            btnRightOfH2: btn.left > h2.right,
+            btnInsideIntro: btn.right <= ir.right,
+            tabsDisplay: tcs.display,
+            tabsWrap: tcs.flexWrap,
+            tabH: fb.height,
+            afterW,
+            btnsOk: btns.every((x) => x.ok),
+            cardSmallCount: card.querySelectorAll("small, p").length,
+          };
+        });
+        assert.equal(m.introDisplay, "flex", label);
+        assert.ok(m.introH < 140, `${label} 复验头部卡片高度紧凑: ${m.introH}`);
+        assert.ok(m.btnRightOfH2 && m.btnInsideIntro, label + " 桌面参与范围按钮在右侧");
+        assert.equal(m.tabsDisplay, "flex");
+        assert.equal(m.tabsWrap, "nowrap");
+        assert.ok(m.tabH <= 46, label + " 标签按钮紧凑不叠块");
+        assert.equal(m.afterW, "3px", "选中标签有下划线形状指示，不只靠颜色");
+        assert.ok(m.btnsOk, label + " 引导卡按钮文字完全在按钮内且单行");
+        assert.equal(m.cardSmallCount, 0);
+
+        if (label === "wide") {
+          await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "求助广场", exact: true }).click();
+          await page.getByRole("heading", { name: "求助广场与知识缺口" }).waitFor({ timeout: 10000 });
+          const ph = await page.locator(".tea-tabs button").first().evaluate((el) => el.getBoundingClientRect().height);
+          assert.ok(ph <= 46, "求助广场分类标签同样紧凑不叠块");
+          await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "协作广场", exact: true }).click();
+          await page.getByRole("heading", { name: "协作广场", exact: true }).waitFor({ timeout: 10000 });
+          const ch = await page.locator(".tea-tabs button").first().evaluate((el) => el.getBoundingClientRect().height);
+          assert.ok(ch <= 46, "协作广场分类标签同样紧凑");
+        }
+      } finally {
+        await page.close();
+      }
+    }
+
+    // New user without profile gets step-1 highlight ring without extra inline badge text.
+    const np = await s.login("new");
+    try {
+      await np.getByTestId("agent-onboard-card").waitFor({ timeout: 12000 });
+      const nInfo = await np.getByTestId("agent-onboard-card").evaluate((card) => {
+        const cr = card.getBoundingClientRect();
+        const b1 = card.querySelector("button")!;
+        const be = b1.querySelector("b") as HTMLElement;
+        const l = be.getBoundingClientRect();
+        const br = b1.getBoundingClientRect();
+        return {
+          nextStep: b1.classList.contains("onboardNextStep"),
+          hasEm: b1.querySelectorAll("em").length,
+          fits: l.right <= br.right - 4 && be.scrollWidth <= be.clientWidth + 1 && br.right <= cr.right + 0.5,
+        };
+      });
+      assert.equal(nInfo.nextStep, true);
+      assert.equal(nInfo.hasEm, 0);
+      assert.ok(nInfo.fits);
+    } finally {
+      await np.close();
+    }
+
+    // Mobile verify card never stretches vertically and has no grey eyebrow.
+    const mp = await s.login("lead");
+    try {
+      await mp.setViewportSize({ width: 390, height: 844 });
+      await mp.goto(s.origin + "/#verify");
+      await mp.getByRole("heading", { name: "复验任务", exact: true }).waitFor({ timeout: 15000 });
+      const mm = await mp.evaluate(() => {
+        const intro = document.querySelector(".tea-intro") as HTMLElement;
+        return {
+          h: intro.getBoundingClientRect().height,
+          smallCount: intro.querySelectorAll("small").length,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      assert.ok(mm.h < 200, "移动端复验头部高度正常不拉伸: " + mm.h);
+      assert.equal(mm.smallCount, 0);
+      assert.ok(mm.overflow <= 1, "移动端复验页无横向溢出");
+    } finally {
+      await mp.close();
     }
   });
 
