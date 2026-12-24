@@ -367,6 +367,7 @@ function useDesk() {
     fail(e instanceof Error ? e.message : "连接中断");
   }
   const csrfRef = useRef("");
+  const recheckSeq = useRef(0);
   const refreshCsrfRef = useRef<(() => Promise<string | null>) | null>(null);
   useEffect(() => {
     if (session.identity?.csrf) csrfRef.current = session.identity.csrf;
@@ -383,7 +384,14 @@ function useDesk() {
       const s = (await r.json()) as Session;
       if (!s.identity?.csrf) return null;
       csrfRef.current = s.identity.csrf;
-      setSession((prev) => ({ ...prev, ...s }));
+      setSession((prev) => {
+        const sameIdentity =
+          prev.identity?.uid === s.identity?.uid &&
+          prev.identity?.csrf === s.identity?.csrf &&
+          prev.identity?.name === s.identity?.name;
+        if (sameIdentity && prev.demo === s.demo) return prev;
+        return { ...prev, ...s };
+      });
       if (broadcast) {
         try {
           bc?.postMessage({ type: "session-synced" });
@@ -773,12 +781,16 @@ function useDesk() {
           setReviewData(undefined);
           setCollab(undefined);
         }
+        recheckSeq.current++;
         seq.current++;
         mask(true);
         return;
       }
-      const n = seq.current + 1;
+      const turn = ++recheckSeq.current;
       mask(true);
+      const timer = setTimeout(() => {
+        if (turn === recheckSeq.current) mask(false);
+      }, 20000);
       void (async () => {
         try {
           const issued = card?.can_cite ? card.issue_id : undefined;
@@ -786,10 +798,10 @@ function useDesk() {
           if (oneTime && Date.now() - Number(oneTime.created) >= 90000)
             setView(undefined);
           await load(page, task, topic?.id, q, filters, true, claimRef);
-          if (n !== seq.current) return;
+          if (turn !== recheckSeq.current) return;
           if (issued) {
             const next = await read("revalidate", { id: issued, task });
-            if (n !== seq.current) return;
+            if (turn !== recheckSeq.current) return;
             if (next.can_cite) {
               setCard(next);
               try {
@@ -798,7 +810,7 @@ function useDesk() {
                   task,
                   issue: next.issue_id,
                 });
-                if (n === seq.current) setPageView(pv);
+                if (turn === recheckSeq.current) setPageView(pv);
               } catch {}
             } else {
               setCard(undefined);
@@ -807,7 +819,7 @@ function useDesk() {
             }
           }
         } catch (e) {
-          if (seq.current !== n) return;
+          if (turn !== recheckSeq.current) return;
           setCard(undefined);
           setPageView(undefined);
           setView(undefined);
@@ -823,13 +835,14 @@ function useDesk() {
           } else
             try {
               const refreshed = await read("home");
-              if (seq.current === n) setHome(refreshed);
+              if (turn === recheckSeq.current) setHome(refreshed);
             } catch {
               setHome(undefined);
             }
           fail("当前记录已失效或暂时无法核验，请刷新。");
         } finally {
-          if (!document.hidden && seq.current === n) mask(false);
+          clearTimeout(timer);
+          if (turn === recheckSeq.current) mask(false);
         }
       })();
     };

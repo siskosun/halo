@@ -205,6 +205,34 @@ try {
   }
   results.push("D2 OK 网页发起议题弹窗实时显示相似未结议题卡片（新标签打开保留草稿），输入无关内容后消失");
 
+  const p4 = await loginWeb("ops");
+  try {
+    await p4.evaluate(
+      "(() => { let hiddenNow = true; Object.defineProperty(document, 'hidden', { configurable: true, get: () => hiddenNow }); window.__setHidden = (v) => { hiddenNow = v; document.dispatchEvent(new Event('visibilitychange')); }; })()",
+    );
+    let slow = true;
+    await p4.route("**/api/home", async (route) => {
+      try {
+        if (slow) await new Promise((r) => setTimeout(r, 150));
+        await route.continue();
+      } catch {}
+    });
+    for (let i = 0; i < 4; i++) {
+      await p4.evaluate("window.__setHidden(true)");
+      await p4.waitForTimeout(60);
+      await p4.evaluate("window.__setHidden(false); window.dispatchEvent(new Event('focus'));");
+      await p4.locator('button[aria-label="经验库"], button:has-text("经验库")').first().click().catch(() => {});
+    }
+    slow = false;
+    await p4.waitForTimeout(2500);
+    await p4.unroute("**/api/home").catch(() => {});
+    assert.equal(await p4.locator(".recheck-bar").count(), 0, "可见性切换与并发导航/会话同步后重核验条必须消失");
+    assert.equal(await p4.locator("main#main-content").getAttribute("inert"), null, "main 不得残留 inert 锁死交互");
+  } finally {
+    await p4.close();
+  }
+  results.push("S5 OK 标签页隐藏/可见切换叠加并发导航与 focus 同步后，重核验状态正确复位不卡死");
+
   assert.ok(skillRevision >= 2026122405);
   console.log(`session-and-dedup checked ${results.length} passed`);
 } finally {
