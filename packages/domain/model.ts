@@ -354,6 +354,7 @@ export type Flags = {
   fail?: (op: string) => boolean;
   afterCommit?: (op: string) => boolean;
   sourceCheck?: (auth: Auth, refs: Item[]) => Promise<Record<string, boolean>>;
+  localAcl?: boolean;
   rateLimitOverrides?: Record<string, number>;
   auditSink?: (entry: Record<string, unknown>) => void;
 };

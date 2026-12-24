@@ -85,7 +85,9 @@ export async function application({
     check(base.hostname === "127.0.0.1" && !provider, "演示仅允许回环地址");
   } else
     check(
-      provider && !tokens && db.flags.sourceCheck &&
+      provider &&
+        !tokens &&
+        (db.flags.sourceCheck || db.flags.localAcl) &&
         (!lan || provider.mode === "feishu"),
       "生产配置缺失",
     );

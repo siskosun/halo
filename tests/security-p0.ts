@@ -639,6 +639,34 @@ try {
       finish: async () => ({ uid: "ops", exp: Date.now() + 60000 }),
       token: async () => person("ops"),
     };
+    // Local ACL mode must start non-demo application without remote sourceCheck.
+    flags.localAcl = true;
+    const localApp = await application({
+      db,
+      origin: "https://local-acl.example.com",
+      provider,
+    });
+    try {
+      const rLocalHttp = await localApp.inject({
+        method: "POST",
+        url: "/api/home",
+        headers: {
+          host: "local-acl.example.com",
+          authorization: "Bearer local-oidc",
+          origin: "https://local-acl.example.com",
+        },
+        payload: {},
+      });
+      assert.equal(
+        rLocalHttp.statusCode,
+        200,
+        "本地 ACL 模式非 demo 启动与 API 请求均正常: " + rLocalHttp.body,
+      );
+    } finally {
+      await localApp.close();
+      delete flags.localAcl;
+    }
+
     flags.sourceCheck = async (_, refs) =>
       Object.fromEntries(refs.map((r) => [r.id, true]));
     const app = await application({
