@@ -67,6 +67,7 @@ import {
   sensitiveInput,
   unique,
   dataText,
+  reasonsOverlap,
 } from "./model.ts";
 import {
   issue,
@@ -82,6 +83,7 @@ import {
   notice,
   invalidate,
   withdrawEvidence,
+  previewWithdraw,
 } from "./knowledge.ts";
 import {
   post,
@@ -241,6 +243,7 @@ function publishCardFromInput(
   );
   return { prop, topicId, refs };
 }
+const WITHDRAW_CONFIRM_THRESHOLD = 20;
 function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
   const task = () => {
     const t = get(s, "tasks", b.task);
@@ -477,6 +480,15 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         notices: inbox(s, c, 0),
         ...(c.web
           ? {
+              noticeTotal:
+                ((s as Obj).noticePendingTotal as number | undefined) ??
+                values(s.notices).filter(
+                  (n) => n.owner === c.uid && n.state === "pending",
+                ).length,
+            }
+          : {}),
+        ...(c.web
+          ? {
               myShares: values(s.claims)
                 .filter(
                   (x) =>
@@ -612,8 +624,25 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     }
     case "risk": {
       dataText(b.body);
+      const compact = b.body
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/[\p{P}\p{Z}\p{Cf}\s]/gu, "");
+      const dup = values(s.feedback).find(
+        (f) =>
+          f.kind === "risk" &&
+          f.owner === c.uid &&
+          f.state === "pending" &&
+          c.now - Number(f.at || 0) < 86400000 &&
+          (String(f.body || "")
+            .normalize("NFKC")
+            .toLowerCase()
+            .replace(/[\p{P}\p{Z}\p{Cf}\s]/gu, "") === compact ||
+            reasonsOverlap(f.body, b.body)),
+      );
+      if (dup) return { id: dup.id, state: dup.state, duplicate: true };
       const k = hash(c.uid + "|" + b.body);
-      if (!s.feedback[k])
+      if (!s.feedback[k]) {
         put(s, "feedback", {
           id: k,
           ...stamp(c),
@@ -621,8 +650,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           body: b.body,
           state: "pending",
         });
-      for (const p of values(s.people))
-        if (p.admin && p.active) notice(s, p.id, k, "risk", k, c.now);
+        for (const p of values(s.people))
+          if (p.admin && p.active) notice(s, p.id, k, "risk", k, c.now);
+      }
       return { id: k, state: "pending" };
     }
     case "resolve_risk": {
@@ -1260,8 +1290,16 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       human(c);
       const e = get(s, "evidence", b.id);
       need(readable(c, e) && (e.owner === c.uid || reviewer(c, e)));
+      const preview = previewWithdraw(s, e.source, e.revision);
+      if (preview.affectedClaims > WITHDRAW_CONFIRM_THRESHOLD && b.confirmCascade !== true)
+        return {
+          id: e.id,
+          state: "needsConfirmation",
+          affectedCount: preview.affectedClaims,
+          previewOnly: true,
+        };
       withdrawEvidence(s, c.now, e.source, e.revision, b.reason);
-      return { id: e.id, live: false };
+      return { id: e.id, live: false, affectedCount: preview.affectedClaims };
     }
     case "search_knowledge":
       return search(s, c, task(), b)
@@ -1724,7 +1762,9 @@ function inbox(s: State, c: Ctx, cursor: number) {
             : neutral(visible).subject
           : n.kind === "risk"
             ? "待处理的风险线索"
-            : "请核实受影响的工作";
+            : n.kind === "backlog_alert"
+              ? `${s.policies[n.object]?.name || n.object} 待复核提案积压，请安排复核处理`
+              : "请核实受影响的工作";
       const invH =
         n.kind === "direct_invite" && n.need
           ? values(s.helpers).find((h) => h.need === n.need && h.owner === c.uid)
@@ -1754,8 +1794,83 @@ function inbox(s: State, c: Ctx, cursor: number) {
     })
     .sort((a, b) => b.cursor - a.cursor);
 }
+const SENSITIVE_ADMIN_OPS = new Set([
+  "traffic_decide",
+  "traffic_policy",
+  "withdraw_source",
+  "review",
+  "resolve",
+  "channels",
+  "configure_space",
+  "freeze",
+]);
 export class Service {
   constructor(public db: Store) {}
+  private async enforceWriteBudget(auth: Auth, op: string) {
+    const o = this.db.flags.rateLimitOverrides || {};
+    const limitOne = async (
+      bucket: string,
+      limit: number,
+      windowMs: number,
+      label: string,
+    ) => {
+      if (limit <= 0) return;
+      const ok = await this.db.checkRateLimit(bucket, limit, windowMs);
+      need(ok, label + "过于频繁，请稍后再试", 429, "rate_limited");
+    };
+    if (op === "withdraw_source") {
+      await limitOne(
+        "wd-src:10m:" + auth.uid,
+        o.withdrawSourcePer10Min ?? 20,
+        600000,
+        "来源撤回",
+      );
+      await limitOne(
+        "wd-src:1h:" + auth.uid,
+        o.withdrawSourcePerHour ?? 50,
+        3600000,
+        "来源撤回",
+      );
+    } else if (op === "create_task")
+      await limitOne(
+        "task:1m:" + auth.uid,
+        o.createTaskPerMin ?? 60,
+        60000,
+        "创建任务",
+      );
+    else if (op === "update_draft" || op === "capture_draft")
+      await limitOne(
+        "draft:1m:" + auth.uid,
+        o.draftWritePerMin ?? 120,
+        60000,
+        "草稿写入",
+      );
+  }
+  private auditSensitive(auth: Auth, op: string, b: Obj, out: any) {
+    if (!SENSITIVE_ADMIN_OPS.has(op) || out?.previewOnly) return;
+    const entry = {
+      at: new Date().toISOString(),
+      kind: "sensitive_admin_action",
+      op,
+      uid: auth.uid,
+      client: auth.client,
+      target: String(b.employee || b.id || b.product || b.task || ""),
+      action: String(b.level || b.decision || b.action || out?.state || ""),
+      reason: String(b.reason || "").slice(0, 120),
+    };
+    try {
+      this.db.flags.auditSink?.(entry);
+    } catch {}
+    const hook = process.env.WB_AUDIT_WEBHOOK_URL?.trim();
+    if (hook && /^https:\/\//i.test(hook)) {
+      void fetch(hook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(entry),
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => {});
+    }
+  }
   async execute(
     auth: Auth,
     op: string,
@@ -1776,6 +1891,8 @@ export class Service {
       );
     }
     const b: Obj = parsed.data;
+    const inboxWaitMs = op === "inbox" ? Number(b.waitMs || 0) : 0;
+    delete b.waitMs;
     const transportModel =
       transport && Object.prototype.hasOwnProperty.call(transport, "model")
         ? cleanReportedModel(transport.model)
@@ -1798,6 +1915,7 @@ export class Service {
     );
     const scope = { auth, op, b, key };
     const permitted = await authorize(this.db, scope);
+    if (!readTx) await this.enforceWriteBudget(auth, op);
     const wakeRead = ["review_offers", "open_needs", "work_board"].includes(op);
     let wakePending = false;
     let profileToBind: string | undefined;
@@ -1957,7 +2075,7 @@ export class Service {
             b.domain ?? "general",
             "提交候选",
           );
-        if (!read && !readOnlyInit) {
+        if (!read && !readOnlyInit && !out.previewOnly) {
           if (op === "reply" || op === "ask" || op === "supplement") {
             out.applied =
               !!out.message &&
@@ -2013,6 +2131,11 @@ export class Service {
               "allDeclined",
               "taskId",
               "autoCreatedTask",
+              "reboundFromTask",
+              "affectedCount",
+              "previewOnly",
+              "holdDeferred",
+              "candidateOnly",
             ]
               .filter((k) => out[k] !== undefined)
               .map((k) => [k, out[k]]),
@@ -2052,6 +2175,16 @@ export class Service {
     let result = await this.db.tx(op, handler, readTx, false, scope);
     if (wakeRead && wakePending)
       result = await this.db.tx(op, handler, false, false, scope);
+    if (inboxWaitMs > 0 && Array.isArray(result) && result.length === 0) {
+      const deadline = Date.now() + inboxWaitMs;
+      while (Date.now() < deadline) {
+        await new Promise((r) =>
+          setTimeout(r, Math.min(1000, Math.max(1, deadline - Date.now()))),
+        );
+        result = await this.db.tx(op, handler, readTx, false, scope);
+        if (Array.isArray(result) && result.length > 0) break;
+      }
+    }
     if (profileToBind && !auth.web && auth.client.startsWith("oauth:"))
       await this.db.pool.query(
         "update oauth_tokens set agent_profile_id=$1 where tenant=$2 and id=$3 and uid=$4 and revoked_at is null",
@@ -2059,6 +2192,8 @@ export class Service {
       );
     if (this.db.flags.afterCommit?.(op))
       throw new Error("response interrupted");
+    if (!readTx && !result?.previewOnly)
+      this.auditSensitive(auth, op, b, result);
     return result;
   }
 }

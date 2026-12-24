@@ -1,3 +1,8 @@
+export function localDateTimeInputValue(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const labels: Record<string, string> = {
   share: "核实分享范围",
   followup: "邀请超时",
@@ -40,6 +45,7 @@ const labels: Record<string, string> = {
   question: "提问",
   dispute: "争议",
   risk: "风险报告",
+  backlog_alert: "积压预警",
   repair: "依赖修复",
   recheck: "重新核验",
   fact: "事实",

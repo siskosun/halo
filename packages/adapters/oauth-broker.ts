@@ -122,6 +122,7 @@ export type PendingAuthorize = {
   challenge: string;
   resource?: string;
   scope?: string;
+  _src?: string;
 };
 
 type CodePayload = PublicationScope & {
@@ -259,6 +260,16 @@ export function oauthBroker({
       const name = (nameRaw || "MCP 客户端").slice(0, 80);
       if (/[<>]/.test(name))
         throw new OAuthError(400, "invalid_client_metadata", "客户端名称非法");
+      if (
+        /(?:星环|halo|bitan|笔谈)\s*(?:官方|安全中心|系统通知|平台管理员|运维中心)|星环官方|halo\s*官方/iu.test(
+          name,
+        )
+      )
+        throw new OAuthError(
+          400,
+          "invalid_client_metadata",
+          "客户端名称不得冒充平台官方或系统通知",
+        );
       const recent = await db.countRecentOAuthClients(Date.now() - 3600000);
       if (recent >= (demo ? 1000 : 300))
         throw new OAuthError(429, "temporarily_unavailable", "客户端注册繁忙");
@@ -281,7 +292,20 @@ export function oauthBroker({
       };
     },
 
-    async beginAuthorize(query: Record<string, unknown>) {
+    async beginAuthorize(
+      query: Record<string, unknown>,
+      meta?: { source?: string },
+    ) {
+      const src = String(meta?.source || "unknown").slice(0, 64);
+      if (
+        (await db.countPending("authorize", src)) >= 30 ||
+        (await db.countPending("authorize")) >= 5000
+      )
+        throw new OAuthError(
+          429,
+          "temporarily_unavailable",
+          "授权请求过于频繁，请稍后再试",
+        );
       const responseType = String(query.response_type || "");
       const clientId = String(query.client_id || "");
       const redirectUri = String(query.redirect_uri || "");
@@ -337,7 +361,7 @@ export function oauthBroker({
       await db.savePending(
         "auth:" + reqId,
         "authorize",
-        pending,
+        { ...pending, _src: src },
         Date.now() + REQUEST_TTL_MS,
       );
       return { reqId, pending };

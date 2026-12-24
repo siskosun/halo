@@ -66,7 +66,46 @@ export function KnowledgePage({
   found,
   who,
   loading,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "home"
+  | "webOnly"
+  | "copyText"
+  | "page"
+  | "task"
+  | "t"
+  | "mainSearch"
+  | "listFilters"
+  | "doIt"
+  | "navTo"
+  | "challenge"
+  | "quickShare"
+  | "take"
+  | "bind"
+  | "read"
+  | "api"
+  | "setView"
+  | "setCard"
+  | "setPageView"
+  | "claimRef"
+  | "pageView"
+  | "openClaim"
+  | "openAuditArchive"
+  | "knowledgeSource"
+  | "switchKnowledgeSource"
+  | "knowledgeTopic"
+  | "clearKnowledgeTopic"
+  | "commonsNextCursor"
+  | "loadMoreCommons"
+  | "jump"
+  | "q"
+  | "filters"
+  | "toast"
+  | "card"
+  | "found"
+  | "who"
+  | "loading"
+>) {
   const [sortBy, setSortBy] = useState<"default" | "recent" | "title">("default");
   const [listPage, setListPage] = useState(1);
   const [deepMap, setDeepMap] = useState<Record<string, CommonsDeepItem>>({});

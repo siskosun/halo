@@ -204,3 +204,18 @@ export function navigate(
   const next = "#" + page + (p.size ? "?" + p.toString() : "");
   if (location.hash !== next) history.pushState(null, "", next);
 }
+export function safeReturnPath(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.startsWith("/")) return undefined;
+  if (value.length > 256 || value.startsWith("//")) return undefined;
+  if (/[\x00-\x20\x7f\\]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(value))
+    return undefined;
+  try {
+    const u = new URL(value, "https://wb.internal.invalid");
+    if (u.origin !== "https://wb.internal.invalid") return undefined;
+    if (!u.pathname.startsWith("/") || u.pathname.startsWith("//"))
+      return undefined;
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return undefined;
+  }
+}

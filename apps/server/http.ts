@@ -227,14 +227,20 @@ export async function application({
   app.addHook("onResponse", async (req, rep) => {
     observe("request_ms", rep.elapsedTime);
     observe("status_" + Math.floor(rep.statusCode / 100) + "xx");
-    if (!demo)
+    if (!demo) {
+      const rawPath = req.url.split("?")[0];
+      const opName = rawPath.startsWith("/api/")
+        ? rawPath.slice(5).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 48)
+        : "";
       report("request", {
         requestId: getRequestId(req),
         method: req.method,
         route: req.routeOptions.url || "unknown",
+        ...(opName ? { op: opName } : {}),
         status: rep.statusCode,
         ms: Math.round(rep.elapsedTime),
       });
+    }
   });
   app.addHook("onRequest", async (req, reply) => {
     const requestId = getRequestId(req);
@@ -293,9 +299,8 @@ export async function application({
     // effectiveRateMode === "gateway": delegate IP rate limiting to trusted reverse proxy/WAF.
     if (
       !demo &&
-      ["/mcp", "/tools", "/api/", "/oauth/token", "/k/"].some((p) =>
-        path.startsWith(p),
-      )
+      db.flags.sourceCheck &&
+      ["/mcp", "/tools", "/api/"].some((p) => path.startsWith(p))
     ) {
       const sync = (await db.point("policies", "system"))?.lastSync;
       need(sync > Date.now() - 60000, "目录状态不可核实", 503);
@@ -461,8 +466,16 @@ export async function application({
     });
   if (provider) {
     app.get("/auth/login", async (r, reply) => {
+      const limit =
+        db.flags.rateLimitOverrides?.loginPer5Min ?? (demo ? 200 : 30);
+      need(
+        await db.checkRateLimit("login-ip:" + r.ip, limit, 300000),
+        "登录尝试过于频繁，请稍后再试",
+        429,
+        "rate_limited",
+      );
       const next = safeReturnTo((r.query as any)?.next);
-      const p = await provider.login(next);
+      const p = await provider.login(next, { source: r.ip });
       reply.setCookie(stateName, p.state, { ...stateCookie, maxAge: 300 });
       return reply.redirect(p.url);
     });
@@ -490,6 +503,15 @@ export async function application({
       broker.protectedResourceMetadata(path),
     );
   app.post("/oauth/register", async (r, reply) => {
+    const limit =
+      db.flags.rateLimitOverrides?.oauthRegisterPerHour ??
+      (demo ? 200 : 30);
+    if (!(await db.checkRateLimit("oauth-reg-ip:" + r.ip, limit, 3600000)))
+      throw new OAuthError(
+        429,
+        "temporarily_unavailable",
+        "该来源客户端注册过于频繁，请稍后再试",
+      );
     const client = await broker.registerClient(oauthBody(r));
     reply.header("Pragma", "no-cache");
     return reply.code(201).send(client);
@@ -497,6 +519,7 @@ export async function application({
   app.get("/oauth/authorize", async (r, reply) => {
     const { reqId } = await broker.beginAuthorize(
       (r.query || {}) as Record<string, unknown>,
+      { source: r.ip },
     );
     const target = "/#authorize?req=" + encodeURIComponent(reqId);
     const key = sessionKey(r);

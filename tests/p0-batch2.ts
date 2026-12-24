@@ -84,7 +84,7 @@ try {
 
       // Verify real browser rendering of structured diff on 复核台
       const page = await s.login("lead");
-      await page.getByText("复核台", { exact: true }).first().click();
+      await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "经验审核", exact: true }).click();
       const box = page.getByTestId("version-diff").first();
       await box.waitFor({ timeout: 6000 });
       const text = await box.textContent();
@@ -108,7 +108,7 @@ try {
       await page.keyboard.press("Escape");
       await drawer.waitFor({ state: "hidden", timeout: 5000 });
       // Verify long modal collapses optional/advanced fields by default and expands on click
-      await page.getByRole("button", { name: "接入与设置" }).click();
+      await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "连接 AI 客户端", exact: true }).click();
       await page.getByRole("button", { name: "配置指标口径" }).first().click();
       const more = page.locator("dialog details.form-more");
       await more.waitFor({ timeout: 5000 });

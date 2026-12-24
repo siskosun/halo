@@ -47,6 +47,20 @@ export function TrafficPanel({
         : op === "traffic_decide"
           ? { employee: who, level: data.get("level") }
           : {};
+    if (op === "traffic_decide" && params && "level" in params) {
+      const lv = String(params.level || "");
+      const label = (levelNames as Record<string, string>)[lv] || lv;
+      if (
+        !window.confirm(
+          `确认对员工执行「${label}」？${
+            lv === "disabled"
+              ? "停用后其名下 Agent 将暂停写入、反例和风险上报，仅保留只读收尾，并联动断开远程客户端连接。"
+              : ""
+          }`,
+        )
+      )
+        return;
+    }
     wait(true);
     show("");
     void api(op, { ...params, reason })

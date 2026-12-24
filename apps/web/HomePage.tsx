@@ -36,8 +36,29 @@ export function HomePage({
   map,
   mapDim,
   setMapDim,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "home"
+  | "page"
+  | "t"
+  | "navTo"
+  | "openClaim"
+  | "jump"
+  | "task"
+  | "doIt"
+  | "notices"
+  | "mainSearch"
+  | "newTask"
+  | "inboxItem"
+  | "editDraft"
+  | "api"
+  | "refresh"
+  | "map"
+  | "mapDim"
+  | "setMapDim"
+>) {
   if (page !== "home") return null;
+  const noticeTotal = home.noticeTotal ?? notices.length;
 
   const pendingCorrections = notices.filter(
     (n) => n.kind === "correction" && n.state === "pending",
@@ -183,7 +204,7 @@ export function HomePage({
       )}
 
       <section className="homeQueue" aria-label="今日工作">
-        <button onClick={()=>navTo("inbox")}><b>我的待办</b><strong>{notices.length}</strong><ChevronRight size={16}/></button>
+        <button type="button" aria-label="我的待办" onClick={()=>navTo("inbox")}><b>我的待办</b>{noticeTotal > 0 ? <strong className="redBadge" data-testid="home-todo-badge">{noticeTotal > 99 ? "99+" : noticeTotal}<span className="srOnly"> 条待办</span></strong> : <strong className="todoZero">0</strong>}<ChevronRight size={16}/></button>
         <button onClick={()=>navTo("impact")}><b>待核纠错</b><strong>{pendingCorrections.length}</strong><ChevronRight size={16}/></button>
         <button onClick={()=>navTo("plaza")}><b>待解问题</b><span>{map?.openGaps?.[0]?.brief ? topicName(map.openGaps[0].brief) : map ? "暂无可见问题" : "加载中"}</span><ChevronRight size={16}/></button>
       </section>
@@ -363,7 +384,7 @@ export function HomePage({
         <section className="sheet">
           <header>
             <h2>
-              与我相关的变化 <em>{notices.length}</em>
+              与我相关的变化 <em>{noticeTotal}</em>
             </h2>
             <button
               className="icon"
@@ -375,10 +396,10 @@ export function HomePage({
             </button>
           </header>
           {notices.slice(0, 4).map(inboxItem)}
-          {notices.length > 4 && (
+          {noticeTotal > 4 && (
             <div className="pad" style={{ paddingTop: 0 }}>
               <button className="link" onClick={() => navTo("inbox")}>
-                查看全部 {notices.length} 条待办 <ArrowRight size={14} />
+                查看全部 {noticeTotal} 条待办 <ArrowRight size={14} />
               </button>
             </div>
           )}

@@ -188,6 +188,7 @@ try {
     service.execute(person("dev"), "withdraw_source", {
       id: data.e1,
       reason: "合成规模回归，来源撤回。",
+      confirmCascade: true,
       request: id("rq"),
     }),
   );

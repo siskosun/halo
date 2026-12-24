@@ -308,6 +308,21 @@ export function feishuDirectoryPull(
   };
 }
 
+export type DirectRelayMeta = {
+  kind?: string;
+  senderName?: string;
+  brief?: string;
+  domainMismatch?: boolean;
+};
+
+const cleanCardText = (s: string, max: number) =>
+  s
+    .replace(/(?:https?|ftp):\/\/[^\s)\]>]+|www\.[^\s)\]>]+/gi, "")
+    .replace(/[[\]()<>*`~\\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+
 export function feishuDirectSender(
   publicUrl: string,
   options: FeishuApiOptions = {},
@@ -315,7 +330,7 @@ export function feishuDirectSender(
   const client = feishuClient(options);
   const explicitField = Boolean(options.idField || process.env.FEISHU_ID_FIELD);
   const inboxUrl = publicUrl + "/#inbox";
-  return async (recipient: string, event: string) => {
+  return async (recipient: string, event: string, meta?: DirectRelayMeta) => {
     const receiveIdType = explicitField
       ? client.idField
       : recipient.startsWith("ou_")
@@ -323,10 +338,19 @@ export function feishuDirectSender(
         : recipient.startsWith("on_")
           ? "union_id"
           : client.idField;
+    const isInvite = meta?.kind === "direct_invite";
+    const senderLabel = cleanCardText(String(meta?.senderName || ""), 40);
+    const briefText = cleanCardText(String(meta?.brief || ""), 80);
+    const cardContent = isInvite
+      ? `${senderLabel ? `**${senderLabel}**` : "一位同事"} 向你发起定向求助${briefText ? `：\n**${briefText}**` : "，请登录后查看求助详情。"}${meta?.domainMismatch ? "\n\n领域提示：你的名片领域与该求助不完全匹配，可接受或婉拒。" : ""}`
+      : "你在**星环茶室**有新的待办或引用纠错事项。为保护业务资料边界，请点击下方按钮登录后查看详情。";
     const card = {
       config: { wide_screen_mode: true },
       header: {
-        title: { tag: "plain_text", content: "星环茶室 · 待办与纠错提醒" },
+        title: {
+          tag: "plain_text",
+          content: isInvite ? "星环茶室 · 定向求助邀请" : "星环茶室 · 待办与纠错提醒",
+        },
         template: "indigo",
       },
       elements: [
@@ -334,8 +358,7 @@ export function feishuDirectSender(
           tag: "div",
           text: {
             tag: "lark_md",
-            content:
-              "你在**星环茶室**有新的待办或引用纠错事项。为保护业务资料边界，请点击下方按钮登录后查看详情。",
+            content: cardContent,
           },
         },
         {

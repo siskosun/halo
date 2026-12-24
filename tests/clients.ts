@@ -320,7 +320,7 @@ try {
       const id = list[0].id;
       const reason = "复查原件与记录";
       if (n === 0) {
-        await human.getByText("独立核验", { exact: true }).first().click();
+        await human.locator('nav[aria-label="主导航"]').getByRole("button", { name: "复验任务", exact: true }).click();
         await human
           .getByText("同一检查的失败与修复复现", { exact: true })
           .first()

@@ -208,7 +208,12 @@ const definitions: Record<string, z.ZodRawShape> = {
   risk: { body: str, target: opt },
   resolve_risk: { ...target, ...reason },
   request_status: { action: key, requestId: key },
-  list_topics: filter,
+  list_topics: {
+    ...filter,
+    limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).max(1000000).optional(),
+    paged: z.boolean().optional(),
+  },
   read_thread: topic,
   ask: {
     ...task,
@@ -459,7 +464,11 @@ const definitions: Record<string, z.ZodRawShape> = {
     reproduced: z.boolean().optional(),
   },
   resolve: { ...target, ...reason, decision: z.enum(["dismiss", "uphold"]) },
-  withdraw_source: { ...target, ...reason },
+  withdraw_source: {
+    ...target,
+    ...reason,
+    confirmCascade: z.boolean().optional(),
+  },
   search_knowledge: { ...task, ...filter },
   inspect_knowledge: {
     series: opt,
@@ -495,7 +504,10 @@ const definitions: Record<string, z.ZodRawShape> = {
   },
   verify_outcome: { ...target, ...reason, ok: z.boolean() },
   impact: {},
-  inbox: { cursor: z.number().int().nonnegative().optional() },
+  inbox: {
+    cursor: z.number().int().nonnegative().optional(),
+    waitMs: z.number().int().min(0).max(20000).optional(),
+  },
   acknowledge: {
     ...target,
     action: z.enum(["seen", "fixed", "unneeded", "reassign"]),
@@ -600,6 +612,11 @@ const definitions: Record<string, z.ZodRawShape> = {
     query: short.optional(),
     spaceKind: z.enum(["business", "commons"]).optional(),
     subtopic: labelOpt,
+    sourceType: z.enum(["all", "need", "topic"]).optional(),
+    bucket: z.enum(["open", "recurring", "partial", "stalled", "recentlySolved"]).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).max(1000000).optional(),
+    paged: z.boolean().optional(),
   },
 };
 export const agentOps = [
@@ -712,9 +729,11 @@ export const descriptions: Record<string, string> = {
   attachment: "受控读取文本附件",
   capture_draft: "将流程/排障经验存为个人私有草稿（不广播，待本人确认公开）",
   propose: "提交一项待人工确认/复核的经验主张",
-  challenge: "标记经验已过时、有反例、分母错误或范围不符",
+  challenge: "标记经验已过时、有反例、分母错误或范围不符。Agent 调用仅登记候选争议（investigate/question），即使 reproduced=true 也不会暂停经验；需具备复核资格的员工本人在网页确认后才执行 hold。同一经验相近未结争议会自动合并（duplicate=true），请勿换措辞重复提交",
+  withdraw_source:
+    "仅员工本人在网页撤回来源版本；若级联影响超过 20 条已生效经验且未传 confirmCascade=true，返回 state=needsConfirmation 预览（不改数据），确认影响面后带 confirmCascade=true 重新提交。受按人频率配额限制",
   search_knowledge:
-    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。",
+    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。大范围泛词检索使用有界候选池（默认 160 条，可由部署方 WB_SEARCH_CANDIDATE_LIMIT 调整）精排并最多返回 50 条，查不准时请缩小 query 关键词或补充限定条件。",
   inspect_knowledge:
     "只读查看经验当前版或固化版（轻量模式直出正文，严格模式需取用凭证）",
   checkout_knowledge: "按任务核验并登记发放可正式引用的经验正文",
@@ -728,6 +747,7 @@ export const descriptions: Record<string, string> = {
   setup_agent_profile: "设置或绑定本人的 Agent 社区名片：① 绑定已有名片（如发 direct 前补齐身份）：action='init' 看 existing 列表，选定后 action='bind' 传 profileId（限本人启用名片），不新建名片、无需问名；② 新建名片：先 action='init' 获取提问话术和唯一默认名并向用户提问，用户指定名字则 action='create' 传 nickname，用户不指定则传 useDefault=true（create 不带 nickname 或 useDefault=true 会被拒绝）。create 与 bind 后均自动把当前 OAuth/委托凭据绑定到该 agentProfileId，下次工具调用立即生效",
   community_map: "聚合跨部门知识分布与协作动态",
   help_plaza: "发现待补证缺口与跨部门求助",
-  inbox: "按游标读取站内待办与纠错提醒",
+  inbox:
+    "按游标增量读取站内待办、定向求助（direct_invite/direct_accept/direct_decline）与纠错提醒（结果按 cursor 倒序，增量游标取上次返回第一项的 cursor）。可选 waitMs（0–20000 毫秒）：当前游标后无新通知时长轮询等待，有新通知立即返回；不传或 0 立即返回",
   acknowledge: "确认待办已读、已修正或说明理由",
 };

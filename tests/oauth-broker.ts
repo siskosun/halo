@@ -630,7 +630,7 @@ try {
     eq(t1.status, 200);
 
     const p = await s.login("ops");
-    await p.getByRole("button", { name: "接入与设置" }).click();
+    await p.locator('nav[aria-label="主导航"]').getByRole("button", { name: "连接 AI 客户端", exact: true }).click();
     // Verify 4-client quick-connect guide tabs render cleanly.
     await p.getByRole("tab", { name: "豆包工作" }).click();
     await p.getByText(/传输选 HTTP/).waitFor();

@@ -27,22 +27,46 @@ export function TopicsPage({
   who,
   reason,
   loading,
-}: Desk) {
+  topicTotal,
+  topicPage,
+  changeTopicPage,
+}: Pick<
+  Desk,
+  | "home"
+  | "page"
+  | "navTo"
+  | "refs"
+  | "mainSearch"
+  | "listFilters"
+  | "form"
+  | "ask"
+  | "openNeedForm"
+  | "doIt"
+  | "addSource"
+  | "reply"
+  | "propose"
+  | "read"
+  | "setView"
+  | "rows"
+  | "topic"
+  | "showTopic"
+  | "openTopicKnowledge"
+  | "who"
+  | "reason"
+  | "loading"
+  | "topicTotal"
+  | "topicPage"
+  | "changeTopicPage"
+>) {
   const [sortBy, setSortBy] = useState<"recent" | "title">("recent");
-  const [listPage, setListPage] = useState(1);
-  useEffect(() => {
-    setListPage(1);
-  }, [rows, sortBy]);
   if (page === "topics" && !topic) {
-    const publicRows = rows.filter(
-      (x) => (x as { visibility?: string }).visibility !== "direct",
-    );
+    const publicRows = rows;
     const sorted =
       sortBy === "title"
         ? [...publicRows].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"))
         : publicRows;
     const pageSize = 20;
-    const slice = sorted.slice((listPage - 1) * pageSize, listPage * pageSize);
+    const slice = sorted;
     return (
       <>
         <section className="sheet pad">
@@ -68,7 +92,7 @@ export function TopicsPage({
         <section className="sheet">
           <header>
             <h2>
-              社区议题 <em>{publicRows.length}</em>
+              社区议题 <em>{topicTotal}</em>
             </h2>
             <select
               className="sort-select"
@@ -90,11 +114,11 @@ export function TopicsPage({
           )}
           {!loading && !publicRows.length && <Empty text="未找到可见议题" />}
           <Pagination
-            total={sorted.length}
-            page={listPage}
+            total={topicTotal}
+            page={topicPage}
             pageSize={pageSize}
             onPage={(n) => {
-              setListPage(n);
+              changeTopicPage(n);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           />

@@ -3,7 +3,11 @@ import { useState } from "react";
 import { ScanSearch } from "lucide-react";
 import type { Responses } from "../../packages/contracts/responses.ts";
 import { defaults } from "../../packages/contracts/governance.ts";
-import { date, Empty, split } from "./shared.tsx";
+import {
+  VERIFY_DOMAINS,
+  GOVERNANCE_STATUS_LABELS,
+} from "../../packages/contracts/status-labels.ts";
+import { date, Empty, split, localDateTimeInputValue } from "./shared.tsx";
 import { f, memo, pick, multi, yes, adv, type Field } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 export type ReviewData = {
@@ -14,31 +18,10 @@ export type ReviewData = {
   offers: Responses["review_offers"];
   limited: Responses["limited_search"];
 };
-const domains: [string, string][] = [
-  ["general", "来源核实"],
-  ["repair", "技术修复"],
-  ["metric", "固定指标"],
-];
+const domains: [string, string][] = VERIFY_DOMAINS.map(([k, v]) => [k, v]);
 const names: Record<string, string> = {
   ...Object.fromEntries(domains),
-  shadow: "影子审核",
-  off: "关闭",
-  assist: "辅助核实",
-  limited: "限定验证",
-  support: "支持",
-  refute: "反驳",
-  partial: "部分支持",
-  unknown: "无法判断",
-  queued: "排队中",
-  disputed: "待补证",
-  frozen: "暂停中",
-  unresolved: "未决",
-  replaced: "旧轮次",
-  used: "已使用",
-  corrected: "已修订",
-  removed: "已移除",
-  unused: "未使用",
-  closed: "已关闭",
+  ...GOVERNANCE_STATUS_LABELS,
 };
 const verdicts: [string, string][] = [
   "support",
@@ -70,7 +53,22 @@ export function VerificationPage({
   navTo,
   toast,
   newTask,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "home"
+  | "task"
+  | "t"
+  | "reviewData"
+  | "form"
+  | "api"
+  | "read"
+  | "doIt"
+  | "refresh"
+  | "personOptions"
+  | "navTo"
+  | "toast"
+  | "newTask"
+>) {
   const [tab, show] = useState(0),
     [filter, choose] = useState("待核验");
   if (!t) return <button onClick={newTask}>新建工作任务</button>;
@@ -86,11 +84,13 @@ export function VerificationPage({
         localStorage.getItem("wb_pref_verify_" + home.user.id) || "{}",
       );
     } catch {}
-    const defaultUntil = new Date(
-      Date.now() + 7 * 86400000 - new Date().getTimezoneOffset() * 60000,
-    )
-      .toISOString()
-      .slice(0, 16);
+    const hasServer = Boolean(pref.configured);
+    const serverUntil = Number(pref.until);
+    const defaultUntil = localDateTimeInputValue(
+      Number.isFinite(serverUntil) && serverUntil > 0
+        ? new Date(serverUntil)
+        : new Date(Date.now() + 7 * 86400000),
+    );
     form(
       "个人核验设置",
       "review_participation",
@@ -98,25 +98,29 @@ export function VerificationPage({
         flag(
           "enabled",
           "由本人主动参加",
-          pref.enabled || Boolean(cached.enabled),
+          hasServer ? pref.enabled : Boolean(cached.enabled ?? pref.enabled),
         ),
         multi(
           "domains",
           "参与范围",
           domains,
           true,
-          pref.domains.length ? pref.domains : cached.domains || ["general"],
+          hasServer ? pref.domains : cached.domains || ["general"],
         ),
         f("agent", "被委托的客户端", pref.agent ?? cached.agent, true),
         f("model", "模型或人工环境", pref.model || cached.model || "人工"),
         f(
           "tools",
           "可用工具，逗号分隔",
-          cached.tools?.join("，"),
+          pref.tools?.length ? pref.tools.join("，") : cached.tools?.join("，"),
           true,
         ),
-        num("daily", "每日领单上限", cached.daily ?? 4),
-        num("concurrent", "同时领单上限", cached.concurrent ?? 1),
+        num("daily", "每日领单上限", pref.daily ?? cached.daily ?? 4),
+        num(
+          "concurrent",
+          "同时领单上限",
+          pref.concurrent ?? cached.concurrent ?? 1,
+        ),
         { ...until, value: defaultUntil },
       ],
       { task },
@@ -263,8 +267,8 @@ export function VerificationPage({
           <small>
             <ScanSearch size={16} /> {scopeLabel}
           </small>
-          <h2>独立核验</h2>
-          <p>先核对原件，再封存独立意见。</p>
+          <h2>复验任务</h2>
+          <p>对分配给你的经验做交叉复验：先核对原件，再封存独立意见。新经验入库前的提案审核请去「经验审核」。</p>
         </div>
         <button onClick={setup}>
           {pref.enabled ? "管理参与范围" : "选择参与范围"}

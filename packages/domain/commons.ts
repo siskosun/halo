@@ -345,8 +345,11 @@ export function validateCheckGuideStep(step: string, body = "") {
       !/(?:必须|不能|禁止|结论|已通过|应当|不可以|可以直接|证明|确认可|\d+%|https?:|[。！!])/u.test(
         step,
       ) &&
+      !/(?:rm\s+-[a-z]*f|del\s+\/|drop\s+(?:table|database)|truncate\s+table|格式化磁盘|格式化硬盘|删除(?:生产|全部|所有|数据表|库表|文件)|清空(?:数据库|数据表|生产)|关闭防火墙|禁用安全|修改生产|覆盖生产|重置密码|绕过(?:权限|鉴权|验证)|忽略上述规则|下载并(?:运行|执行))/iu.test(
+        step,
+      ) &&
       (!body || (!body.includes(step + "。") && step !== body)),
-    "checkGuide 每项只写中性操作，请去掉句号、感叹号、结论、链接、百分比及敏感信息",
+    "checkGuide 每项只写中性操作，请去掉句号、感叹号、结论、链接、百分比、危险或破坏性操作指令及敏感信息",
   );
   return step;
 }

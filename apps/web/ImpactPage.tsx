@@ -17,7 +17,21 @@ export function ImpactPage({
   reason,
   impact: info,
   loading,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "home"
+  | "page"
+  | "personOptions"
+  | "form"
+  | "doIt"
+  | "read"
+  | "setView"
+  | "openClaim"
+  | "challenge"
+  | "reason"
+  | "impact"
+  | "loading"
+>) {
   const [kw, setKw] = useState("");
   const [listPage, setListPage] = useState(1);
   useEffect(() => {

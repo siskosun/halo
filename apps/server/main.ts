@@ -24,7 +24,7 @@ const provider = await authProvider(origin, db);
 if (allowLanHttp && provider.mode !== "feishu")
   throw Error("内网 HTTP 仅支持飞书登录");
 const source = sourceConnector(db);
-db.flags.sourceCheck = source.check;
+if (source.externalAcl) db.flags.sourceCheck = source.check;
 await db.migrate();
 if (!(await db.ready())) await db.init(empty());
 await db.tx("seed_commons", (s) => {

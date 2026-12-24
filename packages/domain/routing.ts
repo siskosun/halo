@@ -521,6 +521,10 @@ export function schedule(s: State, now: number) {
 export function syncDirectTopicState(s: State, n: Item) {
   if (n.visibility !== "direct" || !n.topic || !s.topics[n.topic]) return;
   const q = s.topics[n.topic];
+  const states: Record<string, string> = { ...(q.helperStates || {}) };
+  for (const h of values(s.helpers))
+    if (h.need === n.id && h.round === n.round) states[h.owner] = h.state;
+  q.helperStates = states;
   if (q.state === "pending" || q.rejected) return;
   q.state = ["open", "checking", "waiting", "disputed"].includes(n.state)
     ? "open"

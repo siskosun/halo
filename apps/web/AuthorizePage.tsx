@@ -107,6 +107,11 @@ export function AuthorizePage({
                 当前身份　{home.user.name} · {home.user.dept}　　回调目标　
                 {info.redirectHost}
               </small>
+              {info.external && (
+                <p className="oauthExternalNote">
+                  该客户端由用户自行注册，并非星环官方应用；请核对上方回调目标是否为本人正在使用的客户端后再授权。
+                </p>
+              )}
             </div>
             <GrantEditor
               key={req}

@@ -24,6 +24,7 @@ import {
   opaque,
   sensitive,
   belongs,
+  reasonsOverlap,
 } from "./model.ts";
 import {
   readable,
@@ -806,8 +807,10 @@ export function challenge(s: State, c: Ctx, b: Obj) {
   const k = hash(
     [x.id, b.ref || "", b.locator || "", b.reason.trim()].join("|"),
   );
+  // hold（暂停生效经验并级联失效）仅限复核资格员工本人在网页确认；Agent 只产生候选争议。
+  const canHold = c.web && !c.agent && c.user.validator === true;
   const hold = !!(
-    c.user.validator &&
+    canHold &&
     b.reproduced &&
     e?.live &&
     e.owner === c.uid &&
@@ -819,21 +822,70 @@ export function challenge(s: State, c: Ctx, b: Obj) {
   );
   const prior = s.disputes[k];
   if (prior && (!hold || !["question", "investigate"].includes(prior.state)))
-    return { id: k, state: prior.state };
-  const d = put(s, "disputes", {
-    id: k,
-    claim: x.id,
-    state: hold ? "hold" : e || b.locator ? "investigate" : "question",
-    reason: b.reason,
-    ref: b.ref,
-    locator: b.locator,
-    ...stamp(c),
-  });
-  if (hold) invalidate(s, c, x.id, "出现同范围可复现反例");
-  if (x.owner && x.owner !== c.uid)
-    notice(s, x.owner, k, "dispute", x.id, c.now);
-  for (const p of values(s.people))
-    if (p.active && p.id !== x.owner && memberCanReviewSpace(s, p, x.product))
-      notice(s, p.id, k, "dispute", x.id, c.now);
-  return { id: k, state: d.state };
+    return { id: prior.id, state: prior.state };
+
+  const openSimilar = values(s.disputes).find(
+    (d) =>
+      d.claim === x.id &&
+      ["question", "investigate"].includes(d.state) &&
+      (Boolean(b.ref && d.ref === b.ref) ||
+        Boolean(b.locator && d.locator === b.locator) ||
+        (d.owner === c.uid && reasonsOverlap(d.reason, b.reason))),
+  );
+  if (openSimilar && !hold) {
+    openSimilar.mentions = Number(openSimilar.mentions || 1) + 1;
+    openSimilar.lastAt = c.now;
+    return {
+      id: openSimilar.id,
+      state: openSimilar.state,
+      merged: true,
+      duplicate: true,
+    };
+  }
+
+  const d = openSimilar
+    ? Object.assign(openSimilar, {
+        state: "hold",
+        reason: b.reason,
+        ref: b.ref || openSimilar.ref,
+        locator: b.locator || openSimilar.locator,
+      })
+    : put(s, "disputes", {
+        id: k,
+        claim: x.id,
+        state: hold ? "hold" : e || b.locator ? "investigate" : "question",
+        reason: b.reason,
+        ref: b.ref,
+        locator: b.locator,
+        ...stamp(c),
+      });
+  if (hold) {
+    invalidate(s, c, x.id, "出现同范围可复现反例");
+    const holdEvent = d.id + ":hold";
+    if (x.owner && x.owner !== c.uid)
+      notice(s, x.owner, holdEvent, "dispute", x.id, c.now);
+    for (const p of values(s.people))
+      if (p.active && p.id !== x.owner && memberCanReviewSpace(s, p, x.product))
+        notice(s, p.id, holdEvent, "dispute", x.id, c.now);
+    return { id: d.id, state: d.state };
+  }
+  if (!openSimilar) {
+    if (x.owner && x.owner !== c.uid)
+      notice(s, x.owner, d.id, "dispute", x.id, c.now);
+    for (const p of values(s.people))
+      if (p.active && p.id !== x.owner && memberCanReviewSpace(s, p, x.product))
+        notice(s, p.id, d.id, "dispute", x.id, c.now);
+  }
+  const deferred = Boolean(b.reproduced && !canHold);
+  return {
+    id: d.id,
+    state: d.state,
+    ...(deferred
+      ? {
+          holdDeferred: true,
+          candidateOnly: true,
+          hint: "反例已登记为候选争议，需具备复核资格的员工本人在网页确认后才会暂停该经验",
+        }
+      : {}),
+  };
 }

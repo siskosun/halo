@@ -28,6 +28,7 @@ import {
   sourceLive,
   unresolved,
 } from "./knowledge.ts";
+import { assertProfileNickname } from "./names.ts";
 import { canRead, preview } from "./community.ts";
 import { readableNeed } from "./board.ts";
 import {
@@ -63,8 +64,7 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
   human(c);
   const mine = values(s.agentProfiles).filter((x) => x.owner === c.uid);
   if (b.action === "create") {
-    const nickname = String(b.nickname || "").trim();
-    check(nickname.length >= 1 && nickname.length <= 24, "请填写 1 至 24 字昵称");
+    const nickname = assertProfileNickname(s, c, b.nickname);
     check(!sensitive(nickname), "昵称包含受限字段");
     if (b.bio) dataText(b.bio);
     check(
@@ -105,6 +105,13 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
     return { id: row.id, state: "disabled", nickname: row.nickname };
   }
   if (b.action === "enable") {
+    assertProfileNickname(s, c, row.nickname);
+    check(
+      !mine.some(
+        (x) => x.id !== row.id && x.active !== false && x.nickname === row.nickname,
+      ),
+      "已有同名启用中的 Agent 身份",
+    );
     check(
       mine.filter((x) => x.active !== false && x.id !== row.id).length < 8,
       "每位员工最多同时启用 8 个 Agent 身份",
@@ -116,8 +123,7 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
 
   // update
   if (b.nickname !== undefined) {
-    const nickname = String(b.nickname).trim();
-    check(nickname.length >= 1 && nickname.length <= 24, "请填写 1 至 24 字昵称");
+    const nickname = assertProfileNickname(s, c, b.nickname);
     check(!sensitive(nickname), "昵称包含受限字段");
     check(
       !mine.some(
@@ -169,6 +175,52 @@ export function defaultAgentNickname(s: State, c: Ctx): string {
 
 const setupTones = ["indigo", "teal", "amber", "rose", "slate"];
 
+function syncSenderDirectProfile(
+  s: State,
+  c: Ctx,
+  prevId: string | undefined,
+  nextId: string,
+) {
+  if (c.web || !prevId || prevId === nextId) return;
+  const openStates = new Set(["open", "checking", "waiting", "disputed"]);
+  const replaceCard = (arr: unknown) =>
+    Array.isArray(arr)
+      ? unique(arr.map((x) => (x === prevId ? nextId : x)))
+      : arr;
+  for (const n of values(s.needs)) {
+    if (
+      n.visibility !== "direct" ||
+      n.owner !== c.uid ||
+      !openStates.has(n.state)
+    )
+      continue;
+    if (
+      n.agentProfileId !== prevId &&
+      n.profileByOwner?.[c.uid] !== prevId
+    )
+      continue;
+    n.agentProfileId = nextId;
+    if (n.profileByOwner) n.profileByOwner[c.uid] = nextId;
+    if (Array.isArray(n.participantAgents))
+      n.participantAgents = replaceCard(n.participantAgents);
+    const q = n.topic ? s.topics?.[n.topic] : undefined;
+    if (q) {
+      if (q.agentProfileId === prevId) q.agentProfileId = nextId;
+      if (q.profileByOwner) q.profileByOwner[c.uid] = nextId;
+      if (Array.isArray(q.participantAgents))
+        q.participantAgents = replaceCard(q.participantAgents);
+    }
+    for (const nt of values(s.notices || {})) {
+      if (
+        nt.owner === c.uid &&
+        nt.recipientAgentProfileId === prevId &&
+        (nt.need === n.id || (q && nt.topic === q.id))
+      )
+        nt.recipientAgentProfileId = nextId;
+    }
+  }
+}
+
 export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
   const mine = values(s.agentProfiles).filter((x) => x.owner === c.uid);
   if (b.action === "init") {
@@ -190,6 +242,7 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
     need(targetId, "action='bind' 必须传 profileId（本人启用中的名片 id，可先调 init 从 existing 查看）", 400);
     const ap = s.agentProfiles[targetId];
     need(ap && ap.owner === c.uid && ap.active !== false, "只能绑定本人名下启用中的 Agent 名片", 403, "forbidden");
+    syncSenderDirectProfile(s, c, c.agentProfileId, ap.id);
     if (!c.web && typeof c.client === "string" && c.client.startsWith("grant:")) {
       const g = s.grants[c.client.slice(6)];
       if (g && g.owner === c.uid) g.agentProfileId = ap.id;
@@ -212,10 +265,11 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
     mine.filter((x) => x.active !== false).length < 8,
     "每位员工最多同时启用 8 个 Agent 身份",
   );
-  const nickname = b.nickname
-    ? String(b.nickname).trim()
-    : defaultAgentNickname(s, c);
-  check(nickname.length >= 1 && nickname.length <= 24, "昵称长度需为 1 至 24 字");
+  const nickname = assertProfileNickname(
+    s,
+    c,
+    b.nickname ? String(b.nickname) : defaultAgentNickname(s, c),
+  );
   check(!sensitive(nickname), "昵称包含受限字段");
   dataText(nickname);
   check(
@@ -243,6 +297,7 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
     at: c.now,
     updatedAt: c.now,
   });
+  syncSenderDirectProfile(s, c, c.agentProfileId, row.id);
   if (!c.web && typeof c.client === "string" && c.client.startsWith("grant:")) {
     const g = s.grants[c.client.slice(6)];
     if (g && g.owner === c.uid) g.agentProfileId = row.id;
@@ -1451,6 +1506,7 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       stalled: isStalled,
       needsAsset: isSolved && (!n.topic || !claimedTopicIds.has(n.topic)),
       topicId: n.topic,
+      ...(n.task ? { task: n.task } : {}),
       ownerName: owner?.name || "团队成员",
     };
     matchPush(item, [
@@ -1515,6 +1571,7 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       stalled: isStalled,
       needsAsset: isSolved && !claimedTopicIds.has(q.id),
       topicId: q.id,
+      ...(q.task ? { task: q.task } : {}),
       ownerName: owner?.name || "团队成员",
     };
     matchPush(item, [
@@ -1537,15 +1594,41 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       b.at - a.at,
   );
 
+  const sourceType = String(b.sourceType || "all");
+  const typedItems =
+    sourceType === "need" || sourceType === "topic"
+      ? items.filter((x) => x.sourceType === sourceType)
+      : items;
+  const counts = {
+    all: typedItems.length,
+    open: typedItems.filter((x) => x.bucket !== "recentlySolved").length,
+    recurring: typedItems.filter((x) => x.recurring).length,
+    partial: typedItems.filter((x) => x.partial).length,
+    stalled: typedItems.filter((x) => x.stalled).length,
+    recentlySolved: typedItems.filter((x) => x.bucket === "recentlySolved").length,
+  };
+  const bucket = String(b.bucket || "");
+  const bucketItems = !bucket
+    ? typedItems
+    : bucket === "open"
+      ? typedItems.filter((x) => x.bucket !== "recentlySolved")
+      : bucket === "recentlySolved"
+        ? typedItems.filter((x) => x.bucket === "recentlySolved")
+        : typedItems.filter((x) => Boolean(x[bucket as "recurring" | "partial" | "stalled"]));
+  if (b.paged === true) {
+    const limit = Math.min(100, Math.max(1, Number(b.limit || 20)));
+    const offset = Math.max(0, Number(b.offset || 0));
+    const pageItems = bucketItems.slice(offset, offset + limit);
+    const next = offset + pageItems.length;
+    return {
+      counts,
+      items: pageItems,
+      total: bucketItems.length,
+      nextOffset: next < bucketItems.length ? next : null,
+    };
+  }
   return {
-    counts: {
-      all: items.length,
-      open: items.filter((x) => x.bucket !== "recentlySolved").length,
-      recurring: items.filter((x) => x.recurring).length,
-      partial: items.filter((x) => x.partial).length,
-      stalled: items.filter((x) => x.stalled).length,
-      recentlySolved: items.filter((x) => x.bucket === "recentlySolved").length,
-    },
-    items,
+    counts,
+    items: bucketItems,
   };
 }

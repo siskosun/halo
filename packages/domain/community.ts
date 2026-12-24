@@ -42,6 +42,10 @@ import {
 } from "./commons.ts";
 export function canReadDirect(s: State, c: Ctx, q: Item) {
   if (!directParticipant(c, q)) return false;
+  if (!c.web && c.uid !== q.owner && q.helperStates) {
+    const st = q.helperStates[c.uid];
+    if (st && ["decline", "withdraw", "ended"].includes(st)) return false;
+  }
   if (q.state === "pending" || q.rejected) return ownerOrReviewer(c, q);
   if (c.task) {
     const t = s.tasks[c.task];
@@ -193,12 +197,19 @@ export function readThread(s: State, c: Ctx, q: Item) {
     }),
   };
 }
-export function list(s: State, c: Ctx, b: Obj) {
+export function list(
+  s: State,
+  c: Ctx,
+  b: Obj & { paged: true },
+): { items: Item[]; total: number; nextOffset: number | null };
+export function list(s: State, c: Ctx, b?: Obj): Item[];
+export function list(s: State, c: Ctx, b: Obj = {}): any {
   const match = compileQuery(b.query);
-  return values(s.topics)
+  const rows: Item[] = values(s.topics)
     .filter(
       (q) =>
         !q.mergedInto &&
+        (!b.paged || q.visibility !== "direct") &&
         !q.title?.startsWith("个人锦囊 · ") &&
         canRead(s, c, q) &&
         matches(q, b) &&
@@ -215,6 +226,18 @@ export function list(s: State, c: Ctx, b: Obj) {
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score || b.x.at - a.x.at)
     .map((item) => item.x);
+  if (b.paged === true) {
+    const limit = Math.min(100, Math.max(1, Number(b.limit || 20)));
+    const offset = Math.max(0, Number(b.offset || 0));
+    const items = rows.slice(offset, offset + limit);
+    const next = offset + items.length;
+    return {
+      items,
+      total: rows.length,
+      nextOffset: next < rows.length ? next : null,
+    };
+  }
+  return rows;
 }
 
 export type TopicMergeGroup = {
@@ -822,7 +845,12 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
         };
       q.round++;
     }
-    if (q.state === "resolved" && b.kind === "counter") q.state = "open";
+    if (
+      q.state === "resolved" &&
+      b.kind === "counter" &&
+      roots.some((k) => !known.includes(k))
+    )
+      q.state = "open";
   }
   need(
     deps.every(

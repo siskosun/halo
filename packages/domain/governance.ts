@@ -319,9 +319,14 @@ export function preferences(s: State, c: Ctx, t: Item) {
   const p = s.reviewPrefs[t.id],
     audit = reviewer(c, t);
   return {
+    configured: Boolean(p),
     enabled: !!p?.enabled,
     model: p?.model,
     agent: p?.agent,
+    daily: p?.daily,
+    concurrent: p?.concurrent,
+    tools: p?.tools,
+    until: p?.until,
     domains: (p?.domains ?? []) as string[],
     canManage: admin(c, t),
     canAudit: audit,

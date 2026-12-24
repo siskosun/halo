@@ -23,13 +23,47 @@ type Props = {
 
 const relationMeta: Record<
   string,
-  { name: string; color: string; dash?: string; adoption: boolean }
+  {
+    name: string;
+    color: string;
+    labelVar: string;
+    dash?: string;
+    adoption: boolean;
+  }
 > = {
-  evidence: { name: "原始依据", color: "#10B981", adoption: true },
-  depends: { name: "明确依赖", color: "#523EE8", adoption: true },
-  issue: { name: "发放引用", color: "#F59E0B", dash: "5 4", adoption: true },
-  rebut: { name: "反例反驳", color: "#DC2626", dash: "4 3", adoption: false },
-  mention: { name: "普通提及", color: "#94A3B8", dash: "2 4", adoption: false },
+  evidence: {
+    name: "原始依据",
+    color: "#10B981",
+    labelVar: "var(--edge-label-evidence, #0F766E)",
+    adoption: true,
+  },
+  depends: {
+    name: "明确依赖",
+    color: "#523EE8",
+    labelVar: "var(--edge-label-depends, #4338CA)",
+    adoption: true,
+  },
+  issue: {
+    name: "发放引用",
+    color: "#F59E0B",
+    labelVar: "var(--edge-label-issue, #92400E)",
+    dash: "5 4",
+    adoption: true,
+  },
+  rebut: {
+    name: "反例反驳",
+    color: "#DC2626",
+    labelVar: "var(--edge-label-rebut, #B91C1C)",
+    dash: "4 3",
+    adoption: false,
+  },
+  mention: {
+    name: "普通提及",
+    color: "#94A3B8",
+    labelVar: "var(--edge-label-mention, #475569)",
+    dash: "2 4",
+    adoption: false,
+  },
 };
 
 const stateText: Record<string, string> = {
@@ -433,7 +467,7 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
                         x={lx}
                         y={ly + 2.5}
                         textAnchor="middle"
-                        fill={cfg.color}
+                        style={{ fill: cfg.labelVar }}
                         fontSize="9.5"
                         fontWeight="650"
                       >
@@ -464,6 +498,13 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
                       : meta.kind === "issue"
                         ? "#F59E0B"
                         : "#523EE8";
+                  const accentText = isWarn
+                    ? "var(--accent-warn, #B91C1C)"
+                    : meta.kind === "evidence"
+                      ? "var(--accent-evidence, #0F766E)"
+                      : meta.kind === "issue"
+                        ? "var(--accent-issue, #92400E)"
+                        : "var(--accent-default, #4338CA)";
 
                   const kindBadge =
                     meta.kind === "evidence"
@@ -548,7 +589,7 @@ export function ImpactGraphCanvas({ data, onOpenClaim }: Props) {
                         x={p.x + 12}
                         y={p.y + 16}
                         className="igraphNodeEyebrow"
-                        fill={accent}
+                        style={{ fill: accentText }}
                       >
                         {kindBadge}
                         {stLabel ? ` · ${stLabel}` : ""}

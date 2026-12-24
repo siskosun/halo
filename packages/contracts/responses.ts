@@ -329,6 +329,7 @@ export type Home = {
   directory: { id: string; name: string; role: string }[];
   tasks: Task[];
   notices: Notice[];
+  noticeTotal?: number;
   grants: {
     id: string;
     actions?: string[];
@@ -501,6 +502,7 @@ export type HelpPlazaGap = {
   stalled: boolean;
   needsAsset: boolean;
   topicId?: string;
+  task?: string;
   ownerName: string;
 };
 export type HelpPlazaView = {
@@ -513,6 +515,8 @@ export type HelpPlazaView = {
     recentlySolved: number;
   };
   items: HelpPlazaGap[];
+  total?: number;
+  nextOffset?: number | null;
 };
 export type CommunityMapView = {
   dimension: "product" | "dept" | "function";

@@ -81,6 +81,7 @@ export class Store {
         "005_commons_spaces.sql",
         "006_rate_limits.sql",
         "007_publish_spaces.sql",
+        "008_security_hardening.sql",
       ])
         await c.query(
           await readFile(
@@ -180,7 +181,7 @@ export class Store {
     expires: number,
   ) {
     await this.pool.query(
-      "delete from oauth_pending where tenant=$1 and until_at<=now()",
+      "delete from oauth_pending where tenant=$1 and ctid in (select ctid from oauth_pending where tenant=$1 and until_at<=now() limit 500)",
       [this.tenant],
     );
     await this.pool.query(
@@ -188,11 +189,16 @@ export class Store {
       [this.tenant, id, kind, payload, new Date(expires)],
     );
   }
-  async countPending(kind: string) {
-    const res = await this.pool.query(
-      "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and until_at>now()",
-      [this.tenant, kind],
-    );
+  async countPending(kind: string, source?: string) {
+    const res = source !== undefined
+      ? await this.pool.query(
+          "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and payload->>'_src'=$3 and until_at>now()",
+          [this.tenant, kind, source],
+        )
+      : await this.pool.query(
+          "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and until_at>now()",
+          [this.tenant, kind],
+        );
     return Number(res.rows[0]?.n || 0);
   }
   async peekPending<T = Record<string, unknown>>(id: string, kind: string) {
@@ -866,7 +872,11 @@ export class Store {
     }
     check(n === expected, "事件未追平");
     const state = unpack(rows);
-    for (const u of values(state.people)) u.epoch++;
+    const restoredAt = Date.now();
+    for (const u of values(state.people)) {
+      u.epoch++;
+      u.epochAt = restoredAt;
+    }
     await this.tx(
       "restore",
       (s, seq) => {

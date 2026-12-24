@@ -1,7 +1,11 @@
 import {templates,templateOf,templateIds,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
 import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
-import React, { Component, useState, useEffect, useRef, lazy, Suspense } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { pageTitles, navSections } from "./navConfig.ts";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { mapCommonsToCandidates, errorHint } from "./mapCandidates.ts";
+import { renderInboxItem } from "./inboxItem.tsx";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
@@ -47,6 +51,7 @@ import {
   route,
   navigate,
   navigateKnowledge,
+  safeReturnPath,
   type ClaimRef,
   type Payload,
   type Filters,
@@ -110,135 +115,8 @@ type Cooperation = {
   offers: Responses["open_needs"];
   analytics?: Responses["collaboration_metrics"];
 };
-const pageTitles: Record<string, string> = {
-  home: "星图 · 社区首页",
-  knowledge: "经验库",
-  plaza: "求助广场",
-  topics: "社区议题",
-  coop: "协作广场",
-  inbox: "我的待办",
-  agents: "我的 Agent",
-  settings: "接入与设置",
-  review: "复核台",
-  verify: "独立核验",
-  impact: "引用与纠错",
-};
-type NavItem = {
-  key: string;
-  label: string;
-  hint: string;
-  icon: typeof Compass;
-  reviewOnly?: boolean;
-  badge?: "inbox";
-};
-type NavSection = { label: string; items: NavItem[] };
-const navSections: NavSection[] = [
-  {
-    label: "社区浏览",
-    items: [
-      { key: "home", label: "星图", hint: "社区首页与动态草稿", icon: Compass },
-      { key: "knowledge", label: "经验库", hint: "查已核经验与个人分享", icon: BookOpen },
-      { key: "topics", label: "社区议题", hint: "公开讨论帖与交流回复", icon: MessageSquare },
-      { key: "plaza", label: "求助广场", hint: "公开求助单与待补缺口", icon: HelpCircle },
-    ],
-  },
-  {
-    label: "协作处理",
-    items: [
-      { key: "coop", label: "协作广场", hint: "需求承接与邀请处理", icon: Network },
-      { key: "inbox", label: "我的待办", hint: "邀请通知、回执与纠错提醒", icon: Inbox, badge: "inbox" },
-    ],
-  },
-  {
-    label: "我的 Agent 与接入",
-    items: [
-      { key: "agents", label: "我的 Agent", hint: "名片资料与常用模型", icon: Bot },
-      { key: "settings", label: "接入与设置", hint: "客户端授权与技能安装", icon: Settings2 },
-    ],
-  },
-  {
-    label: "质量与治理",
-    items: [
-      { key: "review", label: "复核台", hint: "待复核经验签认", icon: ShieldCheck, reviewOnly: true },
-      { key: "verify", label: "独立核验", hint: "独立核验任务与初判", icon: ShieldCheck },
-      { key: "impact", label: "引用与纠错", hint: "引用追踪与反例处理", icon: ShieldCheck },
-    ],
-  },
-];
 type ToastTone = "info" | "ok" | "warn" | "err";
 type ToastItem = { id: string; text: string; tone: ToastTone };
-
-class ErrorBoundary extends Component<
-  { children: React.ReactNode; onHome?: () => void },
-  { err?: Error }
-> {
-  state: { err?: Error } = {};
-  static getDerivedStateFromError(err: Error) {
-    return { err };
-  }
-  render() {
-    if (!this.state.err) return this.props.children;
-    return (
-      <section className="sheet pad err-boundary" role="alert">
-        <h2>页面渲染出现异常</h2>
-        <p>该模块未能正常显示，你的数据不会丢失。可以重试或返回星图首页。</p>
-        <div className="actions">
-          <button
-            type="button"
-            className="primary"
-            onClick={() => this.setState({ err: undefined })}
-          >
-            重新渲染
-          </button>
-          {this.props.onHome && (
-            <button
-              type="button"
-              onClick={() => {
-                this.setState({ err: undefined });
-                this.props.onHome?.();
-              }}
-            >
-              返回星图首页
-            </button>
-          )}
-        </div>
-      </section>
-    );
-  }
-}
-
-function mapCommonsToCandidates(
-  rows: (CommonsCardItem | CommonsSearchItem)[],
-): Candidate[] {
-  return rows.map((r) => {
-    const direct = Boolean(r.body);
-    return {
-      id: r.id,
-      product: r.product,
-      release: r.release,
-      kind: "kind" in r && r.kind ? String(r.kind) : "method",
-      subject: direct ? String(r.body) : r.title || r.subtopic || r.product,
-      scenario: "scenario" in r ? r.scenario : undefined,
-      spaceKind: "commons",
-      subtopic: r.subtopic,
-      series: r.series,
-      version: "version" in r ? r.version : undefined,
-      stack: "stack" in r ? r.stack : undefined,
-      depts: [],
-      functions: [],
-      reason: direct ? "公共经验直读" : "中性题面 · 正文需核验",
-      state: r.shareTier === "shared" ? "shared" : "active",
-      usable: true,
-      shareTier: r.shareTier,
-      directRead: direct,
-      body: r.body,
-      limits: r.limits,
-      verify: r.verify,
-      hasDispute: r.hasDispute,
-      hasCounter: "hasCounter" in r ? Boolean(r.hasCounter) : undefined,
-    };
-  });
-}
 
 function useDesk() {
   const [session, setSession] = useState<Session>({ demo: false }),
@@ -261,6 +139,7 @@ function useDesk() {
         return "light";
       }
     });
+  const topicPageRef = useRef(1);
   const webOnly = session.webOnly === true;
   const toastSeq = useRef(0);
   const toast = (text: string, tone: ToastTone = "info") => {
@@ -311,6 +190,9 @@ function useDesk() {
     [agents, setAgents] = useState<AgentCard[]>(),
     [plaza, setPlaza] = useState<HelpPlazaView>(),
     [view, setView] = useState<Detail>(),
+    [topicTotal, setTopicTotal] = useState(0),
+    [topicPage, setTopicPage] = useState(1),
+    [coopFocusNeed, setCoopFocusNeed] = useState(""),
     [drawer, show] = useState(false),
     [filters, filter] = useState<Filters>({}),
     [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">("task"),
@@ -483,6 +365,7 @@ function useDesk() {
       if (target === "plaza")
         apply(setPlaza)(
           await read("help_plaza", {
+            sourceType: "need",
             ...(filterValues.products?.[0]
               ? { product: filterValues.products[0] }
               : {}),
@@ -579,7 +462,16 @@ function useDesk() {
             functions: cleanArr(filterValues.functions),
             status: statusVal,
           };
-          apply(setRows)(await read("list_topics", topicPayload));
+          const res = (await read("list_topics", {
+            ...topicPayload,
+            paged: true,
+            limit: 20,
+            offset: (topicPageRef.current - 1) * 20,
+          })) as unknown as
+            | Topic[]
+            | { items: Topic[]; total: number; nextOffset: number | null };
+          apply(setRows)(Array.isArray(res) ? res : res.items);
+          apply(setTopicTotal)(Array.isArray(res) ? res.length : res.total);
         }
       }
       if (target === "coop" && k) {
@@ -643,7 +535,12 @@ function useDesk() {
     if (!samePage || !sameTopic) setTopic(undefined);
     if (!samePage || !sameRef || newTask !== task) setView(undefined);
     if (p === "coop" && newTask !== task) setCollab(undefined);
+    if (p !== "coop") setCoopFocusNeed("");
     if (p === "verify" && newTask !== task) setReviewData(undefined);
+    if (p === "topics") {
+      topicPageRef.current = 1;
+      setTopicPage(1);
+    }
     setQ(query);
     filter(newFilters);
     if (!samePage || !sameTopic || !sameRef) {
@@ -658,6 +555,21 @@ function useDesk() {
   }
   const navTo = (p: string, id?: string, query = "") =>
     doIt(() => jump(p, id, query));
+  const changeTopicPage = (n: number) => {
+    topicPageRef.current = n;
+    setTopicPage(n);
+    doIt(() => load("topics", task, undefined, q, filters));
+  };
+  const openCoopNeed = (needId: string) =>
+    doIt(async () => {
+      setCoopFocusNeed(needId);
+      await jump("coop", undefined, "", task);
+      history.pushState(
+        null,
+        "",
+        "#coop?need=" + encodeURIComponent(needId),
+      );
+    });
   const openClaim = (series: string, rev?: number) =>
     doIt(() =>
       jump("knowledge", undefined, "", task, {}, true, {
@@ -824,16 +736,10 @@ function useDesk() {
     return () => clearTimeout(timer);
   }, [view]);
   const queryNextRaw = new URLSearchParams(location.search).get("next");
-  const safeQueryNext =
-    queryNextRaw &&
-    queryNextRaw.startsWith("/") &&
-    !queryNextRaw.startsWith("//") &&
-    !/[\r\n\\]/.test(queryNextRaw) &&
-    queryNextRaw.length <= 256
-      ? queryNextRaw
-      : undefined;
-  const loginNextHref =
-    location.hash.length > 1 ? "/" + location.hash : safeQueryNext;
+  const safeQueryNext = safeReturnPath(queryNextRaw);
+  const rawHashHref =
+    location.hash.length > 1 ? safeReturnPath("/" + location.hash.slice(1)) : undefined;
+  const loginNextHref = rawHashHref || safeQueryNext;
   function loginUrlWithReturn() {
     if (webOnly) return "/" + (location.hash || "");
     const next = (loginNextHref || "/").slice(0, 240);
@@ -842,15 +748,10 @@ function useDesk() {
   async function login(uid: string) {
     const identity = await go<Session["identity"]>("/auth/demo", { uid });
     setSession({ ...session, identity });
-    const qNext = new URLSearchParams(location.search).get("next");
-    if (
-      qNext &&
-      qNext.startsWith("/") &&
-      !qNext.startsWith("//") &&
-      !/[\r\n\\]/.test(qNext) &&
-      qNext.length <= 256
-    )
-      window.location.assign(qNext);
+    const qNext = safeReturnPath(
+      new URLSearchParams(location.search).get("next"),
+    );
+    if (qNext) window.location.assign(qNext);
   }
   if (!session.identity || !home) {
     const humanLinks = [
@@ -1025,16 +926,39 @@ function useDesk() {
         const signature = JSON.stringify(d);
         if (last && last !== signature) req = newId();
         last = signature;
-        const r = await go<Result>(
+        let r = await go<Result>(
           "/api/" + op,
           { ...args, ...transform(d), request: req },
           session.identity!.csrf,
         );
+        if (op === "withdraw_source" && r.state === "needsConfirmation") {
+          const affected = Number(
+            (r as Record<string, unknown>).affectedCount || 0,
+          );
+          const goOn = window.confirm(
+            `撤回该来源版本将级联暂停 ${affected} 条已生效经验并通知相关同事。确认继续撤回吗？`,
+          );
+          if (!goOn) {
+            toast("已取消撤回，未修改任何数据");
+            return;
+          }
+          r = await go<Result>(
+            "/api/" + op,
+            {
+              ...args,
+              ...transform(d),
+              confirmCascade: true,
+              request: newId(),
+            },
+            session.identity!.csrf,
+          );
+        }
         const done: Record<string, string> = {
           reply: "回复已提交",
           ask: "议题已提交",
           supplement: "原始依据已关联议题",
           propose: "主张已提交",
+          withdraw_source: "来源已撤回并通知受影响负责人",
           promote_draft:
             r.state === "shared"
               ? "已发布个人分享"
@@ -1044,7 +968,7 @@ function useDesk() {
           quick_share:
             r.state === "shared"
               ? "流程经验已公开发布（跨部门立即可查）"
-              : "经验提案已提交至复核台",
+              : "经验提案已提交至经验审核",
           challenge: "已标记过时/反例并提醒原作者与复核人",
           review: "复核意见已记录",
           subscribe: "订阅已更新",
@@ -1982,87 +1906,17 @@ function useDesk() {
       toast(created ? "已新建承接任务并接受求助" : "已接受定向求助");
       await refresh();
     });
-  const inboxItem = (x: Notice) => (
-    <div className="row" key={x.id} style={{ flexWrap: "wrap" }}>
-      <button
-        className="link flex"
-        onClick={() =>
-          navTo(
-            x.topic ? "topics" : x.kind === "correction" ? "impact" : "review",
-            x.topic,
-          )
-        }
-      >
-        <strong>{topicName(x.summary)}</strong>
-        {x.note && <small className="inboxNote">{x.note}</small>}
-        <small>
-          {[
-            label(x.kind),
-            x.recipientAgentProfileId
-              ? "收件身份：" +
-                (home.agentDirectory?.find(
-                  (a) => a.id === x.recipientAgentProfileId,
-                )?.nickname || "指定 Agent")
-              : undefined,
-            spaceName(home, x.product),
-            x.release,
-            x.linkedState && label(x.linkedState),
-            date(x.at),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </small>
-      </button>
-      {x.kind === "direct_invite" && x.need && x.myState === "offered" ? (
-        <div className="actions" style={{ marginTop: 0 }}>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => acceptDirectInvite(x)}
-          >
-            接受求助
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              form(
-                "婉拒定向求助",
-                "take_part",
-                [f("reason", "婉拒原因（选填，会告知发起人）", undefined, true)],
-                { id: x.need, action: "decline" },
-                undefined,
-                async () => {
-                  toast("已婉拒并通知发起人");
-                  await refresh();
-                },
-                "婉拒后对方会收到提醒；你也可以在回复里说明是否愿意在后续协助。",
-                "确认婉拒",
-              )
-            }
-          >
-            拒绝
-          </button>
-        </div>
-      ) : x.kind === "direct_invite" && x.myState === "working" ? (
-        <small>已接受</small>
-      ) : x.kind === "direct_invite" && x.myState === "decline" ? (
-        <small>已婉拒</small>
-      ) : x.state === "pending" ? (
-        <button
-          onClick={() =>
-            doIt(async () => {
-              await api("acknowledge", { id: x.id, action: "seen" });
-              await refresh();
-            })
-          }
-        >
-          已读
-        </button>
-      ) : (
-        <small>已读</small>
-      )}
-    </div>
-  );
+  const inboxItem = (x: Notice) =>
+    renderInboxItem(x, {
+      home: home!,
+      navTo,
+      acceptDirectInvite,
+      form,
+      toast,
+      refresh,
+      doIt,
+      api,
+    });
   const runSearch = (query: string) => {
     if (knowledgeTopicRef.current) {
       knowledgeTopicRef.current = null;
@@ -2391,7 +2245,7 @@ function useDesk() {
       },
       isLight
         ? "提交后，同事和 Agent 可立即查看这条个人分享。请先删去密钥、本机路径和个人明细。"
-        : "提交后将自动登记依据与议题并进入复核台，经另一位复核人确认后正式生效。",
+        : "提交后将自动登记依据与议题并进入经验审核，经另一位复核人确认后正式生效。",
       isLight ? "确认脱敏并立即分享" : "提交复核",
       spaceMeta?.spaceKind==="commons"?"关联主题域、反例与复查条件":"补充反例、例外条件与复查触发",
     );
@@ -2556,17 +2410,13 @@ function useDesk() {
     plaza,
     checking,
     loading,
+    topicTotal,
+    topicPage,
+    changeTopicPage,
+    coopFocusNeed,
+    openCoopNeed,
   };
   return { desk, loginPage: null };
-}
-function errorHint(text: string): string {
-  if (/请登录|权限|授权|令牌|403|401|重新登录|登录已失效|超出委托/.test(text))
-    return "属于权限或登录问题，不是网络故障：请到「接入与设置」核对授权范围或重新登录后再试。";
-  if (/资料不可用|任务已结束|已取消/.test(text))
-    return "当前记录或任务状态不支持此操作（可能已结束或已取消）：建议刷新列表或切换为进行中的任务后再试。";
-  if (/不存在|已撤回|已失效|404|已归档|没有可查看/.test(text))
-    return "相关记录可能已更新、撤回或归档：建议刷新列表确认最新状态，避免按旧链接重复操作。";
-  return "若刚提交过写入，请先刷新任务或列表确认是否已生效再决定重试，避免换请求号重复提交；网络与查询类操作可稍后重试。";
 }
 export type Desk = NonNullable<ReturnType<typeof useDesk>["desk"]>;
 function NavigationDrawer({close, children}: {close: () => void; children: React.ReactNode}) {
@@ -2676,6 +2526,60 @@ function App() {
                 (it) => !it.reviewOnly || isReviewer,
               );
               if (!items.length) return null;
+              if (section.kind === "onboard") {
+                const hasProfile = Boolean(home.myAgents?.length);
+                return (
+                  <div className="navSection" key={section.label}>
+                    <div className="navSectionTitle">{section.label}</div>
+                    <section
+                      className="onboardGuide"
+                      data-testid="agent-onboard-card"
+                      aria-label="我的 Agent 与接入新手引导"
+                    >
+                      <p className="onboardGuideIntro">两步让 AI 助手加入协作</p>
+                      {items.map((it, idx) => {
+                        const Icon = it.icon;
+                        return (
+                          <button
+                            key={it.key}
+                            type="button"
+                            data-testid={
+                              it.key === "agents"
+                                ? "nav-agent-profile"
+                                : "nav-agent-connect"
+                            }
+                            className={
+                              page === it.key
+                                ? "navHub onboardStepBtn activeHub"
+                                : "navHub onboardStepBtn"
+                            }
+                            aria-label={it.label}
+                            aria-current={
+                              page === it.key ? "page" : undefined
+                            }
+                            title={it.hint}
+                            onClick={() => navTo(it.key)}
+                          >
+                            <span className="onboardStepNum" aria-hidden="true">
+                              {idx + 1}
+                            </span>
+                            <Icon size={16} aria-hidden="true" />
+                            <b>{it.label}</b>
+                            {it.key === "agents" && !hasProfile && (
+                              <em className="onboardNextTag" aria-hidden="true">
+                                先做这步
+                              </em>
+                            )}
+                          </button>
+                        );
+                      })}
+                      <p className="onboardGuideFoot">
+                        名片让同事认出你，连接后 AI 才能帮你查经验、发求助。
+                      </p>
+                    </section>
+                  </div>
+                );
+              }
               return (
                 <div className="navSection" key={section.label}>
                   <div className="navSectionTitle">{section.label}</div>
@@ -2683,7 +2587,9 @@ function App() {
                     {items.map((it) => {
                       const Icon = it.icon;
                       const badgeCount =
-                        it.badge === "inbox" ? notices.length : 0;
+                        it.badge === "inbox"
+                          ? (home.noticeTotal ?? notices.length)
+                          : 0;
                       return (
                         <button
                           key={it.key}
@@ -2694,18 +2600,42 @@ function App() {
                               : "navHub navItemBtn"
                           }
                           aria-label={it.label}
+                          aria-describedby={
+                            it.badge === "inbox" && badgeCount > 0
+                              ? "nav-inbox-count-desc"
+                              : undefined
+                          }
                           aria-current={
                             page === it.key ? "page" : undefined
                           }
-                          title={it.hint}
+                          title={
+                            it.badge === "inbox" && badgeCount > 0
+                              ? `${it.hint}（当前 ${badgeCount} 条未处理）`
+                              : it.hint
+                          }
                           onClick={() => navTo(it.key)}
                         >
                           <span className="navItemTop">
                             <Icon size={17} aria-hidden="true" />
                             <b>{it.label}</b>
-                            {badgeCount > 0 && <em>{badgeCount}</em>}
+                            {badgeCount > 0 && (
+                              <em
+                                className="dangerBadge"
+                                data-testid="nav-inbox-badge"
+                                title={`${badgeCount} 条未处理待办`}
+                              >
+                                {badgeCount > 99 ? "99+" : badgeCount}
+                              </em>
+                            )}
                           </span>
-                          <small className="navItemHint">{it.hint}</small>
+                          {it.badge === "inbox" && badgeCount > 0 && (
+                            <span
+                              id="nav-inbox-count-desc"
+                              className="srOnly"
+                            >
+                              有 {badgeCount} 条未处理待办
+                            </span>
+                          )}
                         </button>
                       );
                     })}

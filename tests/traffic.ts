@@ -629,32 +629,28 @@ try {
       a("ops", "traffic_appeal", { reason: "密码=合成验证样本" }),
     );
   });
-  await test("停用后独立紧急通道只达管理员，滥用同样有上限", async () => {
+  await test("停用后 Agent 仅保留只读收尾，紧急上报与争议须本人网页操作", async () => {
     await set("disabled");
-    await cfg({ urgentBurst: 1 });
-    const r = await a(
-      "ops",
-      "risk",
-      { body: "请紧急核查分母变更的影响。" },
-      false,
-    );
-    ok(r.id);
-    blocked(
-      await a(
-        "ops",
-        "risk",
-        { body: "重复尝试提交未经确认的紧急事项。" },
-        false,
-      ),
-    );
-    const v = await read((s) =>
-      values(s.notices).filter((n) => n.object === r.id),
-    );
-    assert.deepEqual(
-      v.map((n) => n.owner),
-      ["lead"],
-    );
-    eq((await status()).urgent, 1);
+    try {
+      await assert.rejects(
+        a("ops", "risk", { body: "停用期尝试上报风险。" }, false),
+        (e: any) => e.status === 403 && e.code === "suspended",
+      );
+      await assert.rejects(
+        a("ops", "challenge", { id: claim, reason }, false),
+        (e: any) => e.status === 403 && e.code === "suspended",
+      );
+      await assert.rejects(
+        a("ops", "report_outcome", { task, id: "iss_nonexistent_suspend_check", outcome: "counter", reason }, false),
+        (e: any) => e.status === 403 && e.code === "suspended",
+      );
+      const inboxOut = await a("ops", "inbox", {}, false);
+      ok(Array.isArray(inboxOut));
+      await a("ops", "traffic_appeal", { reason: "停用影响正常协作，申请复核" });
+      ok((await status()).appeal);
+    } finally {
+      await set("normal");
+    }
   });
   await test("反例复核独立于普通配额和接收打扰预算", async () => {
     await cfg({ recipient: 1, burst: 1 });
@@ -829,11 +825,17 @@ try {
     await d.locator("select").last().selectOption("normal");
     await d.locator("input").fill(reason);
     await env.shot(admin, "traffic-admin");
+    let sawConfirm = false;
+    admin.on("dialog", async (dlg) => {
+      sawConfirm = true;
+      await dlg.accept();
+    });
     await d.getByText("保存处理决定").click();
     await admin
       .locator(".flowdesk")
       .getByText(/已保存/)
       .waitFor();
+    ok(sawConfirm, "管理员调整流控前出现二次确认");
     eq((await status()).level, "normal");
     await admin.close();
   });

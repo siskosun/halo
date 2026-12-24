@@ -16,6 +16,7 @@ import {
   get,
   stamp,
   sensitive,
+  reasonsOverlap,
 } from "./model.ts";
 import { assess } from "./fit.ts";
 import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
@@ -192,6 +193,27 @@ export function withdrawEvidence(
     r.withdrawn = now;
   }
   if (live.length) invalidate(s, { now }, live[0], reason, live);
+}
+export function previewWithdraw(s: State, source: string, revision: string) {
+  const all = values(s.evidence),
+    removed = new Set(
+      all
+        .filter((e) => e.source === source && e.revision === revision)
+        .map((e) => e.id),
+    );
+  const children = new Map<string, string[]>();
+  for (const e of all)
+    if (e.origin) {
+      if (!children.has(e.origin)) children.set(e.origin, []);
+      children.get(e.origin)!.push(e.id);
+    }
+  for (const key of [...removed])
+    for (const child of children.get(key) ?? []) removed.add(child);
+  const ids = walk(s, [...removed]);
+  let affectedClaims = 0;
+  for (const x of values(s.claims))
+    if (ids.has(x.id) && x.state === "active") affectedClaims++;
+  return { affectedEvidence: removed.size, affectedClaims };
 }
 export const scopeFields = [
   "product",
@@ -1079,7 +1101,16 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
         kind: b.outcome,
         ...stamp(c),
       });
-      if (!s.disputes[k])
+      const openSame = values(s.disputes).find(
+        (d) =>
+          d.claim === r.claim &&
+          ["question", "investigate"].includes(d.state) &&
+          (d.owner === c.uid || reasonsOverlap(d.reason, b.reason)),
+      );
+      if (openSame) {
+        openSame.mentions = Number(openSame.mentions || 1) + 1;
+        openSame.lastAt = c.now;
+      } else if (!s.disputes[k])
         put(s, "disputes", {
           id: k,
           claim: r.claim,

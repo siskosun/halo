@@ -126,7 +126,26 @@ export function ReviewPage({
   reason,
   review: info,
   loading,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "home"
+  | "page"
+  | "navTo"
+  | "form"
+  | "doIt"
+  | "refresh"
+  | "propose"
+  | "decide"
+  | "read"
+  | "api"
+  | "setView"
+  | "panel"
+  | "setPanel"
+  | "who"
+  | "reason"
+  | "review"
+  | "loading"
+>) {
   const [kw, setKw] = useState("");
   const [listPage, setListPage] = useState(1);
   useEffect(() => {
@@ -159,6 +178,12 @@ export function ReviewPage({
     );
     return (
       <>
+        <section className="sheet pad">
+          <h2>经验审核</h2>
+          <p>
+            审核同事提交的待入库经验提案：核对来源与适用范围后决定是否签认通过。已有经验的交叉复验任务请去「复验任务」，引用后的纠错请去「引用与纠错」。
+          </p>
+        </section>
         {info.budgets.map((v) => (
           <section className="sheet pad" key={spaceName(home, v.product)}>
             <div className="between">

@@ -600,7 +600,7 @@ try {
     await dlg.getByRole("button", { name: "确认提交" }).click();
     await p.getByRole("heading", { name: body }).waitFor();
     const lead = await s.login("lead");
-    await lead.getByRole("button", { name: "复核台" }).click();
+    await lead.getByRole("button", { name: "经验审核", exact: true }).click();
     await lead.getByRole("heading", { name: body }).waitFor();
     await s.shot(lead, "review");
     await lead

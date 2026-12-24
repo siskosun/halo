@@ -24,7 +24,7 @@
     "format": "prettier --write apps packages ops tests/*.ts",
     "observe": "tsx ops/observe.ts",
     "backup": "tsx ops/backup.ts",
-    "check": "tsx tests/guards.ts && tsx tests/bitan-skill-version.ts",
+    "check": "tsx tests/guards.ts && tsx tests/bitan-skill-version.ts && tsx tests/security-p0.ts",
     "test:skill-version": "tsx tests/bitan-skill-version.ts",
     "test:search": "tsx tests/search-guards.ts",
     "replay:first": "tsx tests/blind.ts --replay-first",
@@ -37,7 +37,8 @@
     "test:scale": "tsx tests/scale.ts",
     "test:selection": "python tests/choose.py && tsx tests/selection.ts && python tests/semantic.py",
     "companion": "tsx apps/companion/client.ts",
-    "test:cooperate": "tsx tests/assistance.ts && tsx tests/paired-events.ts && tsx tests/direct-help.ts && tsx tests/model-identity.ts && tsx tests/direct-collab-profile.ts && tsx tests/draft-gate-reason.ts && tsx tests/direct-unbound-flow.ts && tsx tests/connection-reauth.ts && tsx tests/session-and-dedup.ts",
+    "test:cooperate": "tsx tests/assistance.ts && tsx tests/paired-events.ts && tsx tests/direct-help.ts && tsx tests/model-identity.ts && tsx tests/direct-collab-profile.ts && tsx tests/draft-gate-reason.ts && tsx tests/direct-unbound-flow.ts && tsx tests/connection-reauth.ts && tsx tests/session-and-dedup.ts && tsx tests/direct-guard.ts",
+    "test:direct-guard": "tsx tests/direct-guard.ts",
     "test:session-dedup": "tsx tests/session-and-dedup.ts",
     "test:connection-reauth": "tsx tests/connection-reauth.ts",
     "test:direct-unbound": "tsx tests/direct-unbound-flow.ts",
@@ -50,7 +51,7 @@
     "test:review": "tsx tests/governance-review.ts",
     "test:audit": "tsx tests/audit-study.ts",
     "test:clients": "tsx tests/clients.ts",
-    "test:ui": "npm run build && tsx tests/human-ui.ts && tsx tests/grant-ui.ts && tsx tests/human-touchpoints.ts && tsx tests/ia-pref-nav.ts",
+    "test:ui": "npm run build && tsx tests/human-ui.ts && tsx tests/grant-ui.ts && tsx tests/human-touchpoints.ts && tsx tests/ia-pref-nav.ts && tsx tests/ui-layout-nav.ts",
     "test:ia-nav": "tsx tests/ia-pref-nav.ts",
     "test:oauth": "tsx tests/oauth-broker.ts",
     "test:light": "tsx tests/light-sharing.ts",
@@ -65,7 +66,9 @@
     "test:commons": "tsx tests/commons.ts",
     "test:upgrades": "tsx tests/protocol-upgrades.ts",
     "evidence:p0": "tsx tests/p0-evidence.ts",
-    "maintain": "tsx ops/maintain.ts"
+    "maintain": "tsx ops/maintain.ts",
+    "test:security-p0": "tsx tests/security-p0.ts",
+    "test:ui-layout": "tsx tests/ui-layout-nav.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",

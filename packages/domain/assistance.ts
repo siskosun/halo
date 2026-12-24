@@ -234,9 +234,16 @@ const change = (row: Item, c: Ctx, state: string, reason: string) => {
   row.updated = c.now;
 };
 function stop(s: State, n: Item) {
+  const q = n.topic ? s.topics?.[n.topic] : undefined;
+  const states: Record<string, string> | undefined = q
+    ? { ...(q.helperStates || {}) }
+    : undefined;
   for (const h of values(s.helpers))
-    if (h.need === n.id && ["offered", "working"].includes(h.state))
+    if (h.need === n.id && ["offered", "working"].includes(h.state)) {
       h.state = "ended";
+      if (states) states[h.owner] = "ended";
+    }
+  if (q && states) q.helperStates = states;
   for (const m of values(s.matches))
     if (m.need === n.id && !m.grade && m.state !== "adopt") m.state = "dismiss";
 }
@@ -341,7 +348,7 @@ const pushDirectNotice = (
   const key = hash([p.owner, p.event, p.kind, p.object].join("/"));
   if (s.notices[key]) return;
   const cursor = (s.policies.system.cursor = (Number(s.policies.system.cursor) || 0) + 1);
-  put(s, "notices", {
+  const row = put(s, "notices", {
     chain: p.topic || p.object,
     id: key,
     owner: p.owner,
@@ -357,6 +364,7 @@ const pushDirectNotice = (
     need: p.need,
     ...(p.domainMismatch ? { domainMismatch: true } : {}),
   });
+  put(s, "outbox", { ...row, tries: 0, next: p.now });
 };
 
 const markDirectInviteSeen = (s: State, needId: string, ownerUid: string, now: number) => {
@@ -435,19 +443,47 @@ function resolveDirectTargets(
     );
     const resolvedIds: string[] = [];
     for (const name of names) {
-      const byNick = values(s.agentProfiles).filter(
-        (ap) => ap.active !== false && String(ap.nickname || "").trim() === name,
+      const matchedPeople = values(s.people).filter(
+        (p) => p.active !== false && String(p.name || "").trim() === name,
       );
-      const pool = byNick.length
-        ? byNick
-        : values(s.people)
-            .filter((p) => p.active !== false && String(p.name || "").trim() === name)
-            .flatMap((p) =>
-              values(s.agentProfiles).filter(
-                (ap) => ap.owner === p.id && ap.active !== false,
-              ),
-            );
-      const uniqPool = [...new Map(pool.map((x) => [x.id, x])).values()];
+      if (matchedPeople.length > 1)
+        need(
+          false,
+          `飞书姓名「${name}」对应多位同事（${matchedPeople.map((p) => `${p.name}·${p.dept || p.role || p.id}`).join("、")}），请改用更具体的昵称或传 targetAgentIds`,
+          422,
+        );
+      if (matchedPeople.length === 1) {
+        const ownerId = matchedPeople[0].id;
+        const cards = values(s.agentProfiles).filter(
+          (ap) => ap.owner === ownerId && ap.active !== false,
+        );
+        need(
+          cards.length > 0,
+          `员工「${name}」名下暂无启用中的 Agent 名片，请先用 agent_directory 核对`,
+          400,
+        );
+        const needTags = unique(
+          [b.subject, b.subtopic].filter(Boolean) as string[],
+        );
+        const scoreCard = (ap: Item) => {
+          const doms: string[] = Array.isArray(ap.domains) ? ap.domains : [];
+          const domainHit = doms.some((d) => needTags.includes(d)) ? 2 : 0;
+          const collabOpen = ap.acceptCollab !== false ? 1 : 0;
+          return domainHit + collabOpen;
+        };
+        const sorted = [...cards].sort(
+          (x, y) =>
+            scoreCard(y) - scoreCard(x) ||
+            Number(y.updatedAt || y.at || 0) - Number(x.updatedAt || x.at || 0) ||
+            String(x.id).localeCompare(String(y.id)),
+        );
+        resolvedIds.push(sorted[0].id);
+        continue;
+      }
+      const uniqPool = values(s.agentProfiles).filter(
+        (ap) =>
+          ap.active !== false && String(ap.nickname || "").trim() === name,
+      );
       need(
         uniqPool.length > 0,
         `未找到名为「${name}」的启用 Agent 名片或该员工名下名片，请先用 agent_directory 核对社区昵称或 ID`,
@@ -455,7 +491,7 @@ function resolveDirectTargets(
       );
       need(
         uniqPool.length === 1,
-        `名字「${name}」匹配到多个 Agent 名片（${uniqPool.map((x) => `${x.nickname}（${s.people[x.owner]?.name || x.owner}）`).join("、")}），请改用精确名片昵称或传 targetAgentIds`,
+        `昵称「${name}」匹配到多个 Agent 名片（${uniqPool.map((x) => `${x.nickname}（${s.people[x.owner]?.name || x.owner}）`).join("、")}），请改用对方飞书姓名或传 targetAgentIds`,
         422,
       );
       resolvedIds.push(uniqPool[0].id);
@@ -565,6 +601,9 @@ function createDirectOfferRows(
       direct: true,
       state: "offered",
     });
+    const q = n.topic ? s.topics?.[n.topic] : undefined;
+    if (q)
+      q.helperStates = { ...(q.helperStates || {}), [targetOwner]: "offered" };
   }
 }
 
@@ -607,6 +646,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       );
     need(h.state !== "submitted", "已提交核验结果，不能拒绝该邀请", 422);
     if (h.state !== "decline") change(h, c, "decline", b.reason || "婉拒定向邀请");
+    const dq = dn.topic ? s.topics[dn.topic] : undefined;
+    if (dq) dq.helperStates = { ...(dq.helperStates || {}), [c.uid]: h.state };
     markDirectInviteSeen(s, dn.id, c.uid, c.now);
     const allDeclined = (dn.targetOwners || []).every((oid: string) =>
       values(s.helpers).some(
@@ -643,12 +684,14 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
   }
   let t: Item | undefined;
   let autoCreatedTask = false;
+  let directRebind = false;
+  let reboundFromTask: string | undefined;
   if (isDirectTakePart) {
     const dn = get(s, "needs", b.id);
+    const hCur = invitation(s, dn, c.uid);
     if (!c.web) {
-      const h0 = invitation(s, dn, c.uid);
       need(
-        h0 && c.agentProfileId && c.agentProfileId === h0.agentProfileId,
+        hCur && c.agentProfileId && c.agentProfileId === hCur.agentProfileId,
         "请使用受邀 Agent 名片身份绑定的凭据接受定向求助",
         403,
       );
@@ -686,12 +729,34 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       });
       autoCreatedTask = true;
     }
+    const joinable = !!t && canJoin(s, dn, c, t);
+    const rebindable =
+      !!t &&
+      !!b.task &&
+      b.action === "start" &&
+      !!hCur &&
+      hCur.owner === c.uid &&
+      hCur.state === "working" &&
+      Number(hCur.until || 0) > c.now &&
+      !!hCur.task &&
+      hCur.task !== t.id &&
+      Number(hCur.taskRebinds || 0) < 3 &&
+      dn.owner !== c.uid &&
+      active(s, dn, c.now) &&
+      validTask(s, { ...t, task: t.id }) &&
+      same(t, dn) &&
+      !profileFor(s, t.id)?.muted &&
+      canBindOwn(t) &&
+      (c.web || c.agentProfileId === hCur.agentProfileId);
     need(
-      t &&
-        canJoin(s, dn, c, t),
+      t && (joinable || rebindable),
       "接受认领需要你在该空间（产品/版本）下的有效任务；可传 autoTask=true 自动创建本人承接任务，或在网页「我的待办」一键接受",
       422,
     );
+    if (!joinable && rebindable) {
+      directRebind = true;
+      reboundFromTask = hCur!.task;
+    }
     b.task = t.id;
   } else {
     need(b.task, "请指定当前任务 task", 400);
@@ -1246,7 +1311,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
   }
   if (op === "take_part" || op === "recommend") {
     const n = get(s, "needs", b.id);
-    need(canJoin(s, n, c, t));
+    need(canJoin(s, n, c, t) || directRebind);
     const h = invitation(s, n, c.uid);
     if (op === "recommend") {
       need(
@@ -1288,9 +1353,13 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
           h.state !== "submitted",
       );
       change(h, c, b.action, b.reason || "");
+      if (n.visibility === "direct") {
+        const q = n.topic ? s.topics[n.topic] : undefined;
+        if (q) q.helperStates = { ...(q.helperStates || {}), [c.uid]: h.state };
+      }
       return receipt(h);
     }
-    if (h?.state === "working" && h.until > c.now && b.action === "start")
+    if (!directRebind && h?.state === "working" && h.until > c.now && b.action === "start")
       return merged(h);
     if (b.action === "renew")
       check(
@@ -1301,7 +1370,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       !h ||
         (h.state !== "submitted" &&
           (n.visibility === "direct"
-            ? !h.task || h.task === t.id
+            ? directRebind || !h.task || h.task === t.id
             : h.task === t.id)),
       "同一员工已经认领",
     );
@@ -1332,8 +1401,15 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       state: "working",
       depth: h?.depth ?? 0,
       renewals: b.action === "renew" ? 1 : 0,
+      taskRebinds: directRebind
+        ? Number(h?.taskRebinds || 0) + 1
+        : Number(h?.taskRebinds || 0),
       until: Math.min(n.due ?? Infinity, c.now + cfg.leaseMinutes * 60000),
     });
+    if (n.visibility === "direct") {
+      const q = n.topic ? s.topics[n.topic] : undefined;
+      if (q) q.helperStates = { ...(q.helperStates || {}), [c.uid]: saved.state };
+    }
     if (n.visibility === "direct" && b.action === "start") {
       markDirectInviteSeen(s, n.id, c.uid, c.now);
       const whoName =
@@ -1355,6 +1431,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         ...receipt(saved),
         taskId: t.id,
         ...(autoCreatedTask ? { autoCreatedTask: true } : {}),
+        ...(reboundFromTask ? { reboundFromTask } : {}),
       };
     }
     return receipt(saved);

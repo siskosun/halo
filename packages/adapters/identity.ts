@@ -32,9 +32,18 @@ export const pkceChallenge = (verifier: string) =>
   createHash("sha256").update(verifier).digest("base64url");
 export function safeReturnTo(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.startsWith("/")) return undefined;
-  if (value.startsWith("//") || /[\r\n\\]/.test(value) || value.length > 256)
+  if (value.length > 256 || value.startsWith("//")) return undefined;
+  if (/[\x00-\x20\x7f\\]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(value))
     return undefined;
-  return value;
+  try {
+    const u = new URL(value, "https://wb.internal.invalid");
+    if (u.origin !== "https://wb.internal.invalid") return undefined;
+    if (!u.pathname.startsWith("/") || u.pathname.startsWith("//"))
+      return undefined;
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return undefined;
+  }
 }
 export const DEFAULT_ADMIN_CONFIG_PATH = fileURLToPath(
   new URL("../../config/admins.json", import.meta.url),
@@ -106,7 +115,10 @@ export type IdentityProvider = {
   mode: "oidc" | "feishu";
   label: string;
   issuer?: string;
-  login(returnTo?: string): Promise<{ url: string; state: string }>;
+  login(
+    returnTo?: string,
+    meta?: { source?: string },
+  ): Promise<{ url: string; state: string }>;
   finish(current: URL, state: string): Promise<{
     uid: string;
     exp: number;
@@ -144,21 +156,44 @@ function endpoint(n: string, fallback?: string, allowLoopback = false) {
     throw Error(n + " 需 HTTPS");
   return s;
 }
+export const LOGIN_SOURCE_CAP = 25;
+export const LOGIN_GLOBAL_CAP = 2000;
 function pendingStore(db?: Store) {
   const local = new Map<
     string,
     { payload: Record<string, unknown>; until: number }
   >();
   return {
-    async save(state: string, payload: Record<string, unknown>, until: number) {
+    async save(
+      state: string,
+      payload: Record<string, unknown>,
+      until: number,
+      source?: string,
+    ) {
+      const src = String(source || "unknown").slice(0, 64);
+      const body = { ...payload, _src: src };
       if (db) {
-        need((await db.countPending("login")) < 2000, "登录繁忙", 429);
-        await db.savePending("login:" + state, "login", payload, until);
+        const sourceCount = await db.countPending("login", src);
+        need(
+          sourceCount < LOGIN_SOURCE_CAP &&
+            (await db.countPending("login")) < LOGIN_GLOBAL_CAP,
+          "登录尝试过于频繁，请稍后再试",
+          429,
+          "rate_limited",
+        );
+        await db.savePending("login:" + state, "login", body, until);
         return;
       }
       for (const [k, v] of local) if (v.until < Date.now()) local.delete(k);
-      need(local.size < 2000, "登录繁忙", 429);
-      local.set(state, { payload, until });
+      let fromSource = 0;
+      for (const v of local.values()) if (v.payload._src === src) fromSource++;
+      need(
+        fromSource < LOGIN_SOURCE_CAP && local.size < LOGIN_GLOBAL_CAP,
+        "登录尝试过于频繁，请稍后再试",
+        429,
+        "rate_limited",
+      );
+      local.set(state, { payload: body, until });
     },
     async take<T extends Record<string, unknown>>(state: string) {
       if (db) return db.takePending<T>("login:" + state, "login");
@@ -191,7 +226,7 @@ export async function oidcProvider(
   return {
     mode: "oidc",
     label: "公司账号登录",
-    async login(returnTo?: string) {
+    async login(returnTo?: string, meta?: { source?: string }) {
       const state = oidc.randomState(),
         nonce = oidc.randomNonce(),
         verifier = oidc.randomPKCECodeVerifier();
@@ -199,6 +234,7 @@ export async function oidcProvider(
         state,
         { verifier, nonce, returnTo: safeReturnTo(returnTo) },
         Date.now() + 300000,
+        meta?.source,
       );
       const url = oidc.buildAuthorizationUrl(config, {
         scope: "openid",
@@ -236,7 +272,7 @@ export async function oidcProvider(
         issuer: config.serverMetadata().issuer,
         audience: publicUrl + resource,
         algorithms: ["RS256", "ES256"],
-        requiredClaims: ["sub", "exp", "client_id", "scope"],
+        requiredClaims: ["sub", "exp", "iat", "client_id", "scope"],
       });
       const client = String(payload.client_id);
       need(clients.has(client) && payload.sub, "委托不可用", 401);
@@ -245,14 +281,34 @@ export async function oidcProvider(
         .filter((x) => x.startsWith("community:"))
         .map((x) => x.slice(10));
       need(actions.length && !client.startsWith("grant:"), "缺少有效权限", 403);
+      let epoch: number | undefined;
+      if (db) {
+        const u = await db.point("people", String(payload.sub));
+        need(u?.active, "账号不可用或已停用", 401);
+        epoch = (u as Item).epoch;
+        const epochAt = (u as Item).epochAt as number | undefined;
+        if (epochAt !== undefined)
+          need(
+            typeof payload.iat === "number" &&
+              payload.iat * 1000 >= Number(epochAt) - 2000,
+            "账号权限已变更，请重新登录获取令牌",
+            401,
+          );
+        if (
+          typeof payload.epoch === "number" &&
+          payload.epoch !== (u as Item).epoch
+        )
+          need(false, "账号权限已变更，请重新登录获取令牌", 401);
+      }
       return {
-        uid: payload.sub,
+        uid: payload.sub!,
         agent: client,
         client,
         actions,
         web: false,
         verified: true,
         external: !trusted.has(client),
+        ...(epoch !== undefined ? { epoch } : {}),
         exp: payload.exp! * 1000,
         task: payload.task_id ? String(payload.task_id) : undefined,
       };
@@ -303,13 +359,14 @@ export function feishuProvider(
   return {
     mode: "feishu",
     label: "飞书账号登录",
-    async login(returnTo?: string) {
+    async login(returnTo?: string, meta?: { source?: string }) {
       const state = randomKey();
       const verifier = randomKey();
       await pending.save(
         state,
         { verifier, returnTo: safeReturnTo(returnTo) },
         Date.now() + 300000,
+        meta?.source,
       );
       const url = new URL("/open-apis/authen/v1/authorize", authBase);
       url.searchParams.set("client_id", appId);
@@ -464,8 +521,13 @@ export async function syncLoginIdentity(
   const isAdmin = matchesAdmin(feishuIds, admins);
   const jit = options.jit === true;
   await db.tx("login_sync", (s) => {
+    ensureDefaultCommonsSpaces(s);
     const productPolicies = values(s.policies).filter(
-      (p) => p.id !== "system" && Array.isArray(p.releases) && p.releases.length,
+      (p) =>
+        p.id !== "system" &&
+        p.spaceKind !== "commons" &&
+        Array.isArray(p.releases) &&
+        p.releases.length,
     );
     const defaultProducts = productPolicies.length
       ? productPolicies.map((p) => p.id)
@@ -473,6 +535,7 @@ export async function syncLoginIdentity(
     if (!productPolicies.length)
       put(s, "policies", {
         id: "A",
+        spaceKind: "business",
         name: "产品A",
         aliases: ["A端"],
         releases: ["R7", "R8"],
@@ -480,16 +543,29 @@ export async function syncLoginIdentity(
         reserved: 30,
         cost: 15,
       });
+    const openCommons = values(s.policies).filter(
+      (p) => p.spaceKind === "commons" && !p.archived && p.openToAll !== false,
+    );
+    const firstCommons = openCommons[0];
     const existing = s.people[identity.uid];
     if (!existing) {
       if (!jit) return;
+      const now = Date.now();
+      const starterProduct = isAdmin
+        ? defaultProducts[0]
+        : firstCommons?.id || defaultProducts[0];
+      const starterRelease = isAdmin
+        ? (s.policies[starterProduct]?.releases?.[0] as string | undefined) || "R7"
+        : firstCommons
+          ? "通用"
+          : (s.policies[starterProduct]?.releases?.[0] as string | undefined) || "R7";
       put(s, "people", {
         id: identity.uid,
         name: (identity.name || identity.uid).slice(0, 60),
         role: isAdmin ? "社区管理员" : "团队成员",
         dept: "玩吧",
         groups: isAdmin ? ["验收组", "测试组"] : [],
-        products: defaultProducts,
+        products: isAdmin ? defaultProducts : [],
         expert: ["通用"],
         review: isAdmin ? [...defaultProducts] : [],
         active: true,
@@ -497,21 +573,19 @@ export async function syncLoginIdentity(
         adminByConfig: isAdmin,
         feishuIds,
         epoch: 1,
+        epochAt: now,
       });
-      const firstProduct = defaultProducts[0];
-      const firstRelease =
-        (s.policies[firstProduct]?.releases?.[0] as string | undefined) || "R7";
-      const taskId = `${identity.uid}-${firstProduct}-${firstRelease}`;
-      const taskTitle = `${firstProduct} · ${firstRelease} 日常核查`;
+      const taskId = `${identity.uid}-${starterProduct}-${starterRelease}`;
+      const taskTitle = `${starterProduct} · ${starterRelease} 日常核查`;
       if (!s.tasks[taskId])
         put(s, "tasks", {
           id: taskId,
           owner: identity.uid,
-          product: firstProduct,
-          release: firstRelease,
+          product: starterProduct,
+          release: starterRelease,
           title: taskTitle,
           purpose: taskTitle,
-          at: Date.now(),
+          at: now,
         });
       const meta = get(s, "policies", "system");
       meta.lastSync = Date.now();
@@ -548,7 +622,10 @@ export async function syncLoginIdentity(
       existing.review = [];
       changed = true;
     }
-    if (changed) existing.epoch = (existing.epoch || 0) + 1;
+    if (changed) {
+      existing.epoch = (existing.epoch || 0) + 1;
+      existing.epochAt = Date.now();
+    }
     if (jit) {
       const meta = get(s, "policies", "system");
       meta.lastSync = Date.now();
@@ -673,6 +750,7 @@ export async function syncDirectory(db: Store, input: unknown) {
         if (!next && old.active) {
           old.active = false;
           old.epoch++;
+          old.epochAt = Date.now();
         }
       }
       for (const p of data.members) {
@@ -712,6 +790,9 @@ export async function syncDirectory(db: Store, input: unknown) {
           ...merged,
           ...(old?.feishuIds ? { feishuIds: old.feishuIds } : {}),
           epoch: (old?.epoch || 0) + (changed ? 1 : 0),
+          epochAt: changed
+            ? Date.now()
+            : (old as Item | undefined)?.epochAt,
         });
       }
       for (const u of values(s.people)) {
@@ -920,6 +1001,7 @@ export function sourceConnector(db: Store) {
       })();
   return {
     jit: useJit,
+    externalAcl: !useLocalAcl,
     pull,
     check: checkSource,
   };

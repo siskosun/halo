@@ -65,6 +65,12 @@ export async function indexClaims(
 type ProjectionClient = {
   query(sql: string, args: unknown[]): Promise<import("pg").QueryResult>;
 };
+function candidatePoolLimit() {
+  const raw = Number(process.env.WB_SEARCH_CANDIDATE_LIMIT || 160);
+  return Number.isFinite(raw)
+    ? Math.min(1000, Math.max(40, Math.floor(raw)))
+    : 160;
+}
 export async function project(c: ProjectionClient, tenant: string, p: Scope) {
   const start = performance.now();
   const heap = process.memoryUsage().heapUsed;
@@ -128,8 +134,10 @@ async function loadProjection(
   else if (!auth.web) await getIds("traffic", ["u-" + hash(auth.uid)]);
   if (
     (sends.includes(op) && (!auth.web || !!auth.agent)) ||
+    ["propose", "submit_finding", "resume_draft"].includes(op) ||
     [
       "worker",
+      "reconcile",
       "open_needs",
       "work_board",
       "patrol_health",
@@ -140,7 +148,19 @@ async function loadProjection(
     ].includes(op)
   ) {
     const pending = await query(
-      "select body->>'product' product,count(*)::int waiting,sum(coalesce((body->>'cost')::int,15))::int minutes from record where tenant=$1 and kind='claims' and body->>'state'='pending' group by 1",
+      `with pending as (
+         select body->>'product' product, body->>'owner' owner, coalesce((body->>'cost')::int,15) cost
+         from record where tenant=$1 and kind='claims' and body->>'state'='pending'
+       ), agg as (
+         select product, count(*)::int waiting, sum(cost)::int minutes from pending group by 1
+       ), per_owner as (
+         select product, owner, count(*)::int n,
+                row_number() over (partition by product order by count(*) desc, owner) rn
+         from pending group by 1, 2
+       )
+       select agg.product, agg.waiting, agg.minutes,
+              per_owner.owner as "topOwnerId", coalesce(per_owner.n, 0)::int as "topOwnerCount"
+       from agg left join per_owner on per_owner.product = agg.product and per_owner.rn = 1`,
       [tenant],
     );
     Object.defineProperty(s, "backlog", {
@@ -725,6 +745,8 @@ async function loadProjection(
     return s;
   }
   const allUsers = [
+    "manage_agent",
+    "setup_agent_profile",
     "traffic_status",
     "traffic_decide",
     "home",
@@ -739,10 +761,24 @@ async function loadProjection(
     "kind='policies' or (kind='people' and ($2::boolean or id=$3)) or (kind='tasks' and body->>'owner'=$3) or (kind='grants' and body->>'owner'=$3)",
     [allUsers, auth.uid],
   );
-  if (op === "setup_agent_profile")
+  if (op === "setup_agent_profile") {
     await read("kind='agentProfiles'");
-  else if (op === "manage_agent")
-    await read("kind='agentProfiles' and body->>'owner'=$2", [auth.uid]);
+    if (b.action === "bind" || b.action === "create") {
+      await read(
+        "kind='needs' and body->>'owner'=$2 and body->>'visibility'='direct'",
+        [auth.uid],
+      );
+      await getIds(
+        "topics",
+        values(s.needs).map((n) => n.topic),
+      );
+      await read(
+        "kind='notices' and body->>'owner'=$2 and body->>'need' is not null",
+        [auth.uid],
+      );
+    }
+  } else if (op === "manage_agent")
+    await read("kind='agentProfiles'");
   else {
     const grantAgentIds = values(s.grants)
       .map((g) => g.agentProfileId)
@@ -751,6 +787,10 @@ async function loadProjection(
     if (auth.agentProfileId) grantAgentIds.push(auth.agentProfileId);
     if (grantAgentIds.length) await getIds("agentProfiles", grantAgentIds);
   }
+  if (op === "risk")
+    await read("kind='feedback' and body->>'kind'='risk' and body->>'owner'=$2", [
+      auth.uid,
+    ]);
   const t = s.tasks[b.task];
   let claimIds: string[] = [prev?.claim],
     evidence: string[] = [prev?.evidence],
@@ -858,7 +898,23 @@ async function loadProjection(
           [auth.uid],
         );
     }
-    if (op !== "impact")
+    if (op === "home") {
+      const recent = await query(
+        "select body from record where tenant=$1 and kind='notices' and body->>'owner'=$2 order by coalesce((body->>'cursor')::bigint,0) desc limit 200",
+        [tenant, auth.uid],
+      );
+      for (const r of recent.rows) {
+        const n = r.body as Obj & { id: string };
+        s.notices[n.id] = n;
+      }
+      const pendingCount = await query(
+        "select count(*)::int as n from record where tenant=$1 and kind='notices' and body->>'owner'=$2 and body->>'state'='pending'",
+        [tenant, auth.uid],
+      );
+      Object.defineProperty(s, "noticePendingTotal", {
+        value: Number(pendingCount.rows[0]?.n || 0),
+      });
+    } else if (op !== "impact")
       await read("kind='notices' and body->>'owner'=$2", [auth.uid]);
     if (op === "inbox" || op === "home")
       await read("kind='helpers' and body->>'owner'=$2", [auth.uid]);
@@ -1006,7 +1062,7 @@ async function loadProjection(
  select id from scope where (select count(*) from scope)<=200
  union all
  (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用')) and (terms && $5::text[] or id=$6)
- order by (id=$6) desc,(select count(*) from unnest(terms) word where word=any($5)) desc,id limit 160)`,
+ order by (id=$6) desc,(select count(*) from unnest(terms) word where word=any($5)) desc,id limit ${candidatePoolLimit()})`,
             [tenant, t.product, allRel, t.release, terms, b.query],
           );
           claimIds.push(...found.rows.map((r) => r.id));
@@ -1017,7 +1073,7 @@ async function loadProjection(
  select id from scope where (select count(*) from scope)<=200
  union all
  (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=$2 and release in ($3,'*') and (terms && $4::text[] or id=$5)
- order by (id=$5) desc,(select count(*) from unnest(terms) word where word=any($4)) desc,id limit 160)`,
+ order by (id=$5) desc,(select count(*) from unnest(terms) word where word=any($4)) desc,id limit ${candidatePoolLimit()})`,
             [tenant, t.product, t.release, terms, b.query],
           );
           claimIds.push(...found.rows.map((r) => r.id));
@@ -1037,12 +1093,13 @@ async function loadProjection(
           );
         } else {
           const terms = prepare([b.query]).terms;
+          const poolLimit = candidatePoolLimit();
           const found = await query(
             `with scope as materialized (select id from search_doc where tenant=$1 and product=any($2::text[]) limit 201)
  select id from scope where (select count(*) from scope)<=200
  union all
  (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=any($2::text[]) and (terms && $3::text[] or id=$4)
- order by (id=$4) desc,(select count(*) from unnest(terms) word where word=any($3)) desc,id limit 160)`,
+ order by (id=$4) desc,(select count(*) from unnest(terms) word where word=any($3)) desc,id limit ${poolLimit})`,
             [tenant, commonsProds, terms, b.query],
           );
           claimIds.push(...found.rows.map((r) => r.id));

@@ -36,7 +36,20 @@ export function AgentsPage({
   refresh,
   navTo,
   toast,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "home"
+  | "webOnly"
+  | "page"
+  | "fields"
+  | "agents"
+  | "form"
+  | "api"
+  | "doIt"
+  | "refresh"
+  | "navTo"
+  | "toast"
+>) {
   const [domainFilter, setDomainFilter] = useState("");
   const [modelFilter, setModelFilter] = useState("");
   const [confirmDraftId, setConfirmDraftId] = useState("");

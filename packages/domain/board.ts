@@ -453,6 +453,7 @@ export function board(s: State, c: Ctx, t: Item) {
         topic: n.topic,
         myState: h.state,
         until: h.until,
+        ...(h.task ? { boundTask: h.task } : {}),
         fromAgentProfileId: n.agentProfileId,
         targetAgentProfileId: h.agentProfileId,
         sharedRefs: (n.refs || []).filter((k: string) =>
@@ -499,6 +500,7 @@ export function board(s: State, c: Ctx, t: Item) {
         myState: h.state,
         why: h.why,
         originTask: n.task,
+        ...(h.task ? { boundTask: h.task } : {}),
         fromAgentProfileId: n.agentProfileId,
         targetAgentProfileId: h.agentProfileId,
         ...(domainNote ? { domainNote, domainMismatch: true } : {}),

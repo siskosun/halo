@@ -756,7 +756,7 @@ try {
       assert.equal(await page.getByTestId("ui-mode-toggle").count(), 0, "只保留一种布局，不得再有精简/完整视图切换按钮");
       assert.equal(await page.locator("details.navMore").count(), 0, "单一布局下不得再有「更多功能」折叠区");
 
-      const coreLabels = ["星图", "经验库", "社区议题", "求助广场", "协作广场", "我的待办", "我的 Agent", "接入与设置"];
+      const coreLabels = ["社区首页", "经验库", "社区议题", "求助广场", "协作广场", "我的待办", "认领 Agent 名片", "连接 AI 客户端"];
       for (const label of coreLabels) {
         assert.ok(await navBar.getByRole("button", { name: label, exact: true }).isVisible(), `核心入口「${label}」应在左侧直接平铺可见`);
       }
@@ -766,8 +766,8 @@ try {
 
       await page.goto(s.origin + "/#agents");
       await page.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 15000 });
-      assert.equal(await navBar.getByRole("button", { name: "我的 Agent", exact: true }).getAttribute("aria-current"), "page");
-      assert.equal(await navBar.getByRole("button", { name: "接入与设置", exact: true }).getAttribute("aria-current"), null);
+      assert.equal(await navBar.getByRole("button", { name: "认领 Agent 名片", exact: true }).getAttribute("aria-current"), "page");
+      assert.equal(await navBar.getByRole("button", { name: "连接 AI 客户端", exact: true }).getAttribute("aria-current"), null);
 
       await navBar.getByRole("button", { name: "经验库", exact: true }).click();
       await page.locator('[data-testid="knowledge-task-source"]').waitFor({ timeout: 15000 });

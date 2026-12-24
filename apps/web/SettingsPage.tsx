@@ -116,7 +116,32 @@ export function SettingsPage({
   topic,
   session,
   navTo,
-}: Desk) {
+}: Pick<
+  Desk,
+  | "editDraft"
+  | "home"
+  | "webOnly"
+  | "copyText"
+  | "page"
+  | "task"
+  | "t"
+  | "fields"
+  | "newTask"
+  | "ask"
+  | "form"
+  | "doIt"
+  | "refresh"
+  | "reply"
+  | "propose"
+  | "challenge"
+  | "read"
+  | "api"
+  | "setView"
+  | "toast"
+  | "topic"
+  | "session"
+  | "navTo"
+>) {
   const [connections, setConnections] = useState<OAuthConnection[]>([]);
   const [connectionError, setConnectionError] = useState(false);
   const [reauthId, setReauthId] = useState<string>("");
@@ -701,8 +726,18 @@ export function SettingsPage({
             <button onClick={() => editDraft(d)}>修改后发布</button>
           </section>
         ))}
-        {home.user.admin && <SuggestionPanel read={read} api={api} doIt={doIt}/>}
         {home.user.admin && (
+          <details
+            className="sheet pad adminFold"
+            data-testid="admin-fold"
+            open
+          >
+            <summary>
+              <b>管理员后台设置</b>
+              <span>公共经验主题域、运营容量、指标口径与治理策略（点击展开或收起）</span>
+            </summary>
+            <div className="adminFoldBody">
+        <SuggestionPanel read={read} api={api} doIt={doIt}/>
           <section
             className="sheet pad"
             data-testid="commons-spaces-admin"
@@ -768,7 +803,6 @@ export function SettingsPage({
               </div>
             ))}
           </section>
-        )}
         {home.user.admin &&
           home.user.review.map((p: string) => (
             <section className="sheet pad" key={p}>
@@ -998,6 +1032,9 @@ export function SettingsPage({
               </div>
             </section>
           ))}
+            </div>
+          </details>
+        )}
       </>
     );
   return null;

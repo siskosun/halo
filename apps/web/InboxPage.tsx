@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { Empty, label, Pagination } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 
-export function InboxPage({ home, page, inboxItem }: Desk) {
+export function InboxPage({
+  home,
+  page,
+  inboxItem,
+}: Pick<Desk, "home" | "page" | "inboxItem">) {
   const [kw, setKw] = useState("");
   const [listPage, setListPage] = useState(1);
   useEffect(() => {
@@ -27,7 +31,7 @@ export function InboxPage({ home, page, inboxItem }: Desk) {
       <section className="sheet">
         <header>
           <h2>
-            待办与通知 <em>{filtered.length}</em>
+            待办与通知 <em>{q ? filtered.length : (home.noticeTotal ?? filtered.length)}</em>
           </h2>
           <div className="line">
             <input

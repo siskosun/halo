@@ -1,5 +1,10 @@
 import {sweepSuggestions} from "../../packages/domain/suggestions.ts";
-import { mayRelay, muted, vital } from "../../packages/domain/traffic.ts";
+import {
+  backlogged as backloggedLocal,
+  mayRelay,
+  muted,
+  vital,
+} from "../../packages/domain/traffic.ts";
 import { schedule } from "../../packages/domain/routing.ts";
 import { observe, report } from "../../packages/db/telemetry.ts";
 const scope = (op: string, b: Record<string, unknown>) => ({
@@ -33,12 +38,16 @@ import {
   syncDirectory,
   sourceConnector,
 } from "../../packages/adapters/identity.ts";
-import { feishuDirectSender } from "../../packages/adapters/feishu.ts";
+import {
+  feishuDirectSender,
+  type DirectRelayMeta,
+} from "../../packages/adapters/feishu.ts";
 import { pathToFileURL } from "node:url";
 export async function tick(
   db: Store,
-  send?: (recipient: string, event: string) => Promise<void>,
+  send?: (recipient: string, event: string, meta?: DirectRelayMeta) => Promise<void>,
 ) {
+  const metas: Record<string, DirectRelayMeta> = {};
   const now = Date.now();
   if (!(await db.workDue(now, !!send))) return;
   const jobs = await db.tx(
@@ -67,6 +76,16 @@ export async function tick(
           if (bad(x.id, []))
             notice(s, x.owner, "broken-" + x.id, "repair", x.id, now);
         }
+      const backlogMap = (s as Obj).backlog as Record<string, Obj> | undefined;
+      if (backlogMap) {
+        const admins = values(s.people).filter((p) => p.active && p.admin);
+        for (const [product] of Object.entries(backlogMap)) {
+          if (!backloggedLocal(s, product)) continue;
+          const event = "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
+          for (const a of admins)
+            notice(s, a.id, event, "backlog_alert", product, now);
+        }
+      }
       for (const a of values(s.invites))
         if (!a.answered && !a.escalated && a.at < now - 86400000) {
           a.escalated = true;
@@ -99,7 +118,7 @@ export async function tick(
               commonsSpaceIdsForMember(s, person, { includeArchived: true }),
             ),
           } as any;
-          if (j.kind === "risk") return c.user.admin;
+          if (j.kind === "risk" || j.kind === "backlog_alert") return c.user.admin;
           const product = j.topic
             ? s.topics[j.topic]?.product
             : j.kind === "correction"
@@ -128,6 +147,23 @@ export async function tick(
         j.next = now + 60000;
         j.state = "sending";
         j.tries++;
+        if (j.kind === "direct_invite") {
+          const n = j.need ? s.needs[j.need] : undefined;
+          const ap = n?.agentProfileId
+            ? s.agentProfiles[n.agentProfileId]
+            : undefined;
+          const person = n?.owner ? s.people[n.owner] : undefined;
+          metas[j.id] = {
+            kind: j.kind,
+            senderName: person
+              ? `${person.name}${ap?.nickname ? `（${ap.nickname}）` : ""}`
+              : ap?.nickname,
+            brief: n?.brief,
+            domainMismatch: !!j.domainMismatch,
+          };
+        } else {
+          metas[j.id] = { kind: j.kind };
+        }
       }
       return jobs;
     },
@@ -204,7 +240,7 @@ export async function tick(
             );
           }
           stage = "relay";
-          await send!(j.owner, j.id);
+          await send!(j.owner, j.id, metas[j.id]);
           outcomes.set(j.id, "");
         } catch {
           observe("delivery_error");
@@ -251,7 +287,7 @@ export function feishu() {
   check(new URL(endpoint).protocol === "https:", "通知地址必须为 HTTPS");
   const auth = env("WB_FEISHU_TOKEN"),
     base = env("WB_PUBLIC_URL");
-  return async (recipient: string, event: string) => {
+  return async (recipient: string, event: string, meta?: DirectRelayMeta) => {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -262,7 +298,11 @@ export function feishu() {
       body: JSON.stringify({
         recipient,
         event,
-        text: "经验社区有新的待办，请登录后查看。",
+        kind: meta?.kind,
+        text:
+          meta?.kind === "direct_invite"
+            ? `${meta.senderName || "一位同事"} 向你发起定向求助：${meta.brief || "请登录后查看求助详情"}`
+            : "经验社区有新的待办，请登录后查看。",
         url: base + "/#inbox",
       }),
       redirect: "error",
@@ -304,7 +344,7 @@ if (
   const db = new Store(env("DATABASE_URL"), env("WB_TENANT"));
   await db.migrate();
   const connector = sourceConnector(db);
-  db.flags.sourceCheck = connector.check;
+  if (connector.externalAcl) db.flags.sourceCheck = connector.check;
   const cancel = await cycles(db, connector.pull, feishu());
   const keep = setInterval(() => {}, 60000);
   process.once("SIGINT", async () => {

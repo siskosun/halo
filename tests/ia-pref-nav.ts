@@ -68,14 +68,14 @@ try {
     await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
     const nav = page.locator('nav[aria-label="主导航"]');
     const coreLabels = [
-      "星图",
+      "社区首页",
       "经验库",
       "社区议题",
       "求助广场",
       "协作广场",
       "我的待办",
-      "我的 Agent",
-      "接入与设置",
+      "认领 Agent 名片",
+      "连接 AI 客户端",
     ];
     for (const label of coreLabels) {
       assert.equal(
@@ -89,7 +89,8 @@ try {
     );
     assert.equal(new Set(navLabels).size, navLabels.length, "左侧导航按钮不得有重复入口");
     for (const l of ["协作", "治理中心"]) assert.ok(!navLabels.includes(l));
-    for (const label of ["独立核验", "引用与纠错"]) assert.ok(navLabels.includes(label));
+    for (const label of ["复验任务", "引用与纠错"]) assert.ok(navLabels.includes(label));
+    assert.ok(!navLabels.includes("复核台") && !navLabels.includes("独立核验"), "不得再出现难区分的旧标签名");
     assert.equal(await page.getByTestId("ui-mode-toggle").count(), 0);
     assert.equal(await page.locator("details.navMore").count(), 0);
     assert.equal(await page.locator(".navSectionTitle").count(), 4);
@@ -202,7 +203,7 @@ try {
     await p.setViewportSize({ width: 390, height: 844 });
     await p.getByRole("button", { name: "展开菜单" }).click();
     const drawerNav = p.locator('nav[aria-label="主导航"]');
-    for (const label of ["星图", "经验库", "社区议题", "求助广场", "协作广场", "我的待办"]) {
+    for (const label of ["社区首页", "经验库", "社区议题", "求助广场", "协作广场", "我的待办"]) {
       assert.ok(await drawerNav.getByRole("button", { name: label, exact: true }).isVisible());
     }
     assert.equal(await p.getByTestId("ui-mode-toggle").count(), 0);
@@ -244,7 +245,7 @@ try {
     const defaultTaskVal = await sel.inputValue();
     assert.notEqual(defaultTaskVal, cancelledTask.id, "最新任务虽已取消，默认选中的当前任务必须是进行中的任务");
     assert.equal(defaultTaskVal, activeTask.id);
-    await pv.locator('nav[aria-label="主导航"]').getByRole("button", { name: "独立核验", exact: true }).click();
+    await pv.locator('nav[aria-label="主导航"]').getByRole("button", { name: "复验任务", exact: true }).click();
     await pv.locator(".tea").waitFor({ timeout: 15000 });
     assert.equal(await pv.locator(".sticky-err").count(), 0, "默认进行中任务打开独立核验不得弹资料不可用横幅");
 

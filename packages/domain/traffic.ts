@@ -77,6 +77,7 @@ export const loadTraffic = (op: string) =>
     "withdraw_source",
     "resolve",
     "sync",
+    "reconcile",
   ].includes(op);
 const levels = ["normal", "throttle", "review", "quarantine", "disabled"];
 function account(s: State, uid: string) {
@@ -144,11 +145,8 @@ export function allowProductFeedback(s: State,c: Ctx) {
 export function enforceSuspension(s: State, c: Ctx, op: string, b: Obj) {
   if (c.web || status(s.traffic[staff(c.uid)], c.now) !== "disabled") return;
   need(
-    ["risk", "challenge", "acknowledge", "request_status", "inbox"].includes(
-      op,
-    ) ||
-      (op === "report_outcome" && ["failed", "counter"].includes(b.outcome)),
-    "员工的 Agent 已停用，可在网页申诉或走紧急纠错通道",
+    ["acknowledge", "request_status", "inbox"].includes(op),
+    "员工的 Agent 已停用，仅保留待办查看与确认收尾；请本人登录网页「接入与设置」提交申诉或在「引用与纠错」反馈问题",
     403,
     "suspended",
   );
@@ -387,9 +385,14 @@ export function wakeOnce(
     return false;
   (c as Obj).woke = true;
   if (backlogged(s, n.product)) {
-    item.silent = true;
-    combine(account(s, c.uid), c.now, "审核积压，提醒已合并");
-    return false;
+    const acc = account(s, c.uid);
+    item.wakeChecked = c.now;
+    if (acc.lastBacklogDigest && c.now - acc.lastBacklogDigest < 30 * minute) {
+      combine(acc, c.now, "审核积压，提醒已降频合并");
+      return false;
+    }
+    acc.lastBacklogDigest = c.now;
+    return reserve(s, c.uid, chainOf(n), source, key, c.now);
   }
   item.wakeChecked = c.now;
   return reserve(s, c.uid, chainOf(n), source, key, c.now);
@@ -405,9 +408,38 @@ export function mayRelay(s: State, j: Item, now: number) {
       q?.owner ||
       s.claims[j.object]?.owner;
   if (j.silent || muted(s, j.chain || j.topic, sender, now)) return false;
+  if (
+    j.kind === "direct_invite" ||
+    j.kind === "direct_accept" ||
+    j.kind === "direct_decline"
+  ) {
+    const ok = reserve(
+      s,
+      j.owner,
+      j.chain || j.topic || j.object,
+      j.sender,
+      j.id,
+      now,
+      0,
+      false,
+      true,
+    );
+    if (ok) j.reservedAt = now;
+    return ok;
+  }
   if (q && backlogged(s, q.product)) {
-    combine(account(s, j.owner), now, "审核积压，提醒已合并");
-    return false;
+    const acc = account(s, j.owner);
+    if (acc.lastBacklogDigest && now - acc.lastBacklogDigest < 30 * minute) {
+      combine(acc, now, "审核积压，提醒已降频合并");
+      return false;
+    }
+    if (
+      !reserve(s, j.owner, j.chain || j.topic || j.object, j.sender, j.id, now)
+    )
+      return false;
+    acc.lastBacklogDigest = now;
+    j.reservedAt = now;
+    return true;
   }
   // Existing queues and retries on a later day reserve the current recipient budget too.
   if (j.reservedAt && today(j.reservedAt) === today(now)) return true;
@@ -644,6 +676,18 @@ export function protect(
       daily.filter((a) => a.auto && a.candidate).length >= cfg.candidates
     )
       return block("自动候选额度已满");
+    if (candidate && product && backlogged(s, product)) {
+      const bl = (s as Obj).backlog?.[product];
+      const shareCap = Math.max(5, Math.floor(cfg.backlog / 3));
+      if (
+        bl?.topOwnerId === c.uid &&
+        Number(bl.topOwnerCount || 0) >= shareCap
+      )
+        return block(
+          "该产品待审积压中您的提案占比较高，请先在原提案补充材料或等待复核",
+          false,
+        );
+    }
     if (auto && backlogged(s, product)) return block("产品审核积压", false);
     if (root) {
       const l = ledger(s, root);

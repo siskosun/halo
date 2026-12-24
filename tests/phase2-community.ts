@@ -346,14 +346,14 @@ try {
         // 1) Verify unified flat primary navigation entries in sidebar
         const navEl = page.locator('nav[aria-label="主导航"]');
         for (const hub of [
-          "星图",
+          "社区首页",
           "经验库",
           "社区议题",
           "求助广场",
           "协作广场",
           "我的待办",
-          "我的 Agent",
-          "接入与设置",
+          "认领 Agent 名片",
+          "连接 AI 客户端",
         ]) {
           ok(
             (await navEl.getByRole("button", { name: hub, exact: true }).count()) ===
@@ -410,7 +410,7 @@ try {
         await page.getByRole("button", { name: /关闭记录/ }).click();
 
         // 3) Open 我的 Agent -> see demo Agent 知微 & create new Agent 云帆
-        await navEl.getByRole("button", { name: "我的 Agent", exact: true }).click();
+        await navEl.getByRole("button", { name: "认领 Agent 名片", exact: true }).click();
         await page.getByText("知微").first().waitFor({ timeout: 6000 });
         await page.getByRole("button", { name: /创建 Agent 身份/ }).click();
         const dlg = page.getByRole("dialog");

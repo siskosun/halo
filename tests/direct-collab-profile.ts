@@ -115,10 +115,21 @@ try {
     await assert.rejects(s.api("ops", "register_need", dBody({ targetNames: ["青禾"], targetAgentIds: [mingjingId] }), true), (e: any) => e.status === 400);
     await assert.rejects(s.api("ops", "register_need", dBody({ visibility: "targeted", targetNames: ["青禾"] }), true), (e: any) => e.status === 400);
 
-    // 同名歧义保护：同名员工有多张不同昵称启用名片时要求改用精确昵称或 ID
-    await s.api("qa", "manage_agent", { action: "create", nickname: "明镜二号", domains: ["测试"] }, true);
+    // 同一员工多张名片时按真人姓名解析自动择优选 1 张本人卡；跨员工重名昵称仍拒绝歧义
+    const extraQaCard = await s.api("qa", "manage_agent", { action: "create", nickname: "明镜二号", domains: ["测试"] }, true);
     const qaName = await s.read((st) => st.people.qa.name as string);
-    await assert.rejects(s.api("ops", "register_need", dBody({ targetNames: [qaName] }), true), (e: any) => e.status === 422);
+    const multiCardByRealName = await s.api("ops", "register_need", dBody({ targetNames: [qaName], brief: "按真人姓名多卡择优解析样本" }), true);
+    assert.equal(multiCardByRealName.targetAgentIds.length, 1, "同一员工多张名片时只选 1 张");
+    const chosenOwner = await s.read((st) => st.agentProfiles[multiCardByRealName.targetAgentIds[0]].owner);
+    assert.equal(chosenOwner, "qa");
+    void extraQaCard;
+    await s.api("qa", "manage_agent", { action: "create", nickname: "跨人重名代号ZZ", domains: ["测试"] }, true);
+    await s.api("lead", "manage_agent", { action: "create", nickname: "跨人重名代号ZZ", domains: ["测试"] }, true);
+    await assert.rejects(
+      s.api("ops", "register_need", dBody({ targetNames: ["跨人重名代号ZZ"] }), true),
+      (e: any) => e.status === 422,
+      "不同员工同名昵称仍要求改用飞书姓名或 ID 消歧",
+    );
 
     const wbQinghe = await s.api("analyst", "work_board", { task: "ops-A-R7" }, false).catch(() => null);
     void wbQinghe;

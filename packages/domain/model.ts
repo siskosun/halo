@@ -103,6 +103,19 @@ export const blank = () =>
 export const values = <T extends Item>(v: Record<string, T>): T[] => Object.values(v);
 export const id = (prefix: string) => prefix + "-" + randomUUID();
 export const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const normReasonText = (s: unknown) =>
+  String(s ?? "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\p{P}\p{Z}\p{Cf}\s]/gu, "");
+export function reasonsOverlap(a: unknown, b: unknown) {
+  const x = normReasonText(a),
+    y = normReasonText(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [shortS, longS] = x.length <= y.length ? [x, y] : [y, x];
+  return shortS.length >= 8 && longS.includes(shortS);
+}
 export function canonical(data: any): string {
   if (data === null || typeof data !== "object") return JSON.stringify(data);
   if (Array.isArray(data)) return "[" + data.map(canonical).join(",") + "]";
@@ -341,4 +354,6 @@ export type Flags = {
   fail?: (op: string) => boolean;
   afterCommit?: (op: string) => boolean;
   sourceCheck?: (auth: Auth, refs: Item[]) => Promise<Record<string, boolean>>;
+  rateLimitOverrides?: Record<string, number>;
+  auditSink?: (entry: Record<string, unknown>) => void;
 };

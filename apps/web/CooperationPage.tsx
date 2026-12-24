@@ -1,5 +1,5 @@
 import { SourceDetails, spaceName, topicName, sourceName } from "./presentation.tsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AgentCard } from "../../packages/contracts/responses.ts";
 import {
   Binoculars,
@@ -23,68 +23,11 @@ import {
   type CollabPresetKey,
 } from "./collabPresets.ts";
 import { date, split, Empty } from "./shared.tsx";
+import { COLLAB_PHASE_LABELS } from "../../packages/contracts/status-labels.ts";
 import type { Desk } from "./main.tsx";
 import "./cooperation.css";
-const phases: Record<string, string> = {
-  open: "等待认领",
-  offered: "待回应",
-  working: "核实中",
-  expired: "已到期",
-  decline: "已婉拒",
-  withdraw: "已退出",
-  checking: "等待验收",
-  solved: "已解决",
-  cancelled: "已取消",
-  unverified: "暂不可验证",
-  unresolved: "暂无解决能力",
-  waiting: "等待证据",
-  disputed: "存在争议",
-  handover: "待移交",
-  helpful: "有帮助",
-  verified: "已核实",
-  reject: "不适用",
-  reverse: "已纠正",
-  pending: "待核实",
-  submitted: "已提交",
-  candidate: "待本人确认",
-  draft: "个人草稿",
-  done: "已完成",
-  later: "等待观察",
-  due: "到期复查",
-  adopt: "已采纳",
-  duplicate: "重复",
-  seen: "已读",
-  irrelevant: "不适用",
-  dismiss: "已忽略",
-  ended: "已结束",
-  private: "个人",
-  match: "可匹配",
-  answer: "定向答复",
-  seek: "查找",
-  ask: "求助",
-  tell: "告知",
-  defer: "稍后",
-  verify: "复核",
-  contest: "纠错",
-  wait: "等待",
-  silent: "静默",
-  skip: "跳过",
-  share: "分享",
-  gap: "出现缺口",
-  start: "开始",
-  decision: "决策前",
-  finish: "结束",
-  resume: "恢复",
-  experiment: "实验",
-  repair: "修复",
-  discovery: "新发现",
-  conflict: "矛盾",
-  failure: "失败",
-  delivery: "交付",
-  inbox: "收件",
-  interrupt: "中断",
-};
-const lbl = (k: string) => phases[k] || k;
+const lbl = (k: string) =>
+  COLLAB_PHASE_LABELS[k as keyof typeof COLLAB_PHASE_LABELS] || k;
 const deadline = (k: string, name: string, optional = true): Field => ({
   key: k,
   label: name,
@@ -133,23 +76,88 @@ export function CooperationPage({
   refresh,
   doIt,
   api,
+  read,
   toast,
   openNeedForm,
-}: Desk) {
+  coopFocusNeed,
+}: Pick<
+  Desk,
+  | "collab"
+  | "task"
+  | "t"
+  | "fields"
+  | "home"
+  | "form"
+  | "navTo"
+  | "newTask"
+  | "refresh"
+  | "doIt"
+  | "api"
+  | "read"
+  | "toast"
+  | "openNeedForm"
+  | "coopFocusNeed"
+>) {
   const [tab, select] = useState(0);
   const [directCandidates, setDirectCandidates] = useState<AgentCard[]>([]);
+  const [dirError, setDirError] = useState("");
+  const [dirRetry, setDirRetry] = useState(0);
+  const [activeFocusNeed, setActiveFocusNeed] = useState("");
+  const focusedOnceRef = useRef("");
   useEffect(() => {
     if (!task) return;
     let alive = true;
-    (api("agent_directory", { task, limit: 30 }) as Promise<AgentCard[]>)
+    setDirError("");
+    (read("agent_directory", { task, limit: 30 }) as Promise<AgentCard[]>)
       .then((rows) => {
         if (alive && Array.isArray(rows)) setDirectCandidates(rows);
       })
-      .catch(() => {});
+      .catch((e: unknown) => {
+        if (alive)
+          setDirError(
+            e instanceof Error && e.message
+              ? e.message
+              : "协作对象名片目录暂时不可用",
+          );
+      });
     return () => {
       alive = false;
     };
-  }, [task]);
+  }, [task, dirRetry]);
+
+  useEffect(() => {
+    const hashNeed = (() => {
+      try {
+        return (
+          new URLSearchParams(location.hash.split("?")[1] || "").get("need") ||
+          ""
+        );
+      } catch {
+        return "";
+      }
+    })();
+    const id = coopFocusNeed || hashNeed;
+    if (!id || !collab) {
+      if (!id) {
+        focusedOnceRef.current = "";
+        setActiveFocusNeed("");
+      }
+      return;
+    }
+    const inMine = collab.board.needs.some((n) => n.id === id);
+    const inOffers = !inMine && collab.offers.some((n) => n.id === id);
+    if (!inMine && !inOffers) return;
+    setActiveFocusNeed(id);
+    if (focusedOnceRef.current === id) return;
+    focusedOnceRef.current = id;
+    select(inMine ? 0 : 1);
+    const tmr = setTimeout(() => {
+      document
+        .getElementById("need-" + id)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 60);
+    return () => clearTimeout(tmr);
+  }, [coopFocusNeed, collab]);
 
   const agentLabel = (id?: string) =>
     id
@@ -406,7 +414,7 @@ export function CooperationPage({
           <small>
             <Waypoints size={15} /> {scopeLabel}
           </small>
-          <h2>让需要的证据找到正在等待的人</h2>
+          <h2>协作广场</h2>
           <p>
             {b.active ? (
               <>
@@ -439,6 +447,39 @@ export function CooperationPage({
               </button>
             </>
           )}
+        </div>
+      </section>
+      {activeFocusNeed &&
+        !b.needs.some((n) => n.id === activeFocusNeed) &&
+        !offers.some((n) => n.id === activeFocusNeed) && (
+          <div className="warn" role="status" data-testid="coop-focus-miss">
+            已定位求助单 {activeFocusNeed}：当前任务范围内暂未列出该单（可能属于其他产品或空间），可切换右上角「当前任务」或返回求助广场查看。
+            <button type="button" className="link" onClick={() => navTo("plaza")}>
+              返回求助广场
+            </button>
+          </div>
+        )}
+      {dirError && (
+        <div className="err-banner" role="alert" data-testid="coop-dir-error">
+          <span>协作对象目录加载失败：{dirError}（不影响手动填写求助内容）</span>
+          <button
+            type="button"
+            onClick={() => setDirRetry((n) => n + 1)}
+          >
+            重试
+          </button>
+        </div>
+      )}
+      <section className="sheet pad">
+        <div className="pageRelationBar" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
+          <p>
+            这里处理<strong>发给我的定向求助邀请</strong>（上方卡片一键接受/拒绝）与任务协作单；「求助广场」是所有公开求助单的集市，「社区议题」是自由讨论帖。
+          </p>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <button type="button" onClick={() => navTo("plaza")}>
+              去求助广场看公开求助
+            </button>
+          </div>
         </div>
       </section>
       {pendingDirect.length > 0 && (
@@ -545,7 +586,18 @@ export function CooperationPage({
             </section>
           )}
           {b.needs.map((n) => (
-            <section className="sheet pad" key={n.id}>
+            <section
+              className={
+                "sheet pad" +
+                (activeFocusNeed === n.id ? " focusNeedCard" : "")
+              }
+              id={"need-" + n.id}
+              data-need-id={n.id}
+              data-highlighted={
+                activeFocusNeed === n.id ? "true" : undefined
+              }
+              key={n.id}
+            >
               <div className="line">
                 <span className="tea-badge">{lbl(n.state)}</span>
                 {n.visibility === "direct" && (
@@ -715,7 +767,18 @@ export function CooperationPage({
             ))}
           </section>
           {offers.map((n) => (
-            <section className="sheet pad" key={n.id}>
+            <section
+              className={
+                "sheet pad" +
+                (activeFocusNeed === n.id ? " focusNeedCard" : "")
+              }
+              id={"need-" + n.id}
+              data-need-id={n.id}
+              data-highlighted={
+                activeFocusNeed === n.id ? "true" : undefined
+              }
+              key={n.id}
+            >
               <small>
                 {topicName(n.subject)} · {n.why} {n.myState && " · " + lbl(n.myState)}
               </small>

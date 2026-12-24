@@ -1173,7 +1173,7 @@ try {
       const page = await s.login("lead");
       try {
         const navEl = page.locator('nav[aria-label="主导航"]');
-        await navEl.getByRole("button", { name: "我的 Agent", exact: true }).click();
+        await navEl.getByRole("button", { name: "认领 Agent 名片", exact: true }).click();
         await page.getByRole("button", { name: /接入与流控设置/ }).click();
 
         await page
