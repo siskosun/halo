@@ -412,8 +412,14 @@ export function auditRows(s: State, c: Ctx, t: Item) {
     });
 }
 export function govern(s: State, c: Ctx, op: string, b: Obj): any {
-  const t = get(s, "tasks", b.task);
-  need(allowedTask(c, t));
+  const t = s.tasks[b.task];
+  need(t, "所选任务不存在或已不在当前可见范围内，请刷新任务列表", 404, "unavailable");
+  need(
+    allowedTask(c, t),
+    "只能处理本人名下且在可见范围内的任务，请切换为本人当前任务",
+    403,
+    "forbidden",
+  );
   if (!c.web)
     need(
       c.task === t.id &&
@@ -532,7 +538,14 @@ export function govern(s: State, c: Ctx, op: string, b: Obj): any {
     u.handledAt = c.now;
     return receipt(u);
   }
-  need(!t.workState);
+  if (t.workState && (op === "review_offers" || op === "limited_search"))
+    return [];
+  need(
+    !t.workState,
+    "当前任务已结束或已取消，不能执行新的核验操作",
+    409,
+    "conflict",
+  );
   if (op === "record_lineage") {
     human(c);
     const e = get(s, "evidence", b.id);

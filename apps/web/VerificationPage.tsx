@@ -247,6 +247,17 @@ export function VerificationPage({
     );
   return (
     <div className="tea">
+      {t.workState && (
+        <div
+          className="warn"
+          role="status"
+          data-testid="verify-ended-task-notice"
+          style={{ marginBottom: 10 }}
+        >
+          当前任务{t.workState === "cancelled" ? "已取消" : "已结束"}
+          ：不再发放新的独立核验邀请，偏好与历史记录仍可查看。可在右上角「当前任务」切换为进行中的任务。
+        </div>
+      )}
       <section className="sheet tea-intro">
         <div>
           <small>

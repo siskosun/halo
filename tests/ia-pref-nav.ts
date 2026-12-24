@@ -214,6 +214,50 @@ try {
   results.push("IA3 OK 求助广场只展示求助单不含普通议题，公开/定向入口直达对应精简表单，议题页与协作页关系跳转清晰");
   results.push("IA4 OK 协作偏好弹窗只有 3 张原生 radio 预设卡无杂项字段，保存后持久化生效且定向邀请照常送达；移动端抽屉同一棵导航");
 
+  const cancelledTask = await s.api("ops", "create_task", {
+    product: "A",
+    release: "R7",
+    title: "模拟代建后已取消任务",
+  }, true);
+  const activeTask = await s.api("ops", "create_task", {
+    product: "A",
+    release: "R7",
+    title: "模拟正常进行中任务",
+  }, true);
+  await s.change((st: any) => {
+    st.tasks[cancelledTask.id].workState = "cancelled";
+    st.tasks[cancelledTask.id].at = Date.now() + 60000;
+    st.tasks[activeTask.id].at = Date.now();
+  });
+  const ro = await s.api("ops", "review_offers", { task: cancelledTask.id }, true);
+  const ls = await s.api("ops", "limited_search", { task: cancelledTask.id }, true);
+  assert.deepEqual(ro, [], "已取消任务 review_offers 应返回空列表而非 404");
+  assert.deepEqual(ls, [], "已取消任务 limited_search 应返回空列表而非 404");
+  const missingTaskErr = await s.api("ops", "review_offers", { task: "T-missing-nonexistent" }, true).then(() => null, (e: any) => e);
+  assert.ok(missingTaskErr && !String(missingTaskErr.message).includes("资料不可用"), "不存在任务错误文案不得再是笼统的资料不可用");
+
+  const pv = await loginWeb("ops");
+  try {
+    const sel = pv.getByLabel("当前任务", { exact: true });
+    await sel.waitFor({ timeout: 15000 });
+    await pv.waitForTimeout(1000);
+    const defaultTaskVal = await sel.inputValue();
+    assert.notEqual(defaultTaskVal, cancelledTask.id, "最新任务虽已取消，默认选中的当前任务必须是进行中的任务");
+    assert.equal(defaultTaskVal, activeTask.id);
+    await pv.locator('nav[aria-label="主导航"]').getByRole("button", { name: "独立核验", exact: true }).click();
+    await pv.locator(".tea").waitFor({ timeout: 15000 });
+    assert.equal(await pv.locator(".sticky-err").count(), 0, "默认进行中任务打开独立核验不得弹资料不可用横幅");
+
+    await pv.getByLabel("当前任务", { exact: true }).selectOption(cancelledTask.id);
+    await pv.getByTestId("verify-ended-task-notice").waitFor({ timeout: 10000 });
+    assert.equal(await pv.locator(".sticky-err").count(), 0, "手动切到已取消任务时独立核验页也应正常展示并给出状态说明而非整页报错");
+    const optText = await pv.getByLabel("当前任务", { exact: true }).locator(`option[value="${cancelledTask.id}"]`).innerText();
+    assert.ok(optText.includes("已取消"), "已取消任务在下拉中应标注已取消");
+  } finally {
+    await pv.close();
+  }
+  results.push("IA5 OK 已取消/已结束任务的只读核验列表返回空且文案明确；默认任务不选已取消项、下拉分组标注、独立核验页不再 404 报错");
+
   console.log(`ia-pref-nav checked ${results.length} passed`);
 } finally {
   await s.stop();

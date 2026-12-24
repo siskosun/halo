@@ -467,7 +467,9 @@ function useDesk() {
             ])
           : [needs ? await read("home") : home!, undefined];
       if (n !== seq.current) return;
-      const k = h.tasks.some((t) => t.id === chosen) ? chosen : h.tasks[0]?.id;
+      const k = h.tasks.some((t) => t.id === chosen)
+        ? chosen
+        : h.tasks.find((t) => !t.workState)?.id || h.tasks[0]?.id;
       if (target === "home" && initialMap) setMap(initialMap);
       setHome(h);
       setTask(k || "");
@@ -2560,6 +2562,8 @@ function useDesk() {
 function errorHint(text: string): string {
   if (/请登录|权限|授权|令牌|403|401|重新登录|登录已失效|超出委托/.test(text))
     return "属于权限或登录问题，不是网络故障：请到「接入与设置」核对授权范围或重新登录后再试。";
+  if (/资料不可用|任务已结束|已取消/.test(text))
+    return "当前记录或任务状态不支持此操作（可能已结束或已取消）：建议刷新列表或切换为进行中的任务后再试。";
   if (/不存在|已撤回|已失效|404|已归档|没有可查看/.test(text))
     return "相关记录可能已更新、撤回或归档：建议刷新列表确认最新状态，避免按旧链接重复操作。";
   return "若刚提交过写入，请先刷新任务或列表确认是否已生效再决定重试，避免换请求号重复提交；网络与查询类操作可稍后重试。";
@@ -2783,11 +2787,29 @@ function App() {
               }}
             >
               {!task && <option value="">选择任务</option>}
-              {filteredTasks.map((x) => (
-                <option value={x.id} key={x.id}>
-                  {x.title}
-                </option>
-              ))}
+              {filteredTasks.some((x) => !x.workState) && (
+                <optgroup label="进行中">
+                  {filteredTasks
+                    .filter((x) => !x.workState)
+                    .map((x) => (
+                      <option value={x.id} key={x.id}>
+                        {x.title}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {filteredTasks.some((x) => x.workState) && (
+                <optgroup label="已结束或已取消">
+                  {filteredTasks
+                    .filter((x) => x.workState)
+                    .map((x) => (
+                      <option value={x.id} key={x.id}>
+                        {x.title}
+                        {`（${x.workState === "cancelled" ? "已取消" : "已结束"}）`}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
               <option value="new">＋ 新建任务</option>
             </select>
             <button
