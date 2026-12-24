@@ -738,8 +738,8 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
             roots.every((k) => m.roots.includes(k)),
         ),
     );
-    if (same && !b.existing && same.owner === c.uid)
-      return { id: same.id, state: "merged", independent: 0 };
+    if (same && same.owner === c.uid)
+      return { id: same.id, state: "merged", independent: 0, similar: similar.map((x) => x.id) };
     const matchTitle = compileQuery(b.title);
     similar = existing.filter(
       (x) =>
@@ -933,6 +933,16 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
     message: row.id,
     state: q.state,
     similar: similar.map((x) => x.id),
+    ...(similar.length
+      ? {
+          similarTopics: similar.slice(0, 5).map((x) => ({
+            id: x.id,
+            title: x.title,
+            state: x.state,
+            release: x.release,
+          })),
+        }
+      : {}),
     round: q.round,
   };
 }

@@ -56,9 +56,28 @@ export function AuthorizePage({
         <h1>授权 Agent 客户端接入</h1>
         {err ? (
           <>
-            <p role="alert" className="warn">
-              {err}
-            </p>
+            {/过期|无效|请求已变化/.test(err) ? (
+              <div role="alert" className="warn grantConsequences">
+                <b>授权链接已过期或已失效</b>
+                <p>
+                  为了防止过期链接被误确认，客户端发来的授权请求自发起起 10
+                  分钟内有效，确认后也会立即消费。你刚才可能在重新登录过程中超过了这个时间。
+                </p>
+                <ol style={{ margin: "8px 0", paddingLeft: 20 }}>
+                  <li>请不要在本页反复刷新，旧链接不会恢复。</li>
+                  <li>
+                    回到发起授权的应用（WorkBuddy / Codex / Cursor
+                    等），把该 MCP 连接<strong>断开并重新连接</strong>
+                    ，或点客户端里的重新授权。
+                  </li>
+                  <li>浏览器弹出新的授权页后，10 分钟内核对权限并确认即可。</li>
+                </ol>
+              </div>
+            ) : (
+              <p role="alert" className="warn">
+                {err}
+              </p>
+            )}
             <button onClick={onDone}>返回工作台</button>
           </>
         ) : info && info.req === req ? (

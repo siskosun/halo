@@ -52,26 +52,54 @@ export function newId(): string {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
+let webCsrfHooks:
+  | { getCsrf: () => string; refresh: () => Promise<string | null> }
+  | undefined;
+export function configureWebCsrf(hooks: {
+  getCsrf: () => string;
+  refresh: () => Promise<string | null>;
+}) {
+  webCsrfHooks = hooks;
+}
+
 export async function go<T>(
   path: string,
   data?: unknown,
   csrf = "",
 ): Promise<T> {
-  const response = await fetch(path, {
-    method: data ? "POST" : "GET",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: {
-      ...(data ? { "Content-Type": "application/json" } : {}),
-      "x-wb-csrf": csrf,
-    },
-    body: data ? JSON.stringify(data) : undefined,
-  });
+  const send = (token: string) =>
+    fetch(path, {
+      method: data ? "POST" : "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        ...(data ? { "Content-Type": "application/json" } : {}),
+        "x-wb-csrf": token,
+      },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+  let response = await send(webCsrfHooks?.getCsrf() || csrf);
+  if (
+    response.status === 401 &&
+    data &&
+    webCsrfHooks &&
+    (path.startsWith("/api/") || path.startsWith("/oauth/"))
+  ) {
+    const fresh = await webCsrfHooks.refresh().catch(() => null);
+    if (fresh) response = await send(fresh);
+  }
   const result = await response.json();
   if (!response.ok)
-    throw Object.assign(Error(result.message || "请求没有成功"), {
-      status: response.status,
-    });
+    throw Object.assign(
+      Error(
+        result.message ||
+          (response.status === 401 ? "请登录" : "请求没有成功"),
+      ),
+      {
+        status: response.status,
+        code: result.code || result.error,
+      },
+    );
   if (result?.limitedByTraffic) throw Error(result.stopReason);
   return result;
 }

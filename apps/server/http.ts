@@ -157,6 +157,19 @@ export async function application({
     sameSite: "lax" as const,
   };
   const csrf = (token: string) => hash("csrf|" + token);
+  const touchSessionCookie = (
+    r: FastifyRequest,
+    reply: FastifyReply | undefined,
+    user: Auth | undefined | "",
+  ) => {
+    const rawToken = r.cookies?.[sessionName];
+    if (!reply || typeof rawToken !== "string" || !rawToken || !user || !user.exp)
+      return;
+    reply.setCookie(sessionName, rawToken, {
+      ...cookie,
+      maxAge: Math.max(60, Math.floor((user.exp - Date.now()) / 1000)),
+    });
+  };
   async function login(
     reply: FastifyReply,
     uid: string,
@@ -325,6 +338,7 @@ export async function application({
   async function authenticate(
     r: FastifyRequest,
     remote = false,
+    reply?: FastifyReply,
   ): Promise<Auth> {
     const value = r.headers.authorization;
     if (value) {
@@ -372,15 +386,17 @@ export async function application({
     need(key && equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
     need(user, "请登录", 401);
+    touchSessionCookie(r, reply, user);
     return user;
   }
-  async function sessionUser(r: FastifyRequest, requireCsrf = false) {
+  async function sessionUser(r: FastifyRequest, requireCsrf = false, reply?: FastifyReply) {
     const key = sessionKey(r);
     need(key, "请登录", 401);
     if (requireCsrf) need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
     need(user, "请登录", 401);
     await db.profile(user);
+    touchSessionCookie(r, reply, user);
     return user;
   }
   function oauthBody(r: FastifyRequest): Record<string, unknown> {
@@ -408,9 +424,10 @@ export async function application({
     );
     return reply.type("text/plain; version=0.0.4").send(measuresText());
   });
-  app.get("/auth/session", async (r) => {
+  app.get("/auth/session", async (r, reply) => {
     const key = sessionKey(r),
       u = key && (await db.loadSession(key));
+    touchSessionCookie(r, reply, u);
     let identity;
     if (u)
       try {
@@ -526,18 +543,18 @@ export async function application({
     reply.header("Pragma", "no-cache");
     return broker.revokeToken(oauthBody(r));
   });
-  app.get("/oauth/connections", async (r) => {
-    const user = await sessionUser(r, false);
+  app.get("/oauth/connections", async (r, reply) => {
+    const user = await sessionUser(r, false, reply);
     return (await db.listOAuthConnections(user.uid)).map((row) =>
       legacyPublicRead(row) ? { ...row, legacyPublicRead: true } : row,
     );
   });
-  app.post("/oauth/connections/update", async (r) => {
-    const user = await sessionUser(r, true);
+  app.post("/oauth/connections/update", async (r, reply) => {
+    const user = await sessionUser(r, true, reply);
     return broker.updateConnection(user, (r.body || {}) as any);
   });
-  app.post("/oauth/connections/revoke", async (r) => {
-    const user = await sessionUser(r, true);
+  app.post("/oauth/connections/revoke", async (r, reply) => {
+    const user = await sessionUser(r, true, reply);
     const tokenId = String((r.body as any)?.id || "");
     need(tokenId, "缺少连接标识", 400);
     const revoked = await db.revokeOAuthConnection(user.uid, tokenId);
@@ -584,8 +601,8 @@ export async function application({
     reply.clearCookie(sessionName, cookie);
     return { ok: true };
   });
-  app.post("/api/:op", async (r) => {
-    const auth = await authenticate(r);
+  app.post("/api/:op", async (r, reply) => {
+    const auth = await authenticate(r, false, reply);
     const op = (r.params as any).op as string;
     need(!lan || op !== "delegate", "签发委托需要 HTTPS", 403);
     const out = await service.execute(auth, op, r.body);

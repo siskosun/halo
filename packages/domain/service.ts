@@ -1993,6 +1993,8 @@ export class Service {
               "count",
               "readiness",
               "similarNeeds",
+              "similar",
+              "similarTopics",
               "voucherStatus",
               "contractCheck",
               "shareTier",

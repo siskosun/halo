@@ -182,6 +182,11 @@ async function loadProjection(
     await read(
       "kind in ('needs','helpers','attempts','signals','matches','capabilities','links','visits','followups','people','tasks','policies','agentProfiles')",
     );
+    if (op === "register_need" && s.tasks[b.task])
+      await read(
+        "kind='topics' and body->>'product'=$2 and body->>'release'=$3",
+        [s.tasks[b.task].product, s.tasks[b.task].release],
+      );
     const subjects = [...values(s.needs), ...values(s.signals)];
     await getIds(
       "topics",
@@ -808,6 +813,7 @@ async function loadProjection(
       );
       await read("kind='subscriptions'");
     }
+
     const matches = [
       ...new Set([...topics, ...Object.keys(s.topics)].filter(Boolean)),
     ];

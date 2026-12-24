@@ -118,13 +118,13 @@ export type IdentityProvider = {
   }>;
   token?: (token: string, resource: string) => Promise<Auth>;
 };
-function readSessionMinutes() {
+export function readSessionMinutes() {
   const sessionMinutes = Number(process.env.WB_SESSION_MINUTES || 60);
   check(
     Number.isInteger(sessionMinutes) &&
       sessionMinutes >= 5 &&
-      sessionMinutes <= 480,
-    "会话时长范围 5 至 480 分钟",
+      sessionMinutes <= 10080,
+    "会话时长范围 5 至 10080 分钟",
   );
   return sessionMinutes;
 }

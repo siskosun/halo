@@ -1373,10 +1373,26 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     for (const fn of q.functions || []) bump(`${q.product}|${fn}`);
 
   const items: HelpPlazaGap[] = [];
+  const itemScores = new Map<string, number>();
   const needTopics = new Set(needs.map((n) => n.topic).filter(Boolean));
-  const query = String(b.query || "")
-    .trim()
-    .toLowerCase();
+  const rawQuery = String(b.query || "").trim();
+  const query = rawQuery.toLowerCase();
+  const queryMatcher = rawQuery ? compileQuery(rawQuery) : undefined;
+  const matchPush = (
+    item: HelpPlazaGap,
+    fields: string[],
+  ): void => {
+    if (!query) {
+      items.push(item);
+      return;
+    }
+    const literal = fields.join(" ").toLowerCase().includes(query);
+    const score = queryMatcher ? queryMatcher(fields).score : 0;
+    if (literal || score > 0) {
+      items.push(item);
+      itemScores.set(`${item.sourceType}:${item.id}`, literal ? 100 + score : score);
+    }
+  };
 
   for (const n of needs) {
     const st = notifyState(s, n, c.now);
@@ -1437,14 +1453,14 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       topicId: n.topic,
       ownerName: owner?.name || "团队成员",
     };
-    if (
-      !query ||
-      [item.brief, item.decision, item.missingSummary, item.subject, item.release]
-        .join(" ")
-        .toLowerCase()
-        .includes(query)
-    )
-      items.push(item);
+    matchPush(item, [
+      item.brief,
+      item.decision,
+      item.missingSummary,
+      item.subject,
+      item.release,
+      ...(item.subtopic ? [item.subtopic] : []),
+    ]);
   }
 
   for (const q of topics) {
@@ -1501,17 +1517,25 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       topicId: q.id,
       ownerName: owner?.name || "团队成员",
     };
-    if (
-      !query ||
-      [item.brief, item.subject, item.release, ...item.functions, ...item.depts]
-        .join(" ")
-        .toLowerCase()
-        .includes(query)
-    )
-      items.push(item);
+    matchPush(item, [
+      item.brief,
+      item.subject,
+      item.release,
+      ...item.functions,
+      ...item.depts,
+      ...(item.subtopic ? [item.subtopic] : []),
+    ]);
   }
 
-  items.sort((a, b) => Number(b.stalled) - Number(a.stalled) || b.at - a.at);
+  items.sort(
+    (a, b) =>
+      (rawQuery
+        ? (itemScores.get(`${b.sourceType}:${b.id}`) || 0) -
+          (itemScores.get(`${a.sourceType}:${a.id}`) || 0)
+        : 0) ||
+      Number(b.stalled) - Number(a.stalled) ||
+      b.at - a.at,
+  );
 
   return {
     counts: {

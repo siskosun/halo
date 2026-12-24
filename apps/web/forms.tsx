@@ -22,8 +22,18 @@ export type Field = {
   presets?: Preset[];
   noBulk?: boolean;
 };
+export type PrecheckItem = {
+  id: string;
+  kind: "need" | "topic";
+  title: string;
+  topicId?: string;
+  state?: string;
+  bucket?: string;
+};
 export type Spec = {
   title: string;
+  op?: string;
+  product?: string;
   description?: string;
   draftScope?: string;
   fields: Field[];
@@ -127,10 +137,12 @@ export function Modal({
   spec,
   close,
   checking,
+  loadPrecheck,
 }: {
   spec: Spec;
   close: () => void;
   checking: boolean;
+  loadPrecheck?: (query: string) => Promise<PrecheckItem[]>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     formRef = useRef<HTMLFormElement>(null),
@@ -156,6 +168,43 @@ export function Modal({
           "",
       ),
     );
+
+  const precheckField = spec.op === "register_need" ? "brief" : "title";
+  const precheckEnabled =
+    (spec.op === "ask" || spec.op === "register_need") && !!loadPrecheck;
+  const [precheckText, setPrecheckText] = useState(() =>
+    String(
+      (savedDraft?.[precheckField] as string | undefined) ??
+        spec.fields.find((a) => a.key === precheckField)?.value ??
+        "",
+    ),
+  );
+  const [similarItems, setSimilarItems] = useState<PrecheckItem[]>([]);
+  const precheckLoader = useRef(loadPrecheck);
+  precheckLoader.current = loadPrecheck;
+  useEffect(() => {
+    if (!precheckEnabled) return;
+    const q = precheckText.trim();
+    if (q.length < 4) {
+      setSimilarItems([]);
+      return;
+    }
+    let alive = true;
+    const timer = setTimeout(() => {
+      precheckLoader
+        .current?.(q)
+        .then((rows) => {
+          if (alive) setSimilarItems(rows.slice(0, 4));
+        })
+        .catch(() => {
+          if (alive) setSimilarItems([]);
+        });
+    }, 450);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [precheckText, precheckEnabled]);
 
   const [shape,setShape]=useState(spec.fields.find(a=>a.key==="template")?.value as Template|undefined);
   const fields=spec.fields.filter(a=>!shape || shape==="troubleshooting" || a.key!=="deadEnds").map(a=>{
@@ -478,7 +527,19 @@ export function Modal({
       }}
       aria-labelledby={uid}
     >
-      <form key={formKey} ref={formRef} onSubmit={submit} noValidate>
+      <form
+        key={formKey}
+        ref={formRef}
+        onSubmit={submit}
+        noValidate
+        onInput={() => {
+          if (!precheckEnabled || !formRef.current) return;
+          const fd = new FormData(formRef.current);
+          const primary = fd.get(precheckField);
+          const fallback = fd.get("body") || fd.get("missing") || "";
+          setPrecheckText(String(primary || fallback || ""));
+        }}
+      >
         <header>
           <h2 id={uid}>{spec.title}</h2>
           <button
@@ -559,6 +620,59 @@ export function Modal({
         {error && (
           <div className="err-banner" role="alert">
             {error}
+            {/请登录|请重新登录/.test(error) && (
+              <button
+                type="button"
+                style={{ marginLeft: 8 }}
+                onClick={() => {
+                  const next = (
+                    location.pathname + location.hash
+                  ).slice(0, 240);
+                  location.assign("/auth/login?next=" + encodeURIComponent(next));
+                }}
+              >
+                重新登录（回到本页）
+              </button>
+            )}
+          </div>
+        )}
+        {precheckEnabled && similarItems.length > 0 && (
+          <div
+            className="dedup-precheck"
+            data-testid="dedup-precheck"
+            role="status"
+            style={{
+              border: "1px solid rgba(120,140,130,0.35)",
+              borderRadius: 10,
+              padding: "10px 12px",
+              margin: "10px 0",
+            }}
+          >
+            <b>发现 {similarItems.length} 条相似未结求助或议题</b>
+            <div>
+              <small>
+                可先在新标签页核对是否已有同题内容（不会关闭或丢失当前表单草稿）：
+              </small>
+            </div>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {similarItems.map((it) => {
+                const href = it.topicId
+                  ? location.pathname +
+                    "#topics?topic=" +
+                    encodeURIComponent(it.topicId)
+                  : location.pathname + "#plaza";
+                return (
+                  <li key={it.kind + ":" + it.id}>
+                    <span className="chip">
+                      {it.kind === "need" ? "求助" : "议题"}
+                    </span>{" "}
+                    <a href={href} target="_blank" rel="noreferrer">
+                      {it.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
         <footer>

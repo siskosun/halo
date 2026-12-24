@@ -1,7 +1,7 @@
 ---
 name: bitan
 metadata:
-  version: "2026122404"
+  version: "2026122405"
 description: 在星环茶室用 MCP 免任务查公共经验、发现公开求助、反馈星环使用障碍、核实和分享经验，整理方法或排障锦囊，修订草稿、核对发布回执、撤回本人分享，或检查笔谈接入权限、处理重新授权后权限未刷新的情况。用户点名笔谈、星环、分享经验或需要跨团队核实时使用。没有未决问题的常规工作保持静默。
 ---
 
@@ -107,7 +107,7 @@ description: 在星环茶室用 MCP 免任务查公共经验、发现公开求�
    - `inspect`：显式调用 `checkout_knowledge`（跨查公共主题域方法卡时显式传 `id` 与 `includeCommons=true`），核对正文、限制、例外、`integrityHash`、只读验证资产与 `can_cite=true` 后再引用；
    - `partial`：交付已核实且独立成立的部分，清晰列出缺失条件与适用边界，仅针对改变结论的关键缺口发起补证；
    - `gap` / `outside`：拒绝套用不匹配候选，不把单候选或错字/别名命中当结论。
-3. **定向补证与防重复**：缺口实质影响交付且原件未覆盖时，先以 `register_need(checkOnly=true)` 预检 `similarNeeds`（公共主题域须指定受控 `subtopic`）；已有同业务对象、同版本缺口时优先补证而非另起新单（区分大小写业务键如 `SKU-A`/`sku-a`）。重要 `ask` 须给不含推测的中性 `brief`。
+3. **定向补证与防重复**：缺口实质影响交付且原件未覆盖时，先以 `register_need(checkOnly=true)` 预检 `similarNeeds` 与 `similarTopics`（公共主题域须指定受控 `subtopic`）；正式提交返回里若带 `similarNeeds`（相似未结求助单）或 `similarTopics`（相似未结公开议题），先核对是否已有同题单/帖，优先去原单补证、`reply` 或认领，确属新范围再换 `request` 另发。`ask` 返回的 `similar`（ID 列表）/`similarTopics` 同理（注意 `similar` 只在正文有变化时给出，幂等回放保留字段但不代表应重复回复）。入口不要混用：社区讨论帖用 `ask`，求助单/定向邀请用 `register_need`，同一问题不要两边各发一遍；`existing` 不表示草稿号，也不会绕过同题同正文合并。网页发起议题/登记需求表单已实时提示相似未结项，可引导用户先点开查看。大小写业务键（如 `SKU-A`/`sku-a`）仍严格区分不折叠。重要 `ask` 须给不含推测的中性 `brief`。
 4. **凭证、口径与最小爆炸半径**：提交 `evidence` / `propose` 时附带 UTF-8 字节区间凭证（受限原文留在原域记为 `external_locator`）、`metricContract`（业务指标类）、只读验证模板 `checkAssets` 与中性 `checkGuide`。公共技术域可用标准化技术定位作为 `source`（如 `env:unity@2022.3`、`repro:ios-audio-unlock`）。业务经验默认锁死精确范围，绝不擅自外推全产品；公共经验严格锁死环境指纹与不适用边界。
 5. **闭环反馈与收尾固化**：实际引用必须 `cite` + `bind_artifact`，到期 `follow_up` 并如实 `report_outcome`（无论业务经验还是跨项目复用的公共经验锦囊，真实复现成功或反例都会直接校准社区可信度）。收尾通过 4 问门控（业务）或 5 项排障锦囊门控（公共域）才调 `capture_draft`，缺任一项静默跳过。
 

@@ -30,6 +30,7 @@ import {
   type Data,
   type Spec,
   type Field,
+  type PrecheckItem,
   f,
   memo,
   pick,
@@ -40,6 +41,7 @@ import {
 import "./style.css";
 import {
   client,
+  configureWebCsrf,
   go,
   newId,
   route,
@@ -247,6 +249,7 @@ function useDesk() {
     [modal, dialog] = useState<Spec>(),
     [toasts, setToasts] = useState<ToastItem[]>([]),
     [error, fail] = useState(""),
+    [errorStatus, setErrorStatus] = useState<number | undefined>(undefined),
     [theme, setTheme] = useState<"light" | "dark">(() => {
       try {
         const saved = localStorage.getItem("wb-theme");
@@ -360,11 +363,74 @@ function useDesk() {
     }
   }
   function errorOut(e: unknown) {
+    setErrorStatus((e as { status?: number })?.status);
     fail(e instanceof Error ? e.message : "连接中断");
   }
+  const csrfRef = useRef("");
+  const refreshCsrfRef = useRef<(() => Promise<string | null>) | null>(null);
+  useEffect(() => {
+    if (session.identity?.csrf) csrfRef.current = session.identity.csrf;
+  }, [session.identity?.csrf]);
+  useEffect(() => {
+    csrfRef.current = session.identity?.csrf || csrfRef.current;
+    let inFlight: Promise<string | null> | null = null;
+    const readSession = async (broadcast: boolean): Promise<string | null> => {
+      const r = await fetch("/auth/session", {
+        credentials: "same-origin",
+        cache: "no-store",
+      }).catch(() => null);
+      if (!r || !r.ok) return null;
+      const s = (await r.json()) as Session;
+      if (!s.identity?.csrf) return null;
+      csrfRef.current = s.identity.csrf;
+      setSession((prev) => ({ ...prev, ...s }));
+      if (broadcast) {
+        try {
+          bc?.postMessage({ type: "session-synced" });
+        } catch {}
+      }
+      return s.identity.csrf;
+    };
+    let bc: BroadcastChannel | undefined;
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        bc = new BroadcastChannel("wb-session-csrf");
+        bc.onmessage = (ev) => {
+          if (ev.data?.type === "session-synced")
+            void readSession(false).catch(() => {});
+        };
+      }
+    } catch {}
+    const refreshFn = () => {
+      if (!inFlight)
+        inFlight = readSession(true)
+          .catch(() => null)
+          .finally(() => {
+            inFlight = null;
+          });
+      return inFlight;
+    };
+    refreshCsrfRef.current = refreshFn;
+    configureWebCsrf({
+      getCsrf: () => csrfRef.current,
+      refresh: refreshFn,
+    });
+    let lastFocusSync = 0;
+    const onFocus = () => {
+      if (Date.now() - lastFocusSync < 15000) return;
+      lastFocusSync = Date.now();
+      void readSession(false).catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      bc?.close();
+    };
+  }, []);
   const doIt = (fn: () => Promise<unknown>) => {
     lastAction.current = fn;
     fail("");
+    setErrorStatus(undefined);
     void fn().catch(errorOut);
   };
   const retryLast = () => {
@@ -640,8 +706,29 @@ function useDesk() {
     setView(undefined);
     await load(page, task, topic?.id, q, filters, true, claimRef);
   }
+  async function recoverAuth() {
+    const csrf = refreshCsrfRef.current
+      ? await refreshCsrfRef.current().catch(() => null)
+      : null;
+    if (!csrf) {
+      window.location.assign(loginUrlWithReturn());
+      return;
+    }
+    fail("");
+    setErrorStatus(undefined);
+    try {
+      await refresh();
+    } catch (e) {
+      errorOut(e);
+    }
+  }
   useEffect(() => {
-    go<Session>("/auth/session").then(setSession).catch(errorOut);
+    go<Session>("/auth/session")
+      .then((s) => {
+        if (s.identity?.csrf) csrfRef.current = s.identity.csrf;
+        setSession(s);
+      })
+      .catch(errorOut);
   }, []);
   useEffect(() => {
     if (!session.identity) return;
@@ -768,6 +855,11 @@ function useDesk() {
       : undefined;
   const loginNextHref =
     location.hash.length > 1 ? "/" + location.hash : safeQueryNext;
+  function loginUrlWithReturn() {
+    if (webOnly) return "/" + (location.hash || "");
+    const next = (loginNextHref || "/").slice(0, 240);
+    return "/auth/login?next=" + encodeURIComponent(next);
+  }
   async function login(uid: string) {
     const identity = await go<Session["identity"]>("/auth/demo", { uid });
     setSession({ ...session, identity });
@@ -934,6 +1026,10 @@ function useDesk() {
       last = "";
     open({
       title,
+      op,
+      product:
+        home?.tasks.find((x) => x.id === String(args.task || task))?.product ||
+        t?.product,
       description,
       fields: fs,
       draftScope: [args.task || task || "", args.topic || args.id || ""]
@@ -2349,6 +2445,9 @@ function useDesk() {
     session,
     modal,
     error,
+    isAuthError: errorStatus === 401 || error === "请登录",
+    recoverAuth,
+    loginUrl: loginUrlWithReturn(),
     msg,
     drawer,
     name,
@@ -2368,7 +2467,7 @@ function useDesk() {
   return { desk, loginPage: null };
 }
 function errorHint(text: string): string {
-  if (/权限|授权|令牌|403|401|重新登录|登录已失效|超出委托/.test(text))
+  if (/请登录|权限|授权|令牌|403|401|重新登录|登录已失效|超出委托/.test(text))
     return "属于权限或登录问题，不是网络故障：请到「接入与设置」核对授权范围或重新登录后再试。";
   if (/不存在|已撤回|已失效|404|已归档|没有可查看/.test(text))
     return "相关记录可能已更新、撤回或归档：建议刷新列表确认最新状态，避免按旧链接重复操作。";
@@ -2419,8 +2518,12 @@ function App() {
     newTask,
     jump,
     refresh,
+    read,
     ask,
     error,
+    isAuthError,
+    recoverAuth,
+    loginUrl,
     view,
     setView,
     modal,
@@ -2745,15 +2848,35 @@ function App() {
             {error && (
               <div className="err-banner sticky-err" role="alert">
                 <div className="flex" style={{ display: "block" }}>
-                  <span>{error}</span>
+                  <span>{isAuthError ? "登录状态需要更新" : error}</span>
                   <small style={{ display: "block", marginTop: 4 }}>
-                    {errorHint(error)}
+                    {isAuthError
+                      ? "会话可能已超过有效期，或在其他标签页完成登录/授权后本页旧凭证已失效。先点「刷新登录状态」通常可免重登恢复（原请求未执行，不会重复写入）；若已掉线请点「重新登录」，登录后会回到本页面。"
+                      : errorHint(error)}
                   </small>
                 </div>
                 <div className="line">
-                  <button type="button" onClick={retryLast}>
-                    重试
-                  </button>
+                  {isAuthError ? (
+                    <>
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => void recoverAuth()}
+                      >
+                        刷新登录状态
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.location.assign(loginUrl)}
+                      >
+                        重新登录
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={retryLast}>
+                      重试
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="icon"
@@ -2799,6 +2922,33 @@ function App() {
           checking={checking}
           spec={modal}
           close={() => dialog(undefined)}
+          loadPrecheck={
+            modal.op === "ask" || modal.op === "register_need"
+              ? async (query) => {
+                  const pz = await read("help_plaza", {
+                    query,
+                    ...(modal.product ? { product: modal.product } : {}),
+                  });
+                  return (pz.items || [])
+                    .filter(
+                      (g) =>
+                        g.bucket !== "recentlySolved" &&
+                        !["solved", "resolved", "archived", "cancelled"].includes(
+                          String(g.state || ""),
+                        ),
+                    )
+                    .map((g): PrecheckItem => ({
+                      id: g.id,
+                      kind: g.sourceType === "need" ? "need" : "topic",
+                      title: g.brief,
+                      topicId:
+                        g.sourceType === "topic" ? g.topicId || g.id : undefined,
+                      state: g.state,
+                      bucket: g.bucket,
+                    }));
+                }
+              : undefined
+          }
         />
       )}
       <div className="toast-stack" role="status" aria-live="polite">

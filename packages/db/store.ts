@@ -125,10 +125,25 @@ export class Store {
   }
   async loadSession(key: string) {
     const res = await this.pool.query(
-      "select profile from sessions where tenant=$1 and token_hash=$2 and until_at>now()",
+      "select profile, extract(epoch from (until_at - now()))*1000 as rem_ms from sessions where tenant=$1 and token_hash=$2 and until_at>now()",
       [this.tenant, hash(key)],
     );
-    return res.rows[0]?.profile as Auth | undefined;
+    const row = res.rows[0];
+    if (!row) return undefined;
+    const rawTtl = Number(process.env.WB_SESSION_MINUTES || 60);
+    const ttlMinutes =
+      Number.isInteger(rawTtl) && rawTtl >= 5 && rawTtl <= 10080 ? rawTtl : 60;
+    const ttlMs = ttlMinutes * 60000;
+    if (Number(row.rem_ms) < ttlMs / 2) {
+      const exp = Date.now() + ttlMs;
+      const profile = { ...(row.profile as Auth), exp };
+      await this.pool.query(
+        "update sessions set until_at=$3, profile=$4 where tenant=$1 and token_hash=$2",
+        [this.tenant, hash(key), new Date(exp), profile],
+      );
+      return profile;
+    }
+    return row.profile as Auth;
   }
   async logout(key: string) {
     await this.pool.query(

@@ -111,13 +111,20 @@ function findSimilarNeeds(
           ? directParticipant(c, n)
           : n.owner === c.uid || n.visibility !== "private") &&
         same(t, n) &&
-        n.subject === b.subject &&
         readableNeed(s, c, n) &&
         !hasCaseKeyConflict(queryText, [n.brief, n.missing].join(" ")),
     )
     .map((n) => ({
       n,
-      score: matcher([n.brief, n.missing, ...(n.conditions || [])]).score,
+      baseScore: matcher([n.brief, n.missing, ...(n.conditions || [])]).score,
+    }))
+    .filter((x) => x.baseScore > 0)
+    .map((x) => ({
+      n: x.n,
+      score:
+        x.baseScore +
+        (x.n.subject === b.subject ? 10 : 0) +
+        (b.subtopic && x.n.subtopic === b.subtopic ? 6 : 0),
     }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || b.n.at - a.n.at)
@@ -127,6 +134,37 @@ function findSimilarNeeds(
       brief: n.brief as string,
       state: n.state as string,
       sameTask: n.task === t.id,
+      product: n.product as string,
+      release: n.release as string,
+      ...(n.subtopic ? { subtopic: n.subtopic as string } : {}),
+    }));
+}
+
+function findSimilarPublicTopics(s: State, c: Ctx, t: Item, b: Obj) {
+  const matcher = compileQuery([b.brief, b.missing].filter(Boolean).join(" "));
+  return values(s.topics)
+    .filter(
+      (q) =>
+        q.product === t.product &&
+        q.release === t.release &&
+        (q.state === "open" || q.state === "pending") &&
+        !q.mergedInto &&
+        q.visibility !== "direct" &&
+        !q.title?.startsWith("个人锦囊 · ") &&
+        canRead(s, c, q),
+    )
+    .map((q) => ({
+      q,
+      score: matcher([String(q.title || ""), String(q.subtopic || "")]).score,
+    }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || Number(b.q.at || 0) - Number(a.q.at || 0))
+    .slice(0, 5)
+    .map(({ q }) => ({
+      id: q.id as string,
+      title: q.title as string,
+      state: q.state as string,
+      release: q.release as string,
     }));
 }
 const validates = (s: State, c: Ctx, t: Item, k: string) => {
@@ -859,11 +897,13 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     );
     if (b.checkOnly) {
       const similarNeeds = findSimilarNeeds(s, c, t, b);
+      const similarTopics = findSimilarPublicTopics(s, c, t, b);
       return {
         id: null,
         state: "preview",
         applied: false,
         similarNeeds,
+        similarTopics,
       };
     }
     const signature = hash(
@@ -1001,10 +1041,12 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
           domainMismatch: !!directPlan.mismatchNotes[aid],
         });
       }
+      const directSimilarTopics = findSimilarPublicTopics(s, c, t, b);
       return {
         ...receipt(n),
         topic: q.id,
         targetAgentIds: directPlan.ids,
+        ...(directSimilarTopics.length ? { similarTopics: directSimilarTopics } : {}),
         ...(directPlan.domainMismatch ? { domainMismatch: true } : {}),
         ...(b.targetCount
           ? {
@@ -1022,9 +1064,11 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       fanout(s, n, c.now);
     }
     const similarNeeds = findSimilarNeeds(s, c, t, b, n.id);
+    const similarTopics = findSimilarPublicTopics(s, c, t, b);
     return {
       ...receipt(n),
       ...(similarNeeds.length ? { similarNeeds } : {}),
+      ...(similarTopics.length ? { similarTopics } : {}),
     };
   }
   if (op === "manage_need") {
