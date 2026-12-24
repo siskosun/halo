@@ -252,6 +252,8 @@ export type Draft = {
   body: string;
   topic?: string;
   why: string;
+  reasonCode?: string;
+  reasonFields?: string[];
   action?: string;
   fields?: Record<string, unknown>;
 };

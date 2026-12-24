@@ -315,7 +315,23 @@ export function mergeSimilarIndexTopics(s: State, now = Date.now()) {
   };
 }
 
-export function privateDraft(s: State, c: Ctx, b: Obj, why: string) {
+export function draftHint(reasonCode?: string): string | undefined {
+  if (reasonCode === "sensitive_request_id")
+    return "正文未触发敏感检查，是 request 请求号命中了密钥样式（如英文单词末尾 sk- 紧跟长串）。请换用新的 UUID 或 req- 开头的 request 重新调用原工具即可公开，不要传 existing 或草稿编号。旧私稿未公开也不会进议题列表，可提示本人到网页「待确认私有草稿」或「未发布的私稿」中删除。";
+  if (reasonCode === "sensitive_content")
+    return "reasonFields 对应字段含密钥、密码或手机号等敏感样式，请先脱敏改写并换用新 request 重试，或由本人到网页「待确认私有草稿」核对改写后提交。传 existing 不会更新旧草稿，只会新建私稿。";
+  if (reasonCode === "opaque_text")
+    return "reasonFields 对应字段需补充可读中文说明，并移除零宽字符、超长无空格编码或可疑链接参数后换用新 request 重试；也可由本人到网页「待确认私有草稿」核对提交。";
+  return undefined;
+}
+
+export function privateDraft(
+  s: State,
+  c: Ctx,
+  b: Obj,
+  why: string,
+  detail?: { reasonCode: string; reasonFields: string[] },
+) {
   const action = b.source
     ? b.topic
       ? "supplement"
@@ -349,8 +365,16 @@ export function privateDraft(s: State, c: Ctx, b: Obj, why: string) {
     body: sensitive(b.body || "") ? "已拦截敏感内容，请在原处脱敏。" : b.body,
     topic: b.topic,
     why,
+    ...(detail ? { reasonCode: detail.reasonCode, reasonFields: detail.reasonFields } : {}),
   });
-  return { id: row.id, state: "draft", why };
+  const hint = draftHint(detail?.reasonCode);
+  return {
+    id: row.id,
+    state: "draft",
+    why,
+    ...(detail ? { reasonCode: detail.reasonCode, reasonFields: detail.reasonFields } : {}),
+    ...(hint ? { hint } : {}),
+  };
 }
 export function publicationTitle(title: string | undefined, subtopic: string | undefined, body: string) {
   return String(title || (subtopic ? `${subtopic}：${body}` : body)).slice(0, 120);
@@ -626,15 +650,42 @@ export function assertDirectRefs(
 }
 export function post(s: State, c: Ctx, b: Obj, t?: Item) {
   const refs: string[] = unique(b.refs || []);
-  if (
-    c.verified === false ||
-    sensitiveInput(b) ||
-    opaque(b.body) ||
-    (b.title && opaque(b.title)) ||
-    (b.brief && opaque(b.brief)) ||
-    (b.attachment && opaque(b.attachment.content))
+  const sensFields = Object.keys(b).filter(
+    (k) => b[k] !== undefined && sensitiveInput({ [k]: b[k] }),
+  );
+  const opaqueFields = (
+    [
+      ["body", b.body],
+      ["title", b.title],
+      ["brief", b.brief],
+      ["attachment.content", b.attachment?.content],
+    ] as const
   )
-    return privateDraft(s, c, b, "待本人确认或改写，未公开");
+    .filter(([, v]) => typeof v === "string" && v.length > 0 && opaque(v))
+    .map(([k]) => k);
+  if (c.verified === false || sensFields.length || opaqueFields.length) {
+    const reasonCode =
+      sensFields.length === 1 && sensFields[0] === "request"
+        ? "sensitive_request_id"
+        : sensFields.length
+          ? "sensitive_content"
+          : c.verified === false && !opaqueFields.length
+            ? "unverified_context"
+            : "opaque_text";
+    const reasonFields = [
+      ...sensFields,
+      ...opaqueFields.filter((k) => !sensFields.includes(k)),
+    ];
+    const why =
+      reasonCode === "sensitive_request_id"
+        ? "request 请求号含密钥样式子串（如 sk- 后接长串），已存私稿未公开"
+        : reasonCode === "sensitive_content"
+          ? `内容含敏感样式字段（${sensFields.join("、")}），待本人确认或改写，未公开`
+          : reasonCode === "opaque_text"
+            ? `内容缺可读中文或含不透明编码（${opaqueFields.join("、")}），待本人确认或改写，未公开`
+            : "待本人确认或改写，未公开";
+    return privateDraft(s, c, b, why, { reasonCode, reasonFields });
+  }
   if (b.group) need(belongs(c.user.groups, b.group));
   if (t?.group) need(!b.group || t.group === b.group);
   if (c.agent) {

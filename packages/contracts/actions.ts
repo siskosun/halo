@@ -223,7 +223,7 @@ const definitions: Record<string, z.ZodRawShape> = {
     important: z.boolean().optional(),
     brief: short.optional(),
     attachment: attachment.optional(),
-    existing: opt,
+    existing: opt.describe("去重控制标记：非空时仅跳过同人同题自动 merged 合并并另发新议题。不是草稿 ID，不能关联、更新或确认草稿，请勿传草稿编号"),
   },
   reply: {
     ...topic,
@@ -673,7 +673,13 @@ export const schemas = Object.fromEntries(
     op,
     z.strictObject({
       ...shape,
-      ...(reads.includes(op) ? {} : { request: key }),
+      ...(reads.includes(op)
+        ? {}
+        : {
+            request: key.describe(
+              "幂等请求号，建议 UUID 或 req- 前缀。超时/结果未知时沿用相同参数与原 request 重试或先 request_status（同 request 改参数会 409）；若返回 state=draft 私稿或需修改内容，则须换用新 request。不要把草稿 ID 塞进 request",
+            ),
+          }),
     }),
   ]),
 );
@@ -682,7 +688,7 @@ export const descriptions: Record<string, string> = {
   search_open_questions:"免任务发现获准的公开未解决问题与开放求助。只返回题面，不授予回帖或取用权限。",
   search_suggestions:"查询本人的星环产品建议、当前版本及处理状态。仅管理员网页可查看其他人的脱敏反馈。",
   submit_suggestion:"仅向管理员提交实际复现的星环使用障碍。先查重，移除项目、对话、人员、路径和内部数据。session 为本次会话稳定随机号，每人每日一条新问题，每周三条。probe 只用于工具缺失或强制任务参数。",
-  list_drafts: "查看当前授权在指定任务保存的锦囊，传 id 读取详情与 revision",
+  list_drafts: "查看当前授权在指定任务保存的锦囊私稿（capture_draft 产生），传 id 读取详情与 revision；不含 ask 提问转存的私稿（ask 私稿仅在本人网页展示与处理）",
   update_draft:
     "按当前 revision 修订私有锦囊，body 只写一句，步骤放 capsule.details 或 verify",
   share_experience:
@@ -697,7 +703,7 @@ export const descriptions: Record<string, string> = {
   create_task: "新建工作任务并返回任务号",
   list_topics: "按条件筛选可参与议题",
   read_thread: "读取议题讨论与依据（无正式引用权）；direct 定向线程仅参与者及绑定身份可读",
-  ask: "发起跨部门提问或求助",
+  ask: "发起跨部门提问或求助。通过检查后公开（空间开启 moderate 时进 pending 审核，否则 open），request 建议用 UUID 或 req- 前缀。若返回 state=draft：已存为本人私有草稿、未公开，不会出现在 list_topics / search_open_questions；Agent 无确认或删除发帖私稿权限，需本人到网页「待确认私有草稿」核对提交或删除。重发先看返回的 reasonCode 与 hint（sensitive_request_id 表示仅 request 号误伤，换新 UUID request 即可公开；sensitive_content 需先脱敏正文），切勿传 existing 或把草稿号当 request 重试",
   reply: "回复议题或补充新依据；direct 线程平铺回复，全自动委托须传 auto=true",
   evidence: "登记最小原始依据及来源版本",
   supplement: "为当前议题补充一条新依据",

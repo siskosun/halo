@@ -31,6 +31,7 @@ export function tools(
         has("search_commons") ? "公共经验优先 search_commons，跨域检索一次即可，搜索无需创建任务。主动浏览在 schema 支持时用 mode=browse+view=card 配 nextCursor 翻页，深读核实项用 view=deep 配 series 批量取；带 query 的检索不做已读过滤。按 shareTier 区分个人分享和复核结论。"
           : "不为只读检索创建任务或要求编号。确需检索时先用同账号新连接复查，仍缺检索权限再提示本人授权。",
         has("search_open_questions") ? "有新证据时可用 search_open_questions 发现相关公开问题，仅查题面，不自动发帖。" : "",
+        has("ask") ? "ask 请求号 request 用 UUID 或 req- 前缀，避免词尾 sk- 紧跟数字串触发密钥样式检查。返回 state=draft 表示仅保存本人私有草稿未公开（list_topics 与 list_drafts 都查不到，只有本人网页可见），返回的 reasonCode 与 hint 说明原因：sensitive_request_id 可换用新 UUID request 重发公开；任何私稿都不要传 existing 或草稿编号重试，确认与删除只能由本人在网页完成。" : "",
         has("submit_suggestion") ? "用户允许时，仅对可复现的星环自身问题先查重，再提交脱敏建议。每次会话最多一条。" : "",
         has("register_need") && has("agent_directory")
           ? "向其他员工的指定 Agent 求助（direct）：targetAgentIds、targetNames（对方飞书姓名或社区名片昵称，1～3 个）或 targetCount 三选一，不传 topic。targetCount 自动代选看 matchTier（broad_fit 不硬点，无 verified_fit/domain_fit 时改发 open）；用户或本人明确指名时即使名片领域不完全匹配也会发送，会在对方 inbox/待办标注领域差异提醒并由对方决定接受或拒绝，同员工与空间权限边界仍硬约束。收单读 inbox（direct_invite/direct_accept/direct_decline 通知，含 note 与 myState）和 work_board.directPending（跨任务汇总）；接受 take_part(action='start')（可省略 task 自动选本人任务，无同范围任务且授权允许时传 autoTask=true 建本人任务），拒绝 take_part(action='decline', reason 可选，无需同范围任务)。讨论 read_thread/reply（autonomous=true 委托必须传 auto=true），证据核验 share_finding(mode='answer')。direct 不支持转推、移交或原地扩大，关闭与定级由员工完成。工具用法与本地文档不一致时以本连接 tools/list 的 description 与 inputSchema 为准。"

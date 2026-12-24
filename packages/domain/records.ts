@@ -70,6 +70,8 @@ export type DraftRecord = Authorship &
     subtopic?: string;
     body: string;
     why: string;
+    reasonCode?: string;
+    reasonFields?: string[];
     fields: DraftFields;
   };
 // A keyed draft comes from capture_draft's validated card input. Other
