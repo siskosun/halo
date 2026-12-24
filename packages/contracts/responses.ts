@@ -65,6 +65,7 @@ export type Topic = Address & {
   group?: string;
   visibility?: string;
   need?: string;
+  mergedInto?: string;
 };
 export type Notice = {
   cursor?: number;

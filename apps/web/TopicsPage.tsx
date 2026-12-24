@@ -98,6 +98,18 @@ export function TopicsPage({
             </small>
           </div>
           <h1>{topicName(topic.title)}</h1>
+          {topic.mergedInto && (
+            <div className="warn topicMergedBanner" data-testid="topic-merged-banner">
+              <span>本议题已与同类话题归并，完整讨论与关联经验请前往归并后的主题帖。</span>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => navTo("topics", topic.mergedInto)}
+              >
+                前往归并后的议题 <ArrowRight size={14} />
+              </button>
+            </div>
+          )}
           <button
             className="link"
             onClick={() => openTopicKnowledge(topic)}

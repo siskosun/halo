@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { sandbox } from "./sandbox.ts";
 import type { Obj } from "../packages/domain/model.ts";
+import {
+  planSimilarTopicMerges,
+  mergeSimilarIndexTopics,
+} from "../packages/domain/community.ts";
+import { safeReturnTo } from "../packages/adapters/identity.ts";
 
 process.env.WB_SHARE_MODE = "light";
 const s = await sandbox({ shareMode: "light" });
@@ -669,6 +674,109 @@ try {
       await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ state: "hidden", timeout: 10000 });
     } finally {
       await page.close();
+    }
+  });
+
+  await check("HT-10", "首页常用入口、未登录链接与登录回跳、同类话题归并与旧链接跳转", async () => {
+    assert.equal(safeReturnTo("/#knowledge"), "/#knowledge");
+    assert.equal(safeReturnTo("//evil.example"), undefined);
+
+    const taskAi = await s.api("ops", "create_task", {
+      product: "ENG-COMMON",
+      release: "通用",
+      title: "MCP 同类话题归并测试任务",
+    }, true);
+    const tk = await tokenFor("ops", taskAi.id, SHARE_ABILITIES, true, ["ENG-COMMON"]);
+    const bodies = [
+      "甲组归并样本：MCP 重新授权后旧连接权限缓存对照方法说明。",
+      "乙组归并样本：客户端按主机名匹配代理绕行白名单排障方法。",
+    ];
+    const pubIds: string[] = [];
+    for (let i = 0; i < bodies.length; i++) {
+      const base = draftPayload(taskAi.id, bodies[i]);
+      const d = await httpOk(tk, "capture_draft", {
+        ...base,
+        capsule: { ...base.capsule, subtopic: "AI工程实践" },
+      });
+      const pub = await httpOk(tk, "share_experience", {
+        task: taskAi.id,
+        id: d.id,
+        revision: d.revision ?? 1,
+      });
+      assert.equal(pub.state, "shared");
+      pubIds.push(pub.id);
+    }
+    const opDept = await s.read((st) => st.people.ops.dept as string);
+    const realTopic = await s.api("ops", "ask", {
+      task: taskAi.id,
+      title: "MCP 重新授权后工具列表未刷新怎么排查？",
+      body: "在实际使用中遇到重新授权后客户端工具列表没有变化的问题，想听听大家的排查步骤和缓存清理经验。",
+      depts: [opDept],
+      functions: ["AI工程实践"],
+      subtopic: "AI工程实践",
+    }, true);
+
+    const plan = await s.read((st) => planSimilarTopicMerges(st));
+    assert.equal(plan.length, 1, "同子专题两个个人锦囊索引帖应归为 1 组");
+    assert.equal(plan[0].allIds.length, 2);
+    assert.equal(plan[0].claimIds.length, 2);
+    assert.ok(!plan[0].allIds.includes(realTopic.id), "真实讨论帖即使同子专题也不应被当占位帖合并");
+    const canonicalId = plan[0].canonicalId;
+    const memberId = plan[0].memberIds[0];
+
+    const res = await s.change((st) => mergeSimilarIndexTopics(st, Date.now()));
+    assert.deepEqual(res, { groups: 1, mergedTopics: 1, relinkedClaims: 1, canonicalIds: [canonicalId] });
+    const second: any = await s.change((st) => mergeSimilarIndexTopics(st, Date.now()));
+    assert.equal(second.groups, 0, "重复执行归并应幂等无副作用");
+
+    const list = await s.api("ops", "list_topics", {}, true);
+    assert.ok(list.some((x: any) => x.id === canonicalId && x.title === "AI工程实践：经验汇总与讨论"), "归并后的主议题应以可读标题出现在列表中");
+    assert.ok(!list.some((x: any) => x.id === memberId), "被归并掉的子议题不应再出现在议题列表");
+    assert.ok(list.some((x: any) => x.id === realTopic.id), "真实讨论议题仍保留在列表中");
+
+    const linked = await s.api("ops", "search_commons", { topic: canonicalId, mode: "browse", view: "card", limit: 30 }, true);
+    assert.equal(linked.items.length, 2, "归并后主议题应聚合原先分散的 2 张关联经验卡");
+
+    const page = await loginWeb("ops", { width: 1440, height: 960 }, 2);
+    try {
+      await page.goto(s.origin + "/#topics?topic=" + memberId);
+      await page.reload();
+      await page.locator('[data-testid="topic-merged-banner"]').waitFor({ timeout: 15000 });
+      await page.getByRole("button", { name: /前往归并后的议题/ }).click();
+      await page.getByRole("heading", { name: "AI工程实践：经验汇总与讨论" }).waitFor({ timeout: 15000 });
+      assert.ok(!(await page.locator('[data-testid="topic-merged-banner"]').count()), "主议题本身不再显示已归并横幅");
+      await page.getByRole("button", { name: /查看关联经验/ }).click();
+      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
+      const klText = await page.locator(".knowledgeList").innerText();
+      assert.ok(klText.includes("甲组归并样本") && klText.includes("乙组归并样本"), "归并后查看关联经验应同时看到两组卡片内容");
+
+      await page.goto(s.origin + "/#home");
+      await page.reload();
+      await page.locator('[data-testid="home-quick-links"]').waitFor({ timeout: 15000 });
+      const box = await page.locator('[data-testid="home-quick-links"]').boundingBox();
+      assert.ok(box && box.y < 620, `常用功能入口应位于首屏显眼位置，实测 y=${box?.y}`);
+      assert.equal(await page.locator(".homeQuickCard").count(), 6);
+      await page.screenshot({ path: ".artifacts/home-quick-links.png" });
+      await page.locator('[data-testid="quick-link-topics"]').click();
+      await page.getByRole("heading", { name: /社区议题/ }).first().waitFor({ timeout: 15000 });
+      await page.goto(s.origin + "/#home");
+      await page.reload();
+      await page.locator('[data-testid="quick-link-knowledge"]').waitFor({ timeout: 15000 });
+      await page.locator('[data-testid="quick-link-knowledge"]').click();
+      await page.locator('[data-testid="knowledge-commons-source"][aria-pressed="true"]').waitFor({ timeout: 15000 });
+    } finally {
+      await page.close();
+    }
+
+    const guest = await s.browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 2 });
+    try {
+      await guest.goto(s.origin + "/");
+      await guest.locator('[data-testid="login-quick-links"]').waitFor({ timeout: 15000 });
+      assert.equal(await guest.locator(".loginQuickLink").count(), 6);
+      assert.ok(await guest.locator('a[href="/skill.md"]').isVisible());
+      await guest.screenshot({ path: ".artifacts/login-quick-links.png" });
+    } finally {
+      await guest.close();
     }
   });
 } finally {

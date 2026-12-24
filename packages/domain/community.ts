@@ -133,6 +133,7 @@ export function preview(s: State, c: Ctx, q: Item) {
     ...(q.visibility === "direct"
       ? { visibility: "direct", need: q.need }
       : {}),
+    ...(q.mergedInto ? { mergedInto: q.mergedInto } : {}),
   };
 }
 export function messageOK(s: State, c: Ctx, q: Item, m: Item) {
@@ -197,6 +198,7 @@ export function list(s: State, c: Ctx, b: Obj) {
   return values(s.topics)
     .filter(
       (q) =>
+        !q.mergedInto &&
         !q.title?.startsWith("个人锦囊 · ") &&
         canRead(s, c, q) &&
         matches(q, b) &&
@@ -214,6 +216,105 @@ export function list(s: State, c: Ctx, b: Obj) {
     .sort((a, b) => b.score - a.score || b.x.at - a.x.at)
     .map((item) => item.x);
 }
+
+export type TopicMergeGroup = {
+  key: string;
+  product: string;
+  subtopic: string;
+  canonicalId: string;
+  memberIds: string[];
+  allIds: string[];
+  claimIds: string[];
+  title: string;
+};
+
+export function planSimilarTopicMerges(s: State): TopicMergeGroup[] {
+  const buckets = new Map<string, Item[]>();
+  for (const q of values(s.topics)) {
+    if (q.mergedInto || q.rejected || q.state === "archived" || q.visibility === "direct")
+      continue;
+    if (!q.title?.startsWith("个人锦囊 · ") || !q.subtopic) continue;
+    const key = [q.product, q.spaceKind || "", q.subtopic].join("|");
+    const arr = buckets.get(key) || [];
+    arr.push(q);
+    buckets.set(key, arr);
+  }
+  const plans: TopicMergeGroup[] = [];
+  for (const list of buckets.values()) {
+    if (list.length < 2) continue;
+    list.sort(
+      (a, b) =>
+        Number(a.at || 0) - Number(b.at || 0) ||
+        String(a.id).localeCompare(String(b.id)),
+    );
+    const canonical = list[0];
+    const allIds = list.map((q) => q.id as string);
+    const idSet = new Set(allIds);
+    const claimIds = values(s.claims)
+      .filter((x) => x.topic && idSet.has(x.topic))
+      .map((x) => x.id as string);
+    plans.push({
+      key: [canonical.product, canonical.spaceKind || "", canonical.subtopic].join("|"),
+      product: canonical.product,
+      subtopic: canonical.subtopic,
+      canonicalId: canonical.id,
+      memberIds: list.slice(1).map((q) => q.id as string),
+      allIds,
+      claimIds,
+      title: canonical.subtopic + "：经验汇总与讨论",
+    });
+  }
+  return plans.sort((a, b) => a.subtopic.localeCompare(b.subtopic, "zh-CN"));
+}
+
+export function mergeSimilarIndexTopics(s: State, now = Date.now()) {
+  const plans = planSimilarTopicMerges(s);
+  let mergedTopics = 0,
+    relinkedClaims = 0;
+  for (const p of plans) {
+    const canonical = get(s, "topics", p.canonicalId);
+    canonical.title = p.title;
+    canonical.state = "open";
+    canonical.functions = unique<string>(
+      p.allIds.flatMap((tid) => (s.topics[tid]?.functions || []) as string[]),
+    );
+    canonical.depts = unique<string>(
+      p.allIds.flatMap((tid) => (s.topics[tid]?.depts || []) as string[]),
+    );
+    const opening = values(s.messages)
+      .filter((m) => m.topic === canonical.id)
+      .sort((a, b) => Number(a.at || 0) - Number(b.at || 0))[0];
+    if (opening)
+      opening.body = `本议题汇总「${p.subtopic}」子专题的 ${p.claimIds.length} 条相关个人分享经验，可点击上方「查看关联经验」集中查看，也欢迎在此补充实践踩坑与核实方法。`;
+    canonical.mergedFrom = unique([
+      ...((canonical.mergedFrom as string[]) || []),
+      ...p.memberIds,
+    ]);
+    canonical.mergedAt = now;
+    for (const cid of p.claimIds) {
+      const x = s.claims[cid];
+      if (x && x.topic !== canonical.id) {
+        x.topic = canonical.id;
+        relinkedClaims++;
+      }
+    }
+    for (const mid of p.memberIds) {
+      const q = s.topics[mid];
+      if (!q) continue;
+      q.mergedInto = canonical.id;
+      q.mergedAt = now;
+      q.state = "archived";
+      mergedTopics++;
+    }
+  }
+  return {
+    groups: plans.length,
+    mergedTopics,
+    relinkedClaims,
+    canonicalIds: plans.map((p) => p.canonicalId),
+  };
+}
+
 export function privateDraft(s: State, c: Ctx, b: Obj, why: string) {
   const action = b.source
     ? b.topic

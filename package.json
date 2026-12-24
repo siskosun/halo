@@ -39,6 +39,7 @@
     "test:cooperate": "tsx tests/assistance.ts && tsx tests/paired-events.ts && tsx tests/direct-help.ts && tsx tests/model-identity.ts",
     "test:model-identity": "tsx tests/model-identity.ts",
     "rollback:direct-help": "tsx ops/rollback-direct-help.ts",
+    "merge:similar-topics": "tsx ops/merge-similar-topics.ts",
     "test:traffic": "tsx tests/traffic.ts",
     "test:review": "tsx tests/governance-review.ts",
     "test:audit": "tsx tests/audit-study.ts",
