@@ -20,6 +20,7 @@ export function HelpPlazaPage({
   plaza,
   navTo,
   ask,
+  openNeedForm,
   jump,
   task,
   doIt,
@@ -31,17 +32,26 @@ export function HelpPlazaPage({
   const [kw, setKw] = useState("");
   if (page !== "plaza") return null;
 
-  const all = plaza?.items ?? [];
-  const counts = plaza?.counts ?? {
-    all: 0,
-    open: 0,
-    recurring: 0,
-    partial: 0,
-    stalled: 0,
-    recentlySolved: 0,
+  const needItems = (plaza?.items ?? []).filter(
+    (x) => x.sourceType === "need",
+  );
+  const scopedNeeds = needItems.filter(
+    (x) =>
+      spaceFilter === "all" ||
+      (x.spaceKind || "business") === spaceFilter,
+  );
+  const counts = {
+    all: scopedNeeds.length,
+    open: scopedNeeds.filter((x) => x.bucket !== "recentlySolved").length,
+    recurring: scopedNeeds.filter((x) => x.recurring).length,
+    partial: scopedNeeds.filter((x) => x.partial).length,
+    stalled: scopedNeeds.filter((x) => x.stalled).length,
+    recentlySolved: scopedNeeds.filter(
+      (x) => x.bucket === "recentlySolved",
+    ).length,
   };
 
-  const filtered = all.filter((x) => {
+  const filtered = scopedNeeds.filter((x) => {
     if (spaceFilter !== "all" && (x.spaceKind || "business") !== spaceFilter)
       return false;
     const matchTab =
@@ -155,7 +165,7 @@ export function HelpPlazaPage({
       <div className="actions">
         {g.sourceType === "need" && g.bucket !== "recentlySolved" && (
           <button className="primary" onClick={() => navTo("coop")}>
-            参与解决 / 认领 <ArrowRight size={14} />
+            去协作广场认领 <ArrowRight size={14} />
           </button>
         )}
         {g.topicId && (
@@ -186,19 +196,25 @@ export function HelpPlazaPage({
         <div className="between">
           <div>
             <small className="eyebrow">
-              <HelpCircle size={14} /> 发现真实业务缺口 · 取消货币悬赏，以事实补证驱动
+              <HelpCircle size={14} /> 公开求助单集市 · 需要认领补证与明确验收条件的需求
             </small>
             <h2>求助广场与知识缺口</h2>
             <p>
-              聚合当前权限范围内待解决的协作需求与开放议题，系统化暴露反复踩坑点与长期未决项。
+              这里只展示求助单（<b>普通讨论帖不再混在这里</b>）。纯话题交流去「社区议题」；点名找某位同事帮忙请用「向指定同事求助」，定向邀请直达对方协作广场与待办。
             </p>
           </div>
           <div className="actions">
-            <button className="primary" onClick={ask}>
-              <Plus size={15} /> 发起议题
+            <button
+              className="primary"
+              onClick={() => openNeedForm({ visibility: "open" })}
+            >
+              <Plus size={15} /> 登记公开求助
             </button>
-            <button onClick={() => navTo("coop")}>登记结构化缺口</button>
-            <button onClick={() => navTo("topics")}>查看全部社区议题</button>
+            <button onClick={() => openNeedForm({ visibility: "direct" })}>
+              向指定同事求助
+            </button>
+            <button onClick={ask}>发起讨论议题</button>
+            <button onClick={() => navTo("topics")}>去社区议题</button>
           </div>
         </div>
 
@@ -248,7 +264,7 @@ export function HelpPlazaPage({
         {filtered.map(renderGap)}
         {!filtered.length && (
           <section className="sheet pad">
-            <Empty text="该分类下暂无可见知识缺口，可切换到「查看全部社区议题」或发起新问题。" />
+            <Empty text="该分类下暂无公开求助单，可点击上方「登记公开求助」发布，或切换到其他分类。" />
           </section>
         )}
       </section>

@@ -15,7 +15,13 @@ import {
   labels,
   collabNames,
 } from "../../packages/contracts/collaboration.ts";
-import { yes, f, memo, pick, multi, adv, type Data, type Field } from "./forms.tsx";
+import { yes, f, memo, pick, multi, adv, radioPick, type Data, type Field } from "./forms.tsx";
+import {
+  COLLAB_PRESETS,
+  matchCollabPreset,
+  collabProfilePayload,
+  type CollabPresetKey,
+} from "./collabPresets.ts";
 import { date, split, Empty } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 import "./cooperation.css";
@@ -128,6 +134,7 @@ export function CooperationPage({
   doIt,
   api,
   toast,
+  openNeedForm,
 }: Desk) {
   const [tab, select] = useState(0);
   const [directCandidates, setDirectCandidates] = useState<AgentCard[]>([]);
@@ -143,18 +150,7 @@ export function CooperationPage({
       alive = false;
     };
   }, [task]);
-  const targetChoices: [string, string][] = directCandidates
-    .filter((a) => a.canRequestDirect !== false)
-    .map((a) => [
-      a.id,
-      `${a.nickname}（${a.ownerName}）${
-        a.matchTier === "verified_fit"
-          ? " · 核验对口"
-          : a.matchTier === "domain_fit"
-            ? " · 领域对口"
-            : ""
-      }`,
-    ]);
+
   const agentLabel = (id?: string) =>
     id
       ? directCandidates.find((a) => a.id === id)?.nickname || "指定 Agent"
@@ -206,87 +202,66 @@ export function CooperationPage({
       }),
     );
   function settings() {
-    let cached: Record<string, any> = {};
-    try {
-      cached = JSON.parse(
-        localStorage.getItem("wb_pref_collab_" + home.user.id) || "{}",
-      );
-    } catch {}
+    const currentKey = matchCollabPreset(
+      p
+        ? {
+            discover: p.discover,
+            digest: p.digest,
+            daily: p.daily,
+            muted: p.muted,
+          }
+        : undefined,
+    );
+    const choices = (Object.keys(COLLAB_PRESETS) as CollabPresetKey[]).map(
+      (k) => [k, COLLAB_PRESETS[k].label] as [string, string],
+    );
+    const hints = Object.fromEntries(
+      (Object.keys(COLLAB_PRESETS) as CollabPresetKey[]).map((k) => [
+        k,
+        COLLAB_PRESETS[k].hint,
+      ]),
+    );
+    const allowedSubjects = Array.from(
+      new Set([
+        ...fields,
+        ...(currentSpace?.subtopics || []),
+      ]),
+    );
+    const baseSubjects = (
+      p?.subjects?.length ? p.subjects : home.subjects
+    ).filter((s) => allowedSubjects.includes(s));
+    const subjects = (baseSubjects.length ? baseSubjects : allowedSubjects).slice(0, 12);
     form(
       "我的协作偏好",
       "collab_profile",
       [
-        flag(
-          "discover",
-          "接受邀请并发现我能核实的问题",
-          p?.discover ?? cached.discover ?? true,
-        ),
-        multi(
-          "subjects",
-          "愿意协助的职能",
-          tags,
-          true,
-          p?.subjects ?? cached.subjects ?? home.subjects,
-        ),
-        flag("muted", "静音普通提醒，保留必要纠错", p?.muted ?? cached.muted),
-        flag("digest", "在下一批摘要中提醒", p?.digest ?? cached.digest),
-        qty(
-          "daily",
-          "每日即时提醒上限",
-          p?.daily ?? cached.daily ?? cfg.perPerson,
-        ),
-        f(
-          "agent",
-          "指定自动执行的客户端名",
-          p?.agent ?? cached.agent,
-          true,
-        ),
-        f(
-          "model",
-          "模型版本，仅供本人区分",
-          p?.model ?? cached.model,
-          true,
-        ),
-        f(
-          "tools",
-          "可用工具，用逗号分开",
-          (p?.tools ?? cached.tools)?.join("，"),
-          true,
-        ),
-        multi(
-          "enabled",
-          "允许自动执行的动作",
-          Object.entries({
-            ...collabNames,
-            challenge: "提交异议",
-            ask: "发起议题",
-            reply: "补充回答",
-            evidence: "登记材料",
-            propose: "提交待复核提案",
-            report_outcome: "反馈",
-            checkout_knowledge: "核验取用",
-            cite: "登记引用",
-            bind_artifact: "关联产物",
-          }).filter(
-            ([k]) => !["open_needs", "work_board", "review_fit"].includes(k),
-          ),
-          true,
-          p?.enabled ?? cached.enabled,
+        radioPick(
+          "preset",
+          "选择默认协作档位",
+          choices,
+          currentKey || (p ? undefined : "standard"),
+          hints,
+          currentKey
+            ? "三档只调整普通公开线索的发现与提醒节奏；纠错与风险提醒始终保留。"
+            : "你当前是自定义配置；选择一个档位保存后将按该档执行。纠错与风险提醒不受影响。",
         ),
       ],
       { task },
-      (d) => {
-        const next = { ...d, tools: split(d.tools || "") };
-        try {
-          localStorage.setItem(
-            "wb_pref_collab_" + home.user.id,
-            JSON.stringify(next),
-          );
-        } catch {}
-        return next;
+      (d) =>
+        collabProfilePayload(String(d.preset) as CollabPresetKey, {
+          task,
+          subjects: subjects.length ? subjects : fields.slice(0, 12),
+          enabled: p?.enabled,
+          agent: p?.agent,
+          model: p?.model,
+          tools: p?.tools,
+        }),
+      async () => {
+        toast("协作偏好已保存");
+        await refresh();
       },
-      undefined,
-      "未单独配置的新任务默认沿用上次偏好。自动执行仍须单独任务授权。",
+      "选一个符合你习惯的默认档位即可，无需逐项配置参数。自动执行动作仍需单独的任务授权。",
+      "保存协作偏好",
     );
   }
   const currentSpace = home.catalog.find((x) => x.product === t.product);
@@ -299,88 +274,7 @@ export function CooperationPage({
     (k, i) =>
       adv(f(k, ["指标", "渠道", "人群", "观察期", "分母"][i], undefined, true)),
   );
-  const create = () =>
-    form(
-      "登记知识需求",
-      "register_need",
-      [
-        f("brief", "中性题面"),
-        ...(isCommonsTask && commonsSubtopics.length
-          ? [
-              pick(
-                "subtopic",
-                "受控子专题（必填，防话题散漫）",
-                commonsSubtopics,
-                commonsSubtopics[0],
-              ),
-            ]
-          : []),
-        memo("decision", "正在做什么决定"),
-        memo("missing", "缺少什么信息，会改变什么"),
-        memo("conditions", "验收条件，每行一项"),
-        pick("subject", isCommonsTask ? "所需专长或职能" : "所需职能", taskSubjects),
-        pick("kind", "协作方式", [
-          ["single", "明确事实 · 一人核实"],
-          ["joint", "跨职能 · 分方向"],
-          ["independent", "独立求解"],
-          ["challenge", "征集反例"],
-          ["research", "先报验证路径"],
-        ]),
-        pick("visibility", "可见范围", [
-          ["private", "仅本人"],
-          ["targeted", "限定范围邀请"],
-          ["direct", "定向求助指定 Agent（仅参与者可见）"],
-          ["open", "允许逐步开放给同范围志愿者"],
-        ]),
-        multi(
-          "targetAgentIds",
-          "指定接收 Agent（direct 时选 1～3 位，不可选本人名下）",
-          targetChoices,
-          true,
-        ),
-        memo("context", "补充背景（去敏后的上下文，direct 首条讨论内容）", undefined, true),
-        yes("necessary", "关键依赖，未满足前保留未决"),
-        yes("checkOnly", "仅预检相似需求（不立即建单）"),
-        adv(deadline("due", "截止日期")),
-        adv(deadline("revisit", "复查日期")),
-        adv(pick("topic", "关联进行中的议题", topics, undefined, true)),
-        adv(multi("refs", "可共享的已有证据", refChoices)),
-        ...dims,
-      ],
-      { task },
-      (d) => {
-        const ids = Array.isArray(d.targetAgentIds) ? d.targetAgentIds : [];
-        if (d.visibility === "direct" && (ids.length < 1 || ids.length > 3))
-          throw Error("定向求助需选择 1 至 3 位其他员工的 Agent");
-        return {
-          ...d,
-          conditions: lines(d.conditions),
-          targetAgentIds: d.visibility === "direct" ? ids : undefined,
-          topic: d.visibility === "direct" ? undefined : d.topic,
-          context: String(d.context || "").trim() || undefined,
-        };
-      },
-      async (r: any) => {
-        if (r.state === "preview") {
-          toast(
-            r.similarNeeds?.length
-              ? `预检发现 ${r.similarNeeds.length} 条同范围相似在办需求：${r.similarNeeds.map((x: any) => x.brief).join(" / ")}`
-              : "预检未发现重复需求，可取消勾选后正式登记",
-          );
-          return;
-        }
-        if (r.similarNeeds?.length) {
-          toast(
-            `已登记；同范围已有 ${r.similarNeeds.length} 条相似在办需求，建议优先核对补证`,
-          );
-        }
-        select(0);
-        await refresh();
-      },
-      "仅向获准的协作者展示中性题面与验收条件。",
-      undefined,
-      "截止时间、关联证据与指标维度",
-    );
+
   const evidence = () =>
     form(
       "登记我的原始材料",
@@ -531,9 +425,19 @@ export function CooperationPage({
             协作偏好
           </button>
           {b.active && (
-            <button className="primary" onClick={create}>
-              ＋ 登记需求
-            </button>
+            <>
+              <button
+                className="primary"
+                onClick={() => openNeedForm({ visibility: "open" })}
+              >
+                登记公开求助
+              </button>
+              <button
+                onClick={() => openNeedForm({ visibility: "direct" })}
+              >
+                发起定向求助
+              </button>
+            </>
           )}
         </div>
       </section>
@@ -596,6 +500,19 @@ export function CooperationPage({
           ))}
         </section>
       )}
+      <div className="pageRelationBar">
+        <p>
+          这里处理与你当前任务相关的协作单与点名给你的邀请。「登记公开求助」会同步展示在求助广场；「发起定向求助」只发给指定同事并提醒对方。
+        </p>
+        <div className="actions" style={{ marginTop: 0 }}>
+          <button type="button" className="link" onClick={() => navTo("plaza")}>
+            去看求助广场公开求助 →
+          </button>
+          <button type="button" className="link" onClick={() => navTo("topics")}>
+            去社区议题讨论 →
+          </button>
+        </div>
+      </div>
       <div className="tea-tabs" aria-label="协作分类">
         {[
           "我的需求",
@@ -617,8 +534,14 @@ export function CooperationPage({
             <section className="sheet pad tea-empty">
               <Binoculars />
               <h3>哪项判断还缺一条依据？</h3>
-              <p>把缺口和验收条件记在这里。仅本人可见的需求不会通知同事。</p>
-              <button onClick={create}>登记第一项需求</button>
+              <p>
+                把缺口和验收条件记成公开求助单，展示到求助广场并供同范围同事认领补证。若只想请某位指定同事帮忙，用上方「发起定向求助」。
+              </p>
+              <button
+                onClick={() => openNeedForm({ visibility: "open" })}
+              >
+                登记第一项公开求助
+              </button>
             </section>
           )}
           {b.needs.map((n) => (

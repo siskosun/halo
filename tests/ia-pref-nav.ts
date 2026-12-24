@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { sandbox } from "./sandbox.ts";
+import { schemas } from "../packages/contracts/actions.ts";
+import {
+  COLLAB_PRESETS,
+  matchCollabPreset,
+  collabProfilePayload,
+} from "../apps/web/collabPresets.ts";
+import type { CollabPresetKey } from "../apps/web/collabPresets.ts";
+
+const s = await sandbox();
+const results: string[] = [];
+
+async function loginWeb(uid: string, width = 1440, height = 960) {
+  const page = await s.browser.newPage({ viewport: { width, height } });
+  await page.goto(s.origin + "/");
+  await page.getByRole("button", { name: new RegExp(s.base.people[uid].name as string) }).first().click();
+  await page.locator("main#main-content").waitFor({ timeout: 20000 });
+  return page;
+}
+
+try {
+  const validActions = [
+    "register_need",
+    "take_part",
+    "share_finding",
+    "follow_up",
+    "ask",
+    "reply",
+  ];
+  for (const key of Object.keys(COLLAB_PRESETS) as CollabPresetKey[]) {
+    const payload = collabProfilePayload(key, {
+      task: "ops-A-R7",
+      subjects: Array.from({ length: 20 }, (_, i) => "职能" + i),
+      enabled: validActions,
+      agent: "bot-client",
+    });
+    assert.equal(payload.muted, false, "预设档不得设置 muted=true（避免拦截定向邀请接受）");
+    assert.equal(payload.subjects.length, 12);
+    assert.equal(matchCollabPreset(payload), key, "档位映射可无损往返识别");
+    const parsed = schemas.collab_profile.safeParse({
+      ...payload,
+      request: "req-preset-unit-" + key,
+    });
+    assert.ok(parsed.success, `预设档 ${key} 必须通过 collab_profile schema: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`);
+  }
+  const directOnly = collabProfilePayload("directOnly", {
+    task: "ops-A-R7",
+    subjects: ["运营"],
+  });
+  assert.equal(directOnly.discover, false);
+  assert.equal(directOnly.muted, false);
+  assert.equal(directOnly.daily, 6);
+  results.push("IA1 OK 三档协作预设映射均可通过服务端 schema 且 muted=false 不挡定向邀请，往返匹配一致");
+
+  const opsPerson: any = s.base.people.ops;
+  const markerTitle = "普通闲聊讨论帖专属标记甲";
+  await s.api("ops", "ask", {
+    task: "ops-A-R7",
+    title: markerTitle,
+    body: "这是一条用于验证普通讨论帖不混入求助广场的测试议题正文。",
+    depts: [opsPerson.dept],
+    functions: [opsPerson.expert[0]],
+  }, true);
+
+  const page = await loginWeb("ops");
+  try {
+    await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
+    const nav = page.locator('nav[aria-label="主导航"]');
+    const coreLabels = [
+      "星图",
+      "经验库",
+      "社区议题",
+      "求助广场",
+      "协作广场",
+      "我的待办",
+      "我的 Agent",
+      "接入与设置",
+    ];
+    for (const label of coreLabels) {
+      assert.equal(
+        await nav.getByRole("button", { name: label, exact: true }).count(),
+        1,
+        `统一导航入口「${label}」应恰好出现一个`,
+      );
+    }
+    const navLabels = await nav.locator("button.navHub").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("aria-label") || ""),
+    );
+    assert.equal(new Set(navLabels).size, navLabels.length, "左侧导航按钮不得有重复入口");
+    for (const l of ["协作", "治理中心"]) assert.ok(!navLabels.includes(l));
+    for (const label of ["独立核验", "引用与纠错"]) assert.ok(navLabels.includes(label));
+    assert.equal(await page.getByTestId("ui-mode-toggle").count(), 0);
+    assert.equal(await page.locator("details.navMore").count(), 0);
+    assert.equal(await page.locator(".navSectionTitle").count(), 4);
+    assert.equal(await page.evaluate(() => localStorage.getItem("wb-ui-mode")), null, "旧 wb-ui-mode 本地存储键已清理");
+  } finally {
+    await page.close();
+  }
+  results.push("IA2 OK 只保留一种左侧平铺导航布局（4 个非按钮分组小标题 + 页面直达项），无精简/完整切换与折叠藏项，默认落点统一");
+
+  const p = await loginWeb("ops");
+  try {
+    const nav = p.locator('nav[aria-label="主导航"]');
+    await nav.getByRole("button", { name: "求助广场", exact: true }).click();
+    await p.getByRole("heading", { name: "求助广场与知识缺口" }).waitFor({ timeout: 15000 });
+    assert.ok(
+      !(await p.locator("main#main-content").innerText()).includes(markerTitle),
+      "普通讨论议题不得混入求助广场求助单列表",
+    );
+
+    await p.getByRole("button", { name: "登记公开求助", exact: true }).first().click();
+    const dlgOpen = p.getByRole("dialog");
+    await dlgOpen.locator("h2").filter({ hasText: "登记公开求助" }).waitFor({ timeout: 8000 });
+    assert.equal(await dlgOpen.locator('[name="visibility"]').count(), 0, "公开求助表单不再让用户在 4 种 visibility 中猜测");
+    assert.equal(await dlgOpen.getByLabel(/求助对象/).count(), 0);
+    await dlgOpen.getByLabel(/一句话求助题面/).fill("需要同事帮忙核实一组报表口径样本");
+    await dlgOpen.getByLabel(/要支撑的决定/).fill("决定是否采用新的核对口径");
+    await dlgOpen.getByLabel(/具体缺什么/).fill("缺少一份独立的口径核对结论");
+    await dlgOpen.getByLabel(/验收条件/).fill("给出核对步骤和结论\n说明适用边界");
+    await dlgOpen.getByRole("button", { name: "提交求助", exact: true }).click();
+    await dlgOpen.waitFor({ state: "detached", timeout: 15000 });
+
+    const savedNeed = await s.read((st) =>
+      Object.values(st.needs).find(
+        (n: any) => n.owner === "ops" && String(n.brief || "").includes("报表口径样本"),
+      ),
+    );
+    assert.ok(savedNeed, "公开求助表单提交后应真实落库 needs");
+    assert.equal((savedNeed as any).visibility, "open");
+    await p.locator('[data-testid="plaza-gap-card"]', { hasText: "报表口径样本" }).first().waitFor({ timeout: 10000 });
+
+    await p.getByRole("button", { name: "向指定同事求助", exact: true }).click();
+    const dlgDirect = p.getByRole("dialog");
+    await dlgDirect.locator("h2").filter({ hasText: "发起定向求助" }).waitFor({ timeout: 8000 });
+    assert.equal(await dlgDirect.getByLabel(/求助对象/).count(), 1);
+    assert.equal(await dlgDirect.locator('[name="visibility"]').count(), 0);
+    assert.equal(await dlgDirect.locator('[name="topic"]').count(), 0, "direct 表单不得给可选关联议题字段以免误传 topic");
+    await dlgDirect.getByRole("button", { name: "取消", exact: true }).click();
+    await dlgDirect.waitFor({ state: "detached", timeout: 8000 });
+
+    await nav.getByRole("button", { name: "社区议题", exact: true }).click();
+    await p.locator(".pageRelationBar").waitFor({ timeout: 15000 });
+    await p.locator(".pageRelationBar").getByText(/这里是公开讨论帖/).waitFor({ timeout: 5000 });
+    await p.getByRole("button", { name: "登记公开求助", exact: true }).click();
+    const dlgFromTopics = p.getByRole("dialog");
+    await dlgFromTopics.locator("h2").filter({ hasText: "登记公开求助" }).waitFor({ timeout: 8000 });
+    await dlgFromTopics.getByRole("button", { name: "取消", exact: true }).click();
+    await dlgFromTopics.waitFor({ state: "detached", timeout: 8000 });
+
+    await nav.getByRole("button", { name: "协作广场", exact: true }).click();
+    await p.getByRole("button", { name: "协作偏好", exact: true }).waitFor({ timeout: 15000 });
+    await p.screenshot({ path: ".artifacts/ia-unified-desktop.png" });
+
+    await p.getByRole("button", { name: "协作偏好", exact: true }).click();
+    const dlgPref = p.getByRole("dialog");
+    await dlgPref.locator("h2").filter({ hasText: "我的协作偏好" }).waitFor({ timeout: 8000 });
+    assert.equal(await dlgPref.locator('input[type="radio"]').count(), 3, "协作偏好只给 3 个清晰默认档位单选卡");
+    assert.equal(await dlgPref.locator('input[type="checkbox"]').count(), 0, "不再铺开多选动作复选框");
+    assert.equal(await dlgPref.locator("textarea").count(), 0);
+    assert.equal(await dlgPref.locator('input[type="text"]').count(), 0, "不再铺客户端名/工具列表等自由文本字段");
+    assert.ok((await dlgPref.locator('input[type="radio"]:checked').count()) <= 1);
+    await dlgPref.getByText("只接点名求助", { exact: true }).click();
+    assert.equal(await dlgPref.locator('input[value="directOnly"]').isChecked(), true);
+    await p.screenshot({ path: ".artifacts/collab-preset-dialog.png" });
+    await dlgPref.getByRole("button", { name: "保存协作偏好", exact: true }).click();
+    await dlgPref.waitFor({ state: "detached", timeout: 15000 });
+
+    const savedProfile = await s.read((st) =>
+      Object.values(st.capabilities).find(
+        (c: any) => c.owner === "ops" && c.discover === false && c.daily === 6,
+      ),
+    );
+    assert.ok(savedProfile, "选择只接点名求助后应保存 discover=false 到 capabilities");
+    assert.equal((savedProfile as any).muted, false);
+
+    const opsProfile = await s.api("ops", "manage_agent", {
+      action: "create",
+      nickname: "导航预设验证名片",
+      domains: ["运营"],
+    }, true);
+    const inv = await s.api("qa", "register_need", {
+      task: "qa-A-R7",
+      brief: "验证只接点名求助档位下仍可收到定向邀请",
+      decision: "确认定向邀请不受档位影响",
+      missing: "缺少定向邀请送达确认",
+      conditions: ["定向邀请出现在收件列表"],
+      subject: opsPerson.expert[0],
+      kind: "single",
+      visibility: "direct",
+      targetNames: ["导航预设验证名片"],
+      necessary: false,
+    }, true);
+    assert.notEqual(inv.state, "draft");
+    assert.ok(opsProfile);
+    const opsBoard = await s.api("ops", "work_board", { task: "ops-A-R7" }, true);
+    assert.ok(
+      (opsBoard.directPending || []).some((x: any) => x.id === inv.id),
+      "directOnly 档位下 direct 定向邀请仍进入 directPending",
+    );
+
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole("button", { name: "展开菜单" }).click();
+    const drawerNav = p.locator('nav[aria-label="主导航"]');
+    for (const label of ["星图", "经验库", "社区议题", "求助广场", "协作广场", "我的待办"]) {
+      assert.ok(await drawerNav.getByRole("button", { name: label, exact: true }).isVisible());
+    }
+    assert.equal(await p.getByTestId("ui-mode-toggle").count(), 0);
+    await p.screenshot({ path: ".artifacts/ia-unified-mobile-drawer.png" });
+    await p.getByRole("button", { name: /关闭菜单/ }).click();
+  } finally {
+    await p.close();
+  }
+  results.push("IA3 OK 求助广场只展示求助单不含普通议题，公开/定向入口直达对应精简表单，议题页与协作页关系跳转清晰");
+  results.push("IA4 OK 协作偏好弹窗只有 3 张原生 radio 预设卡无杂项字段，保存后持久化生效且定向邀请照常送达；移动端抽屉同一棵导航");
+
+  console.log(`ia-pref-nav checked ${results.length} passed`);
+} finally {
+  await s.stop();
+}

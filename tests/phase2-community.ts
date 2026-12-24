@@ -343,20 +343,22 @@ try {
     async () => {
       const page = await s.login("ops");
       try {
-        // 1) Verify 6 primary hubs in sidebar
+        // 1) Verify unified flat primary navigation entries in sidebar
         const navEl = page.locator('nav[aria-label="主导航"]');
         for (const hub of [
           "星图",
           "经验库",
+          "社区议题",
           "求助广场",
-          "协作",
+          "协作广场",
+          "我的待办",
           "我的 Agent",
-          "治理中心",
+          "接入与设置",
         ]) {
           ok(
-            (await navEl.getByRole("button", { name: hub, exact: true }).count()) >=
+            (await navEl.getByRole("button", { name: hub, exact: true }).count()) ===
               1,
-            "缺少一级导航：" + hub,
+            "统一导航缺少或重复入口：" + hub,
           );
         }
 
@@ -417,10 +419,22 @@ try {
         await page.getByText("云帆").first().waitFor({ timeout: 6000 });
         await s.shot(page, "phase2-agents");
 
-        // 4) Open 求助广场 -> verify gap buckets & cards
+        // 4) Open 求助广场 -> register an open need and verify need-only cards render
+        const plazaNeed = await a("ops", "register_need", {
+          task: "ops-A-R7",
+          brief: "P2B004浏览器公开求助单样本",
+          decision: "确定浏览器端求助单落点",
+          missing: "尚缺公开求助卡渲染验证",
+          conditions: ["求助单卡片在求助广场可见"],
+          subject: "数据分析",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        });
+        ok(plazaNeed.id);
         await navEl.getByRole("button", { name: "求助广场", exact: true }).click();
         await page.getByText("求助广场与知识缺口").waitFor({ timeout: 6000 });
-        await page.getByTestId("plaza-gap-card").first().waitFor({ timeout: 6000 });
+        await page.locator('[data-testid="plaza-gap-card"]', { hasText: "P2B004浏览器公开求助单样本" }).first().waitFor({ timeout: 8000 });
       } finally {
         await page.close();
       }

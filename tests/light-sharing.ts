@@ -606,7 +606,7 @@ try {
 
   await check(
     "LT-006",
-    "浏览器端端到端验证：默认 light/pilot 启动、试点精简导航、一键分享经验直出卡片、跨部门直读、标记过时及深浅色/移动端视觉验收",
+    "浏览器端端到端验证：light 默认启动、统一单一布局导航、一键分享经验直出卡片、跨部门直读、标记过时及深浅色/移动端视觉验收",
     async () => {
       const prevShare = process.env.WB_SHARE_MODE;
       const prevUi = process.env.WB_UI_MODE;
@@ -626,6 +626,9 @@ try {
         });
         await loginBtn.waitFor({ timeout: 6000 });
         await loginBtn.click();
+        await page.getByTestId("community-starmap").waitFor({ timeout: 8000 });
+        const nav = page.locator('nav[aria-label="主导航"]');
+        await nav.getByRole("button", { name: "经验库", exact: true }).click();
         await page.getByText("跨部门流程与口径经验").waitFor({ timeout: 8000 });
         return page;
       }
@@ -635,8 +638,8 @@ try {
         try {
           const nav = devPage.locator('nav[aria-label="主导航"]');
           ok((await nav.getByText("经验库").count()) >= 1);
-          ok((await nav.getByText("更多功能").count()) >= 1);
-          ok((await devPage.getByTestId("ui-mode-toggle").count()) === 1);
+          ok((await nav.getByText("更多功能").count()) === 0);
+          ok((await devPage.getByTestId("ui-mode-toggle").count()) === 0);
 
           // Click "分享流程经验" and publish in 1 step
           await devPage

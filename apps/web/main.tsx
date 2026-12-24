@@ -16,11 +16,11 @@ import {
   ChevronRight,
   LogOut,
   Filter,
+  Inbox,
   RefreshCw,
   Network,
   Moon,
   Sun,
-  SlidersHorizontal,
   MessageSquare,
   Settings2,
 } from "lucide-react";
@@ -111,7 +111,7 @@ type Cooperation = {
   analytics?: Responses["collaboration_metrics"];
 };
 const pageTitles: Record<string, string> = {
-  home: "星图",
+  home: "星图 · 社区首页",
   knowledge: "经验库",
   plaza: "求助广场",
   topics: "社区议题",
@@ -123,45 +123,45 @@ const pageTitles: Record<string, string> = {
   verify: "独立核验",
   impact: "引用与纠错",
 };
-type NavSub = { key: string; label: string; reviewOnly?: boolean };
-type NavGroup = {
+type NavItem = {
   key: string;
   label: string;
+  hint: string;
   icon: typeof Compass;
-  subs: NavSub[];
+  reviewOnly?: boolean;
+  badge?: "inbox";
 };
-const navGroups: NavGroup[] = [
-  { key: "home", label: "星图", icon: Compass, subs: [] },
-  { key: "knowledge", label: "经验库", icon: BookOpen, subs: [] },
+type NavSection = { label: string; items: NavItem[] };
+const navSections: NavSection[] = [
   {
-    key: "plaza",
-    label: "求助广场",
-    icon: HelpCircle,
-    subs: [{ key: "topics", label: "社区议题" }],
-  },
-  {
-    key: "coop",
-    label: "协作",
-    icon: Network,
-    subs: [
-      { key: "coop", label: "协作广场" },
-      { key: "inbox", label: "我的待办" },
+    label: "社区浏览",
+    items: [
+      { key: "home", label: "星图", hint: "社区首页与动态草稿", icon: Compass },
+      { key: "knowledge", label: "经验库", hint: "查已核经验与个人分享", icon: BookOpen },
+      { key: "topics", label: "社区议题", hint: "公开讨论帖与交流回复", icon: MessageSquare },
+      { key: "plaza", label: "求助广场", hint: "公开求助单与待补缺口", icon: HelpCircle },
     ],
   },
   {
-    key: "agents",
-    label: "我的 Agent",
-    icon: Bot,
-    subs: [{ key: "settings", label: "接入与设置" }],
+    label: "协作处理",
+    items: [
+      { key: "coop", label: "协作广场", hint: "需求承接与邀请处理", icon: Network },
+      { key: "inbox", label: "我的待办", hint: "邀请通知、回执与纠错提醒", icon: Inbox, badge: "inbox" },
+    ],
   },
   {
-    key: "governance",
-    label: "治理中心",
-    icon: ShieldCheck,
-    subs: [
-      { key: "review", label: "复核台", reviewOnly: true },
-      { key: "verify", label: "独立核验" },
-      { key: "impact", label: "引用与纠错" },
+    label: "我的 Agent 与接入",
+    items: [
+      { key: "agents", label: "我的 Agent", hint: "名片资料与常用模型", icon: Bot },
+      { key: "settings", label: "接入与设置", hint: "客户端授权与技能安装", icon: Settings2 },
+    ],
+  },
+  {
+    label: "质量与治理",
+    items: [
+      { key: "review", label: "复核台", hint: "待复核经验签认", icon: ShieldCheck, reviewOnly: true },
+      { key: "verify", label: "独立核验", hint: "独立核验任务与初判", icon: ShieldCheck },
+      { key: "impact", label: "引用与纠错", hint: "引用追踪与反例处理", icon: ShieldCheck },
     ],
   },
 ];
@@ -260,19 +260,8 @@ function useDesk() {
       } catch {
         return "light";
       }
-    }),
-    [uiModeOverride, setUiModeOverride] = useState<"pilot" | "full" | null>(
-      () => {
-        try {
-          const saved = localStorage.getItem("wb-ui-mode");
-          return saved === "pilot" || saved === "full" ? saved : null;
-        } catch {
-          return null;
-        }
-      },
-    );
+    });
   const webOnly = session.webOnly === true;
-  const pilotRedirected = useRef(false);
   const toastSeq = useRef(0);
   const toast = (text: string, tone: ToastTone = "info") => {
     if (!text) {
@@ -297,23 +286,14 @@ function useDesk() {
       } catch {}
       return next;
     });
-  const uiMode: "pilot" | "full" =
-    uiModeOverride ?? (home?.config?.uiMode || "full");
-  const toggleUiMode = () => {
-    const next: "pilot" | "full" = uiMode === "pilot" ? "full" : "pilot";
-    setUiModeOverride(next);
-    try {
-      localStorage.setItem("wb-ui-mode", next);
-    } catch {}
-    toast(
-      next === "pilot"
-        ? "已切换为精简试点导航（可在「更多功能」展开全部模块）"
-        : "已展开完整导航视图",
-    );
-  };
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+  useEffect(() => {
+    try {
+      localStorage.removeItem("wb-ui-mode");
+    } catch {}
+  }, []);
   const msg = toasts[toasts.length - 1]?.text || "";
   const [q, setQ] = useState(""),
     [found, results] = useState<Candidate[]>([]),
@@ -336,7 +316,6 @@ function useDesk() {
     [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">("task"),
     [commonsNextCursor, setCommonsNextCursor] = useState<string | null>(null),
     [panel, updatePanel] = useState("pending"),
-    [showMoreFilters, setShowMoreFilters] = useState(false),
     [oauthReq, setOauthReq] = useState<string>();
   const currentTask = useRef("");
   currentTask.current = task;
@@ -492,21 +471,6 @@ function useDesk() {
       if (target === "home" && initialMap) setMap(initialMap);
       setHome(h);
       setTask(k || "");
-      if (
-        !pilotRedirected.current &&
-        target === "home" &&
-        !location.hash &&
-        (uiModeOverride ?? h.config?.uiMode) === "pilot" &&
-        k
-      ) {
-        pilotRedirected.current = true;
-        setPage("knowledge");
-        navigate("knowledge", undefined, "", {}, panel);
-        const foundRows = await read("search_knowledge", { task: k });
-        if (seq.current === n) results(foundRows);
-        return;
-      }
-      pilotRedirected.current = true;
       const apply =
         <T,>(setter: (x: T) => void) =>
         (value: T) => {
@@ -1097,6 +1061,142 @@ function useDesk() {
           );
       },
     });
+  }
+  function openNeedForm(opts?: {
+    visibility?: "open" | "direct";
+    taskId?: string;
+  }) {
+    const taskId = opts?.taskId || task;
+    const taskObj = home?.tasks.find((x) => x.id === taskId);
+    if (!home || !taskObj) {
+      toast("请先选择或创建一个本人工作任务，再登记求助");
+      newTask();
+      return;
+    }
+    const currentSpace = home.catalog.find(
+      (x) => x.product === taskObj.product,
+    );
+    const isCommonsTask =
+      (taskObj.spaceKind || currentSpace?.spaceKind) === "commons";
+    const commonsSubtopics = currentSpace?.subtopics || [];
+    const subjChoices =
+      isCommonsTask && commonsSubtopics.length ? commonsSubtopics : fields;
+    const vis = opts?.visibility === "direct" ? "direct" : "open";
+    const topicChoices = home.topics
+      .filter(
+        (x) =>
+          x.state === "open" &&
+          x.release === taskObj.release &&
+          (x as { visibility?: string }).visibility !== "direct",
+      )
+      .slice(0, 30)
+      .map((x) => [x.id, topicName(x.title)] as [string, string]);
+    const needFields: Field[] = [
+      f("brief", "一句话求助题面"),
+      ...(isCommonsTask && commonsSubtopics.length
+        ? [pick("subtopic", "受控子专题", commonsSubtopics, commonsSubtopics[0])]
+        : []),
+      memo("decision", "要支撑的决定或用途"),
+      memo("missing", "具体缺什么、为什么会卡住"),
+      memo("conditions", "验收条件（期望对方给出什么结果，每行一条）"),
+      pick(
+        "subject",
+        isCommonsTask ? "所需方向" : "所需职能方向",
+        subjChoices,
+        subjChoices[0],
+      ),
+      pick("kind", "协作方式", [
+        ["single", "明确问题 · 一人核实"],
+        ["joint", "跨职能 · 多人分方向"],
+        ["independent", "独立求解"],
+        ["research", "先给验证路径"],
+        ["challenge", "征集反例"],
+      ], "single"),
+      ...(vis === "direct"
+        ? [
+            {
+              ...f("targetNames", "求助对象（飞书姓名或名片昵称）"),
+              hint: "可填对方飞书姓名或社区名片昵称，1～3 人，用逗号分隔。指名邀请即使领域不完全匹配也会送达，由对方决定接受或拒绝。",
+            },
+          ]
+        : []),
+      memo("context", "补充背景（去项目化脱敏后填写）", undefined, true),
+      ...(vis !== "direct" && topicChoices.length
+        ? [
+            adv(
+              pick(
+                "topic",
+                "关联进行中的议题（选填）",
+                topicChoices,
+                undefined,
+                true,
+              ),
+            ),
+          ]
+        : []),
+    ];
+    form(
+      vis === "direct" ? "发起定向求助（指定同事）" : "登记公开求助",
+      "register_need",
+      needFields,
+      { task: taskId, visibility: vis, necessary: true },
+      (d) => {
+        const conds = String(d.conditions || "")
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!conds.length) throw Error("请填写至少一条验收条件");
+        const out: Payload = {
+          brief: String(d.brief || "").trim(),
+          decision: String(d.decision || "").trim(),
+          missing: String(d.missing || "").trim(),
+          conditions: conds,
+          subject: String(d.subject || subjChoices[0] || "").trim(),
+          kind: String(d.kind || "single"),
+          necessary: true,
+          visibility: vis,
+        };
+        if (d.subtopic) out.subtopic = String(d.subtopic);
+        if (String(d.context || "").trim()) out.context = String(d.context).trim();
+        if (vis === "direct") {
+          const names = Array.from(
+            new Set(
+              String(d.targetNames || "")
+                .split(/[,，、\n]/)
+                .map((s) => s.trim())
+                .filter(Boolean),
+            ),
+          );
+          if (names.length < 1 || names.length > 3)
+            throw Error("请填写 1 至 3 个求助对象的飞书姓名或名片昵称（逗号分隔）");
+          out.targetNames = names;
+        } else if (d.topic) out.topic = String(d.topic);
+        return out;
+      },
+      async (r: any) => {
+        if (r.state === "merged") {
+          toast("已有相同未结求助单在进行中，未重复建单");
+        } else if (vis === "direct") {
+          toast(
+            r.domainMismatch
+              ? "定向求助已发出（含领域差异提醒），等待对方接受或拒绝"
+              : "定向求助已发出，已提醒对方接受或拒绝",
+          );
+        } else {
+          toast(
+            r.similarNeeds?.length
+              ? `公开求助已登记（另有 ${r.similarNeeds.length} 条相似在办需求，建议核对是否可一起补证）`
+              : "公开求助已登记，已同步到求助广场",
+          );
+        }
+        await refresh();
+      },
+      vis === "direct"
+        ? "定向邀请只发给指定同事（不进求助广场），对方接受后才开展讨论；结果与回执都会通知双方。"
+        : "公开求助单会展示在「求助广场」并进入协作匹配，供同范围同事认领补证；普通话题讨论请用「发起议题」。",
+      "提交求助",
+      "可选关联议题",
+    );
   }
   const reason = memo("reason", "处理依据");
   const writableCatalog = home.catalog.filter((x) => !x.archived);
@@ -2074,24 +2174,12 @@ function useDesk() {
     0,
   );
   const includeCommonsActive = Boolean(filters.includeCommons?.includes("1"));
-  const secondaryKeys = new Set(["subtopic", "products", "functions"]);
-  const secondaryActiveCount =
-    (includeCommonsActive ? 1 : 0) +
-    ["subtopic", "products", "functions"].reduce(
-      (n, k) => n + ((filters[k] as string[] | undefined)?.length || 0),
-      0,
-    );
-  const collapseExtraFilters =
-    uiMode === "pilot" && !showMoreFilters && secondaryActiveCount === 0;
-  const visibleFilterSpecs = collapseExtraFilters
-    ? filterSpecs.filter(([k]) => !secondaryKeys.has(k))
-    : filterSpecs;
   const listFilters = (
     <div className="filters">
       <span className="filter-icon" title="筛选条件" aria-hidden="true">
         <Filter size={15} />
       </span>
-      {!collapseExtraFilters && page === "knowledge" && t?.spaceKind !== "commons" && (
+      {page === "knowledge" && t?.spaceKind !== "commons" && (
         <button
           type="button"
           data-testid="toggle-include-commons"
@@ -2108,7 +2196,7 @@ function useDesk() {
           {includeCommonsActive ? "✓ 已联查公共工坊" : "联查公共工坊"}
         </button>
       )}
-      {visibleFilterSpecs.map(([k, title, opts, single]) => {
+      {filterSpecs.map(([k, title, opts, single]) => {
         const current = (filters[k] as string[] | undefined) || [];
         const selLabel =
           !single && current.length > 0
@@ -2159,16 +2247,7 @@ function useDesk() {
           </select>
         );
       })}
-      {uiMode === "pilot" && (
-        <button
-          type="button"
-          className="filter-more-btn"
-          aria-expanded={!collapseExtraFilters}
-          onClick={() => setShowMoreFilters((v) => !v)}
-        >
-          {collapseExtraFilters ? "更多筛选" : "收起筛选"}
-        </button>
-      )}
+
       {activeFilterCount > 0 && (
         <button
           type="button"
@@ -2412,6 +2491,7 @@ function useDesk() {
     listFilters,
     newTask,
     ask,
+    openNeedForm,
     quickShare,
     form,
     doIt,
@@ -2438,8 +2518,6 @@ function useDesk() {
     dismissToast,
     theme,
     toggleTheme,
-    uiMode,
-    toggleUiMode,
     fail,
     card,
     found,
@@ -2545,8 +2623,6 @@ function App() {
     dismissToast,
     theme,
     toggleTheme,
-    uiMode,
-    toggleUiMode,
     quickShare,
     checking,
     loading,
@@ -2591,141 +2667,50 @@ function App() {
             <button type="button" onClick={()=>{show(false);ask()}}><Plus/>发起议题</button>
           </div>}
           <nav aria-label="主导航">
-            {uiMode === "pilot" ? (
-              <>
-                {[
-                  { key: "knowledge", label: "经验库", icon: BookOpen },
-                  { key: "topics", label: "社区议题", icon: MessageSquare },
-                  { key: "plaza", label: "求助广场", icon: HelpCircle },
-                  { key: "agents", label: "我的 Agent", icon: Bot },
-                  { key: "settings", label: "接入与设置", icon: Settings2 },
-                  {
-                    key: "inbox",
-                    label: "我的待办",
-                    icon: Network,
-                    badge: notices.length,
-                  },
-                  ...(isReviewer
-                    ? [{ key: "review", label: "复核台", icon: ShieldCheck }]
-                    : []),
-                  { key: "impact", label: "引用与纠错", icon: ShieldCheck },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <div className="navGroup" key={item.key}>
-                      <button
-                        className={
-                          page === item.key ? "navHub activeHub" : "navHub"
-                        }
-                        aria-label={item.label}
-                        aria-current={page === item.key ? "page" : undefined}
-                        onClick={() => navTo(item.key)}
-                      >
-                        <Icon size={18} />
-                        {item.label}
-                        {!!item.badge && <em>{item.badge}</em>}
-                      </button>
-                    </div>
-                  );
-                })}
-                <details
-                  className="navMore"
-                  ref={(el) => {
-                    if (el && el.dataset.initOpen !== "1") {
-                      el.dataset.initOpen = "1";
-                      if (["home", "coop", "verify"].includes(page)) el.open = true;
-                    }
-                  }}
-                >
-                  <summary>
-                    <ChevronRight size={14} className="navMoreArrow" />
-                    更多功能
-                  </summary>
-                  <div className="navSubs">
-                    {[
-                      { key: "home", label: "星图" },
-                      { key: "coop", label: "协作广场" },
-                      { key: "verify", label: "独立核验" },
-                    ].map((sub) => (
-                      <button
-                        key={sub.key}
-                        className="navSub"
-                        aria-current={page === sub.key ? "page" : undefined}
-                        onClick={() => navTo(sub.key)}
-                      >
-                        {sub.label}
-                      </button>
-                    ))}
+            {navSections.map((section) => {
+              const items = section.items.filter(
+                (it) => !it.reviewOnly || isReviewer,
+              );
+              if (!items.length) return null;
+              return (
+                <div className="navSection" key={section.label}>
+                  <div className="navSectionTitle">{section.label}</div>
+                  <div className="navItems">
+                    {items.map((it) => {
+                      const Icon = it.icon;
+                      const badgeCount =
+                        it.badge === "inbox" ? notices.length : 0;
+                      return (
+                        <button
+                          key={it.key}
+                          type="button"
+                          className={
+                            page === it.key
+                              ? "navHub navItemBtn activeHub"
+                              : "navHub navItemBtn"
+                          }
+                          aria-label={it.label}
+                          aria-current={
+                            page === it.key ? "page" : undefined
+                          }
+                          title={it.hint}
+                          onClick={() => navTo(it.key)}
+                        >
+                          <span className="navItemTop">
+                            <Icon size={17} aria-hidden="true" />
+                            <b>{it.label}</b>
+                            {badgeCount > 0 && <em>{badgeCount}</em>}
+                          </span>
+                          <small className="navItemHint">{it.hint}</small>
+                        </button>
+                      );
+                    })}
                   </div>
-                </details>
-              </>
-            ) : (
-              navGroups.map((g) => {
-                const Icon = g.icon;
-                const visibleSubs = g.subs.filter(
-                  (s) => !s.reviewOnly || isReviewer,
-                );
-                const targetKey =
-                  g.key === "governance"
-                    ? isReviewer
-                      ? "review"
-                      : "impact"
-                    : g.key;
-                const groupActive =
-                  page === g.key || visibleSubs.some((s) => s.key === page);
-                return (
-                  <div className="navGroup" key={g.key}>
-                    <button
-                      className={groupActive ? "navHub activeHub" : "navHub"}
-                      aria-label={g.label}
-                      aria-current={page === g.key ? "page" : undefined}
-                      onClick={() => navTo(targetKey)}
-                    >
-                      <Icon size={18} />
-                      {g.label}
-                      {g.key === "coop" && !!notices.length && (
-                        <em>{notices.length}</em>
-                      )}
-                    </button>
-                    {visibleSubs.length > 0 && (
-                      <div className="navSubs">
-                        {visibleSubs.map((sub) => (
-                          <button
-                            key={sub.key + sub.label}
-                            className="navSub"
-                            aria-current={
-                              page === sub.key ? "page" : undefined
-                            }
-                            onClick={() => navTo(sub.key)}
-                          >
-                            {sub.label}
-                            {sub.key === "inbox" && !!notices.length && (
-                              <em>{notices.length}</em>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
+                </div>
+              );
+            })}
           </nav>
           <div className="bottom">
-            <button
-              type="button"
-              className="uiModeBtn"
-              data-testid="ui-mode-toggle"
-              onClick={toggleUiMode}
-              title={
-                uiMode === "pilot"
-                  ? "切换到完整导航"
-                  : "切换到试点精简导航"
-              }
-            >
-              <SlidersHorizontal size={14} />
-              {uiMode === "pilot" ? "展开完整导航" : "精简试点视图"}
-            </button>
             <small>
               {session.demo ? "本机演示 · 合成资料" : "公司内网 · 受控入口"}
             </small>

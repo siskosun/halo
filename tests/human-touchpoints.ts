@@ -370,7 +370,7 @@ try {
     const page = await loginWeb("ops");
     const selTask = page.locator('select[aria-label="当前任务"]');
     const openCreate = async () => {
-      await page.getByRole("button", { name: /登记.*需求/ }).first().click();
+      await page.getByRole("button", { name: "登记公开求助", exact: true }).first().click();
       const dlg = page.locator("dialog[open]");
       await dlg.locator('[name="brief"]').waitFor();
       return dlg;
@@ -660,7 +660,7 @@ try {
       await page.getByRole("button", { name: /查看关联经验/ }).click();
       await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
       assert.equal(await page.getByLabel("搜索", { exact: true }).inputValue(), "", "跳转经验库后搜索框不得残留议题 UUID");
-      assert.ok((await page.locator("main#main-content").innerText()).includes("该议题暂未关联可见的经验卡"), "无关联经验的议题应给出明确空态说明");
+      await page.getByText(/该议题暂未关联可见的经验卡/).first().waitFor({ timeout: 10000 });
 
       await page.goto(s.origin + "/#topics?topic=" + stubTopicId);
       await page.reload();
@@ -753,47 +753,49 @@ try {
       const navBar = page.locator('nav[aria-label="主导航"]');
       await navBar.locator("button.navHub").first().waitFor({ timeout: 15000 });
       assert.equal(await page.locator('[data-testid="global-quick-nav"]').count(), 0, "登录后只保留左侧单一主导航，不应再出现重复的顶部导航条");
+      assert.equal(await page.getByTestId("ui-mode-toggle").count(), 0, "只保留一种布局，不得再有精简/完整视图切换按钮");
+      assert.equal(await page.locator("details.navMore").count(), 0, "单一布局下不得再有「更多功能」折叠区");
 
-      const coreLabels = ["经验库", "社区议题", "求助广场", "我的 Agent", "接入与设置", "我的待办"];
+      const coreLabels = ["星图", "经验库", "社区议题", "求助广场", "协作广场", "我的待办", "我的 Agent", "接入与设置"];
       for (const label of coreLabels) {
-        assert.ok(await navBar.getByRole("button", { name: label, exact: true }).isVisible(), `pilot 核心导航项「${label}」应直接平铺可见`);
-        assert.equal(await page.locator("details.navMore").getByRole("button", { name: label, exact: true }).count(), 0, `「${label}」不应藏在更多功能折叠内`);
+        assert.ok(await navBar.getByRole("button", { name: label, exact: true }).isVisible(), `核心入口「${label}」应在左侧直接平铺可见`);
+      }
+      for (const legacyHub of ["协作", "治理中心"]) {
+        assert.equal(await navBar.getByRole("button", { name: legacyHub, exact: true }).count(), 0, `不应再有父子同页跳转的歧义父按钮「${legacyHub}」`);
       }
 
       await page.goto(s.origin + "/#agents");
       await page.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 15000 });
       assert.equal(await navBar.getByRole("button", { name: "我的 Agent", exact: true }).getAttribute("aria-current"), "page");
+      assert.equal(await navBar.getByRole("button", { name: "接入与设置", exact: true }).getAttribute("aria-current"), null);
 
-      const navMore = page.locator("details.navMore");
-      if (!(await navMore.evaluate((el: HTMLDetailsElement) => el.open))) {
-        await navMore.locator("summary").click();
-      }
-      assert.equal(await navMore.evaluate((el: HTMLDetailsElement) => el.open), true, "用户手动展开更多功能后应处于打开状态");
       await navBar.getByRole("button", { name: "经验库", exact: true }).click();
       await page.locator('[data-testid="knowledge-task-source"]').waitFor({ timeout: 15000 });
-      assert.equal(await navMore.evaluate((el: HTMLDetailsElement) => el.open), true, "路由切换不得强行合上用户手动展开更多功能");
+      assert.equal(await navBar.getByRole("button", { name: "经验库", exact: true }).getAttribute("aria-current"), "page");
 
       await page.goto(s.origin + "/#agents");
       await page.locator('nav[aria-label="主导航"]').first().waitFor({ timeout: 15000 });
       await page.screenshot({ path: ".artifacts/unified-pilot-nav.png" });
 
-      await page.getByTestId("ui-mode-toggle").click();
-      for (const hub of ["星图", "经验库", "求助广场", "我的 Agent", "治理中心"]) {
-        assert.ok(await navBar.getByRole("button", { name: hub, exact: true }).count() >= 1, `full 模式保留标准分组导航：${hub}`);
-      }
-
-      const fresh = await loginWeb("ops", { width: 1440, height: 960 });
+      const legacyPref = await s.browser.newContext();
+      await legacyPref.addInitScript(() => {
+        try { localStorage.setItem("wb-ui-mode", "pilot"); } catch {}
+      });
+      const freshPage = await legacyPref.newPage();
+      await freshPage.setViewportSize({ width: 1440, height: 960 });
       try {
-        const freshNav = fresh.locator('nav[aria-label="主导航"]');
+        await freshPage.goto(s.origin + "/");
+        await freshPage.getByRole("button", { name: new RegExp(s.base.people.ops.name as string) }).first().click();
+        await freshPage.locator("main#main-content").waitFor({ timeout: 20000 });
+        const freshNav = freshPage.locator('nav[aria-label="主导航"]');
         await freshNav.locator("button.navHub").first().waitFor({ timeout: 15000 });
         for (const label of coreLabels) {
-          assert.ok(await freshNav.getByRole("button", { name: label, exact: true }).isVisible(), `刚登录默认落点页下「${label}」在左侧立即可见`);
+          assert.ok(await freshNav.getByRole("button", { name: label, exact: true }).isVisible(), `旧 pilot 本地偏好下「${label}」仍在统一导航中立即可见`);
         }
-        assert.equal(await fresh.locator('[data-testid="global-quick-nav"]').count(), 0);
-        await freshNav.getByRole("button", { name: "我的 Agent", exact: true }).click();
-        await fresh.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 15000 });
+        assert.equal(await freshPage.getByTestId("ui-mode-toggle").count(), 0);
+        assert.equal(await freshPage.getByTestId("community-starmap").count(), 1, "默认落点统一为社区首页星图，不再按 pilot/full 分流");
       } finally {
-        await fresh.close();
+        await legacyPref.close();
       }
     } finally {
       await page.close();

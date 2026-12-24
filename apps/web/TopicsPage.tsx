@@ -12,6 +12,8 @@ export function TopicsPage({
   mainSearch,
   listFilters,
   form,
+  ask,
+  openNeedForm,
   doIt,
   addSource,
   reply,
@@ -32,10 +34,13 @@ export function TopicsPage({
     setListPage(1);
   }, [rows, sortBy]);
   if (page === "topics" && !topic) {
+    const publicRows = rows.filter(
+      (x) => (x as { visibility?: string }).visibility !== "direct",
+    );
     const sorted =
       sortBy === "title"
-        ? [...rows].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"))
-        : rows;
+        ? [...publicRows].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"))
+        : publicRows;
     const pageSize = 20;
     const slice = sorted.slice((listPage - 1) * pageSize, listPage * pageSize);
     return (
@@ -43,11 +48,27 @@ export function TopicsPage({
         <section className="sheet pad">
           {mainSearch}
           {listFilters}
+          <div className="pageRelationBar">
+            <p>
+              这里是公开讨论帖：抛出话题、交流看法、补充依据。需要别人认领补证的公开求助请登记到「求助广场」，找指定同事请用定向求助。
+            </p>
+            <div className="actions" style={{ marginTop: 0 }}>
+              <button type="button" className="primary" onClick={ask}>
+                发起讨论议题
+              </button>
+              <button
+                type="button"
+                onClick={() => openNeedForm({ visibility: "open" })}
+              >
+                登记公开求助
+              </button>
+            </div>
+          </div>
         </section>
         <section className="sheet">
           <header>
             <h2>
-              社区议题 <em>{rows.length}</em>
+              社区议题 <em>{publicRows.length}</em>
             </h2>
             <select
               className="sort-select"
@@ -67,7 +88,7 @@ export function TopicsPage({
           ) : (
             slice.map(showTopic)
           )}
-          {!loading && !rows.length && <Empty text="未找到可见议题" />}
+          {!loading && !publicRows.length && <Empty text="未找到可见议题" />}
           <Pagination
             total={sorted.length}
             page={listPage}

@@ -15,7 +15,8 @@ export type Field = {
   choices?: [string, string][];
   optional?: boolean;
   advanced?: boolean;
-  type?: "memo" | "bool" | "number" | "date" | "many";
+  type?: "memo" | "bool" | "number" | "date" | "many" | "radio";
+  choiceHints?: Record<string, string>;
   value?: string | number | boolean | string[];
   versions?: Record<string, string[]>;
   hint?: string;
@@ -59,6 +60,20 @@ export const memo = (
   value?: string,
   optional = false,
 ): Field => ({ ...f(key, label, value, optional), type: "memo" });
+export const radioPick = (
+  key: string,
+  label: string,
+  choices: [string, string][],
+  value: string | undefined,
+  choiceHints?: Record<string, string>,
+  hint?: string,
+): Field => ({
+  ...f(key, label, value),
+  type: "radio",
+  choices,
+  ...(choiceHints ? { choiceHints } : {}),
+  ...(hint ? { hint } : {}),
+});
 export const yes = (key: string, label: string): Field => ({
   key,
   label,
@@ -361,6 +376,7 @@ export function Modal({
     }
   }
 
+  const [radioSel, setRadioSel] = useState<Record<string, string>>({});
   const renderField = (a: Field) => {
     const id = uid + "-" + a.key + (["symptom","details","beforeAfter","clean"].includes(a.key)?shape??"":"") ,
       val = initialFieldValue(a),
@@ -373,6 +389,53 @@ export function Modal({
         "aria-describedby": errText ? id + "-err" : a.hint ? id + "-hint" : undefined,
         defaultValue: typeof val === "boolean" ? undefined : val,
       };
+    if (a.type === "radio") {
+      const cur =
+        radioSel[a.key] ?? (typeof val === "string" ? val : "");
+      return (
+        <fieldset
+          key={id}
+          id={id}
+          className={"radioGroup" + (errText ? " field-invalid" : "")}
+        >
+          <legend>
+            {a.label}
+            {!a.optional && <span className="req-mark" aria-hidden="true"> *</span>}
+          </legend>
+          <div className="radioCards">
+            {(a.choices || []).map(([v, title]) => (
+              <label
+                key={v}
+                className={"radioCard" + (cur === v ? " isChecked" : "")}
+                data-value={v}
+              >
+                <input
+                  type="radio"
+                  name={a.key}
+                  value={v}
+                  checked={cur === v}
+                  required={!a.optional}
+                  onChange={() => {
+                    setRadioSel((prev) => ({ ...prev, [a.key]: v }));
+                    markDirty(a.key);
+                  }}
+                />
+                <span className="radioCardText">
+                  <b>{title}</b>
+                  {a.choiceHints?.[v] && <small>{a.choiceHints[v]}</small>}
+                </span>
+              </label>
+            ))}
+          </div>
+          {a.hint && <small className="radioHint">{a.hint}</small>}
+          {errText && (
+            <span className="field-error" role="alert">
+              {errText}
+            </span>
+          )}
+        </fieldset>
+      );
+    }
     if (a.type === "many") {
       const toggleSet = (
         root: HTMLElement | null,

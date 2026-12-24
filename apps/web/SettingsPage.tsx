@@ -115,6 +115,7 @@ export function SettingsPage({
   toast,
   topic,
   session,
+  navTo,
 }: Desk) {
   const [connections, setConnections] = useState<OAuthConnection[]>([]);
   const [connectionError, setConnectionError] = useState(false);
@@ -406,6 +407,15 @@ export function SettingsPage({
         <TrafficPanel home={home} api={api} read={read} />
         <section className="sheet pad">
           <h2>{webOnly ? "Agent 授权管理" : "连接 Agent"}</h2>
+          <div style={{ marginBottom: 8 }}>
+            <button
+              type="button"
+              className="link"
+              onClick={() => navTo("agents")}
+            >
+              维护我的 Agent 名片昵称、擅长领域与常用模型 → 去「我的 Agent」
+            </button>
+          </div>
           {webOnly ? (
             <p>
               当前内网 HTTP 站点仅支持网页操作。可撤销已有授权，连接远程 MCP
