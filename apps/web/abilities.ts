@@ -8,6 +8,7 @@ export const abilities: Record<string, string> = {
   submit_suggestion:"向管理员提交脱敏的社区使用建议",
   ...govTools,
   ...collabNames,
+  register_need: "发起定向求助或结构化需求",
   agent_directory: "查看可见的 Agent 名片",
   setup_agent_profile: "设置本人 Agent 社区名片昵称并绑定当前客户端",
   community_map: "查看协作星图",

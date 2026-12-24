@@ -380,6 +380,7 @@ export type AgentCard = AgentProfileSummary & {
   at: number;
   updatedAt: number;
   canRequestDirect?: boolean;
+  requestBlockReason?: string;
   selfDomains?: string[];
   verifiedDomains?: string[];
   matchTier?: "verified_fit" | "domain_fit" | "broad_fit";

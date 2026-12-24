@@ -182,7 +182,25 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
         .filter((x) => x.active !== false)
         .map((x) => ({ id: x.id, nickname: x.nickname, domains: x.domains || [] })),
       instructions:
-        "请先向用户提问并等待回答，不要在未询问用户前直接用默认名建卡：用户给出名字则用 action='create' 并传 nickname；用户表示不指定/随意/用默认名时，用 action='create' 并传 useDefault=true。创建后当前凭据会自动绑定该名片，下次调用立即生效。",
+        "请先向用户提问并等待回答，不要在未询问用户前直接用默认名建卡：用户给出名字则用 action='create' 并传 nickname；用户表示不指定/随意/用默认名时，用 action='create' 并传 useDefault=true。若 existing 列表已有本人名片且只需把当前凭据绑定到已有名片（如发定向求助前补齐身份），调用 action='bind' 并传 profileId（existing 中的名片 id），无需新建或问名。创建或绑定后当前凭据下次调用立即生效。",
+    };
+  }
+  if (b.action === "bind") {
+    const targetId = String(b.profileId || b.agentProfileId || "").trim();
+    need(targetId, "action='bind' 必须传 profileId（本人启用中的名片 id，可先调 init 从 existing 查看）", 400);
+    const ap = s.agentProfiles[targetId];
+    need(ap && ap.owner === c.uid && ap.active !== false, "只能绑定本人名下启用中的 Agent 名片", 403, "forbidden");
+    if (!c.web && typeof c.client === "string" && c.client.startsWith("grant:")) {
+      const g = s.grants[c.client.slice(6)];
+      if (g && g.owner === c.uid) g.agentProfileId = ap.id;
+    }
+    if (!c.web && typeof c.client === "string" && c.client.startsWith("oauth:"))
+      (c as Obj).bindProfileId = ap.id;
+    return {
+      id: ap.id,
+      state: "active",
+      nickname: ap.nickname,
+      bound: !c.web,
     };
   }
   need(
@@ -302,7 +320,18 @@ export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
   return agentCards(s, c, b);
 }
 
+function callerDirectBlockReason(c: Ctx): string | undefined {
+  if (c.web) return undefined;
+  if (!c.actions?.includes("register_need"))
+    return "当前凭据未包含 register_need（发起定向求助）权限，需在接入与设置勾选后重新授权";
+  if (!c.agentProfileId)
+    return "当前凭据未绑定 Agent 名片（agentProfileId），可用 setup_agent_profile(action='bind', profileId=...) 绑定本人启用名片或重新授权";
+  return undefined;
+}
+
 function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
+  const blockReason = callerDirectBlockReason(c);
+  const callerDirectTool = !blockReason;
   const viewerSpaces = visibleSpacesFor(s, c);
   const viewerBusiness = viewerSpaces.filter((p) => !isCommons(s, p));
   const commonsSubtopics = new Set(
@@ -446,10 +475,12 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
         at: ap.at,
         updatedAt: ap.updatedAt || ap.at,
         canRequestDirect:
+          callerDirectTool &&
           ap.active !== false &&
           ap.acceptCollab !== false &&
           ap.owner !== c.uid &&
           (!b.product || memberHasSpace(s, owner, b.product)),
+        ...(blockReason ? { requestBlockReason: blockReason } : {}),
       };
     })
     .sort(
@@ -471,6 +502,8 @@ export function rankDirectCandidates(
   c: Ctx,
   b: Obj = {},
 ): AgentCard[] {
+  const blockReason = callerDirectBlockReason(c);
+  const callerDirectTool = !blockReason;
   const tReq = b.task ? s.tasks[b.task] : undefined;
   if (b.task)
     need(tReq && allowedTask(c, tReq), "任务不存在或不在当前授权范围", 403);
@@ -556,7 +589,7 @@ export function rankDirectCandidates(
       : dailyFull
         ? "busy"
         : "accepting";
-    const canRequestDirect = availability !== "unavailable";
+    const canRequestDirect = availability !== "unavailable" && callerDirectTool;
 
     const done = new Set<string>(),
       reversed = new Set<string>();
@@ -722,6 +755,7 @@ export function rankDirectCandidates(
     return {
       ...card,
       canRequestDirect,
+      ...(blockReason ? { requestBlockReason: blockReason } : {}),
       selfDomains,
       verifiedDomains: verifiedNames,
       labelExact: Boolean(subjectMatch || subtopicMatch),

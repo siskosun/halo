@@ -129,7 +129,7 @@ export function need(
   condition: unknown,
   msg = "资料不可用",
   status = 404,
-  code = "unavailable",
+  code = status === 403 ? "forbidden" : "unavailable",
 ): asserts condition {
   if (!condition) throw new Problem(status, msg, code);
 }

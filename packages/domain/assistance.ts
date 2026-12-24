@@ -379,8 +379,9 @@ function resolveDirectTargets(
   if (!c.web)
     need(
       c.agentProfileId,
-      "请使用绑定 Agent 身份的凭据发起定向求助",
+      "发起定向求助需凭据绑定发送方本人的 Agent 名片（agentProfileId）。若本人已有启用名片，可调 setup_agent_profile(action='init') 查看后用 action='bind' 传 profileId 绑定当前凭据；没有名片则按流程 create；或请本人在授权页选择名片重新授权",
       403,
+      "forbidden",
     );
   const whys: Record<string, string> = {};
   const mismatchNotes: Record<string, string> = {};
@@ -532,6 +533,14 @@ function createDirectOfferRows(
 export function assist(s: State, c: Ctx, op: string, b: Obj): any {
   const isDirectTakePart =
     op === "take_part" && b.id && s.needs[b.id]?.visibility === "direct";
+  const directOpNeedId = op === "manage_need" ? b.id : b.need;
+  const unboundDirect =
+    !c.task &&
+    ((op === "register_need" && b.visibility === "direct") ||
+      isDirectTakePart ||
+      ((op === "manage_need" || op === "share_finding") &&
+        !!directOpNeedId &&
+        s.needs[directOpNeedId]?.visibility === "direct"));
   const unboundCommonsRead =
     !c.web &&
     c.commonsOnly === true &&
@@ -540,9 +549,13 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
   if (!c.web)
     need(
       c.actions?.includes(op) &&
-        (isDirectTakePart || (c.task && c.task === b.task) || unboundCommonsRead),
-      "请单独授权当前任务",
+        (isDirectTakePart ||
+          unboundDirect ||
+          (c.task && c.task === b.task) ||
+          unboundCommonsRead),
+      "当前委托未锁定该任务，请使用未锁任务且含对应权限的授权，或锁定到当前任务",
       403,
+      "forbidden",
     );
   if (isDirectTakePart && b.action === "decline") {
     const dn = get(s, "needs", b.id);
@@ -678,10 +691,13 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     if (directFlow && !c.autonomous) {
       need(
         c.actions?.includes(op) &&
-          (isDirectTakePart || (c.task && c.task === t.id)) &&
+          (isDirectTakePart ||
+            unboundDirect ||
+            (c.task && c.task === t.id)) &&
           !s.policies[t.product]?.pauseAgents,
         "超出当前委托范围或已暂停协作",
         403,
+        "forbidden",
       );
     } else {
       control(s, c, t, op);

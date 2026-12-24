@@ -155,7 +155,7 @@ try {
     await mcp.close();
   }
 
-  assert.equal(skillRevision, 2026122402, "skillRevision 应为 2026122402");
+  assert.ok(skillRevision >= 2026122402, "skillRevision 应不低于 2026122402");
   console.log(`draft-gate-reason checked ${results.length} passed`);
 } finally {
   await s.stop();

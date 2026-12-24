@@ -174,6 +174,15 @@ export function CooperationPage({
       (x) => x.release === t.release && x.product === t.product && !x.blind,
     )
     .map((x): [string, string] => [x.id, topicName(x.title)]);
+  const pendingDirect = (b.directPending || []).filter(
+    (x) => x.myState === "offered",
+  );
+  const acceptDirectInvite = (id: string) =>
+    doIt(async () => {
+      await api("take_part", { id, action: "start", autoTask: true });
+      toast("已接受定向求助");
+      await refresh();
+    });
   const cond = (items: string[]) =>
     multi(
       "checks",
@@ -528,6 +537,65 @@ export function CooperationPage({
           )}
         </div>
       </section>
+      {pendingDirect.length > 0 && (
+        <section
+          className="sheet pad"
+          data-testid="coop-direct-pending"
+          aria-label="发给我的定向求助邀请"
+        >
+          <header>
+            <h3>
+              发给我的定向求助邀请 <em>{pendingDirect.length}</em>
+            </h3>
+            <small>跨任务汇总，确认后才会承接；婉拒会通知发起人</small>
+          </header>
+          {pendingDirect.map((x) => (
+            <div className="row" key={x.id} style={{ flexWrap: "wrap" }}>
+              <span className="flex">
+                <strong>{x.brief}</strong>
+                <small>
+                  {[x.subject, spaceName(home, x.product), x.release]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+                {x.domainNote && <small>{x.domainNote}</small>}
+              </span>
+              <div className="actions" style={{ marginTop: 0 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => acceptDirectInvite(x.id)}
+                >
+                  接受求助
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    form(
+                      "婉拒定向求助",
+                      "take_part",
+                      [f("reason", "婉拒原因（选填，会告知发起人）", undefined, true)],
+                      { id: x.id, action: "decline" },
+                      undefined,
+                      async () => {
+                        toast("已婉拒并通知发起人");
+                        await refresh();
+                      },
+                    )
+                  }
+                >
+                  拒绝
+                </button>
+                {x.topic && (
+                  <button type="button" onClick={() => navTo("topics", x.topic)}>
+                    查看讨论
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       <div className="tea-tabs" aria-label="协作分类">
         {[
           "我的需求",
