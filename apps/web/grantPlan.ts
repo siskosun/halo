@@ -8,10 +8,10 @@ import {
 import type { Home, Task } from "../../packages/contracts/responses.ts";
 
 export const purposes = {
-  read: ["仅查阅", "搜索经验、查看详情和待办，不写入内容"],
-  daily: ["日常协作", "查经验、提问、回复、报反例和整理私稿"],
-  public: ["公共经验分享", "可免任务查公共经验与求助，可另行允许直发"],
-  custom: ["自定义权限", "按具体工作选择操作，适合复核或补证"],
+  read: ["仅查阅（只读）", "只读查看经验、议题和待办；不能发帖、回复，也不能发起或接受求助"],
+  daily: ["日常协作与求助", "查经验、提问与回复、发定向求助和接受邀请、整理个人私稿（不含免确认直发）"],
+  public: ["公共经验分享（公共工坊）", "面向公共工坊查经验与求助；免逐次确认的直发分享需在下方另行勾选"],
+  custom: ["自定义权限（逐项勾选）", "逐项勾选允许的具体操作（可先选常用组合再增删）"],
 } as const;
 export type Purpose = keyof typeof purposes;
 export const readPreset = delegatePresets.find((p) => p.label === "只读查询")!;

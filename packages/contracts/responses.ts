@@ -29,6 +29,7 @@ export type SpaceSummary = {
   templates?: import("./commons-templates.ts").Template[];
   agentPublish?: boolean;
   canDirect?: boolean;
+  canShareDirectly?: boolean;
   shareMode?: "strict"|"light";
   requireCapsule: boolean;
   openToAll: boolean;
@@ -277,6 +278,16 @@ export type BitanStatus = {
 
 export type Home = {
   bitan?: BitanStatus;
+  authorization?: {
+    taskLocked: boolean;
+    task: string | null;
+    agentProfileId: string | null;
+    commonsOnly: boolean;
+    autonomous: boolean;
+    canRequestDirect: boolean;
+    canAcceptDirect: boolean;
+    canCreateTask: boolean;
+  };
   subjects: string[];
   user: {
     id: string;

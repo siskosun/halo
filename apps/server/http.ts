@@ -245,6 +245,7 @@ export async function application({
           (!path.startsWith("/oauth/") ||
             [
               "/oauth/connections",
+              "/oauth/connections/update",
               "/oauth/connections/revoke",
               "/oauth/connections/revoke_all",
             ].includes(path)) &&
@@ -530,6 +531,10 @@ export async function application({
     return (await db.listOAuthConnections(user.uid)).map((row) =>
       legacyPublicRead(row) ? { ...row, legacyPublicRead: true } : row,
     );
+  });
+  app.post("/oauth/connections/update", async (r) => {
+    const user = await sessionUser(r, true);
+    return broker.updateConnection(user, (r.body || {}) as any);
   });
   app.post("/oauth/connections/revoke", async (r) => {
     const user = await sessionUser(r, true);

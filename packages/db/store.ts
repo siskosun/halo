@@ -465,6 +465,38 @@ export class Store {
     );
     return (res.rowCount ?? 0) > 0;
   }
+  async updateOAuthConnection(
+    uid: string,
+    id: string,
+    patch: {
+      actions: string[];
+      task?: string;
+      autonomous: boolean;
+      commonsOnly: boolean;
+      includeCommons: boolean;
+      agentProfileId?: string;
+      publishSpaces?: string[];
+    },
+  ) {
+    const res = await this.pool.query(
+      `update oauth_tokens
+       set actions=$4, task=$5, autonomous=$6, commons_only=$7, include_commons=$8, agent_profile_id=$9, publish_spaces=$10
+       where tenant=$1 and id=$2 and uid=$3 and revoked_at is null and refresh_exp>now()`,
+      [
+        this.tenant,
+        id,
+        uid,
+        JSON.stringify(patch.actions),
+        patch.task ?? null,
+        patch.autonomous,
+        patch.commonsOnly,
+        patch.includeCommons,
+        patch.agentProfileId ?? null,
+        patch.publishSpaces === undefined ? null : JSON.stringify(patch.publishSpaces),
+      ],
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
   async revokeOAuthTokenBySecret(secretHash: string, clientId?: string) {
     const res = await this.pool.query(
       `update oauth_tokens set revoked_at=coalesce(revoked_at,now())

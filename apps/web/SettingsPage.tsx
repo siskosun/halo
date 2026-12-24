@@ -6,7 +6,25 @@ import { TrafficPanel } from "./TrafficPanel.tsx";
 import { date } from "./shared.tsx";
 import { pick, yes, multi, f, memo, adv } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
-import { AccessSummary, ManualGrant } from "./GrantEditor.tsx";
+import { AccessSummary, GrantEditor, ManualGrant } from "./GrantEditor.tsx";
+import { publishKeys, type Choice } from "./grantPlan.ts";
+
+function choiceFromConnection(c: OAuthConnection): Partial<Choice> {
+  return {
+    purpose: "custom",
+    scope: c.task ? "task" : c.commonsOnly ? "commons" : "all",
+    task: c.task || "",
+    profile: c.agentProfileId || "",
+    publish: c.actions.includes("share_experience"),
+    publishSpaces: c.publishSpaces,
+    autonomous: c.autonomous,
+    includeCommons: !!c.includeCommons,
+    suggestions: c.actions.includes("submit_suggestion"),
+    custom: c.actions.filter(
+      (k) => k !== "submit_suggestion" && !publishKeys.includes(k),
+    ),
+  };
+}
 import { go, type OAuthConnection } from "./client.ts";
 import {SuggestionPanel} from "./SuggestionPanel.tsx";
 function BitanInstall({copyText}:Pick<Desk,"copyText">) {
@@ -100,6 +118,7 @@ export function SettingsPage({
 }: Desk) {
   const [connections, setConnections] = useState<OAuthConnection[]>([]);
   const [connectionError, setConnectionError] = useState(false);
+  const [reauthId, setReauthId] = useState<string>("");
   const clients = new Map<string, OAuthConnection[]>();
   for (const c of connections) {
     const list = clients.get(c.clientId) ?? [];
@@ -487,7 +506,8 @@ export function SettingsPage({
                   {list[0].external ? "外部客户端" : "内部客户端"} ·{" "}
                   {list.length} 项授权
                   {list.map((c) => (
-                    <div className="row" key={c.id}>
+                    <div key={c.id}>
+                    <div className="row">
                       <div className="flex">
                         <b>
                           {c.actions.includes("share_experience")
@@ -519,23 +539,75 @@ export function SettingsPage({
                         </div>
                         <><AccessSummary actions={c.actions} />{c.legacyPublicRead && <small>可免任务检索原授权内的公共经验，写入权限不变。</small>}{c.actions?.includes("share_experience")&&<small>直发范围：{(c.publishSpaces??legacyPublishSpaces).filter(id=>!c.task||home.tasks.some(t=>t.id===c.task&&t.product===id)).map(id=>spaceName(home,id)).join("、")||"无"}</small>}</>
                       </div>
-                      <button
-                        className="danger-action"
-                        type="button"
-                        onClick={() =>
-                          doIt(async () => {
+                      <div className="actions" style={{ marginTop: 0 }}>
+                        <button
+                          type="button"
+                          data-testid={`reauth-${c.id}`}
+                          aria-expanded={reauthId === c.id}
+                          onClick={() =>
+                            setReauthId((cur) => (cur === c.id ? "" : c.id))
+                          }
+                        >
+                          {reauthId === c.id ? "收起" : "重新授权"}
+                        </button>
+                        <button
+                          className="danger-action"
+                          type="button"
+                          onClick={() =>
+                            doIt(async () => {
+                              await go(
+                                "/oauth/connections/revoke",
+                                { id: c.id },
+                                session.identity?.csrf || "",
+                              );
+                              if (reauthId === c.id) setReauthId("");
+                              loadConnections();
+                              toast("已断开 " + c.clientName);
+                            })
+                          }
+                        >
+                          断开连接
+                        </button>
+                      </div>
+                    </div>
+                    {reauthId === c.id && (
+                      <div
+                        className="sheet pad"
+                        data-testid={`reauth-panel-${c.id}`}
+                        style={{ margin: "8px 0 16px" }}
+                      >
+                        <p>
+                          直接调整这条已连接客户端的权限、可访问范围与绑定 Agent
+                          名片。保存后立即生效，<b>不跳授权页、不断开连接、不更换令牌</b>。
+                        </p>
+                        <GrantEditor
+                          home={home}
+                          client={c.clientName}
+                          initial={choiceFromConnection(c)}
+                          initialChosen
+                          hideDuration
+                          submitText="确认更新授权"
+                          cancelText="取消"
+                          approve={async (data, _name, feedback) => {
                             await go(
-                              "/oauth/connections/revoke",
-                              { id: c.id },
+                              "/oauth/connections/update",
+                              {
+                                id: c.id,
+                                ...data,
+                                feedbackConsent: feedback,
+                              },
                               session.identity?.csrf || "",
                             );
+                            setReauthId("");
                             loadConnections();
-                            toast("已断开 " + c.clientName);
-                          })
-                        }
-                      >
-                        断开连接
-                      </button>
+                            toast(
+                              "已更新该连接的授权并立即生效。若客户端未自动刷新工具列表，在客户端重连一下 MCP 即可。",
+                            );
+                          }}
+                          decline={() => setReauthId("")}
+                        />
+                      </div>
+                    )}
                     </div>
                   ))}
                 </section>

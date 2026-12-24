@@ -531,6 +531,131 @@ export function oauthBroker({
       return { redirectUrl: target.href, feedbackGranted };
     },
 
+    async updateConnection(
+      userAuth: Auth,
+      input: {
+        id?: string;
+        abilities?: string[];
+        feedbackConsent?: unknown;
+        task?: string;
+        autonomous?: boolean;
+        commonsOnly?: boolean;
+        includeCommons?: boolean;
+        publishSpaces?: string[];
+        agentProfileId?: string;
+      },
+    ) {
+      need(userAuth.web && !userAuth.agent, "仅限员工本人确认授权", 403, "forbidden");
+      const tokenId = String(input.id || "").trim();
+      need(tokenId, "缺少连接标识", 400);
+      const current = (await db.listOAuthConnections(userAuth.uid)).find(
+        (c) => c.id === tokenId,
+      );
+      need(current, "连接不存在、已断开或已过期，请在客户端重新发起连接", 404);
+      const abilities = unique(
+        (input.abilities || []).filter((a) => agentOps.includes(a)),
+      );
+      check(abilities.length > 0, "请至少勾选一项允许的客户端操作");
+      const feedbackGranted = abilities.includes("submit_suggestion");
+      if (input.feedbackConsent !== undefined)
+        check(
+          input.feedbackConsent === feedbackGranted,
+          "自动反馈选项与提交的操作权限不一致，请重新核对后确认。",
+        );
+      if (feedbackGranted)
+        check(
+          !input.task?.trim() &&
+            abilities.includes("search_suggestions") &&
+            abilities.includes("request_status"),
+          "自动反馈需允许查询建议及核对请求，且不能锁定任务。",
+        );
+      const autonomous = input.autonomous === true;
+      const commonsOnly = input.commonsOnly === true;
+      if (abilities.includes("share_experience"))
+        check(
+          commonsOnly &&
+            !autonomous &&
+            [
+              "capture_draft",
+              "list_drafts",
+              "request_status",
+              "withdraw_experience",
+            ].every((k) => abilities.includes(k)),
+          "直发需启用仅公共经验共享及草稿、对账和撤回权限，不与协作广场自动动作混用",
+        );
+      const includeCommons = !commonsOnly && input.includeCommons === true;
+      const task =
+        typeof input.task === "string" && input.task.trim()
+          ? input.task.trim()
+          : undefined;
+      if (autonomous)
+        check(Boolean(task), "启用协作广场自动动作时必须锁定到具体任务");
+      const user = await db.profile(userAuth);
+      if (task)
+        await db.tx(
+          "oauth_update_check_task",
+          (s) => {
+            const c = acting(s, userAuth, Date.now(), "home", false);
+            const t = get(s, "tasks", task);
+            need(allowedTask(c, t), "所选任务不可用", 403);
+            if (commonsOnly)
+              check(
+                isCommons(s, t.product),
+                "仅公共经验域隔离授权只能锁定公共经验主题任务，不可绑定公司业务任务",
+              );
+          },
+          true,
+        );
+      const agentProfileId =
+        typeof input.agentProfileId === "string" && input.agentProfileId.trim()
+          ? input.agentProfileId.trim()
+          : undefined;
+      if (agentProfileId) {
+        const ap = await db.point("agentProfiles", agentProfileId);
+        need(
+          ap && ap.owner === user.id && ap.active !== false,
+          "所选 Agent 身份不可用或不属于当前员工",
+          403,
+        );
+      }
+      const publishSpaces = abilities.includes("share_experience")
+        ? await db.tx(
+            "oauth_connection_scope",
+            (s) =>
+              publicationScope(
+                s,
+                input.publishSpaces,
+                task ? get(s, "tasks", task).product : undefined,
+              ),
+            true,
+          )
+        : undefined;
+      const ok = await db.updateOAuthConnection(userAuth.uid, tokenId, {
+        actions: abilities,
+        task,
+        autonomous,
+        commonsOnly,
+        includeCommons,
+        agentProfileId,
+        publishSpaces,
+      });
+      need(ok, "连接已失效，未更新", 409, "conflict");
+      await db.recordAuthAudit({
+        op: "oauth_connection_update",
+        uid: userAuth.uid,
+        client: "browser",
+        agent: current.clientName,
+        target: tokenId,
+        external: commonsOnly || current.external,
+        reason:
+          (commonsOnly ? "仅公共经验域隔离 · " : "") +
+          (task ? "锁定任务 " + task : "未锁定任务") +
+          ` · ${abilities.length} 项权限 · 原地更新已有连接（令牌不变、有效期不变）` +
+          ` · 自动反馈${feedbackGranted ? "开启" : "关闭"}`,
+      });
+      return { updated: true, id: tokenId, count: abilities.length };
+    },
+
     async exchangeToken(body: Record<string, unknown>) {
       const grantType = String(body.grant_type || "");
       const clientId = String(body.client_id || "");

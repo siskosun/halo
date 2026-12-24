@@ -56,6 +56,11 @@ export function GrantEditor({
   manual = false,
   task = "",
   client = "",
+  initial,
+  initialChosen,
+  submitText,
+  cancelText,
+  hideDuration = false,
   approve,
   decline,
 }: {
@@ -63,11 +68,19 @@ export function GrantEditor({
   manual?: boolean;
   task?: string;
   client?: string;
+  initial?: Partial<Choice>;
+  initialChosen?: boolean;
+  submitText?: string;
+  cancelText?: string;
+  hideDuration?: boolean;
   approve: (data: Payload, name: string, feedbackConsent: boolean) => Promise<void>;
   decline: () => Promise<void> | void;
 }) {
-  const [v, set] = useState(() => initialChoice(manual, task));
-  const [chosen, setChosen] = useState(manual);
+  const [v, set] = useState(() => ({
+    ...initialChoice(manual, task),
+    ...(initial || {}),
+  }));
+  const [chosen, setChosen] = useState(initialChosen ?? manual);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -269,7 +282,7 @@ export function GrantEditor({
         <fieldset className="grantStep">
           <legend>2　允许访问哪里？</legend>
           <div className="grantSegments">
-            {v.purpose !== "public" && !manual && (
+            {!manual && (
               <button
                 type="button"
                 aria-pressed={v.scope === "all"}
@@ -309,6 +322,15 @@ export function GrantEditor({
               </select>
             </label>
           )}
+          <div>
+            <small className="grantScopeHint">
+              {v.scope === "task"
+                ? "只允许操作下方选中的这一个任务：其他任务操作、跨任务发单和新建任务（create_task）都不可用。"
+                : v.scope === "commons"
+                  ? "只访问开放的公共经验主题域，完全不能访问公司内部业务产品；可在公共域内建任务和跨域协作。"
+                  : "可在您有权限的多个任务上执行已勾选的操作，也可新建任务和跨任务发定向求助。"}
+            </small>
+          </div>
           {data.commonsOnly && <small>不允许访问公司内部业务产品。</small>}
           {plan.task && !data.commonsOnly && (
             <label className="grantCheck">
@@ -368,6 +390,7 @@ export function GrantEditor({
             <small>当前范围不支持委托直发，可以整理草稿。</small>
           )}
         </fieldset>
+        {!hideDuration && (
         <fieldset className="grantStep">
           <legend>3　授权多久？</legend>
           <div className="grantSegments">
@@ -394,24 +417,36 @@ export function GrantEditor({
             </select>
           </div>
         </fieldset>
+        )}
+        {hideDuration && (
+          <p className="grantRevokeNote">
+            原地更新只修改权限范围、任务范围与绑定名片；有效期保持原连接不变，不更换访问令牌。
+          </p>
+        )}
         {(profiles.length > 0 || plan.canAuto) && (
-          <details className="grantAdvanced">
-            <summary>更多设置</summary>
+          <details className="grantAdvanced" open={hideDuration || undefined}>
+            <summary>更多设置（Agent 名片绑定与自动协作）</summary>
             {profiles.length > 0 && (
-              <label className="grantField">
-                绑定 Agent 社区身份
-                <select
-                  value={v.profile}
-                  onChange={(e) => update({ profile: e.target.value })}
-                >
-                  <option value="">仅显示客户端名称</option>
-                  {profiles.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.nickname} · {a.domains.join(" / ") || "通用"}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div>
+                <label className="grantField">
+                  绑定 Agent 社区身份
+                  <select
+                    aria-label="绑定 Agent 社区身份"
+                    value={v.profile}
+                    onChange={(e) => update({ profile: e.target.value })}
+                  >
+                    <option value="">仅显示客户端名称（不绑定名片）</option>
+                    {profiles.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.nickname} · {a.domains.join(" / ") || "通用"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <small>
+                  发起定向求助需要绑定发送方名片；经 MCP 接收定向邀请需要绑定受邀的那张名片。选「不绑定名片」则凭据只代表员工本人身份。
+                </small>
+              </div>
             )}
             {plan.canAuto && (
               <label className="grantCheck">
@@ -432,7 +467,7 @@ export function GrantEditor({
         {!chosen ? <strong>请先选择用途，尚未授予任何权限。</strong> : <>
         <div aria-live="polite">
           <strong>
-            {(manual ? name.trim() : client) || "该客户端"} · {dates[v.hours]}
+            {(manual ? name.trim() : client) || "该客户端"} · {hideDuration ? "有效期不变" : dates[v.hours]}
           </strong>
           <p>
             {scopeText}
@@ -504,7 +539,7 @@ export function GrantEditor({
           disabled={busy}
           onClick={() => void submit(false)}
         >
-          {manual ? "取消" : "拒绝"}
+          {cancelText || (manual ? "取消" : "拒绝")}
         </button>
         <button
           type="button"
@@ -512,8 +547,8 @@ export function GrantEditor({
           disabled={!valid || busy}
           onClick={() => void submit(true)}
         >
-          {busy ? "正在处理…" : manual ? "确认生成令牌" : !chosen ? "请先选择用途" : plan.direct ? `确认授权直发 ${plan.selected.length} 个域` : v.purpose === "read" ? "确认仅查阅" : v.purpose === "public" ? "确认授权（不含直发）" : "确认授权"}
-          {!busy && feedbackOn && "（含自动反馈）"}
+          {busy ? "正在处理…" : submitText || (manual ? "确认生成令牌" : !chosen ? "请先选择用途" : plan.direct ? `确认授权直发 ${plan.selected.length} 个域` : v.purpose === "read" ? "确认仅查阅" : v.purpose === "public" ? "确认授权（不含直发）" : "确认授权")}
+          {!busy && feedbackOn && !submitText && "（含自动反馈）"}
         </button>
       </div>
     </div>

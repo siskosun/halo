@@ -311,7 +311,24 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           .map((q) => q.owner),
       );
       return {
-        ...(!c.web ? { bitan: bitanStatus(c, b.bitanRevision) } : {}),
+        ...(!c.web
+          ? {
+              bitan: bitanStatus(c, b.bitanRevision),
+              authorization: {
+                taskLocked: !!c.task,
+                task: c.task || null,
+                agentProfileId: c.agentProfileId || null,
+                commonsOnly: c.commonsOnly === true,
+                autonomous: c.autonomous === true,
+                canRequestDirect:
+                  !!c.actions?.includes("register_need") && !!c.agentProfileId,
+                canAcceptDirect:
+                  !!c.actions?.includes("take_part") && !!c.agentProfileId,
+                canCreateTask:
+                  !!c.actions?.includes("create_task") && !c.task,
+              },
+            }
+          : {}),
         subjects: s.policies.system.volunteers?.[c.uid] || [],
         vocabulary: {
           departments: c.commonsOnly

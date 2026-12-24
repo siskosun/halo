@@ -701,6 +701,7 @@ export function listSpaces(s: State, c: Ctx, b: Obj = {}) {
         shareMode:isLightShare(s,spaceId)?"light":"strict",
         agentPublish:agentEnabled(p),
         canDirect:canDirect(s,spaceId) && (c.web&&!c.agent || !!c.commonsOnly && !c.autonomous && !!c.actions?.includes("share_experience") && withinGrant(c,spaceId)),
+        canShareDirectly:canDirect(s,spaceId) && (c.web&&!c.agent || !!c.commonsOnly && !c.autonomous && !!c.actions?.includes("share_experience") && withinGrant(c,spaceId)),
       }:{}),
       canWrite: !p.archived && !p.frozen,
       canReview: memberCanReviewSpace(s, c.user, spaceId),
