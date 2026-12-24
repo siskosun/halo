@@ -750,34 +750,48 @@ try {
       const klText = await page.locator(".knowledgeList").innerText();
       assert.ok(klText.includes("甲组归并样本") && klText.includes("乙组归并样本"), "归并后查看关联经验应同时看到两组卡片内容");
 
-      await page.goto(s.origin + "/#agents");
-      await page.locator('[data-testid="global-quick-nav"]').waitFor({ timeout: 15000 });
-      const gBox = await page.locator('[data-testid="global-quick-nav"]').boundingBox();
-      assert.ok(gBox && gBox.y < 200, `登录后快捷导航应在内容区顶部常驻显眼，实测 y=${gBox?.y}`);
-      assert.equal(await page.locator(".globalQuickLink").count(), 6);
-      assert.equal(await page.locator('[data-testid="global-quick-agents"]').getAttribute("aria-current"), "page");
-      const railAgents = page.locator('nav[aria-label="主导航"] button.navHub', { hasText: "我的 Agent" });
-      assert.equal(await railAgents.count(), 1, "左侧主导航中我的 Agent 应只有一个入口不重复");
-      assert.ok(await railAgents.isVisible(), "我的 Agent 应平铺在左侧导航中直接可见");
-      assert.equal(
-        await page.locator("details.navMore").locator('button', { hasText: "我的 Agent" }).count(),
-        0,
-        "我的 Agent 不应再藏在更多功能折叠面板内",
-      );
-      await page.screenshot({ path: ".artifacts/global-quick-nav.png" });
+      const navBar = page.locator('nav[aria-label="主导航"]');
+      await navBar.locator("button.navHub").first().waitFor({ timeout: 15000 });
+      assert.equal(await page.locator('[data-testid="global-quick-nav"]').count(), 0, "登录后只保留左侧单一主导航，不应再出现重复的顶部导航条");
 
-      await page.locator('[data-testid="global-quick-topics"]').click();
-      await page.getByRole("heading", { name: /社区议题/ }).first().waitFor({ timeout: 15000 });
-      assert.equal(await page.locator('[data-testid="global-quick-topics"]').getAttribute("aria-current"), "page");
-      await page.locator('[data-testid="global-quick-knowledge"]').click();
+      const coreLabels = ["经验库", "社区议题", "求助广场", "我的 Agent", "接入与设置", "我的待办"];
+      for (const label of coreLabels) {
+        assert.ok(await navBar.getByRole("button", { name: label, exact: true }).isVisible(), `pilot 核心导航项「${label}」应直接平铺可见`);
+        assert.equal(await page.locator("details.navMore").getByRole("button", { name: label, exact: true }).count(), 0, `「${label}」不应藏在更多功能折叠内`);
+      }
+
+      await page.goto(s.origin + "/#agents");
+      await page.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 15000 });
+      assert.equal(await navBar.getByRole("button", { name: "我的 Agent", exact: true }).getAttribute("aria-current"), "page");
+
+      const navMore = page.locator("details.navMore");
+      if (!(await navMore.evaluate((el: HTMLDetailsElement) => el.open))) {
+        await navMore.locator("summary").click();
+      }
+      assert.equal(await navMore.evaluate((el: HTMLDetailsElement) => el.open), true, "用户手动展开更多功能后应处于打开状态");
+      await navBar.getByRole("button", { name: "经验库", exact: true }).click();
       await page.locator('[data-testid="knowledge-task-source"]').waitFor({ timeout: 15000 });
-      assert.ok(await page.locator('[data-testid="global-quick-nav"]').isVisible(), "切换到经验库后快捷导航仍然存在");
+      assert.equal(await navMore.evaluate((el: HTMLDetailsElement) => el.open), true, "路由切换不得强行合上用户手动展开更多功能");
+
+      await page.goto(s.origin + "/#agents");
+      await page.locator('nav[aria-label="主导航"]').first().waitFor({ timeout: 15000 });
+      await page.screenshot({ path: ".artifacts/unified-pilot-nav.png" });
+
+      await page.getByTestId("ui-mode-toggle").click();
+      for (const hub of ["星图", "经验库", "求助广场", "我的 Agent", "治理中心"]) {
+        assert.ok(await navBar.getByRole("button", { name: hub, exact: true }).count() >= 1, `full 模式保留标准分组导航：${hub}`);
+      }
 
       const fresh = await loginWeb("ops", { width: 1440, height: 960 });
       try {
-        await fresh.locator('[data-testid="global-quick-nav"]').waitFor({ timeout: 15000 });
-        assert.ok(await fresh.locator('[data-testid="global-quick-agents"]').isVisible(), "刚登录落在默认页（如 pilot 自动跳经验库）时快捷导航立即可见");
-        assert.ok(await fresh.locator('nav[aria-label="主导航"] button.navHub', { hasText: "我的 Agent" }).isVisible(), "刚登录时左侧平铺导航立即可见我的 Agent");
+        const freshNav = fresh.locator('nav[aria-label="主导航"]');
+        await freshNav.locator("button.navHub").first().waitFor({ timeout: 15000 });
+        for (const label of coreLabels) {
+          assert.ok(await freshNav.getByRole("button", { name: label, exact: true }).isVisible(), `刚登录默认落点页下「${label}」在左侧立即可见`);
+        }
+        assert.equal(await fresh.locator('[data-testid="global-quick-nav"]').count(), 0);
+        await freshNav.getByRole("button", { name: "我的 Agent", exact: true }).click();
+        await fresh.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 15000 });
       } finally {
         await fresh.close();
       }

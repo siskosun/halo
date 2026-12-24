@@ -23,7 +23,6 @@ import {
   SlidersHorizontal,
   MessageSquare,
   Settings2,
-  Bell,
 } from "lucide-react";
 import {
   Brand,
@@ -163,14 +162,6 @@ const navGroups: NavGroup[] = [
       { key: "impact", label: "引用与纠错" },
     ],
   },
-];
-const humanQuickLinks = [
-  { key: "knowledge", label: "经验库", href: "#knowledge", icon: BookOpen },
-  { key: "topics", label: "社区议题", href: "#topics", icon: MessageSquare },
-  { key: "plaza", label: "求助广场", href: "#plaza", icon: HelpCircle },
-  { key: "agents", label: "我的 Agent", href: "#agents", icon: Bot },
-  { key: "settings", label: "接入与设置", href: "#settings", icon: Settings2 },
-  { key: "inbox", label: "我的待办", href: "#inbox", icon: Bell },
 ];
 type ToastTone = "info" | "ok" | "warn" | "err";
 type ToastItem = { id: string; text: string; tone: ToastTone };
@@ -795,8 +786,8 @@ function useDesk() {
       { key: "knowledge", hash: "#knowledge", title: "经验库", desc: "查公共经验与任务经验方法" },
       { key: "topics", hash: "#topics", title: "社区议题", desc: "看话题讨论、提问与交流" },
       { key: "plaza", hash: "#plaza", title: "求助广场", desc: "找待补缺口或发起新求助" },
-      { key: "settings", hash: "#settings", title: "接入与设置", desc: "绑定 Codex / Cursor 等客户端" },
       { key: "agents", hash: "#agents", title: "我的 Agent", desc: "名片昵称、领域与常用模型" },
+      { key: "settings", hash: "#settings", title: "接入与设置", desc: "绑定 Codex / Cursor 等客户端" },
       { key: "inbox", hash: "#inbox", title: "我的待办", desc: "纠错提醒、回复与协作通知" },
     ];
     const entryHref = (hash: string) =>
@@ -2174,12 +2165,9 @@ function useDesk() {
     setQ("");
     doIt(() => jump("knowledge", undefined, "", task, {}));
   };
-  const clearKnowledgeTopicOnly = () => {
+  const clearKnowledgeTopic = () => {
     knowledgeTopicRef.current = null;
     setKnowledgeTopic(null);
-  };
-  const clearKnowledgeTopic = () => {
-    clearKnowledgeTopicOnly();
     commonsCursorRef.current = null;
     setCommonsNextCursor(null);
     doIt(() => jump("knowledge", undefined, q, task, {}));
@@ -2234,7 +2222,6 @@ function useDesk() {
     knowledgeTopic,
     openTopicKnowledge,
     clearKnowledgeTopic,
-    clearKnowledgeTopicOnly,
     commonsNextCursor,
     loadMoreCommons,
     webOnly,
@@ -2429,19 +2416,20 @@ function App() {
               <>
                 {[
                   { key: "knowledge", label: "经验库", icon: BookOpen },
-                  { key: "topics", label: "社区议题", icon: HelpCircle },
+                  { key: "topics", label: "社区议题", icon: MessageSquare },
+                  { key: "plaza", label: "求助广场", icon: HelpCircle },
+                  { key: "agents", label: "我的 Agent", icon: Bot },
+                  { key: "settings", label: "接入与设置", icon: Settings2 },
                   {
                     key: "inbox",
                     label: "我的待办",
                     icon: Network,
                     badge: notices.length,
                   },
-                  { key: "agents", label: "我的 Agent", icon: Bot },
                   ...(isReviewer
                     ? [{ key: "review", label: "复核台", icon: ShieldCheck }]
                     : []),
                   { key: "impact", label: "引用与纠错", icon: ShieldCheck },
-                  { key: "settings", label: "接入与设置", icon: Settings2 },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
@@ -2463,9 +2451,12 @@ function App() {
                 })}
                 <details
                   className="navMore"
-                  open={["home", "plaza", "coop", "agents", "verify"].includes(
-                    page,
-                  )}
+                  ref={(el) => {
+                    if (el && el.dataset.initOpen !== "1") {
+                      el.dataset.initOpen = "1";
+                      if (["home", "coop", "verify"].includes(page)) el.open = true;
+                    }
+                  }}
                 >
                   <summary>
                     <ChevronRight size={14} className="navMoreArrow" />
@@ -2473,8 +2464,7 @@ function App() {
                   </summary>
                   <div className="navSubs">
                     {[
-                      { key: "home", label: "星图总览" },
-                      { key: "plaza", label: "求助广场" },
+                      { key: "home", label: "星图" },
                       { key: "coop", label: "协作广场" },
                       { key: "verify", label: "独立核验" },
                     ].map((sub) => (
@@ -2689,46 +2679,6 @@ function App() {
             inert={checking}
             className={checking ? "rechecking" : undefined}
           >
-            <nav
-              className="globalQuickNav"
-              aria-label="常用页面快捷导航"
-              data-testid="global-quick-nav"
-            >
-              <div className="globalQuickLinks">
-                {humanQuickLinks.map((item) => {
-                  const Icon = item.icon;
-                  const active = page === item.key;
-                  return (
-                    <a
-                      key={item.key}
-                      href={item.href}
-                      data-testid={"global-quick-" + item.key}
-                      className={"globalQuickLink" + (active ? " active" : "")}
-                      aria-current={active ? "page" : undefined}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (item.key === "knowledge") desk.clearKnowledgeTopicOnly();
-                        navTo(item.key);
-                      }}
-                    >
-                      <Icon size={14} />
-                      <span>{item.label}</span>
-                      {item.key === "inbox" && notices.length > 0 && (
-                        <em className="globalQuickBadge">{notices.length}</em>
-                      )}
-                    </a>
-                  );
-                })}
-              </div>
-              <a
-                className="globalQuickSkill"
-                href="/skill.md"
-                target="_blank"
-                rel="noreferrer"
-              >
-                笔谈技能说明 ↗
-              </a>
-            </nav>
             {error && (
               <div className="err-banner sticky-err" role="alert">
                 <div className="flex" style={{ display: "block" }}>
