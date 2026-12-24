@@ -750,20 +750,37 @@ try {
       const klText = await page.locator(".knowledgeList").innerText();
       assert.ok(klText.includes("甲组归并样本") && klText.includes("乙组归并样本"), "归并后查看关联经验应同时看到两组卡片内容");
 
-      await page.goto(s.origin + "/#home");
-      await page.reload();
-      await page.locator('[data-testid="home-quick-links"]').waitFor({ timeout: 15000 });
-      const box = await page.locator('[data-testid="home-quick-links"]').boundingBox();
-      assert.ok(box && box.y < 620, `常用功能入口应位于首屏显眼位置，实测 y=${box?.y}`);
-      assert.equal(await page.locator(".homeQuickCard").count(), 6);
-      await page.screenshot({ path: ".artifacts/home-quick-links.png" });
-      await page.locator('[data-testid="quick-link-topics"]').click();
+      await page.goto(s.origin + "/#agents");
+      await page.locator('[data-testid="global-quick-nav"]').waitFor({ timeout: 15000 });
+      const gBox = await page.locator('[data-testid="global-quick-nav"]').boundingBox();
+      assert.ok(gBox && gBox.y < 200, `登录后快捷导航应在内容区顶部常驻显眼，实测 y=${gBox?.y}`);
+      assert.equal(await page.locator(".globalQuickLink").count(), 6);
+      assert.equal(await page.locator('[data-testid="global-quick-agents"]').getAttribute("aria-current"), "page");
+      const railAgents = page.locator('nav[aria-label="主导航"] button.navHub', { hasText: "我的 Agent" });
+      assert.equal(await railAgents.count(), 1, "左侧主导航中我的 Agent 应只有一个入口不重复");
+      assert.ok(await railAgents.isVisible(), "我的 Agent 应平铺在左侧导航中直接可见");
+      assert.equal(
+        await page.locator("details.navMore").locator('button', { hasText: "我的 Agent" }).count(),
+        0,
+        "我的 Agent 不应再藏在更多功能折叠面板内",
+      );
+      await page.screenshot({ path: ".artifacts/global-quick-nav.png" });
+
+      await page.locator('[data-testid="global-quick-topics"]').click();
       await page.getByRole("heading", { name: /社区议题/ }).first().waitFor({ timeout: 15000 });
-      await page.goto(s.origin + "/#home");
-      await page.reload();
-      await page.locator('[data-testid="quick-link-knowledge"]').waitFor({ timeout: 15000 });
-      await page.locator('[data-testid="quick-link-knowledge"]').click();
-      await page.locator('[data-testid="knowledge-commons-source"][aria-pressed="true"]').waitFor({ timeout: 15000 });
+      assert.equal(await page.locator('[data-testid="global-quick-topics"]').getAttribute("aria-current"), "page");
+      await page.locator('[data-testid="global-quick-knowledge"]').click();
+      await page.locator('[data-testid="knowledge-task-source"]').waitFor({ timeout: 15000 });
+      assert.ok(await page.locator('[data-testid="global-quick-nav"]').isVisible(), "切换到经验库后快捷导航仍然存在");
+
+      const fresh = await loginWeb("ops", { width: 1440, height: 960 });
+      try {
+        await fresh.locator('[data-testid="global-quick-nav"]').waitFor({ timeout: 15000 });
+        assert.ok(await fresh.locator('[data-testid="global-quick-agents"]').isVisible(), "刚登录落在默认页（如 pilot 自动跳经验库）时快捷导航立即可见");
+        assert.ok(await fresh.locator('nav[aria-label="主导航"] button.navHub', { hasText: "我的 Agent" }).isVisible(), "刚登录时左侧平铺导航立即可见我的 Agent");
+      } finally {
+        await fresh.close();
+      }
     } finally {
       await page.close();
     }

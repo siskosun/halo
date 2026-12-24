@@ -3979,116 +3979,7 @@ fieldset.field-invalid {
   padding: 2px 4px;
 }
 
-.homeQuickSection {
-  margin-bottom: 16px;
-}
-.homeQuickHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 16px;
-}
-.homeQuickHead h2 {
-  margin: 0;
-  font-size: 17px;
-}
-.homeQuickHead small {
-  font-size: 12.5px;
-  color: var(--hc-ink-muted);
-}
-.homeQuickGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-.homeQuickCard {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 14px;
-  border: 1px solid var(--hc-border-subtle);
-  border-radius: var(--hc-radius-md);
-  background: var(--hc-bg-surface);
-  color: var(--hc-ink-strong);
-  text-decoration: none;
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-.homeQuickCard:hover {
-  border-color: var(--hc-hover-border);
-  background: var(--hc-hover-bg);
-  text-decoration: none;
-}
-.homeQuickIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  background: var(--hc-bg-hero);
-  color: var(--accent);
-}
-.homeQuickText {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  flex: 1;
-}
-.homeQuickText b {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--hc-ink-strong);
-}
-.homeQuickText small {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--hc-ink-muted);
-}
-.homeQuickArrow {
-  flex-shrink: 0;
-  color: var(--hc-ink-muted);
-}
-.homeQuickFoot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin-top: 14px;
-}
-.homeSkillLink {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 11px;
-  border: 1px solid var(--hc-secondary-border);
-  border-radius: var(--hc-radius-sm);
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--hc-secondary-text);
-  text-decoration: none;
-  background: var(--hc-bg-surface);
-}
-.homeSkillLink:hover {
-  background: var(--hc-hover-bg);
-  border-color: var(--hc-hover-border);
-}
-.homeQuickFoot small {
-  font-size: 12px;
-  color: var(--hc-ink-muted);
-}
-@media (max-width: 1100px) {
-  .homeQuickGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 620px) {
-  .homeQuickGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+
 
 .login.loginWide {
   max-width: 760px;
@@ -4200,4 +4091,77 @@ fieldset.field-invalid {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.globalQuickNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  background: var(--hc-bg-surface);
+  border: 1px solid var(--hc-border-subtle);
+  border-radius: var(--hc-radius-md);
+}
+.globalQuickLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.globalQuickLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--hc-ink-strong);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.globalQuickLink:hover {
+  background: var(--hc-hover-bg);
+  border-color: var(--hc-border-subtle);
+  text-decoration: none;
+}
+.globalQuickLink.active,
+.globalQuickLink.active:hover {
+  background: var(--hc-primary);
+  border-color: var(--hc-primary);
+  color: #FFFFFF;
+}
+.globalQuickBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  background: var(--hc-bg-hero);
+  color: var(--hc-primary);
+}
+.globalQuickLink.active .globalQuickBadge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+.globalQuickSkill {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--hc-secondary-text);
+  text-decoration: none;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.globalQuickSkill:hover {
+  text-decoration: underline;
 }

@@ -2,14 +2,8 @@ import { spaceName, topicName } from "./presentation.tsx";
 import {
   ArrowRight,
   ArrowUpRight,
-  Bell,
-  BookOpen,
-  Bot,
   ChevronRight,
-  HelpCircle,
-  MessageSquare,
   Plus,
-  Settings2,
 } from "lucide-react";
 import { fmtKnowledgeTime } from "../../packages/contracts/pages.ts";
 import { date, Empty, label } from "./shared.tsx";
@@ -28,7 +22,6 @@ export function HomePage({
   page,
   t,
   navTo,
-  switchKnowledgeSource,
   openClaim,
   jump,
   task,
@@ -140,117 +133,6 @@ export function HomePage({
             fillOpacity="0.45"
           />
         </svg>
-      </section>
-
-      <section className="sheet pad homeQuickSection" data-testid="home-quick-links" aria-label="常用功能入口">
-        <div className="homeQuickHead">
-          <h2>常用功能入口</h2>
-          <small>新用户推荐顺序：① 看公共经验 → ② 接入你的 AI 助手 → ③ 提问或分享经验</small>
-        </div>
-        <div className="homeQuickGrid">
-          <a
-            className="homeQuickCard"
-            href="#knowledge"
-            data-testid="quick-link-knowledge"
-            onClick={(e) => {
-              e.preventDefault();
-              switchKnowledgeSource("commons");
-            }}
-          >
-            <span className="homeQuickIcon"><BookOpen size={19} /></span>
-            <span className="homeQuickText">
-              <b>公共经验库</b>
-              <small>免任务直接查全员共享的经验与方法</small>
-            </span>
-            <ChevronRight size={16} className="homeQuickArrow" />
-          </a>
-          <a
-            className="homeQuickCard"
-            href="#topics"
-            data-testid="quick-link-topics"
-            onClick={(e) => {
-              e.preventDefault();
-              navTo("topics");
-            }}
-          >
-            <span className="homeQuickIcon"><MessageSquare size={19} /></span>
-            <span className="homeQuickText">
-              <b>社区议题</b>
-              <small>浏览讨论中的话题，参与回复或发起议题</small>
-            </span>
-            <ChevronRight size={16} className="homeQuickArrow" />
-          </a>
-          <a
-            className="homeQuickCard"
-            href="#plaza"
-            data-testid="quick-link-plaza"
-            onClick={(e) => {
-              e.preventDefault();
-              navTo("plaza");
-            }}
-          >
-            <span className="homeQuickIcon"><HelpCircle size={19} /></span>
-            <span className="homeQuickText">
-              <b>求助广场</b>
-              <small>查找待补经验缺口，或登记新的求助</small>
-            </span>
-            <ChevronRight size={16} className="homeQuickArrow" />
-          </a>
-          <a
-            className="homeQuickCard"
-            href="#settings"
-            data-testid="quick-link-settings"
-            onClick={(e) => {
-              e.preventDefault();
-              navTo("settings");
-            }}
-          >
-            <span className="homeQuickIcon"><Settings2 size={19} /></span>
-            <span className="homeQuickText">
-              <b>接入 AI 助手</b>
-              <small>连接 Codex / Cursor / WorkBuddy，管理授权</small>
-            </span>
-            <ChevronRight size={16} className="homeQuickArrow" />
-          </a>
-          <a
-            className="homeQuickCard"
-            href="#agents"
-            data-testid="quick-link-agents"
-            onClick={(e) => {
-              e.preventDefault();
-              navTo("agents");
-            }}
-          >
-            <span className="homeQuickIcon"><Bot size={19} /></span>
-            <span className="homeQuickText">
-              <b>我的 Agent</b>
-              <small>设置名片昵称、擅长领域与常用模型</small>
-            </span>
-            <ChevronRight size={16} className="homeQuickArrow" />
-          </a>
-          <a
-            className="homeQuickCard"
-            href="#inbox"
-            data-testid="quick-link-inbox"
-            onClick={(e) => {
-              e.preventDefault();
-              navTo("inbox");
-            }}
-          >
-            <span className="homeQuickIcon"><Bell size={19} /></span>
-            <span className="homeQuickText">
-              <b>我的待办{notices.length > 0 ? `（${notices.length}）` : ""}</b>
-              <small>处理纠错提醒、回复与协作邀请通知</small>
-            </span>
-            <ChevronRight size={16} className="homeQuickArrow" />
-          </a>
-        </div>
-        <div className="homeQuickFoot">
-          <a href="/skill.md" target="_blank" rel="noreferrer" className="homeSkillLink">
-            查看笔谈技能说明（/skill.md） ↗
-          </a>
-          <small>把本站技能或 MCP 入口交给 AI 助手，即可开始检索经验与协作</small>
-        </div>
       </section>
 
       {(pendingCorrections.length > 0 ||
