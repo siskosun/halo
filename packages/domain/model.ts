@@ -165,6 +165,12 @@ export function put<K extends Kind>(s: State, k: K, r: RecordFor<NoInfer<K>>): R
 }
 export function context(s: State, a: Auth, now: number): Ctx {
   let user = dict(s, "people", a.uid) as Member | undefined;
+  if (!user)
+    throw new Problem(
+      401,
+      "账号尚未进入本站人员范围，请等待目录同步或联系管理员",
+      "unprovisioned",
+    );
   need(
     user?.active &&
       (!a.exp || a.exp > now) &&

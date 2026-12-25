@@ -26,6 +26,8 @@ export type DirectoryStatus = {
   externalSync: boolean;
   /** 本地心跳时间（JIT 登录建档或目录心跳），其他模式为 null。 */
   heartbeatAt: number | null;
+  /** 最近一次成功核对时间，用于说明目录同步是否已推进。 */
+  lastSyncAt: number | null;
   /** 最近一次成功读取外部目录的时间，未启用外部同步时为 null。 */
   externalSyncAt: number | null;
   lastResult: DirectorySyncResult | null;
@@ -37,6 +39,7 @@ export type DirectoryStatus = {
 };
 
 export const DIRECTORY_MANUAL = "docs/部署与恢复.md「各模式人员变更与核对」";
+export const DIRECTORY_REFRESH_MS = 15_000;
 
 const sources: Record<
   DirectoryMode,
@@ -134,6 +137,7 @@ export function directoryStatus(
     externalSync,
     heartbeatAt:
       source === "jit" ? (positive(meta.heartbeatAt) ?? lastSync) : null,
+    lastSyncAt: lastSync,
     externalSyncAt: externalSync ? positive(meta.externalSyncAt) : null,
     lastResult: syncResult(meta.directorySync),
     people: { active, inactive: people.length - active },

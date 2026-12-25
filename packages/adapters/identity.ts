@@ -543,7 +543,11 @@ export async function syncLoginIdentity(
     userId?: string;
   },
   options: { jit?: boolean; adminIds?: Set<string> } = {},
-) {
+): Promise<
+  | { status: "provisioned"; uid: string }
+  | { status: "unprovisioned"; uid: string }
+  | undefined
+> {
   const parsedUid = key.safeParse(identity.uid);
   check(
     parsedUid.success,
@@ -560,7 +564,11 @@ export async function syncLoginIdentity(
   );
   const isAdmin = matchesAdmin(feishuIds, admins);
   const jit = options.jit === true;
-  await db.tx("login_sync", (s) => {
+  const status = await db.tx<
+    | { status: "provisioned"; uid: string }
+    | { status: "unprovisioned"; uid: string }
+    | undefined
+  >("login_sync", (s) => {
     ensureDefaultCommonsSpaces(s);
     const productPolicies = values(s.policies).filter(
       (p) =>
@@ -589,7 +597,7 @@ export async function syncLoginIdentity(
     const firstCommons = openCommons[0];
     const existing = s.people[identity.uid];
     if (!existing) {
-      if (!jit) return;
+      if (!jit) return { status: "unprovisioned" as const, uid: identity.uid };
       const now = Date.now();
       const starterProduct = isAdmin
         ? defaultProducts[0]
@@ -632,9 +640,9 @@ export async function syncLoginIdentity(
       const meta = get(s, "policies", "system");
       meta.lastSync = now;
       meta.heartbeatAt = now;
-      return;
+      return { status: "provisioned" as const, uid: identity.uid };
     }
-    if (!existing.active) return;
+    if (!existing.active) return undefined;
     let changed = false;
     existing.feishuIds = Array.from(
       new Set([...(existing.feishuIds || []), ...feishuIds]),
@@ -679,7 +687,9 @@ export async function syncLoginIdentity(
       meta.lastSync = at;
       meta.heartbeatAt = at;
     }
+    return { status: "provisioned" as const, uid: identity.uid };
   });
+  return status;
 }
 export async function syncDirectory(db: Store, input: unknown) {
   const data = directory.parse(input);

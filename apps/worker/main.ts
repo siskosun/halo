@@ -38,6 +38,7 @@ import {
   refreshDirectory,
   sourceConnector,
 } from "../../packages/adapters/identity.ts";
+import { DIRECTORY_REFRESH_MS } from "../../packages/domain/directory-status.ts";
 import {
   feishuDirectSender,
   type DirectRelayMeta,
@@ -355,7 +356,10 @@ export async function cycles(
     }
   };
   await cycle();
-  const timer = setInterval(cycle, refresh ? 15000 : 3500);
+  const timer = setInterval(
+    cycle,
+    refresh ? DIRECTORY_REFRESH_MS : 3500,
+  );
   timer.unref();
   return () => clearInterval(timer);
 }
