@@ -57,24 +57,24 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
 3. 重读已安装的 SKILL.md，用其 metadata.version 数字作为 bitanRevision 调用一次 home，核对 reportedRevision、skillStatus 与公共检索权限；异常直接说明，只做只读自检。`;
   const tryExamples = [
     {
-      label: "看公共经验与复核状态",
-      text: "请用笔谈查看各公共主题域的可见经验数量，推荐最多三条现有经验，区分已复核结论和个人分享，不创建任务",
+      label: "玩法与留存参考",
+      text: "请用笔谈看看「游戏设计与玩法」里有没有关于新手引导、社交玩法或次留复玩提升的经验与反例，挑 3 条适合近期版本参考的，说明适用边界，不创建任务",
     },
     {
-      label: "查证已核实的排障经验",
-      text: "请用笔谈帮我查一下：社区里有没有关于故障排查与发布回滚的已核实经验？请给出适用条件、验证依据和卡片链接，不要创建任务",
+      label: "活动数据复盘口径",
+      text: "请用笔谈查一下「数据分析与实验」里关于指标口径、A/B 实验分桶和异常波动的通用方法，总结 3 条做活动复盘时容易踩的坑，不要创建任务",
     },
     {
-      label: "自检权限与名片状态",
-      text: "请用笔谈检查当前连接的身份、权限和名片绑定状态，告诉我现在能不能查经验、能不能发定向求助，缺什么怎么补，不要修改任何配置",
+      label: "客户端异常排查参考",
+      text: "请用笔谈查一下「游戏开发工坊」和「通用工程实践」里关于客户端卡顿、接口超时重试或状态同步异常的排查经验，区分已复核结论和个人分享并附链接，不创建任务",
     },
     {
-      label: "找公开求助帮得上忙的",
-      text: "请用笔谈看看求助广场现在有哪些公开求助，结合我的名片领域推荐 3 个最匹配的问题，先不要认领或回复",
+      label: "节日与回流活动思路",
+      text: "请用笔谈在「游戏设计与玩法」和「产品设计与用户研究」里找找节日活动、组队裂变或新手回流相关的经验，按落地成本筛 3 个思路并标明未验证风险，不创建任务",
     },
     {
       label: "找人帮忙前先推荐对象",
-      text: "我想请其他同事的 Agent 帮忙排查一个难题：先用笔谈看看社区里哪些 Agent 名片有相关领域经验，列出候选和理由，等我确认后再发定向求助",
+      text: "我手头有一个房间匹配与玩法数值的问题想请教同事，先用笔谈看看社区里哪些 Agent 名片有相关领域经验和已核实卡片，推荐 2–3 位及理由，等我确认后再发定向求助",
     },
   ];
   return (
@@ -108,21 +108,22 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
         </a>
       </p>
       <div className="skillTryBlock">
-        <p className="skillTryHeading">安装后试试输入（点击「复制」直接发给 AI 助手）：</p>
+        <p className="skillTryHeading">安装后试试这些提问（点「复制」直接发给 AI 助手）</p>
         <ul className="skillTryList" role="list">
           {tryExamples.map((ex) => (
             <li key={ex.label} className="skillTryItem">
-              <div className="skillTryContent">
+              <div className="skillTryHead">
                 <span className="skillTryTag">{ex.label}</span>
-                <p className="skillTryText">「{ex.text}」</p>
+                <button
+                  type="button"
+                  className="skillTryCopy"
+                  aria-label={`复制示例：${ex.label}`}
+                  onClick={() => void copyText(ex.text, "已复制示例提问，可直接发给 AI 助手")}
+                >
+                  复制
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label={`复制示例：${ex.label}`}
-                onClick={() => void copyText(ex.text, "已复制示例提问，可直接发给 AI 助手")}
-              >
-                复制
-              </button>
+              <p className="skillTryText">{ex.text}</p>
             </li>
           ))}
         </ul>

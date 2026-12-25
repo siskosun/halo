@@ -29,9 +29,6 @@
   --hc-red-ink: #B42318;
   --hc-info-bg: #E9F0ED;
   --hc-info-ink: #2F6258;
-  --hc-example-ink: #1D4ED8;
-  --hc-example-bg: #EFF6FF;
-  --hc-example-border: #BFDBFE;
   --hc-pill-active-text: #35433E;
   --hc-pill-active-bg: #EFF3F1;
   --hc-surface-soft: #F4F7F5;
@@ -2988,9 +2985,6 @@ fieldset.field-invalid {
   --hc-red-ink: #FCA5A5;
   --hc-info-bg: #213A34;
   --hc-info-ink: #B6D2C8;
-  --hc-example-ink: #93C5FD;
-  --hc-example-bg: #16283B;
-  --hc-example-border: #2B4C73;
   --hc-pill-active-text: #D5E2DD;
   --hc-pill-active-bg: #24332E;
   --hc-surface-soft: #1E2A26;
@@ -3471,15 +3465,16 @@ fieldset.field-invalid {
 .stepHeadRow .stepTitleGroup {flex:1 1 220px;min-width:min(100%, 220px)}
 .stepHeadRow h3 {margin:0;white-space:nowrap}
 .bitanPrompt {max-width:none;overflow-wrap:anywhere;line-height:1.7;user-select:all;white-space:pre-wrap;background:var(--hc-surface-soft);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:0}
-.skillTryBlock {display:grid;gap:8px;margin-top:4px}
-.skillTryHeading {margin:0;max-width:none;font-weight:700;color:var(--hc-ink-strong)}
-.skillTryList {list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.skillTryItem {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 12px;padding:10px 12px;border:1px solid var(--hc-example-border);background:var(--hc-example-bg);border-radius:10px}
-.skillTryContent {display:grid;gap:4px;min-width:0;flex:1}
-.skillTryTag {font-size:12px;font-weight:600;color:var(--hc-example-ink)}
-.skillTryText {margin:0;max-width:none;color:var(--hc-example-ink);font-size:14.5px;font-weight:650;line-height:1.6;overflow-wrap:anywhere}
-.skillTryItem button {flex-shrink:0;font-size:13px;padding:6px 12px}
-.skillTryNote {margin:0;max-width:none;font-size:13px;color:var(--hc-ink-muted)}
+.skillTryBlock {display:grid;gap:10px;margin-top:6px}
+.skillTryHeading {margin:0;max-width:none;font-size:14px;font-weight:600;color:var(--hc-ink-body)}
+.skillTryList {list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.skillTryItem {display:grid;gap:8px;padding:12px 14px;border:1px solid var(--hc-border-subtle);border-left:3px solid var(--hc-primary);border-radius:10px;background:var(--hc-bg-surface);transition:border-color 0.16s ease}
+.skillTryItem:hover {border-color:var(--hc-hover-border);border-left-color:var(--hc-primary)}
+.skillTryHead {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.skillTryTag {display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;background:var(--hc-info-bg);color:var(--hc-info-ink);font-size:12px;font-weight:600;line-height:1.5}
+.skillTryCopy {flex-shrink:0;font-size:12px;padding:4px 10px;border-radius:7px}
+.skillTryText {margin:0;max-width:none;color:var(--hc-ink-strong);font-size:14px;font-weight:500;line-height:1.7;overflow-wrap:anywhere}
+.skillTryNote {margin:0;max-width:none;font-size:12.5px;color:var(--hc-ink-muted)}
 
 .knowledgeControls {
   display: grid;
