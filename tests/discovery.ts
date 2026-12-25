@@ -554,9 +554,24 @@ try {
       );
       return line ? Number(line.split(" ")[1]) : 0;
     };
-    const rStart = rowSum();
-    await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 10 });
-    const rowsBeforeTopics = rowSum() - rStart;
+    const browsePage = async (patch: Obj = {}) => {
+      const before = rowSum();
+      const out: Obj = await call(tok, "search_commons", {
+        ...poolFilter,
+        mode: "browse",
+        view: "card",
+        limit: 10,
+        ...patch,
+      });
+      return { rows: rowSum() - before, out };
+    };
+    const firstPage = await browsePage();
+    const rowsBeforeTopics = firstPage.rows;
+    const secondPage = await browsePage({ cursor: firstPage.out.nextCursor });
+    const rowsBeforeTopicsNextPage = secondPage.rows;
+    const productOnlyPage = await browsePage({ subtopic: undefined });
+    const rowsBeforeTopicsProductOnly = productOnlyPage.rows;
+    assert.equal(productOnlyPage.out.total, 28);
     const topicsBefore = await s.read((st) => Object.keys(st.topics).length);
     await db.tx("add-noise-topics", (st) => {
       for (let i = 0; i < 50; i++) {
@@ -577,12 +592,122 @@ try {
     });
     const topicsAfter = await s.read((st) => Object.keys(st.topics).length);
     assert.equal(topicsAfter, topicsBefore + 50);
-    const rStart2 = rowSum();
-    await call(tok, "search_commons", { ...poolFilter, mode: "browse", view: "card", limit: 10 });
-    const rowsAfterTopics = rowSum() - rStart2;
+    const afterTopics = await browsePage();
+    const rowsAfterTopics = afterTopics.rows;
     assert.equal(rowsAfterTopics, rowsBeforeTopics, "search_commons 不应再全量加载公共域 topics");
     const openQ = await call(tok, "search_open_questions", { product: primary, query: "公共域开放议题样本" });
     assert.ok(openQ.some((r: Obj) => r.id === "CBTOPIC-0"), "search_open_questions 仍应正常加载议题");
+
+    // Other spaces' unrelated cards and their evidence must stay out of this page's load,
+    // exactly like same-domain cards of another subtopic.
+    const noiseEvidence = await s.read((st) =>
+      structuredClone(st.evidence[master.refs[0]]),
+    );
+    const domainSubtopic = async (space: string) =>
+      s.read((st) => String(st.policies[space]?.subtopics?.[0] || "通用"));
+    const otherDomain = [] as { space: string; subtopic: string }[];
+    for (const space of [rel1, rel2, strictSpace])
+      otherDomain.push({ space, subtopic: await domainSubtopic(space) });
+    const primarySubtopicOther = await s.read((st) =>
+      ((st.policies[primary]?.subtopics as string[]) || []).find(
+        (x) => x !== topicName,
+      ) || topicName,
+    );
+    assert.ok(primarySubtopicOther !== topicName, "主域应存在用于对照的其他子专题");
+    await db.tx("add-noise-other-domains", (st) => {
+      for (const { space, subtopic } of otherDomain) {
+        for (let i = 0; i < 40; i++) {
+          const cid = `CBNOISE-${space}-${i}`;
+          const eid = `EV-CBNOISE-${space}-${i}`;
+          (st.evidence as Obj)[eid] = {
+            ...structuredClone(noiseEvidence),
+            id: eid,
+            product: space,
+            root: eid,
+            body: "其他域无关联原始依据 " + eid,
+            at: baseAt,
+          };
+          (st.claims as Obj)[cid] = {
+            ...structuredClone(master),
+            id: cid,
+            series: cid,
+            product: space,
+            relatedSpaces: [],
+            subtopic,
+            refs: [eid],
+            roots: [eid],
+            body: "其他域无关联卡片 " + cid,
+            at: baseAt - 1000 - i,
+          };
+        }
+      }
+      for (let i = 0; i < 200; i++) {
+        const eid = "EV-CBNOISE-FREE-" + i;
+        (st.evidence as Obj)[eid] = {
+          ...structuredClone(noiseEvidence),
+          id: eid,
+          product: rel1,
+          root: eid,
+          body: "无卡片引用的孤立原始依据 " + eid,
+          at: baseAt,
+        };
+      }
+    });
+    const afterOtherDomains = await browsePage();
+    assert.equal(afterOtherDomains.rows, rowsBeforeTopics, "其他域无关联证据不应进入当前页加载");
+    assert.equal(afterOtherDomains.out.total, 28);
+    assert.deepEqual(afterOtherDomains.out.items, firstPage.out.items);
+    const afterOtherDomainsNext = await browsePage({ cursor: firstPage.out.nextCursor });
+    assert.equal(afterOtherDomainsNext.rows, rowsBeforeTopicsNextPage, "翻页也不应加载其他域无关联证据");
+    assert.deepEqual(afterOtherDomainsNext.out.items, secondPage.out.items);
+    const afterOtherDomainsProductOnly = await browsePage({ subtopic: undefined });
+    assert.equal(afterOtherDomainsProductOnly.rows, rowsBeforeTopicsProductOnly);
+    assert.equal(afterOtherDomainsProductOnly.out.total, 28);
+
+    await db.tx("add-noise-same-domain", (st) => {
+      const base = structuredClone(master);
+      for (let i = 0; i < 40; i++) {
+        const cid = "CBNOISE-LOCAL-" + i;
+        (st.claims as Obj)[cid] = {
+          ...structuredClone(base),
+          id: cid,
+          series: cid,
+          relatedSpaces: [],
+          subtopic: primarySubtopicOther,
+          capsule: {
+            ...structuredClone(base.capsule),
+            subtopic: primarySubtopicOther,
+          },
+          body: "同域其他子专题卡片 " + cid,
+          at: baseAt - 5000 - i,
+        };
+      }
+    });
+    const afterSameDomain = await browsePage();
+    assert.equal(afterSameDomain.rows, rowsBeforeTopics, "按子专题浏览不应加载同域其他子专题的卡片");
+    assert.equal(afterSameDomain.out.total, 28);
+    const afterSameDomainProductOnly = await browsePage({ subtopic: undefined });
+    assert.equal(
+      afterSameDomainProductOnly.out.total,
+      68,
+      "同域其他子专题卡片在按域浏览时仍应全部计数",
+    );
+    assert.ok(
+      afterSameDomainProductOnly.rows > rowsBeforeTopicsProductOnly,
+      "按域浏览同域新增卡片应计入当前域范围",
+    );
+    await db.tx("drop-noise-evidence", (st) => {
+      for (const { space } of otherDomain)
+        for (let i = 0; i < 40; i++) {
+          delete (st.claims as Obj)[`CBNOISE-${space}-${i}`];
+          delete (st.evidence as Obj)[`EV-CBNOISE-${space}-${i}`];
+        }
+      for (let i = 0; i < 200; i++)
+        delete (st.evidence as Obj)["EV-CBNOISE-FREE-" + i];
+      for (let i = 0; i < 40; i++) delete (st.claims as Obj)["CBNOISE-LOCAL-" + i];
+    });
+    const rowsAfterNoiseCleanup = (await browsePage()).rows;
+    assert.equal(rowsAfterNoiseCleanup, rowsBeforeTopics);
 
     const sideAfter = await s.read((st) => ({
       issues: Object.keys(st.issues).length,
@@ -670,6 +795,21 @@ try {
             breakEvenExpandRateNew: Number(((fullListChars - cardListChars) / 28 / deepOneChars).toFixed(4)),
           },
           rowsLoadedPerBrowseCallBeforeAndAfter50Topics: [rowsBeforeTopics, rowsAfterTopics],
+          rows: {
+            firstPageBeforeNoise: rowsBeforeTopics,
+            firstPageAfter50UnrelatedTopics: rowsAfterTopics,
+            nextPageBeforeNoise: rowsBeforeTopicsNextPage,
+            nextPageAfterOtherDomainNoise: afterOtherDomainsNext.rows,
+            productOnlyBeforeNoise: rowsBeforeTopicsProductOnly,
+            productOnlyAfterOtherDomainNoise: afterOtherDomainsProductOnly.rows,
+            firstPageAfterSameDomainOtherSubtopicNoise: afterSameDomain.rows,
+            firstPageAfterNoiseCleanup: rowsAfterNoiseCleanup,
+            otherDomainNoise: {
+              spaces: otherDomain.length,
+              cards: otherDomain.length * 40,
+              orphanEvidence: 200,
+            },
+          },
         },
         null,
         2,
