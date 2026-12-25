@@ -48,6 +48,7 @@ import {
   configureWebCsrf,
   go,
   hashReturnPath,
+  isUnprovisionedAuthError,
   loginEntryUrl,
   loginReturnPath,
   newId,
@@ -2730,7 +2731,10 @@ function useDesk() {
     session,
     modal,
     error,
-    isAuthError: errorStatus === 401 || error === "请登录",
+    isUnprovisioned: isUnprovisionedAuthError(error),
+    isAuthError:
+      (errorStatus === 401 || error === "请登录") &&
+      !isUnprovisionedAuthError(error),
     recoverAuth,
     loginUrl: loginHref,
     msg,
@@ -2806,6 +2810,7 @@ function App() {
     read,
     ask,
     error,
+    isUnprovisioned,
     isAuthError,
     recoverAuth,
     loginUrl,
@@ -3131,15 +3136,32 @@ function App() {
             {error && (
               <div className="err-banner sticky-err" role="alert">
                 <div className="flex" style={{ display: "block" }}>
-                  <span>{isAuthError ? "登录状态需要更新" : error}</span>
+                  <span>
+                    {isUnprovisioned
+                      ? "账号尚未进入人员范围"
+                      : isAuthError
+                        ? "登录状态需要更新"
+                        : error}
+                  </span>
                   <small style={{ display: "block", marginTop: 4 }}>
-                    {isAuthError
+                    {isUnprovisioned
+                      ? "重新登录无法解决。请等待下一次目录同步，或联系管理员确认人员范围，无需手工建人。"
+                      : isAuthError
                       ? "会话可能已超过有效期，或在其他标签页完成登录/授权后本页旧凭证已失效。先点「刷新登录状态」通常可免重登恢复（原请求未执行，不会重复写入）；若已掉线请点「重新登录」，登录后会回到本页面。"
                       : retryHint || errorHint(error)}
                   </small>
                 </div>
                 <div className="line">
-                  {isAuthError ? (
+                  {isUnprovisioned ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.location.assign("/login?error=unprovisioned")
+                      }
+                    >
+                      查看目录同步说明
+                    </button>
+                  ) : isAuthError ? (
                     <>
                       <button
                         type="button"

@@ -44,6 +44,11 @@ export type Result = {
 };
 export type Payload = Record<string, unknown>;
 export type ApiOptions = { request?: string };
+export function isUnprovisionedAuthError(error: unknown): boolean {
+  return /尚未进入本站人员范围|unprovisioned/i.test(
+    error instanceof Error ? error.message : String(error || ""),
+  );
+}
 export function newId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   // Intranet HTTP exposes getRandomValues, but not randomUUID.
@@ -113,18 +118,24 @@ export async function go<T>(
   } catch (error) {
     throw ambiguous(error, response.status);
   }
-  if (!response.ok)
-    throw Object.assign(
-      Error(
-        result.message ||
-          (response.status === 401 ? "请登录" : "请求没有成功"),
-      ),
-      {
-        status: response.status,
-        code: result.code || result.error,
-        ambiguous: response.status === 408 || response.status >= 500,
-      },
-    );
+  if (!response.ok) {
+    const code = result.code || result.error;
+    const unprovisioned =
+      code === "unprovisioned" || result.error === "unprovisioned";
+    const message = unprovisioned
+      ? "账号尚未进入本站人员范围，重新登录无法解决；请等待目录同步或联系管理员"
+      : result.message ||
+        (response.status === 401
+          ? code === "login"
+            ? "会话已过期，请重新登录"
+            : "请登录"
+          : "请求没有成功");
+    throw Object.assign(Error(message), {
+      status: response.status,
+      code,
+      ambiguous: response.status === 408 || response.status >= 500,
+    });
+  }
   if (result?.limitedByTraffic)
     throw Object.assign(Error(result.stopReason), {
       status: response.status,

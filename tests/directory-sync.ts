@@ -13,6 +13,7 @@ import {
   sourceConnector,
   syncLoginIdentity,
 } from "../packages/adapters/identity.ts";
+import { application } from "../apps/server/http.ts";
 import { cycles, tick } from "../apps/worker/main.ts";
 import { measuresText } from "../packages/db/telemetry.ts";
 import {
@@ -22,6 +23,7 @@ import {
 import { redactSensitiveText, values } from "../packages/domain/model.ts";
 import { hasUnpairedSurrogate } from "../packages/contracts/actions.ts";
 import { Store } from "../packages/db/store.ts";
+import { isUnprovisionedAuthError } from "../apps/web/client.ts";
 
 mkdirSync(".artifacts", { recursive: true });
 
@@ -994,6 +996,157 @@ try {
       /"event":"directory_init_failed".*"reason":"Error"/,
     );
   });
+
+  await run(
+    "DIR-10 非 JIT 模式登录未建档用户被拒绝并可在目录同步后自愈",
+    async () => {
+      await s.reset();
+      applyEnv({ WB_DIRECTORY_MODE: "feishu" });
+      db.flags.localAcl = true;
+      const appOrigin = "https://teahouse.wanba.internal";
+      const host = new URL(appOrigin).host;
+      let nextIdentityUid = "ghost";
+      let loginAttempt = 0;
+      const provider = {
+        mode: "feishu" as const,
+        label: "模拟飞书账号登录",
+        async login() {
+          const state = "dir-login-" + ++loginAttempt;
+          return {
+            url: "https://accounts.feishu.test/authorize?state=" + state,
+            state,
+          };
+        },
+        async finish(_current: URL, state: string) {
+          assert.equal(state, "dir-login-" + loginAttempt);
+          return {
+            uid: nextIdentityUid,
+            exp: Date.now() + 3600000,
+          };
+        },
+      };
+      await db.pool.query(
+        "delete from oauth_pending where tenant=$1 and kind='login'",
+        [db.tenant],
+      );
+      const app = await application({
+        db,
+        origin: appOrigin,
+        provider,
+      });
+      try {
+        const loginAs = async (uid: string) => {
+          nextIdentityUid = uid;
+          const start = await app.inject({
+            method: "GET",
+            url: "/auth/login",
+            headers: { host },
+          });
+          assert.equal(start.statusCode, 302);
+          const state = start.cookies.find(
+            (cookie) => cookie.name === "oidc_state",
+          )?.value;
+          assert.ok(state, "登录起始应写入一次性 state Cookie");
+          return app.inject({
+            method: "GET",
+            url:
+              "/auth/callback?" +
+              new URLSearchParams({ code: "mock-code", state }),
+            headers: { host },
+            cookies: { oidc_state: state },
+          });
+        };
+
+        const rejected = await loginAs("ghost");
+        assert.equal(rejected.statusCode, 302);
+        assert.equal(
+          rejected.headers.location,
+          "/login?error=unprovisioned",
+          "未建档用户应回登录页展示原因，而不是拿到会话",
+        );
+        assert.equal(
+          rejected.cookies.some(
+            (cookie) => cookie.name === "wb_session" && cookie.value,
+          ),
+          false,
+          "未建档用户不得签发会话",
+        );
+        assert.equal(
+          rejected.cookies.find((cookie) => cookie.name === "oidc_state")
+            ?.value,
+          "",
+          "拒绝登录后应清理一次性 state Cookie",
+        );
+        assert.equal(
+          await s.read((st) => st.people.ghost),
+          undefined,
+          "未建档用户不得写入占位人员记录",
+        );
+
+        const explanation = await app.inject({
+          method: "GET",
+          url: "/login?error=unprovisioned",
+          headers: { host },
+        });
+        assert.equal(explanation.statusCode, 200);
+        assert.match(
+          explanation.body,
+          /你的账号还没进入本站人员范围/,
+        );
+        assert.match(explanation.body, /15 秒同步一次，建议等待 1 分钟/);
+        assert.match(explanation.body, /飞书通讯录/);
+        assert.match(explanation.body, /最近一次成功同步/);
+        assert.equal(
+          isUnprovisionedAuthError(
+            new Error("账号尚未进入本站人员范围，请等待目录同步或联系管理员"),
+          ),
+          true,
+          "未建档 401 应归类为目录同步说明，而不是普通会话过期",
+        );
+        assert.equal(
+          isUnprovisionedAuthError(new Error("会话已过期，请重新登录")),
+          false,
+          "会话过期仍应保留重新登录路径",
+        );
+
+        const before = await system();
+        mock.users.set("ghost", {
+          user_id: "ghost",
+          name: "待同步成员",
+          job_title: "新同事",
+        });
+        await refreshDirectory(db, pull);
+        const after = await system();
+        assert.ok(
+          after.directorySeq > before.directorySeq,
+          "成员进入目录后应推进目录序号",
+        );
+        assert.equal(
+          (await s.read((st) => st.people.ghost?.active)),
+          true,
+          "目录同步应将新成员纳入人员表",
+        );
+
+        const repaired = await loginAs("ghost");
+        assert.equal(repaired.statusCode, 302);
+        assert.equal(repaired.headers.location, "/");
+        const session = repaired.cookies.find(
+          (cookie) => cookie.name === "wb_session",
+        );
+        assert.ok(session?.value, "目录同步后的重新登录应签发会话");
+        const sessionInfo = await app.inject({
+          method: "GET",
+          url: "/auth/session",
+          headers: { host },
+          cookies: { wb_session: session.value },
+        });
+        assert.equal(sessionInfo.statusCode, 200);
+        assert.equal(sessionInfo.json().identity.uid, "ghost");
+      } finally {
+        await app.close();
+      }
+    },
+  );
 } finally {
   restoreEnv();
   await mock.close();

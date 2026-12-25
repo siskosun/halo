@@ -33,6 +33,11 @@ import {
   syncLoginIdentity,
 } from "../../packages/adapters/identity.ts";
 import {
+  DIRECTORY_REFRESH_MS,
+  directoryStatus,
+  type DirectoryStatus,
+} from "../../packages/domain/directory-status.ts";
+import {
   OAuthError,
   oauthBroker,
 } from "../../packages/adapters/oauth-broker.ts";
@@ -188,6 +193,35 @@ export async function application({
     });
     return { name: u.name, uid, csrf: csrf(storeKey(token)) };
   }
+  const loginErrorPage = (
+    reply: FastifyReply,
+    status?: DirectoryStatus,
+  ) => {
+    const last = status?.lastResult;
+    const formatTime = (at: number) =>
+      new Date(at).toLocaleString("zh-CN", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+    const checked = status?.lastSyncAt
+      ? formatTime(status.lastSyncAt)
+      : "尚未成功读取";
+    const result = last
+      ? last.state === "ok"
+        ? `成功（${formatTime(last.at)}）`
+        : `失败（${formatTime(last.at)}）`
+      : "尚无同步结果";
+    const refreshSeconds = Math.round(DIRECTORY_REFRESH_MS / 1000);
+    return reply
+      .code(200)
+      .type("text/html; charset=utf-8")
+      .send(
+        `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="/brand/favicon-64.png"><title>账号尚未进入人员范围 · 星环茶室</title><style>body{font-family:"Inter","Plus Jakarta Sans","PingFang SC","Microsoft YaHei UI",sans-serif;background:#F7F8FC;color:#231B52;margin:0;padding:48px 20px}.box{max-width:560px;margin:0 auto;background:#FFF;border:1px solid #ECEEF6;border-radius:16px;padding:28px;box-shadow:0 2px 10px rgba(35,27,82,.03)}h1{font-size:20px;margin:0 0 12px}.brand{font-size:16px;font-weight:700;margin-bottom:16px}p{color:#3A3D52;line-height:1.7;margin:8px 0}.facts{background:#F7F8FC;border-radius:10px;padding:12px 14px;margin:16px 0}a{color:#523EE8;font-weight:600;text-decoration:none}.btn{display:inline-block;background:#523EE8;color:#fff;padding:10px 18px;border-radius:10px;margin-top:10px}small{color:#6D7190}</style></head><body><main class="box"><div class="brand">星环茶室 · HALO COMMONS</div><h1>你的账号还没进入本站人员范围</h1><p>登录提供商已完成身份验证，但本人尚未被目录同步纳入本站人员表，因此不会创建会话。请等待下一次目录同步，或联系管理员确认人员范围。后台通常每 ${refreshSeconds} 秒同步一次，建议等待 1 分钟；若届时仍无变化，请联系管理员。</p><div class="facts" data-testid="unprovisioned-status"><p><b>目录状态：</b>${status?.sourceLabel || "尚未读取"}</p><p><b>最近一次成功同步：</b>${checked}</p><p><b>最近一次同步结果：</b>${result}</p></div><small>同步完成后返回登录页重新登录即可正常使用，无需管理员手工建人。</small><p><a class="btn" href="/auth/login">返回登录</a></p></main></body></html>`,
+      );
+  };
   const reqIds = new WeakMap<FastifyRequest, string>();
   const getRequestId = (req: FastifyRequest) => {
     const existing = reqIds.get(req);
@@ -485,15 +519,29 @@ export async function application({
       const state = r.cookies[stateName];
       need(state, "登录已失效", 401);
       const result = await provider.finish(new URL(r.url, origin), state);
-      await syncLoginIdentity(db, result, {
+      const synced = await syncLoginIdentity(db, result, {
         jit,
         adminIds: adminIdSet(adminIds),
       });
+      if (synced?.status === "unprovisioned") {
+        reply.clearCookie(stateName, stateCookie);
+        return reply.redirect("/login?error=unprovisioned");
+      }
       await login(reply, result.uid, result.exp);
       reply.clearCookie(stateName, stateCookie);
       return reply.redirect(safeReturnTo(result.returnTo) || "/");
     });
   }
+  app.get("/login", async (r, reply) => {
+    if ((r.query as any)?.error !== "unprovisioned")
+      return reply.redirect("/");
+    const status = await db.tx(
+      "login_directory_status",
+      (s) => directoryStatus(s, Date.now()),
+      true,
+    );
+    return loginErrorPage(reply, status);
+  });
   app.get("/.well-known/oauth-authorization-server", async () =>
     broker.authorizationServerMetadata(),
   );
