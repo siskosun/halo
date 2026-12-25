@@ -492,7 +492,10 @@ export function schedule(s: State, now: number) {
       }
       continue;
     }
-    if (n.visibility === "direct") continue;
+    if (n.visibility === "direct") {
+      syncDirectTopicState(s, n);
+      continue;
+    }
     if (n.topic && s.topics[n.topic]?.state !== "open") {
       if (n.state !== "waiting") n.state = "waiting";
       n.stage = 3;

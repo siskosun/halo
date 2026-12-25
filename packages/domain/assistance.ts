@@ -56,6 +56,7 @@ import {
   decision,
   readable,
   unresolved,
+  notice,
 } from "./knowledge.ts";
 import {
   board,
@@ -246,6 +247,57 @@ function stop(s: State, n: Item) {
   if (q && states) q.helperStates = states;
   for (const m of values(s.matches))
     if (m.need === n.id && !m.grade && m.state !== "adopt") m.state = "dismiss";
+}
+// 反例推翻已核实结果时，求助单还能继续才恢复讨论：已取消、已过期、原任务已结束
+// 或已过截止时间的定向单保持原状态，避免意外重开。
+const directResumable = (s: State, n: Item, c: Ctx) =>
+  ["open", "checking", "waiting", "disputed", "solved"].includes(n.state) &&
+  !!n.topic &&
+  !!s.topics[n.topic] &&
+  validTask(s, n) &&
+  (!n.due || n.due > c.now);
+// 只恢复原承接人的认领与讨论范围，不新增邀请，也不改 visibility/participant*。
+function resumeDirectParticipation(s: State, n: Item, c: Ctx) {
+  const until = Math.min(
+    n.due ?? Infinity,
+    c.now + rules(s, n.product).leaseMinutes * 60000,
+  );
+  for (const h of values(s.helpers))
+    if (
+      h.need === n.id &&
+      h.round === n.round &&
+      h.task &&
+      ["ended", "submitted"].includes(h.state)
+    ) {
+      h.state = "working";
+      h.until = until;
+      h.updated = c.now;
+    }
+  syncDirectTopicState(s, n);
+  // 讨论重开后在串内留下一句反例说明并提醒其余参与者：既说明重新开放的原因，
+  // 也把话轮交回原协作者（否则会被「对方尚未回复，请勿连续自答」挡住）。
+  const q = n.topic ? s.topics[n.topic] : undefined;
+  if (!q || q.state !== "open") return;
+  const row = put(s, "messages", {
+    id: id("M"),
+    topic: q.id,
+    ...stamp(c),
+    product: q.product,
+    group: q.group,
+    body: "已核实结果被新反例推翻，求助单转为争议，讨论重新开放，请补充新的证据。",
+    kind: "counter",
+    roots: [],
+    refs: [],
+    state: "published",
+  });
+  for (const uid of (q.participantOwners as string[]) || [])
+    if (uid !== c.uid)
+      notice(s, uid, row.id, "counter", q.id, c.now, q.id, {
+        ...(q.profileByOwner?.[uid]
+          ? { recipientAgentProfileId: q.profileByOwner[uid] }
+          : {}),
+        ...(q.need ? { need: q.need } : {}),
+      });
 }
 const receipt = (x: Item) => ({ id: x.id, state: x.state, applied: true });
 const attachReportedModel = (row: Item, c: Ctx) => {
@@ -1697,8 +1749,14 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       if (h?.signal === f.id) change(h, c, "ended", b.reason);
       n.next = c.now;
     }
-    if (b.grade === "reverse")
-      change(n, c, "disputed", "已核实结果出现反例，需重新确认");
+    if (b.grade === "reverse") {
+      const why = "已核实结果出现反例，需重新确认";
+      if (n.visibility !== "direct") change(n, c, "disputed", why);
+      else if (directResumable(s, n, c)) {
+        change(n, c, "disputed", why);
+        resumeDirectParticipation(s, n, c);
+      }
+    }
     return { id: m.id, state: m.grade, independent, applied: true };
   }
   if (op === "attend") {

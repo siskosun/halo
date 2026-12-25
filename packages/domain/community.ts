@@ -846,6 +846,7 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
       q.round++;
     }
     if (
+      q.visibility !== "direct" && // 定向讨论状态由求助单统一管理，不在此处单独重开
       q.state === "resolved" &&
       b.kind === "counter" &&
       roots.some((k) => !known.includes(k))
