@@ -1,6 +1,7 @@
 import {templates,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
 import React, { useId, useEffect, useRef, useState } from "react";
 import { X, ArrowRight } from "lucide-react";
+import { loginEntryUrl, loginReturnPath } from "./client.ts";
 export type Data = Record<
   string,
   string | number | boolean | string[] | undefined
@@ -688,10 +689,11 @@ export function Modal({
                 type="button"
                 style={{ marginLeft: 8 }}
                 onClick={() => {
-                  const next = (
-                    location.pathname + location.hash
-                  ).slice(0, 240);
-                  location.assign("/auth/login?next=" + encodeURIComponent(next));
+                  const target = loginReturnPath({
+                    hash: location.hash,
+                    next: new URLSearchParams(location.search).get("next"),
+                  });
+                  location.assign(loginEntryUrl(target));
                 }}
               >
                 重新登录（回到本页）

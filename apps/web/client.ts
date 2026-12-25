@@ -219,3 +219,24 @@ export function safeReturnPath(value: unknown): string | undefined {
     return undefined;
   }
 }
+const RETURN_PATH_MAX = 240;
+// 站内页面只从地址片段解析，登录回跳必须保留 # 与其后的页面参数。
+export function hashReturnPath(hash: unknown): string | undefined {
+  if (typeof hash !== "string") return undefined;
+  const fragment = hash.startsWith("#") ? hash.slice(1) : hash;
+  return fragment ? safeReturnPath("/#" + fragment) : undefined;
+}
+// 主登录、会话过期重登与快捷入口共用的站内回跳目标：先当前页面片段，再已有 next；非站内目标一律丢弃。
+export function loginReturnPath(current: {
+  hash?: unknown;
+  next?: unknown;
+}): string | undefined {
+  const target = hashReturnPath(current.hash) ?? safeReturnPath(current.next);
+  if (!target) return undefined;
+  return target.length <= RETURN_PATH_MAX
+    ? target
+    : safeReturnPath(target.slice(0, RETURN_PATH_MAX));
+}
+export function loginEntryUrl(target?: string): string {
+  return "/auth/login" + (target ? "?next=" + encodeURIComponent(target) : "");
+}

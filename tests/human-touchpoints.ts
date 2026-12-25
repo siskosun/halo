@@ -806,6 +806,19 @@ try {
       await guest.goto(s.origin + "/");
       await guest.locator('[data-testid="login-quick-links"]').waitFor({ timeout: 15000 });
       assert.equal(await guest.locator(".loginQuickLink").count(), 6);
+      for (const [key, hash] of [
+        ["knowledge", "#knowledge"],
+        ["topics", "#topics"],
+        ["plaza", "#plaza"],
+        ["settings", "#settings"],
+        ["agents", "#agents"],
+        ["inbox", "#inbox"],
+      ])
+        assert.equal(
+          await guest.locator('[data-testid="login-link-' + key + '"]').getAttribute("href"),
+          "/" + hash,
+          "演示模式快捷入口应保留站内页面片段: " + key,
+        );
       assert.ok(await guest.locator('a[href="/skill.md"]').isVisible());
       await guest.screenshot({ path: ".artifacts/login-quick-links.png" });
     } finally {

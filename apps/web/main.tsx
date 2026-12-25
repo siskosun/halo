@@ -47,6 +47,9 @@ import {
   client,
   configureWebCsrf,
   go,
+  hashReturnPath,
+  loginEntryUrl,
+  loginReturnPath,
   newId,
   route,
   navigate,
@@ -625,7 +628,8 @@ function useDesk() {
       ? await refreshCsrfRef.current().catch(() => null)
       : null;
     if (!csrf) {
-      window.location.assign(loginUrlWithReturn());
+      // 会话过期重登：沿用与主登录相同的站内回跳地址，保留当前页面与参数。
+      window.location.assign(loginHref);
       return;
     }
     fail("");
@@ -766,15 +770,11 @@ function useDesk() {
     return () => clearTimeout(timer);
   }, [view]);
   const queryNextRaw = new URLSearchParams(location.search).get("next");
-  const safeQueryNext = safeReturnPath(queryNextRaw);
-  const rawHashHref =
-    location.hash.length > 1 ? safeReturnPath("/" + location.hash.slice(1)) : undefined;
-  const loginNextHref = rawHashHref || safeQueryNext;
-  function loginUrlWithReturn() {
-    if (webOnly) return "/" + (location.hash || "");
-    const next = (loginNextHref || "/").slice(0, 240);
-    return "/auth/login?next=" + encodeURIComponent(next);
-  }
+  const loginReturnHref = loginReturnPath({
+    hash: location.hash,
+    next: queryNextRaw,
+  });
+  const loginHref = loginEntryUrl(loginReturnHref);
   async function login(uid: string) {
     const identity = await go<Session["identity"]>("/auth/demo", { uid });
     setSession({ ...session, identity });
@@ -794,9 +794,8 @@ function useDesk() {
     ];
     const entryHref = (hash: string) =>
       session.demo
-        ? "/" + hash
-        : "/auth/login" +
-          (!webOnly ? "?next=" + encodeURIComponent("/" + hash) : "");
+        ? hashReturnPath(hash) || "/"
+        : loginEntryUrl(hashReturnPath(hash));
     return {
       desk: null,
       loginPage: (
@@ -831,15 +830,7 @@ function useDesk() {
                 ))}
               </div>
             ) : session.accounts ? (
-              <a
-                className="primary button loginPrimaryBtn"
-                href={
-                  "/auth/login" +
-                  (!webOnly && loginNextHref
-                    ? "?next=" + encodeURIComponent(loginNextHref)
-                    : "")
-                }
-              >
+              <a className="primary button loginPrimaryBtn" href={loginHref}>
                 {session.authLabel || "公司账号登录"}
               </a>
             ) : (
@@ -2456,7 +2447,7 @@ function useDesk() {
     error,
     isAuthError: errorStatus === 401 || error === "请登录",
     recoverAuth,
-    loginUrl: loginUrlWithReturn(),
+    loginUrl: loginHref,
     msg,
     drawer,
     name,
