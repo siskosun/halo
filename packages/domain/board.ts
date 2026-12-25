@@ -39,6 +39,7 @@ import {
   unresolved,
   readable,
   sourceLive,
+  effectiveReuse,
 } from "./knowledge.ts";
 import { compileQuery } from "./chinese.ts";
 import { canRead } from "./community.ts";
@@ -627,14 +628,7 @@ export function metrics(s: State, c: Ctx, b: Obj) {
     (x) => filter(x) && pathAccess(s, c, s.claims[x.claim]),
   );
   const adopted = uses.filter((x) => x.cited),
-    good = adopted.filter(
-      (x) =>
-        x.independent &&
-        x.verified &&
-        x.outcome === "success" &&
-        !unresolved(s, x.claim) &&
-        decision(s, c, s.claims[x.claim], s.tasks[x.task]) === "ok",
-    );
+    good = adopted.filter((x) => effectiveReuse(s, c, x));
   return {
     observations: aggregate(visits),
     arms: ["A", "B", "C", "D"].map((group) => ({

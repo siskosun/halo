@@ -437,6 +437,14 @@ try {
         "候选列表绝不得泄露正文或症状原文",
       );
 
+      // Business task without explicit includeCommons still cannot cite commons experience
+      const implicitCo = await a("ops", "checkout_knowledge", {
+        task: "ops-A-R7",
+        id: gameClaimId,
+      });
+      eq(implicitCo.can_cite, false);
+      eq(implicitCo.issue_id, null);
+
       // Explicit checkout_knowledge with includeCommons=true succeeds and returns full capsule
       const co = await a("ops", "checkout_knowledge", {
         task: "ops-A-R7",
@@ -489,6 +497,128 @@ try {
       eq(dir.length, 1);
       ok(dir[0].metrics.commonsCapsules >= 1, "应统计 Agent 的公共锦囊贡献");
       ok(dir[0].metrics.commonsReuses >= 1, "应统计跨项目独立复用战绩");
+
+      // 6) Cross-commons reuse must count in both impact and collaboration metrics
+      eq(
+        (await a("ops", "impact")).current.reused,
+        1,
+        "引用与纠错应把已核实的跨域复用计为合格复用",
+      );
+      const metricsA = await a("lead", "collaboration_metrics", {
+        product: "A",
+      });
+      eq(metricsA.adopted, 1, "协作指标应统计引用任务数");
+      eq(metricsA.confirmed, 1, "协作指标应把已核实的跨域复用计为有效复用");
+      const metricsB = await a("lead", "collaboration_metrics", {
+        product: "B",
+      });
+      eq(metricsB.adopted, 0, "其他产品看板不得混入本产品复用记录");
+      eq(metricsB.confirmed, 0, "其他产品看板不得混入本产品有效复用");
+
+      // 7) Same task associated again still deduplicates by task
+      const co2 = await a("ops", "checkout_knowledge", {
+        task: "ops-A-R7",
+        id: gameClaimId,
+        includeCommons: true,
+      });
+      eq(co2.can_cite, true);
+      ok(co2.issue_id !== co.issue_id, "同一任务再次取用应生成新的取用凭证");
+      await a("ops", "cite", { task: "ops-A-R7", id: co2.issue_id });
+      await a("ops", "bind_artifact", {
+        task: "ops-A-R7",
+        id: co2.issue_id,
+        artifact: "GAME-FIX-PR-103",
+        version: "v1",
+      });
+      await a("ops", "report_outcome", {
+        task: "ops-A-R7",
+        id: co2.issue_id,
+        outcome: "success",
+        proof: "真机回归通过",
+        reason,
+      });
+      await a("lead", "verify_outcome", {
+        id: co2.issue_id,
+        ok: true,
+        reason,
+      });
+      eq((await a("ops", "impact")).current.reused, 1, "同一任务多次取用仍按任务去重");
+      const metricsDedup = await a("lead", "collaboration_metrics", {
+        product: "A",
+      });
+      eq(metricsDedup.adopted, 1, "同一任务多次关联仍按任务去重计引用");
+      eq(metricsDedup.confirmed, 1, "同一任务多次关联仍按任务去重计有效复用");
+
+      // 8) Unresolved dispute removes current effective reuse in both boards, history stays
+      const dispute = await a("qa", "challenge", { id: gameClaimId, reason });
+      eq(dispute.state, "question");
+      const disputedImpact = await a("ops", "impact");
+      eq(disputedImpact.current.reused, 0, "存在未解决争议时不再计为合格复用");
+      eq(disputedImpact.historicalVerified, 1, "未解决争议应保留历史独立核验记录");
+      eq(disputedImpact.rows.length, 2, "未解决争议应保留原取用记录");
+      const disputedMetrics = await a("lead", "collaboration_metrics", {
+        product: "A",
+      });
+      eq(disputedMetrics.adopted, 1, "引用记录保留");
+      eq(disputedMetrics.confirmed, 0, "存在未解决争议时不计为有效复用");
+      eq(disputedMetrics.disputed, 1, "未解决争议应按任务计入争议数");
+      await a("lead", "resolve", {
+        id: dispute.id,
+        decision: "dismiss",
+        reason,
+      });
+      eq((await a("ops", "impact")).current.reused, 1, "争议撤销后恢复当前有效复用");
+      eq(
+        (await a("lead", "collaboration_metrics", { product: "A" })).confirmed,
+        1,
+        "争议撤销后协作指标恢复有效复用",
+      );
+
+      // 9) Withdrawn original source removes current effective reuse in both boards
+      await a("dev", "withdraw_source", { id: evRes.body.id, reason });
+      const withdrawnImpact = await a("ops", "impact");
+      eq(withdrawnImpact.current.reused, 0, "原始经验撤回后不再计为合格复用");
+      eq(withdrawnImpact.historicalVerified, 1, "原始经验撤回后保留历史独立核验记录");
+      eq(withdrawnImpact.rows.length, 2, "原始经验撤回后保留原取用记录");
+      const withdrawnMetrics = await a("lead", "collaboration_metrics", {
+        product: "A",
+      });
+      eq(withdrawnMetrics.adopted, 1, "撤回后引用记录保留");
+      eq(withdrawnMetrics.confirmed, 0, "原始经验撤回后不计为有效复用");
+
+      // 10) Ordinary in-domain reuse still follows the original rules
+      const inDomain = await a("ops", "checkout_knowledge", {
+        task: "ops-A-R8",
+        id: seedData.r8,
+      });
+      eq(inDomain.can_cite, true);
+      await a("ops", "cite", { task: "ops-A-R8", id: inDomain.issue_id });
+      await a("ops", "bind_artifact", {
+        task: "ops-A-R8",
+        id: inDomain.issue_id,
+        artifact: "REPORT-208",
+        version: "v1",
+      });
+      await a("ops", "report_outcome", {
+        task: "ops-A-R8",
+        id: inDomain.issue_id,
+        outcome: "success",
+        proof: "统计口径复核通过",
+        reason,
+      });
+      await a("lead", "verify_outcome", {
+        id: inDomain.issue_id,
+        ok: true,
+        reason,
+      });
+      const inDomainImpact = await a("ops", "impact");
+      eq(inDomainImpact.current.reused, 1, "普通域内复用仍按原规则计为合格复用");
+      eq(inDomainImpact.historicalVerified, 2, "普通域内复用保留独立核验历史");
+      const inDomainMetrics = await a("lead", "collaboration_metrics", {
+        product: "A",
+      });
+      eq(inDomainMetrics.adopted, 2, "普通域内复用仍计入引用任务");
+      eq(inDomainMetrics.confirmed, 1, "普通域内复用仍按原规则计为有效复用");
     },
   );
 
