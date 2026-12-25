@@ -2,8 +2,8 @@ import {sweepSuggestions} from "../../packages/domain/suggestions.ts";
 import {
   env,
   authProvider,
+  refreshDirectory,
   sourceConnector,
-  syncDirectory,
 } from "../../packages/adapters/identity.ts";
 import { Store } from "../../packages/db/store.ts";
 import { application } from "./http.ts";
@@ -32,7 +32,7 @@ await db.tx("seed_commons", (s) => {
   ensureDefaultCommonsSpaces(s);
   sweepSuggestions(s,Date.now());
 });
-await syncDirectory(db, await source.pull());
+await refreshDirectory(db, source.pull);
 const stop = await cycles(db, source.pull, feishu());
 const app = await application({
   db,

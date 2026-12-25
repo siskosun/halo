@@ -17,6 +17,7 @@ export type TrafficInfo = {
 };
 export type SpaceKind = "business" | "commons";
 export type CapsuleData = import("../domain/commons.ts").CapsuleData;
+export type DirectoryStatus = import("../domain/directory-status.ts").DirectoryStatus;
 export type SpaceSummary = {
   id: string;
   spaceKind: SpaceKind;
@@ -332,6 +333,7 @@ export type Home = {
     uiMode: "full" | "pilot";
     productShareModes: Record<string, "strict" | "light">;
   };
+  directoryStatus?: DirectoryStatus;
   spaces?: SpaceSummary[];
   topics: Topic[];
   directory: { id: string; name: string; role: string }[];
@@ -722,6 +724,8 @@ export type Operations = {
   failed: number;
   reconcile: number;
   counts: Impact["counts"];
+  checked?: number | null;
+  directory?: DirectoryStatus;
 };
 export type HistoryData = {
   versions: Version[];

@@ -20,6 +20,7 @@ import type { Store } from "../db/store.ts";
 import { withdrawEvidence, notice, pathAccess } from "../domain/knowledge.ts";
 import { z } from "zod";
 import { closure } from "../domain/access.ts";
+import { directoryMode } from "../domain/directory-status.ts";
 import {
   commonsSpaceIdsForMember,
   ensureDefaultCommonsSpaces,
@@ -589,7 +590,8 @@ export async function syncLoginIdentity(
           at: now,
         });
       const meta = get(s, "policies", "system");
-      meta.lastSync = Date.now();
+      meta.lastSync = now;
+      meta.heartbeatAt = now;
       return;
     }
     if (!existing.active) return;
@@ -629,12 +631,16 @@ export async function syncLoginIdentity(
     }
     if (jit) {
       const meta = get(s, "policies", "system");
-      meta.lastSync = Date.now();
+      const at = Date.now();
+      meta.lastSync = at;
+      meta.heartbeatAt = at;
     }
   });
 }
 export async function syncDirectory(db: Store, input: unknown) {
   const data = directory.parse(input);
+  // JIT 快照由本地成员生成，属于本地心跳，不推进外部目录同步时间。
+  const local = directoryMode() === "jit";
   const admins = adminIdSet();
   for (const m of data.members) {
     if (matchesAdmin([m.id], admins)) {
@@ -727,7 +733,19 @@ export async function syncDirectory(db: Store, input: unknown) {
       const meta = get(s, "policies", "system");
       if (data.seq < meta.directorySeq) return;
       if (data.seq === meta.directorySeq) {
-        meta.lastSync = Date.now();
+        const at = Date.now();
+        meta.lastSync = at;
+        if (local) meta.heartbeatAt = at;
+        else meta.externalSyncAt = at;
+        if (!meta.directorySync || Number(meta.directorySync.at || 0) <= at)
+          meta.directorySync = {
+            at,
+            state: "ok",
+            seq: data.seq,
+            added: 0,
+            departed: 0,
+            updated: 0,
+          };
         return;
       }
       const provisioned = new Set(data.products.map((p) => p.id));
@@ -746,12 +764,16 @@ export async function syncDirectory(db: Store, input: unknown) {
         put(s, "policies", { ...s.policies[p.id], ...p });
       }
       const current = new Map(data.members.map((p) => [p.id, p]));
+      let added = 0,
+        departed = 0,
+        updated = 0;
       for (const old of values(s.people)) {
         const next = current.get(old.id);
         if (!next && old.active) {
           old.active = false;
           old.epoch++;
           old.epochAt = Date.now();
+          departed++;
         }
       }
       for (const p of data.members) {
@@ -777,16 +799,29 @@ export async function syncDirectory(db: Store, input: unknown) {
               ),
             }
           : p;
+        const setChanged =
+          old &&
+          (["groups", "products", "review"] as const).some(
+            (k) =>
+              JSON.stringify([...new Set(old[k])].sort()) !==
+              JSON.stringify([...new Set(merged[k])].sort()),
+          );
         const changed =
           old &&
           (old.active !== merged.active ||
             !!old.admin !== !!merged.admin ||
             !!old.validator !== !!merged.validator ||
-            (["groups", "products", "review"] as const).some(
-              (k) =>
-                JSON.stringify([...new Set(old[k])].sort()) !==
-                JSON.stringify([...new Set(merged[k])].sort()),
-            ));
+            setChanged);
+        const profileChanged =
+          old &&
+          (old.name !== merged.name ||
+            old.role !== merged.role ||
+            old.dept !== merged.dept ||
+            JSON.stringify([...new Set(old.expert || [])].sort()) !==
+              JSON.stringify([...new Set(merged.expert || [])].sort()));
+        if (!old) added++;
+        else if (old.active && !merged.active) departed++;
+        else if (changed || profileChanged) updated++;
         put(s, "people", {
           ...merged,
           ...(old?.feishuIds ? { feishuIds: old.feishuIds } : {}),
@@ -874,24 +909,67 @@ export async function syncDirectory(db: Store, input: unknown) {
       }
       for (const y of data.revocations)
         withdrawEvidence(s, Date.now(), y.source, y.revision, "原始来源已撤回");
+      const at = Date.now();
       meta.directorySeq = data.seq;
-      meta.lastSync = Date.now();
+      meta.lastSync = at;
+      if (local) meta.heartbeatAt = at;
+      else meta.externalSyncAt = at;
+      if (!meta.directorySync || Number(meta.directorySync.at || 0) <= at)
+        meta.directorySync = {
+          at,
+          state: "ok",
+          seq: data.seq,
+          added,
+          departed,
+          updated,
+        };
     },
     false,
     false,
     scope,
   );
 }
+// 外部目录读取失败只记录结果时间，保留上次成功时间与可核实时间，管理员据此分辨短暂失败与恢复。
+export async function noteDirectoryFailure(db: Store) {
+  const scope = {
+    op: "directory_status",
+    auth: { uid: "service", web: false, client: "directory" },
+    b: {},
+    key: "",
+  };
+  await db.tx(
+    "directory_status",
+    (s) => {
+      const meta = get(s, "policies", "system");
+      const at = Date.now();
+      if (meta.directorySync && Number(meta.directorySync.at || 0) > at)
+        return;
+      meta.directorySync = { at, state: "failed" };
+    },
+    false,
+    false,
+    scope,
+  );
+}
+// 每轮目录刷新先取快照再落定；读取或校验失败时记录失败结果并向上抛出。
+export async function refreshDirectory(
+  db: Store,
+  pull: () => Promise<unknown> | unknown,
+) {
+  try {
+    return await syncDirectory(db, await pull());
+  } catch (error) {
+    try {
+      await noteDirectoryFailure(db);
+    } catch {}
+    throw error;
+  }
+}
 import { feishuDirectoryPull } from "./feishu.ts";
 export function sourceConnector(db: Store) {
-  const mode = (process.env.WB_DIRECTORY_MODE || "").trim().toLowerCase();
-  const useJit =
-    mode === "jit" ||
-    (!mode &&
-      !process.env.WB_DIRECTORY_URL &&
-      !process.env.FEISHU_DIRECTORY_POLICY &&
-      !process.env.FEISHU_DIRECTORY_POLICY_JSON &&
-      Boolean(process.env.FEISHU_APP_ID));
+  const directory = directoryMode();
+  const useJit = directory === "jit";
+  const useFeishu = directory === "feishu";
   const useLocalAcl =
     (process.env.WB_SOURCE_ACL_MODE || "").trim().toLowerCase() === "local" ||
     (useJit && !process.env.WB_SOURCE_ACL_URL);
@@ -911,15 +989,6 @@ export function sourceConnector(db: Store) {
     if (!res.ok) throw Error("上游拒绝");
     return res.json();
   }
-  const useFeishu =
-    !useJit &&
-    (mode === "feishu" ||
-      (!mode &&
-        !process.env.WB_DIRECTORY_URL &&
-        Boolean(
-          process.env.FEISHU_DIRECTORY_POLICY ||
-            process.env.FEISHU_DIRECTORY_POLICY_JSON,
-        )));
   // JIT 目录只有策略与人员参与，心跳不再读取业务记录与冷热日志。
   const jitProducts = (s: State) =>
     values(s.policies).filter(
@@ -955,7 +1024,9 @@ export function sourceConnector(db: Store) {
           op,
           (s) => {
             const meta = get(s, "policies", "system");
-            meta.lastSync = Date.now();
+            const at = Date.now();
+            meta.lastSync = at;
+            meta.heartbeatAt = at;
             if (!initialized) initJitDirectory(s);
             return {
               seq: Math.max(1, Number(meta.directorySeq || 0)),
@@ -1013,6 +1084,7 @@ export function sourceConnector(db: Store) {
         };
       })();
   return {
+    mode: directory,
     jit: useJit,
     externalAcl: !useLocalAcl,
     pull,

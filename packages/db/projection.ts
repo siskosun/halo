@@ -183,6 +183,11 @@ async function loadProjection(
     await read("kind in ('policies','people')");
     return s;
   }
+  // 目录失败结果只更新系统策略行。
+  if (op === "directory_status") {
+    await read("kind='policies'");
+    return s;
+  }
   // Card operations load only the chain ledgers of referenced records.
   if (loadTraffic(op)) await read(cardOperations.has(op) ? "kind='traffic' and id not like 'c-%'" : "kind='traffic'");
   else if (!auth.web) await getIds("traffic", ["u-" + hash(auth.uid)]);

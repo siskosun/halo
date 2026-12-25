@@ -35,7 +35,7 @@ import {
 import { Store } from "../../packages/db/store.ts";
 import {
   env,
-  syncDirectory,
+  refreshDirectory,
   sourceConnector,
 } from "../../packages/adapters/identity.ts";
 import {
@@ -332,7 +332,7 @@ export async function cycles(
     if (busy) return;
     busy = true;
     try {
-      if (refresh) await syncDirectory(db, await refresh());
+      if (refresh) await refreshDirectory(db, refresh);
       await tick(db, send);
     } catch {
       observe("cycle_error");
