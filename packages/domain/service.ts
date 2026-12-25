@@ -1371,8 +1371,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       withdrawEvidence(s, c.now, e.source, e.revision, b.reason);
       return { id: e.id, live: false, affectedCount: preview.affectedClaims };
     }
-    case "search_knowledge":
-      return search(s, c, task(), b)
+    case "search_knowledge": {
+      const ranked = search(s, c, task(), b);
+      const items = ranked
         .slice(0, 50)
         .map(
           ({
@@ -1441,6 +1442,24 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
             };
           },
         );
+      const pool = (s as Obj).searchMeta as
+        | { poolTruncated?: boolean; poolLimit?: number }
+        | undefined;
+      const truncated = !!pool?.poolTruncated || ranked.length > 50;
+      if (b.withMeta)
+        return {
+          items,
+          truncated,
+          returned: items.length,
+          limit: 50,
+          ...(truncated
+            ? {
+                hint: "结果已截断，请缩小 query 关键词或补充产品、版本、子专题后再查。未返回不表示库里没有。",
+              }
+            : {}),
+        };
+      return items;
+    }
     case "inspect_knowledge": {
       check(b.series || b.id, "请指定经验编号或系列地址");
       return projectKnowledgePage(s, c, b);

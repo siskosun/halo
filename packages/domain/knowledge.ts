@@ -577,8 +577,11 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
         const uDiff = Number(b.usable) - Number(a.usable);
         if (uDiff !== 0) return uDiff;
       }
+      const verified = (x: Item) =>
+        Number(x.state === "active" && !!x.reviewedBy);
       return (
         b.score - a.score ||
+        verified(b.x) - verified(a.x) ||
         b.quality - a.quality ||
         b.x.at - a.x.at ||
         a.x.id.localeCompare(b.x.id)
@@ -774,7 +777,11 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
   const items = target ? [] : search(s, c, t, b, false);
   const chosen = target
     ? dict(s, "claims", target)
-    : (items.find((i) => i.status === "ok")?.x ?? items[0]?.x);
+    : (items.find(
+        (i) => i.status === "ok" && i.x.state === "active" && i.x.reviewedBy,
+      )?.x ??
+      items.find((i) => i.status === "ok")?.x ??
+      items[0]?.x);
   if (
     !chosen ||
     !pathAccess(s, c, chosen) ||

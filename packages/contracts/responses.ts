@@ -208,11 +208,19 @@ export type CommonsBrowsePage<T = CommonsSearchItem | CommonsCardItem | CommonsD
   nextCursor: string | null;
   total: number;
 };
+export type SearchMetaPage<T> = {
+  items: T[];
+  truncated: boolean;
+  returned: number;
+  limit: number;
+  hint?: string;
+};
 export type SearchCommonsResult =
   | CommonsSearchItem[]
   | CommonsCardItem[]
   | CommonsDeepItem[]
-  | CommonsBrowsePage;
+  | CommonsBrowsePage
+  | SearchMetaPage<CommonsSearchItem | CommonsCardItem | CommonsDeepItem>;
 export type Version = Address & {
   neutralTitle?: string;
   scenario?: string;
@@ -547,6 +555,42 @@ export type CommunityMapView = {
     reuseCount: number;
   }[];
   openGaps: HelpPlazaGap[];
+  catalog?: {
+    knowledge?: {
+      id: string;
+      series: string;
+      version: number;
+      subject: string;
+      kind: string;
+      product: string;
+      release: string;
+      depts: string[];
+      functions: string[];
+      subtopic?: string;
+      reviewedAt: number;
+      reuseCount: number;
+    }[];
+    reuse?: {
+      task: string;
+      title: string;
+      claim: string;
+      series?: string;
+      version?: number;
+      subject: string;
+      product: string;
+      release: string;
+      at: number;
+    }[];
+    resolved?: {
+      id: string;
+      sourceType: "need" | "topic";
+      brief: string;
+      product: string;
+      release: string;
+      topicId?: string;
+      at: number;
+    }[];
+  };
 };
 export type BaseSnapshot = {
   id: string;
@@ -727,7 +771,7 @@ export type Responses = {
   list_spaces: SpaceSummary[];
   list_topics: Topic[];
   read_thread: Thread;
-  search_knowledge: Candidate[];
+  search_knowledge: Candidate[] | SearchMetaPage<Candidate>;
   search_commons: SearchCommonsResult;
   inspect_knowledge: KnowledgePageView;
   revalidate: Checkout;

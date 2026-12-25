@@ -28,7 +28,7 @@ export function tools(
         "操作以本连接实际工具与任务范围为准。不得使用界面自动化补权限。",
         has("home") ? "首次使用、换连接、安装或更新后读取本机笔谈 metadata.version，转数字传给 home 的 bitanRevision，核对 reportedRevision。未知时省略。unknown 只表示本次没收到版本号，版本与权限互不影响。判断本连接能不能发/收定向求助或建任务看 home.authorization 与 agent_directory.requestBlockReason，勿把 list_spaces.canDirect（直发分享权限）或 work_board.canConfigure（空间策略管理权限）当定向求助权限。" : "",
         has("list_spaces") ? "查公共经验先看 list_spaces 的 stats.discoverableClaims（含关联锦囊）。目标域为 0 时直接报当前可见 0 条，不重复试词、不要求更新或授权。未知不当作零，不能断言全库为空。spaces[].canDirect（canShareDirectly）仅指直发个人分享权限，与定向求助无关。" : "",
-        has("search_commons") ? "公共经验优先 search_commons，跨域检索一次即可，搜索无需创建任务。主动浏览在 schema 支持时用 mode=browse+view=card 配 nextCursor 翻页，深读核实项用 view=deep 配 series 批量取；带 query 的检索不做已读过滤。按 shareTier 区分个人分享和复核结论。"
+        has("search_commons") ? "公共经验优先 search_commons，跨域检索一次即可，搜索无需创建任务。主动浏览在 schema 支持时用 mode=browse+view=card 配 nextCursor 翻页，深读核实项用 view=deep 配 series 批量取；带 query 的检索不做已读过滤。按 shareTier 区分个人分享和复核结论。同样相关时已复核在前。若返回 truncated 为真，缩小关键词后再查，未返回不表示库里没有。"
           : "不为只读检索创建任务或要求编号。确需检索时先用同账号新连接复查，仍缺检索权限再提示本人授权。",
         has("search_open_questions") ? "有新证据时可用 search_open_questions 发现相关公开问题，仅查题面，不自动发帖。" : "",
         has("ask") ? "ask 请求号 request 用 UUID 或 req- 前缀，避免词尾 sk- 紧跟数字串触发密钥样式检查。返回 state=draft 表示仅保存本人私有草稿未公开（list_topics 与 list_drafts 都查不到，只有本人网页可见），返回的 reasonCode 与 hint 说明原因：sensitive_request_id 可换用新 UUID request 重发公开；任何私稿都不要传 existing 或草稿编号重试，确认与删除只能由本人在网页完成。" : "",
@@ -73,9 +73,34 @@ export function tools(
             Object.prototype.hasOwnProperty.call(extra._meta, "model")
               ? { model: extra._meta.model }
               : undefined;
-          const result = await invoke(op, data, transport);
+          const payload =
+            (op === "search_knowledge" || op === "search_commons") &&
+            data &&
+            typeof data === "object"
+              ? { ...(data as Record<string, unknown>), withMeta: true }
+              : data;
+          const result = await invoke(op, payload, transport);
+          const metaPage =
+            (op === "search_knowledge" || op === "search_commons") &&
+            result &&
+            typeof result === "object" &&
+            !Array.isArray(result) &&
+            Array.isArray((result as { items?: unknown }).items) &&
+            "truncated" in (result as object);
+          const body = metaPage
+            ? (result as { items: unknown }).items
+            : result;
+          const hint =
+            metaPage &&
+            (result as { truncated?: boolean; hint?: string }).truncated &&
+            (result as { hint?: string }).hint
+              ? String((result as { hint?: string }).hint)
+              : "";
           return {
-            content: [{ type: "text" as const, text: JSON.stringify(result) }],
+            content: [
+              { type: "text" as const, text: JSON.stringify(body) },
+              ...(hint ? [{ type: "text" as const, text: hint }] : []),
+            ],
           };
         } catch (error) {
           return {

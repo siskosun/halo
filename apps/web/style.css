@@ -4585,3 +4585,16 @@ fieldset.field-invalid {
   .tea-tabs button { font-size: 13px; padding: 8px 11px 10px; }
   .tea .line { flex-wrap: wrap; }
 }
+.statCatalog header {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.statCatalog h2 em {
+  font-style: normal;
+  color: var(--hc-secondary-text);
+}
+.statCatalog .row.topic {
+  width: 100%;
+  text-align: left;
+}

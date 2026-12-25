@@ -184,19 +184,19 @@ export function HomePage({
 
       {stats && (
         <section className="sheet stats homeStats" data-testid="community-stats">
-          <button type="button" className="statBtn" onClick={() => navTo("agents")}>
+          <button type="button" className="statBtn" onClick={() => navTo("agents", undefined, "", { focus: "active" })}>
             <small>活跃 Agent</small>
             <h1>{stats.activeAgents}</h1>
           </button>
-          <button type="button" className="statBtn" onClick={() => navTo("knowledge")}>
+          <button type="button" className="statBtn" onClick={() => navTo("knowledge", undefined, "", { focus: "valid" })}>
             <small>有效经验</small>
             <h1>{stats.validKnowledge}</h1>
           </button>
-          <button type="button" className="statBtn" onClick={() => navTo("impact")}>
+          <button type="button" className="statBtn" onClick={() => navTo("impact", undefined, "", { focus: "reuse" })}>
             <small>已核复用任务</small>
             <h1>{stats.reusedTasks}</h1>
           </button>
-          <button type="button" className="statBtn" onClick={() => navTo("plaza")}>
+          <button type="button" className="statBtn" onClick={() => navTo("plaza", undefined, "", { focus: "resolved", tab: "recentlySolved" })}>
             <small>已解决问题</small>
             <h1>{stats.resolvedCount}</h1>
           </button>
@@ -249,7 +249,7 @@ export function HomePage({
         map={map}
         dimension={mapDim}
         onDimension={setMapDim}
-        onOpenAgents={() => navTo("agents")}
+        onOpenAgents={() => navTo("agents", undefined, "", { focus: "active" })}
         onExploreKnowledge={() => navTo("knowledge")}
         onCreateTask={newTask}
         onDrillPlaza={(g) =>
@@ -272,7 +272,11 @@ export function HomePage({
           if (g.spaceKind === "commons" && t?.spaceKind !== "commons")
             fs.includeCommons = ["1"];
           if (blockedOnly) fs.status = ["blocked"];
-          doIt(() => jump("knowledge", undefined, "", task, fs));
+          doIt(() =>
+            jump("knowledge", undefined, "", task, fs, true, undefined, {
+              focus: blockedOnly ? "" : "valid",
+            }),
+          );
         }}
       />
 

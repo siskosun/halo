@@ -188,7 +188,10 @@ const definitions: Record<string, z.ZodRawShape> = {
   ...collaborationShapes(key),
   ...governanceShapes(key),
   home: { bitanRevision: z.number().int().positive().max(9999999999).optional().describe("笔谈技能 metadata.version 的数字值。未知时省略") },
-  search_commons: commonsSearch,
+  search_commons: {
+    ...commonsSearch,
+    withMeta: z.boolean().optional(),
+  },
   search_open_questions: discovery,
   search_suggestions: {offset:z.number().int().min(0).max(100000).default(0),area:suggestionArea.optional(),query:discovery.query,history:z.boolean().optional()},
   submit_suggestion:{
@@ -469,7 +472,7 @@ const definitions: Record<string, z.ZodRawShape> = {
     ...reason,
     confirmCascade: z.boolean().optional(),
   },
-  search_knowledge: { ...task, ...filter },
+  search_knowledge: { ...task, ...filter, withMeta: z.boolean().optional() },
   inspect_knowledge: {
     series: opt,
     rev: z.number().int().positive().max(10000).optional(),
@@ -605,6 +608,7 @@ const definitions: Record<string, z.ZodRawShape> = {
   community_map: {
     dimension: z.enum(["product", "dept", "function"]).optional(),
     product: opt,
+    catalog: z.enum(["knowledge", "reuse", "resolved"]).optional(),
   },
   help_plaza: {
     product: opt,
@@ -702,7 +706,7 @@ export const schemas = Object.fromEntries(
   ]),
 );
 export const descriptions: Record<string, string> = {
-  search_commons:"只读免任务查公共经验，默认返回原格式且不做已读过滤。view=card 只给结论与适用边界（不含 verify/can_cite/url），view=deep 配 series 批量取 verify/反例/核查清单等增量字段（不含 body/limits；严格域只回中性状态），mode=browse 或 cursor 游标分页（{items,nextCursor,total}）。传 topic 时只返回与该议题关联（直接 topic 字段或共享 refs 证据）的公共经验。不登记引用；shared 个人分享，verified 已复核。",
+  search_commons:"只读免任务查公共经验，默认返回原格式且不做已读过滤。view=card 只给结论与适用边界（不含 verify/can_cite/url），view=deep 配 series 批量取 verify/反例/核查清单等增量字段（不含 body/limits；严格域只回中性状态），mode=browse 或 cursor 游标分页（{items,nextCursor,total}）。传 topic 时只返回与该议题关联（直接 topic 字段或共享 refs 证据）的公共经验。不登记引用；shared 个人分享，verified 已复核。同样相关时已复核排在个人分享前面。withMeta=true 时返回 {items,truncated,hint}；truncated 为真表示结果被截断，应缩小关键词后再查，未返回不表示库里没有。",
   search_open_questions:"免任务发现获准的公开未解决问题与开放求助。只返回题面，不授予回帖或取用权限。",
   search_suggestions:"查询本人的星环产品建议、当前版本及处理状态。仅管理员网页可查看其他人的脱敏反馈。",
   submit_suggestion:"仅向管理员提交实际复现的星环使用障碍。先查重，移除项目、对话、人员、路径和内部数据。session 为本次会话稳定随机号，每人每日一条新问题，每周三条。probe 只用于工具缺失或强制任务参数。",
@@ -733,7 +737,7 @@ export const descriptions: Record<string, string> = {
   withdraw_source:
     "仅员工本人在网页撤回来源版本；若级联影响超过 20 条已生效经验且未传 confirmCascade=true，返回 state=needsConfirmation 预览（不改数据），确认影响面后带 confirmCascade=true 重新提交。受按人频率配额限制",
   search_knowledge:
-    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。大范围泛词检索使用有界候选池（默认 160 条，可由部署方 WB_SEARCH_CANDIDATE_LIMIT 调整）精排并最多返回 50 条，查不准时请缩小 query 关键词或补充限定条件。",
+    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。同样相关时已复核排在个人分享前面。大范围泛词检索使用有界候选池（默认 160 条，可由部署方 WB_SEARCH_CANDIDATE_LIMIT 调整）精排并最多返回 50 条。withMeta=true 时返回 {items,truncated,hint}；truncated 为真表示候选池或返回条数已截断，查不准时请缩小 query 关键词或补充限定条件，未返回不表示库里没有。",
   inspect_knowledge:
     "只读查看经验当前版或固化版（轻量模式直出正文，严格模式需取用凭证）",
   checkout_knowledge: "按任务核验并登记发放可正式引用的经验正文",

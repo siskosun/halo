@@ -1357,6 +1357,110 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     (n) => notifyState(s, n, c.now) === "solved",
   ).length;
 
+  const catalogKind = b.catalog as string | undefined;
+  const catalog =
+    catalogKind === "knowledge" ||
+    catalogKind === "reuse" ||
+    catalogKind === "resolved"
+      ? {
+          ...(catalogKind === "knowledge"
+            ? {
+                knowledge: healthyClaims
+                  .map((x) => ({
+                    id: x.id,
+                    series: x.series as string,
+                    version: Number(x.version),
+                    subject: neutral(x).subject,
+                    kind: x.kind as string,
+                    product: x.product as string,
+                    release: x.release as string,
+                    depts: Array.isArray(x.depts) ? (x.depts as string[]) : [],
+                    functions: Array.isArray(x.functions)
+                      ? (x.functions as string[])
+                      : [],
+                    ...(x.subtopic || x.capsule?.subtopic
+                      ? {
+                          subtopic: String(x.subtopic || x.capsule?.subtopic),
+                        }
+                      : {}),
+                    reviewedAt: Number(x.reviewedAt || x.at),
+                    reuseCount: reuseByClaim.get(x.id)?.size ?? 0,
+                  }))
+                  .sort(
+                    (a, b) =>
+                      b.reuseCount - a.reuseCount ||
+                      b.reviewedAt - a.reviewedAt ||
+                      a.id.localeCompare(b.id),
+                  ),
+              }
+            : {}),
+          ...(catalogKind === "reuse"
+            ? {
+                reuse: [...allReuseTasks]
+                  .map((taskId) => {
+                    const row = issues.find(
+                      (r) =>
+                        r.task === taskId &&
+                        r.verified &&
+                        r.independent &&
+                        r.outcome === "success" &&
+                        !unresolved(s, r.claim),
+                    );
+                    const claim = row ? s.claims[row.claim] : undefined;
+                    const task = s.tasks[taskId];
+                    return {
+                      task: taskId,
+                      title:
+                        task && sees(c, task)
+                          ? String(task.title || taskId)
+                          : "复用任务",
+                      claim: row?.claim || "",
+                      ...(claim?.series
+                        ? { series: String(claim.series) }
+                        : {}),
+                      ...(claim?.version
+                        ? { version: Number(claim.version) }
+                        : {}),
+                      subject: claim ? neutral(claim).subject : "",
+                      product: String(row?.product || claim?.product || ""),
+                      release: String(row?.release || claim?.release || ""),
+                      at: Number(row?.at || 0),
+                    };
+                  })
+                  .sort((a, b) => b.at - a.at || a.task.localeCompare(b.task)),
+              }
+            : {}),
+          ...(catalogKind === "resolved"
+            ? {
+                resolved: [
+                  ...topics
+                    .filter((q) => q.state === "resolved")
+                    .map((q) => ({
+                      id: q.id,
+                      sourceType: "topic" as const,
+                      brief: preview(s, c, q).title,
+                      product: q.product as string,
+                      release: q.release as string,
+                      topicId: q.id,
+                      at: Number(q.at || 0),
+                    })),
+                  ...needs
+                    .filter((n) => notifyState(s, n, c.now) === "solved")
+                    .map((n) => ({
+                      id: n.id,
+                      sourceType: "need" as const,
+                      brief: String(n.brief || ""),
+                      product: n.product as string,
+                      release: n.release as string,
+                      ...(n.topic ? { topicId: n.topic as string } : {}),
+                      at: Number(n.at || 0),
+                    })),
+                ].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)),
+              }
+            : {}),
+        }
+      : undefined;
+
   return {
     dimension,
     windowDays: WINDOW_DAYS,
@@ -1389,6 +1493,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     feed: feed.slice(0, 12),
     topKnowledge,
     openGaps,
+    ...(catalog ? { catalog } : {}),
   };
 }
 

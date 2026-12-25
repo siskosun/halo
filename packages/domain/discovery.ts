@@ -227,10 +227,29 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
         total: sorted.length,
       };
     }
-    return [...pool]
-      .sort((a, b) => b.score - a.score || b.x.at - a.x.at || a.x.id.localeCompare(b.x.id))
+    const verified = (x: Item) => Number(x.state === "active");
+    const ranked = [...pool].sort(
+      (a, b) =>
+        b.score - a.score ||
+        verified(b.x) - verified(a.x) ||
+        b.x.at - a.x.at ||
+        a.x.id.localeCompare(b.x.id),
+    );
+    const items = ranked
       .slice(0, limit)
       .map(({ x, hasDispute }) => project(x, hasDispute));
+    if (b.withMeta)
+      return {
+        items,
+        truncated: ranked.length > limit,
+        returned: items.length,
+        limit,
+        hint:
+          ranked.length > limit
+            ? "结果已截断，请缩小 query 关键词或补充 product/subtopic 后再查。未返回不表示库里没有。"
+            : undefined,
+      };
+    return items;
   }
   const { allowed } = publicScope(s, c);
   const target = (x: Item) =>

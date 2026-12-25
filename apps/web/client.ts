@@ -141,6 +141,8 @@ export function route() {
       topic: undefined,
       q: "",
       panel: "pending",
+      focus: "",
+      tab: "",
       filters: {},
     };
   }
@@ -167,6 +169,8 @@ export function route() {
     topic: page === "topics" ? p.get("topic") || undefined : undefined,
     q: (p.get("q") || "").slice(0, 120),
     panel: p.get("panel") || "pending",
+    focus: (p.get("focus") || "").slice(0, 20),
+    tab: (p.get("tab") || "").slice(0, 30),
     filters: Object.fromEntries(
       [
         "products",
@@ -194,11 +198,15 @@ export function navigate(
   q: string,
   filters: Filters,
   panel: string,
+  focus = "",
+  tab = "",
 ) {
   const p = new URLSearchParams();
   if (topic) p.set("topic", topic);
   if (q) p.set("q", q);
   if (page === "review") p.set("panel", panel);
+  if (focus) p.set("focus", focus);
+  if (tab) p.set("tab", tab);
   for (const [k, vs] of Object.entries(filters))
     for (const v of vs) p.append(k, v);
   const next = "#" + page + (p.size ? "?" + p.toString() : "");

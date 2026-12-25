@@ -27,6 +27,7 @@ import type { CommonsDeepItem } from "../../packages/contracts/responses.ts";
 import { parseClaimId, type Filters } from "./client.ts";
 import { label, date, Empty, Pagination, SkeletonList } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
+import { StatCatalog } from "./StatCatalog.tsx";
 
 export function KnowledgePage({
   home,
@@ -64,8 +65,10 @@ export function KnowledgePage({
   toast,
   card,
   found,
+  searchHint,
   who,
   loading,
+  pageFocus,
 }: Pick<
   Desk,
   | "home"
@@ -103,8 +106,10 @@ export function KnowledgePage({
   | "toast"
   | "card"
   | "found"
+  | "searchHint"
   | "who"
   | "loading"
+  | "pageFocus"
 >) {
   const [sortBy, setSortBy] = useState<"default" | "recent" | "title">("default");
   const [listPage, setListPage] = useState(1);
@@ -142,6 +147,25 @@ export function KnowledgePage({
     heading?.scrollIntoView({ block: "start" });
   }, [checkoutId, page]);
   if (page !== "knowledge") return null;
+  if (pageFocus === "valid" && !claimRef) {
+    return (
+      <>
+        <StatCatalog
+          kind="knowledge"
+          home={home}
+          filters={filters}
+          read={read}
+          openClaim={openClaim}
+          navTo={navTo}
+        />
+        <section className="sheet pad">
+          <button type="button" className="link" onClick={() => navTo("knowledge")}>
+            回到当前任务经验库
+          </button>
+        </section>
+      </>
+    );
+  }
   const isLightMode =
     ((t && home.config?.productShareModes?.[t.product]) ||
       home.config?.shareMode) === "light";
@@ -1077,6 +1101,11 @@ export function KnowledgePage({
         </p>
         {mainSearch}
         {commonsView ? commonsFilterBar : listFilters}
+        {searchHint ? (
+          <p className="warn" role="status">
+            {searchHint}
+          </p>
+        ) : null}
       </section>
       {renderCheckedOut()}
       <section className="sheet" aria-label={commonsView ? "公共经验列表" : "经验候选列表"}>

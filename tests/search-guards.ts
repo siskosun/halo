@@ -238,6 +238,44 @@ try {
       Array.isArray(posted.similar) && !posted.similar.includes(hidden.id),
     );
   });
+  await check("同样相关时已复核排在个人分享前，withMeta 标明未截断", async () => {
+    await s.api("lead", "channels", {
+      product: "A",
+      moderate: false,
+      pauseAgents: false,
+      pauseRelay: false,
+      shareMode: "light",
+    });
+    const devTask = await s.api("dev", "create_task", {
+      title: "R7 口径分享",
+      product: "A",
+      release: "R7",
+    });
+    const shared = await s.api("dev", "quick_share", {
+      task: devTask.id,
+      kind: "fact",
+      body: "R7 的退出事件尚未通过端到端验收，不能填零或据此计算退出率。",
+      limits: "仅适用于产品 A 的 R7",
+      verify: "核对照片与原始事件记录",
+    });
+    const meta = await s.api("ops", "search_knowledge", {
+      task,
+      query: "不能填零",
+      withMeta: true,
+    });
+    assert.equal(meta.truncated, false);
+    assert.ok(Array.isArray(meta.items) && meta.items.length >= 1);
+    const verifiedAt = meta.items.findIndex((x: Obj) => x.id === claim);
+    const sharedAt = meta.items.findIndex((x: Obj) => x.id === shared.id);
+    assert.ok(verifiedAt >= 0, "已复核口径应能被检索到");
+    if (sharedAt >= 0)
+      assert.ok(
+        verifiedAt < sharedAt,
+        "同样相关时已复核应排在个人分享前面",
+      );
+    const issued = await checkout("不能填零");
+    assert.equal(issued.can_cite, true);
+  });
   mkdirSync(".artifacts", { recursive: true });
   writeFileSync(
     ".artifacts/search-guards.json",

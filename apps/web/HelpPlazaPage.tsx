@@ -11,6 +11,7 @@ import {
 import type { HelpPlazaGap, HelpPlazaView } from "../../packages/contracts/responses.ts";
 import { date, Empty, Pagination } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
+import { StatCatalog } from "./StatCatalog.tsx";
 
 type BucketKey = "open" | "recurring" | "partial" | "stalled" | "recentlySolved";
 
@@ -33,6 +34,10 @@ export function HelpPlazaPage({
   doIt,
   read,
   openCoopNeed,
+  filters,
+  pageFocus,
+  pageTab,
+  openClaim,
 }: Pick<
   Desk,
   | "home"
@@ -46,6 +51,10 @@ export function HelpPlazaPage({
   | "doIt"
   | "read"
   | "openCoopNeed"
+  | "filters"
+  | "pageFocus"
+  | "pageTab"
+  | "openClaim"
 >) {
   const [tab, setTab] = useState<BucketKey>("open");
   const [spaceFilter, setSpaceFilter] = useState<"all" | "business" | "commons">(
@@ -65,14 +74,25 @@ export function HelpPlazaPage({
   useEffect(() => {
     setPPage(1);
   }, [tab, spaceFilter, kwDebounced]);
+  useEffect(() => {
+    if (
+      pageTab === "open" ||
+      pageTab === "recurring" ||
+      pageTab === "partial" ||
+      pageTab === "stalled" ||
+      pageTab === "recentlySolved"
+    )
+      setTab(pageTab);
+  }, [pageTab]);
 
   useEffect(() => {
     if (page !== "plaza") return;
     let alive = true;
     setServerView(null);
     read("help_plaza", {
-      sourceType: "need",
+      sourceType: "all",
       ...(spaceFilter !== "all" ? { spaceKind: spaceFilter } : {}),
+      ...(filters.products?.[0] ? { product: filters.products[0] } : {}),
       bucket: tab,
       ...(kwDebounced ? { query: kwDebounced } : {}),
       paged: true,
@@ -91,14 +111,23 @@ export function HelpPlazaPage({
     return () => {
       alive = false;
     };
-  }, [page, tab, spaceFilter, kwDebounced, pPage, reloadTick, plaza]);
+  }, [page, tab, spaceFilter, kwDebounced, pPage, reloadTick, plaza, filters.products]);
 
   if (page !== "plaza") return null;
+  if (pageFocus === "resolved") {
+    return (
+      <StatCatalog
+        kind="resolved"
+        home={home}
+        filters={filters}
+        read={read}
+        openClaim={openClaim}
+        navTo={navTo}
+      />
+    );
+  }
 
-  const needItems = (plaza?.items ?? []).filter(
-    (x) => x.sourceType === "need",
-  );
-  const scopedNeeds = needItems.filter(
+  const scopedNeeds = (plaza?.items ?? []).filter(
     (x) =>
       spaceFilter === "all" ||
       (x.spaceKind || "business") === spaceFilter,

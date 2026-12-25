@@ -176,6 +176,7 @@ function useDesk() {
   const msg = toasts[toasts.length - 1]?.text || "";
   const [q, setQ] = useState(""),
     [found, results] = useState<Candidate[]>([]),
+    [searchHint, setSearchHint] = useState(""),
     [topic, setTopic] = useState<Thread>(),
     [checkout, setCheckout] = useState<Checkout>(),
     [claimRef, setClaimRef] = useState<ClaimRef>(),
@@ -198,6 +199,8 @@ function useDesk() {
     [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">("task"),
     [commonsNextCursor, setCommonsNextCursor] = useState<string | null>(null),
     [panel, updatePanel] = useState("pending"),
+    [pageFocus, setPageFocus] = useState(""),
+    [pageTab, setPageTab] = useState(""),
     [oauthReq, setOauthReq] = useState<string>();
   const currentTask = useRef("");
   currentTask.current = task;
@@ -350,7 +353,7 @@ function useDesk() {
   }
   function setPanel(v: string) {
     updatePanel(v);
-    navigate(page, topic?.id, q, filters, v);
+    navigate(page, topic?.id, q, filters, v, pageFocus, pageTab);
   }
   async function load(
     target = page,
@@ -393,7 +396,7 @@ function useDesk() {
       if (target === "plaza")
         apply(setPlaza)(
           await read("help_plaza", {
-            sourceType: "need",
+            sourceType: "all",
             ...(filterValues.products?.[0]
               ? { product: filterValues.products[0] }
               : {}),
@@ -421,7 +424,8 @@ function useDesk() {
             limit: 30,
           });
           if (seq.current !== n) return;
-          commonsCursorRef.current = Array.isArray(res) ? null : res.nextCursor;
+          commonsCursorRef.current =
+            !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
           setCommonsNextCursor(commonsCursorRef.current);
           apply(results)(
             mapCommonsToCandidates(
@@ -430,6 +434,9 @@ function useDesk() {
                 | CommonsSearchItem
               )[],
             ),
+          );
+          apply(setSearchHint)(
+            !Array.isArray(res) && "hint" in res ? String(res.hint || "") : "",
           );
         } else if (knowledgeSourceRef.current === "commons") {
           const openCommons = new Set(
@@ -447,11 +454,15 @@ function useDesk() {
             limit: 20,
           });
           apply(setCommonsNextCursor)(
-            Array.isArray(res) ? null : res.nextCursor,
+            !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null,
           );
           if (seq.current !== n) return;
-          commonsCursorRef.current = Array.isArray(res) ? null : res.nextCursor;
+          commonsCursorRef.current =
+            !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
           results(mapCommonsToCandidates((Array.isArray(res) ? res : res.items) as (CommonsCardItem | CommonsSearchItem)[]));
+          apply(setSearchHint)(
+            !Array.isArray(res) && "hint" in res ? String(res.hint || "") : "",
+          );
         } else if (k) {
           commonsCursorRef.current = null;
           setCommonsNextCursor(null);
@@ -469,13 +480,20 @@ function useDesk() {
               ? { includeCommons: true }
               : {}),
           };
-          apply(results)(
-            await read("search_knowledge", { task: k, ...searchPayload }),
+          const foundRes = await read("search_knowledge", {
+            task: k,
+            ...searchPayload,
+            withMeta: true,
+          });
+          apply(results)(Array.isArray(foundRes) ? foundRes : foundRes.items);
+          apply(setSearchHint)(
+            Array.isArray(foundRes) ? "" : String(foundRes.hint || ""),
           );
         } else {
           commonsCursorRef.current = null;
           setCommonsNextCursor(null);
           apply(results)([]);
+          apply(setSearchHint)("");
         }
       }
       if (target === "topics") {
@@ -549,15 +567,20 @@ function useDesk() {
     newFilters: Filters = {},
     link = true,
     nextRef?: ClaimRef,
+    extras?: { focus?: string; tab?: string },
   ) {
     const samePage = p === page;
     const sameTopic = id === topic?.id;
     const sameRef =
       nextRef?.series === claimRef?.series && nextRef?.rev === claimRef?.rev;
+    const nextFocus = extras?.focus || "";
+    const nextTab = extras?.tab || "";
     fail("");
     show(false);
     setPage(p);
     clearCheckout();
+    setPageFocus(nextFocus);
+    setPageTab(nextTab);
     setClaimRef(p === "knowledge" ? nextRef : undefined);
     if (!samePage || !sameTopic) setTopic(undefined);
     if (!samePage || !sameRef || newTask !== task) setView(undefined);
@@ -576,12 +599,16 @@ function useDesk() {
     if (link) {
       if (p === "knowledge" && nextRef)
         navigateKnowledge(nextRef.series, nextRef.rev);
-      else navigate(p, id, query, newFilters, panel);
+      else navigate(p, id, query, newFilters, panel, nextFocus, nextTab);
     }
     await load(p, newTask, id, query, newFilters, false, p === "knowledge" ? nextRef : undefined);
   }
-  const navTo = (p: string, id?: string, query = "") =>
-    doIt(() => jump(p, id, query));
+  const navTo = (
+    p: string,
+    id?: string,
+    query = "",
+    extras?: { focus?: string; tab?: string },
+  ) => doIt(() => jump(p, id, query, task, {}, true, undefined, extras));
   const changeTopicPage = (n: number) => {
     topicPageRef.current = n;
     setTopicPage(n);
@@ -659,6 +686,7 @@ function useDesk() {
           r.filters,
           false,
           r.claimRef,
+          { focus: r.focus, tab: r.tab },
         ),
       );
     };
@@ -735,6 +763,7 @@ function useDesk() {
           setReview(undefined);
           setImpact(undefined);
           results([]);
+          setSearchHint("");
           setRows([]);
           dialog(undefined);
           if ((e as { status?: number }).status === 401) {
@@ -2365,7 +2394,7 @@ function useDesk() {
           limit: 20,
           cursor,
         });
-        if (Array.isArray(res)) {
+        if (Array.isArray(res) || !("nextCursor" in res)) {
           commonsCursorRef.current = null;
           setCommonsNextCursor(null);
           return;
@@ -2439,6 +2468,7 @@ function useDesk() {
     fail,
     card,
     found,
+    searchHint,
     rows,
     topic,
     panel,
@@ -2449,6 +2479,8 @@ function useDesk() {
     reason,
     editDraft,
     jump,
+    pageFocus,
+    pageTab,
     view,
     show,
     session,

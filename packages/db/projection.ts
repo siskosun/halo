@@ -12,6 +12,7 @@ import {
   type Auth,
   type Obj,
   type Kind,
+  type State,
 } from "../domain/model.ts";
 import { dictionaryVersion, prepare, clean } from "../domain/chinese.ts";
 import { isLightShare } from "../domain/share-mode.ts";
@@ -70,6 +71,12 @@ function candidatePoolLimit() {
   return Number.isFinite(raw)
     ? Math.min(1000, Math.max(40, Math.floor(raw)))
     : 160;
+}
+function markSearchPool(s: State, poolLimit: number) {
+  Object.defineProperty(s, "searchMeta", {
+    value: { poolTruncated: true, poolLimit },
+    configurable: true,
+  });
 }
 export async function project(c: ProjectionClient, tenant: string, p: Scope) {
   const start = performance.now();
@@ -1066,6 +1073,8 @@ async function loadProjection(
             [tenant, t.product, allRel, t.release, terms, b.query],
           );
           claimIds.push(...found.rows.map((r) => r.id));
+          if (found.rows.length >= candidatePoolLimit())
+            markSearchPool(s, candidatePoolLimit());
         } else {
           const terms = prepare([b.query]).terms;
           const found = await query(
@@ -1077,6 +1086,8 @@ async function loadProjection(
             [tenant, t.product, t.release, terms, b.query],
           );
           claimIds.push(...found.rows.map((r) => r.id));
+          if (found.rows.length >= candidatePoolLimit())
+            markSearchPool(s, candidatePoolLimit());
         }
       }
       if (op==="search_knowledge" && isCommonsTask && !auth.task) {
@@ -1103,6 +1114,7 @@ async function loadProjection(
             [tenant, commonsProds, terms, b.query],
           );
           claimIds.push(...found.rows.map((r) => r.id));
+          if (found.rows.length >= poolLimit) markSearchPool(s, poolLimit);
         }
       }
     }

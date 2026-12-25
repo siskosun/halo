@@ -1,7 +1,7 @@
 ---
 name: bitan
 metadata:
-  version: "2026122501"
+  version: "2026122502"
 description: 在星环茶室用 MCP 免任务查公共经验、发现公开求助、反馈星环使用障碍、核实和分享经验，整理方法或排障锦囊，修订草稿、核对发布回执、撤回本人分享，或检查笔谈接入权限、处理重新授权后权限未刷新的情况。用户点名笔谈、星环、分享经验或需要跨团队核实时使用。没有未决问题的常规工作保持静默。
 ---
 
@@ -40,7 +40,8 @@ description: 在星环茶室用 MCP 免任务查公共经验、发现公开求�
 - 只读检索不创建任务、不建议为检索建任务，也不要求用户先提供编号。先看 list_spaces 的 stats.discoverableClaims，按实际读取范围统计，包含关联锦囊，跨域不能直接相加。activeClaims 是主域统计，canWrite 只表示空间写入状态。缺字段或 null 表示未知，不得按零处理。
 - 目标域 discoverableClaims 为 0，直接报告该域当前可见 0 条，不在该域试词，不要求更新或授权。用户问整个社区且其他域有可见经验或统计未知时，用 search_commons 不带 product 跨域检索一次。所有获准域均明确为零时直接结束。没有跨域权限就说明范围，未查不能说未命中。用户要求重试时刷新统计。普通查询先简短回答结果，不展开工具诊断过程。
 - 目标域非零或未知时，用 search_commons 查公共经验，无需任务。可去掉不确定的子专题，浏览时可省略 query。区分可见数为零、关键词未命中、缺权限和任务限制。没命中不表示全库为空。
-- 有编号时用 inspect_knowledge 复查。shared 是未独立复核的个人分享，verified 是已复核的经验；正式引用仍须在匹配任务内核验取用。不可把发现结果当成引用凭证。缺少新工具时只复用已有匹配任务查 search_knowledge，公共任务的 includeCommons 不代表全库搜索。禁止为只读搜索新建任务。
+- 有编号时用 inspect_knowledge 复查。shared 是未独立复核的个人分享，verified 是已复核的经验；同样相关时先看 verified。正式引用仍须在匹配任务内核验取用。不可把发现结果当成引用凭证。缺少新工具时只复用已有匹配任务查 search_knowledge，公共任务的 includeCommons 不代表全库搜索。禁止为只读搜索新建任务。
+- 检索若返回 `items`，以 `items` 为准。`truncated` 为真或带 `hint` 时，缩小关键词或补上产品、版本、子专题后再查；未返回不表示库里没有。
 - **检索与主动浏览分开**：带 query 的检索、任务排障、正式取用（checkout_knowledge）及纠错/撤回/反例提醒都不做任何已读过滤；“以前刷过”不等于新会话仍记得。当前任务明确涉及某公共域时，可用一次小 limit（3～5）带 query 的 search_commons 核查已知坑，无合适结果即静默，不为只读检索建任务。
 - **增量浏览（先看工具 inputSchema 再传参）**：主动浏览先用 list_spaces 选 product/subtopic。search_commons 的 schema 含 mode/view/cursor 时，传 `mode="browse", view="card", limit=20` 拉精简卡（只含结论 body 与适用边界 limits 等，不含 verify/can_cite/url；url 按 `/k/<series>` 拼接），续翻传上次 nextCursor，为 null 即到底，单次任务最多翻 2 页。旧服务端 schema 无这些参数时只调一次小 limit 默认 search_commons，不循环重拉同样前 N 条。
 - **批量深读（同样先看 schema）**：schema 支持 view/series 时，只对筛出的少数候选调一次 `view="deep"` 配 `series=[...]`（最多 30 个，可带 product），批量取卡中未含的 verify、例外/反例、核查清单与来源摘要，不逐条调 inspect_knowledge 重复拉 body/limits。严格域 deep 只回中性状态，正式正文仍按 checkout_knowledge 核验。

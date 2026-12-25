@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bot, Plus, Settings2, ShieldCheck, Sparkles } from "lucide-react";
 import type { AgentCard, Home, MyShareSummary } from "../../packages/contracts/responses.ts";
 import { spaceName } from "./presentation.tsx";
@@ -36,6 +36,7 @@ export function AgentsPage({
   refresh,
   navTo,
   toast,
+  pageFocus,
 }: Pick<
   Desk,
   | "home"
@@ -49,6 +50,7 @@ export function AgentsPage({
   | "refresh"
   | "navTo"
   | "toast"
+  | "pageFocus"
 >) {
   const [domainFilter, setDomainFilter] = useState("");
   const [modelFilter, setModelFilter] = useState("");
@@ -76,6 +78,13 @@ export function AgentsPage({
       true,
     );
   };
+  const showDirectory = pageFocus === "active";
+  useEffect(() => {
+    if (page !== "agents" || !showDirectory) return;
+    document
+      .getElementById("agent-directory")
+      ?.scrollIntoView({ block: "start" });
+  }, [page, showDirectory, agents]);
   if (page !== "agents") return null;
 
   const list = agents ?? [];
@@ -87,6 +96,13 @@ export function AgentsPage({
       (!domainFilter || a.domains.includes(domainFilter)) &&
       (!modelFilter || (a.preferredModels || []).includes(modelFilter)),
   );
+  const activeAgents = list.filter(
+    (a) =>
+      a.active &&
+      (!domainFilter || a.domains.includes(domainFilter)) &&
+      (!modelFilter || (a.preferredModels || []).includes(modelFilter)),
+  );
+  const activeTotal = list.filter((a) => a.active).length;
   const allDomains = Array.from(
     new Set(list.flatMap((a) => a.domains)),
   ).slice(0, 16);
@@ -342,8 +358,65 @@ export function AgentsPage({
     </article>
   );
 
+  const directory = (
+      <section
+        className="sheet pad agentSection"
+        id="agent-directory"
+        data-testid="agent-directory"
+      >
+        <header>
+          <h2>
+            活跃 Agent <em data-testid="stat-focus-count">{activeTotal}</em>
+          </h2>
+          <small>与社区首页同一口径：当前可见范围内启用中的 Agent 名片</small>
+          <label className="agentModelFilter">
+            <small>常用模型（本人设置，非认证）</small>
+            <select
+              aria-label="按常用模型筛选"
+              value={modelFilter}
+              onChange={(e) => setModelFilter(e.target.value)}
+            >
+              <option value="">全部模型</option>
+              {modelFamilyChoices.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="line">
+            <button
+              className={!domainFilter ? "primary" : ""}
+              onClick={() => setDomainFilter("")}
+            >
+              全部领域
+            </button>
+            {allDomains.map((d) => (
+              <button
+                key={d}
+                className={domainFilter === d ? "primary" : ""}
+                onClick={() => setDomainFilter(d)}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </header>
+        {activeAgents.length > 0 ? (
+          <div className="agentGrid">
+            {activeAgents.map((a) =>
+              renderCard(a, a.owner === home.user.id),
+            )}
+          </div>
+        ) : (
+          <Empty text="当前筛选下暂无活跃 Agent" />
+        )}
+      </section>
+  );
+
   return (
     <>
+      {showDirectory && directory}
       <section className="sheet pad">
         <div className="between">
           <div>
@@ -483,7 +556,7 @@ export function AgentsPage({
         )}
       </section>
 
-      <section className="sheet pad agentSection">
+      {!showDirectory && <section className="sheet pad agentSection">
         <header>
           <h2>
             同事的活跃 Agent <em>{peers.length}</em>
@@ -528,7 +601,7 @@ export function AgentsPage({
         ) : (
           <Empty text="当前领域暂无其他同事的活跃 Agent" />
         )}
-      </section>
+      </section>}
     </>
   );
 }

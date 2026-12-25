@@ -4,6 +4,7 @@ import { label, date, State, Empty, Pagination, SkeletonList } from "./shared.ts
 import { parseClaimId } from "./client.ts";
 import { pick, f } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
+import { StatCatalog } from "./StatCatalog.tsx";
 export function ImpactPage({
   home,
   page,
@@ -17,6 +18,9 @@ export function ImpactPage({
   reason,
   impact: info,
   loading,
+  pageFocus,
+  filters,
+  navTo,
 }: Pick<
   Desk,
   | "home"
@@ -31,6 +35,9 @@ export function ImpactPage({
   | "reason"
   | "impact"
   | "loading"
+  | "pageFocus"
+  | "filters"
+  | "navTo"
 >) {
   const [kw, setKw] = useState("");
   const [listPage, setListPage] = useState(1);
@@ -39,11 +46,25 @@ export function ImpactPage({
   }, [kw, info?.rows.length]);
   if (page !== "impact") return null;
   if (!info)
-    return loading ? (
-      <section className="sheet">
-        <SkeletonList rows={4} />
-      </section>
-    ) : null;
+    return (
+      <>
+        {pageFocus === "reuse" && (
+          <StatCatalog
+            kind="reuse"
+            home={home}
+            filters={filters}
+            read={read}
+            openClaim={openClaim}
+            navTo={navTo}
+          />
+        )}
+        {loading ? (
+          <section className="sheet">
+            <SkeletonList rows={4} />
+          </section>
+        ) : null}
+      </>
+    );
   const q = kw.trim().toLowerCase();
   const filteredRows = q
     ? info.rows.filter((x) =>
@@ -70,6 +91,16 @@ export function ImpactPage({
   if (page === "impact" && info)
     return (
       <>
+        {pageFocus === "reuse" && (
+          <StatCatalog
+            kind="reuse"
+            home={home}
+            filters={filters}
+            read={read}
+            openClaim={openClaim}
+            navTo={navTo}
+          />
+        )}
         <section className="sheet stats">
           {[
             ["issued", "已发放"],

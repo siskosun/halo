@@ -269,6 +269,31 @@ try {
       });
       eq(opsMapAfter.windowDays, 7);
       ok(opsMapAfter.stats.reusedTasks >= 1, "星图应反映已核有效复用任务数");
+      const knowledgeCatalog = await a("ops", "community_map", {
+        dimension: "product",
+        catalog: "knowledge",
+      });
+      eq(
+        knowledgeCatalog.catalog?.knowledge?.length,
+        knowledgeCatalog.stats.validKnowledge,
+        "有效经验清单条数应与首页统计一致",
+      );
+      const reuseCatalog = await a("ops", "community_map", {
+        catalog: "reuse",
+      });
+      eq(
+        reuseCatalog.catalog?.reuse?.length,
+        reuseCatalog.stats.reusedTasks,
+        "已核复用清单条数应与首页统计一致",
+      );
+      const resolvedCatalog = await a("ops", "community_map", {
+        catalog: "resolved",
+      });
+      eq(
+        resolvedCatalog.catalog?.resolved?.length,
+        resolvedCatalog.stats.resolvedCount,
+        "已解决问题清单条数应与首页统计一致",
+      );
       ok(
         opsMapAfter.stats.recent7d.reused >= 1,
         "星图近 7 天动态应反映已核有效复用任务数",
@@ -366,6 +391,35 @@ try {
         const starMap = page.getByTestId("community-starmap");
         await starMap.waitFor({ timeout: 6000 });
         await page.getByTestId("community-stats").waitFor({ timeout: 6000 });
+        const stats = page.getByTestId("community-stats");
+        const readStat = async (label: string) =>
+          ((await stats.getByRole("button", { name: new RegExp(label) }).innerText()).match(
+            /\d+/,
+          ) || [])[0];
+        const activeN = await readStat("活跃 Agent");
+        await stats.getByRole("button", { name: /活跃 Agent/ }).click();
+        await page.getByTestId("agent-directory").waitFor({ timeout: 6000 });
+        eq(await page.getByTestId("stat-focus-count").innerText(), activeN);
+        await page.getByRole("button", { name: "社区首页", exact: true }).click();
+        await stats.waitFor({ timeout: 6000 });
+        const knowledgeN = await readStat("有效经验");
+        await stats.getByRole("button", { name: /有效经验/ }).click();
+        await page.getByTestId("stat-focus-count").filter({ hasText: knowledgeN || "" }).waitFor({ timeout: 6000 });
+        eq(await page.getByTestId("stat-focus-count").innerText(), knowledgeN);
+        await page.getByRole("button", { name: "社区首页", exact: true }).click();
+        await stats.waitFor({ timeout: 6000 });
+        const reuseN = await readStat("已核复用任务");
+        await stats.getByRole("button", { name: /已核复用任务/ }).click();
+        await page.getByTestId("stat-focus-count").filter({ hasText: reuseN || "" }).waitFor({ timeout: 6000 });
+        eq(await page.getByTestId("stat-focus-count").innerText(), reuseN);
+        await page.getByRole("button", { name: "社区首页", exact: true }).click();
+        await stats.waitFor({ timeout: 6000 });
+        const resolvedN = await readStat("已解决问题");
+        await stats.getByRole("button", { name: /已解决问题/ }).click();
+        await page.getByTestId("stat-focus-count").filter({ hasText: resolvedN || "" }).waitFor({ timeout: 6000 });
+        eq(await page.getByTestId("stat-focus-count").innerText(), resolvedN);
+        await page.getByRole("button", { name: "社区首页", exact: true }).click();
+        await stats.waitFor({ timeout: 6000 });
         await s.shot(page, "phase2-starmap");
 
         // Test 7-day activity mode & dark theme visual render
@@ -397,10 +451,10 @@ try {
 
         // Drill down from Star Map inspector into filtered Knowledge library
         await inspector.getByRole("button", { name: /查该领域经验/ }).click();
-        await page.getByText("经验候选").waitFor({ timeout: 6000 });
+        await page.getByRole("heading", { name: /有效经验/ }).waitFor({ timeout: 6000 });
 
         // Open first knowledge card and inspect Lineage & Impact Graph Canvas
-        await page.getByRole("button", { name: "范围与状态" }).first().click();
+        await page.getByTestId("stat-focus-panel").getByRole("button").first().click();
         await page.getByTestId("knowledge-landing").waitFor({ timeout: 6000 });
         await page.getByText("更多操作", { exact: true }).click();
         await page.getByRole("button", { name: /影响链图谱/ }).click();
