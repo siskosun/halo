@@ -140,6 +140,17 @@ const ev = (uid: string, source: string, run: string, over: Obj = {}) =>
 async function sendDirect(over: Obj = {}) {
   return s.api("ops", "register_need", dBody(over), true);
 }
+// 推翻与补证场景在几十秒内完成，需要多于默认 10 分钟 3 次的自动协作额度。
+const raiseCollabQuota = () =>
+  s.api(
+    "lead",
+    "traffic_policy",
+    {
+      limits: { burst: 20, daily: 60, totalBurst: 60, totalDaily: 120 },
+      reason: "定向求助反例推翻后多次核实与补证",
+    },
+    true,
+  );
 
 const results: { name: string; ok: boolean; ms: number; error?: string }[] = [];
 async function check(name: string, fn: () => Promise<void>) {
@@ -1025,6 +1036,327 @@ try {
     const qBoard = await callMcp(qAuth, "work_board", { task: "qa-A-R7" });
     assert.equal(qBoard.isError, false, JSON.stringify(qBoard.data));
     assert.ok(qBoard.data.directInbox.some((x: any) => x.id === created.data.id));
+  });
+
+  await check("18. 截止前反例推翻已结案结果：求助单转争议、原讨论重开可补证并再次结案", async () => {
+    await raiseCollabQuota();
+    const n = await sendDirect({ necessary: true });
+    const qt = await qaToken();
+    const qaCall = go(qt);
+    await qaCall("take_part", {
+      task: "qa-A-R7",
+      id: n.id,
+      action: "start",
+      role: "事实核对",
+      reason: "独立补证认领",
+    });
+    const refA = await ev("qa", "qa-resume-src", "resume-a");
+    const ansA = await qaCall("share_finding", {
+      task: "qa-A-R7",
+      need: n.id,
+      mode: "answer",
+      kind: "实验结果",
+      subject: "测试",
+      brief: "接收端独立核对样本已补测",
+      body: "在独立设备上补测确认接收事件已到达，附新批次原始记录。",
+      limits: "仅限当前构建与测试设备",
+      verify: "按同构建重跑接收核对",
+      trigger: "更换构建后复测",
+      refs: [refA.id],
+    });
+    assert.equal(ansA.topic, n.topic);
+
+    const boardA = await s.api("ops", "work_board", { task: "ops-A-R7" }, true);
+    const m1 = boardA.matches.find((x: any) => x.signal === ansA.id);
+    assert.ok(m1, "定向答复应生成可核验的 match");
+    const proofA = await ev("ops", "ops-resume-src", "resume-confirm-a");
+    await s.api("ops", "assess_finding", {
+      task: "ops-A-R7",
+      id: m1.id,
+      need: n.id,
+      grade: "verified",
+      reason: "已独立核对补测证据有效",
+      proof: proofA.id,
+      checks: [0],
+      level: "独立复现",
+      independent: true,
+    }, true);
+    const closed = await s.api("ops", "manage_need", {
+      task: "ops-A-R7",
+      id: n.id,
+      action: "close",
+      reason: "条件已满足，确认结案",
+    }, true);
+    assert.equal(closed.state, "solved");
+    const beforeReverse = await s.read((st) => ({
+      q: st.topics[n.topic].state,
+      msgs: Object.values(st.messages).filter((m) => m.topic === n.topic)
+        .length,
+    }));
+    assert.equal(beforeReverse.q, "resolved");
+    await fail(qt, "reply", {
+      topic: n.topic,
+      body: "结案后试图继续回复",
+      kind: "answer",
+    }, 422);
+
+    const proofB = await ev("ops", "ops-resume-src", "resume-counter");
+    const reversed = await s.api("ops", "assess_finding", {
+      task: "ops-A-R7",
+      id: m1.id,
+      need: n.id,
+      grade: "reverse",
+      reason: "新依据显示原补测批次已受污染",
+      proof: proofB.id,
+      checks: [],
+      level: "独立复现",
+      independent: false,
+    }, true);
+    assert.equal(reversed.state, "reverse");
+    const afterReverse = await s.read((st) => ({
+      need: st.needs[n.id],
+      topic: st.topics[n.topic],
+      msgs: Object.values(st.messages).filter((m) => m.topic === n.topic)
+        .length,
+      helpers: Object.values(st.helpers)
+        .filter((h) => h.need === n.id)
+        .map((h) => ({ owner: h.owner, state: h.state, round: h.round })),
+      grades: (st.matches[m1.id].history || []).map((x: Obj) => x.grade),
+    }));
+    assert.equal(afterReverse.need.state, "disputed");
+    assert.equal(afterReverse.topic.state, "open");
+    assert.equal(afterReverse.need.visibility, "direct");
+    assert.deepEqual(afterReverse.need.participantOwners, ["ops", "qa"]);
+    assert.deepEqual(afterReverse.need.targetAgentIds, ["AG-demo-qa"]);
+    assert.deepEqual(afterReverse.helpers, [
+      { owner: "qa", state: "working", round: 1 },
+    ]);
+    assert.equal(afterReverse.topic.helperStates.qa, "working");
+    assert.equal(afterReverse.msgs, beforeReverse.msgs + 1);
+    assert.deepEqual(afterReverse.grades, ["verified", "reverse"]);
+    assert.deepEqual(
+      (afterReverse.need.history || []).map((x: Obj) => x.state).slice(-2),
+      ["solved", "disputed"],
+    );
+    await denyService(s.api("analyst", "read_thread", { topic: n.topic }, true));
+
+    await s.change((st) => schedule(st, Date.now() + 60000));
+    const settled = await s.read((st) => ({
+      ns: st.needs[n.id].state,
+      qs: st.topics[n.topic].state,
+      hs: st.topics[n.topic].helperStates.qa,
+    }));
+    assert.deepEqual(settled, { ns: "disputed", qs: "open", hs: "working" });
+
+    const reopenedThread = await qaCall("read_thread", { topic: n.topic });
+    assert.ok(reopenedThread.messages.length >= 2);
+    const replied = await qaCall("reply", {
+      topic: n.topic,
+      body: "已核对污染批次，先说明后续补测安排。",
+      kind: "supplement",
+    });
+    assert.equal(replied.applied, true);
+    await s.api("ops", "reply", {
+      topic: n.topic,
+      body: "请剔除污染批次后补交新的独立样本。",
+      kind: "question",
+    }, true);
+    const refB = await ev("qa", "qa-resume-src", "resume-b");
+    const ansB = await qaCall("share_finding", {
+      task: "qa-A-R7",
+      need: n.id,
+      mode: "answer",
+      kind: "实验结果",
+      subject: "测试",
+      brief: "污染批次剔除后的独立补测",
+      body: "剔除受污染批次后，在独立设备上重测确认接收事件已到达。",
+      limits: "仅限当前构建与测试设备",
+      verify: "按同构建重跑接收核对",
+      trigger: "更换构建后复测",
+      refs: [refB.id],
+    });
+    assert.equal(ansB.topic, n.topic);
+    const boardB = await s.api("ops", "work_board", { task: "ops-A-R7" }, true);
+    const m2 = boardB.matches.find((x: any) => x.signal === ansB.id);
+    assert.ok(m2, "补证应生成新的可核验 match");
+    const proofC = await ev("ops", "ops-resume-src", "resume-confirm-b");
+    const verifiedAgain = await s.api("ops", "assess_finding", {
+      task: "ops-A-R7",
+      id: m2.id,
+      need: n.id,
+      grade: "verified",
+      reason: "补证有效，重新确认结果",
+      proof: proofC.id,
+      checks: [0],
+      level: "独立复现",
+      independent: true,
+    }, true);
+    assert.equal(verifiedAgain.state, "verified");
+    const closedAgain = await s.api("ops", "manage_need", {
+      task: "ops-A-R7",
+      id: n.id,
+      action: "close",
+      reason: "补证后重新确认条件已满足",
+    }, true);
+    assert.equal(closedAgain.state, "solved");
+    const finalState = await s.read((st) => ({
+      ns: st.needs[n.id].state,
+      qs: st.topics[n.topic].state,
+    }));
+    assert.deepEqual(finalState, { ns: "solved", qs: "resolved" });
+    await fail(qt, "reply", {
+      topic: n.topic,
+      body: "再次结案后试图继续回复",
+      kind: "answer",
+    }, 422);
+  });
+
+  await check("19. 已过期、已取消或原任务已结束时反例不重开定向讨论", async () => {
+    await raiseCollabQuota();
+    const qt = await qaToken();
+    const qaCall = go(qt);
+    const verifiedOnce = async (over: Obj = {}) => {
+      const n = await sendDirect({ necessary: true, ...over });
+      await qaCall("take_part", {
+        task: "qa-A-R7",
+        id: n.id,
+        action: "start",
+        role: "事实核对",
+        reason: "独立补证认领",
+      });
+      const ref = await ev("qa", "qa-guard-src", "guard-" + n.id);
+      const ans = await qaCall("share_finding", {
+        task: "qa-A-R7",
+        need: n.id,
+        mode: "answer",
+        kind: "实验结果",
+        subject: "测试",
+        brief: "接收端独立核对样本已补测",
+        body: "在独立设备上补测确认接收事件已到达，附新批次原始记录。",
+        limits: "仅限当前构建与测试设备",
+        verify: "按同构建重跑接收核对",
+        trigger: "更换构建后复测",
+        refs: [ref.id],
+      });
+      const board = await s.api("ops", "work_board", { task: "ops-A-R7" }, true);
+      const m = board.matches.find((x: any) => x.signal === ans.id);
+      assert.ok(m, "定向答复应生成可核验的 match");
+      const proof = await ev("ops", "ops-guard-src", "guard-confirm-" + n.id);
+      await s.api("ops", "assess_finding", {
+        task: "ops-A-R7",
+        id: m.id,
+        need: n.id,
+        grade: "verified",
+        reason: "已独立核对补测证据有效",
+        proof: proof.id,
+        checks: [0],
+        level: "独立复现",
+        independent: false,
+      }, true);
+      return { n, m, proof };
+    };
+    const reverse = async (x: any, run: string, reason: string) => {
+      const proof = await ev("ops", "ops-guard-src", run);
+      await s.api("ops", "assess_finding", {
+        task: "ops-A-R7",
+        id: x.m.id,
+        need: x.n.id,
+        grade: "reverse",
+        reason,
+        proof: proof.id,
+        checks: [],
+        level: "独立复现",
+        independent: false,
+      }, true);
+    };
+    const snapshot = (id: string, topic: string) =>
+      s.read((st) => ({
+        ns: st.needs[id].state,
+        qs: st.topics[topic].state,
+        vis: st.needs[id].visibility,
+        owners: st.needs[id].participantOwners,
+        hs: Object.values(st.topics[topic].helperStates || {}),
+      }));
+    const settledOf = (x: Obj) => ({
+      ns: x.ns,
+      qs: x.qs,
+      vis: x.vis,
+      owners: x.owners,
+    });
+
+    const cancelled = await verifiedOnce();
+    await s.api("ops", "manage_need", {
+      task: "ops-A-R7",
+      id: cancelled.n.id,
+      action: "cancel",
+      reason: "已在别处解决，先取消",
+    }, true);
+    const cancelledBefore = await snapshot(cancelled.n.id, cancelled.n.topic);
+    await reverse(cancelled, "guard-counter-cancelled", "取消后发现反例");
+    const cancelledAfter = await snapshot(cancelled.n.id, cancelled.n.topic);
+    assert.deepEqual(settledOf(cancelledAfter), settledOf(cancelledBefore));
+    assert.ok(!cancelledAfter.hs.includes("working"));
+    assert.equal(cancelledBefore.ns, "cancelled");
+    assert.equal(cancelledBefore.qs, "archived");
+    await fail(qt, "reply", {
+      topic: cancelled.n.topic,
+      body: "取消后仍想继续回复",
+      kind: "answer",
+    });
+
+    const expired = await verifiedOnce({
+      brief: "到期后不应被反例重开的定向求助单",
+      missing: "尚缺接收端到期前的第二份独立确认",
+      due: Date.now() + 60000,
+    });
+    await s.change((st) => schedule(st, Date.now() + 120000));
+    const expiredBefore = await snapshot(expired.n.id, expired.n.topic);
+    assert.equal(expiredBefore.ns, "expired");
+    assert.equal(expiredBefore.qs, "archived");
+    await reverse(expired, "guard-counter-expired", "到期后发现反例");
+    const expiredAfter = await snapshot(expired.n.id, expired.n.topic);
+    assert.deepEqual(settledOf(expiredAfter), settledOf(expiredBefore));
+    assert.ok(!expiredAfter.hs.includes("working"));
+    await s.change((st) => schedule(st, Date.now() + 130000));
+    const expiredSettled = await snapshot(expired.n.id, expired.n.topic);
+    assert.deepEqual(settledOf(expiredSettled), settledOf(expiredBefore));
+    assert.ok(!expiredSettled.hs.includes("working"));
+    await fail(qt, "reply", {
+      topic: expired.n.topic,
+      body: "到期后仍想继续回复",
+      kind: "answer",
+    });
+
+    const ending = await verifiedOnce({
+      brief: "原任务结束后不应被反例重开的定向求助单",
+      missing: "尚缺接收端在任务结束前的第三份独立确认",
+    });
+    await s.api("ops", "manage_need", {
+      task: "ops-A-R7",
+      id: ending.n.id,
+      action: "close",
+      reason: "条件已满足，先结案",
+    }, true);
+    const endingBefore = await snapshot(ending.n.id, ending.n.topic);
+    assert.equal(endingBefore.ns, "solved");
+    assert.equal(endingBefore.qs, "resolved");
+    await s.api("ops", "manage_need", {
+      task: "ops-A-R7",
+      id: "ops-A-R7",
+      action: "complete_task",
+      reason: "原任务结束",
+    }, true);
+    await reverse(ending, "guard-counter-ended", "原任务结束后发现反例");
+    const endingAfter = await snapshot(ending.n.id, ending.n.topic);
+    assert.equal(endingAfter.ns, "solved");
+    assert.equal(endingAfter.qs, "resolved");
+    assert.equal(endingAfter.vis, "direct");
+    assert.ok(!endingAfter.hs.includes("working"));
+    await fail(qt, "reply", {
+      topic: ending.n.topic,
+      body: "原任务结束后仍想继续回复",
+      kind: "answer",
+    });
   });
 } finally {
   await s.stop();
