@@ -399,7 +399,7 @@ function useDesk() {
       if (target === "plaza")
         apply(setPlaza)(
           await read("help_plaza", {
-            sourceType: "all",
+            sourceType: "need",
             ...(filterValues.products?.[0]
               ? { product: filterValues.products[0] }
               : {}),
@@ -2839,8 +2839,7 @@ function App() {
             </button>
             {((desk.t && home.config?.productShareModes?.[desk.t.product]) ||
               home.config?.shareMode) === "light" &&
-              task &&
-              page !== "knowledge" && (
+              task && (
                 <button
                   type="button"
                   className="primary topShareBtn"

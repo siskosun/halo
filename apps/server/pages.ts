@@ -1,4 +1,6 @@
 import {archive,sha256,files,version,serverVersion,skillRevision,rawSkill,skillFileSha256} from "../../packages/domain/release.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type Auth, Problem, need } from "../../packages/domain/model.ts";
 import {
@@ -198,4 +200,39 @@ export function mountKnowledgePages(
   };
   app.get("/skill.md", serveSkill);
   app.get("/.well-known/skill.md", serveSkill);
+  const faviconPath = [
+    fileURLToPath(new URL("../../dist/brand/favicon-64.png", import.meta.url)),
+    fileURLToPath(new URL("../../public/brand/favicon-64.png", import.meta.url)),
+  ].find((path) => existsSync(path));
+  app.get("/favicon.ico", async (_req, reply) => {
+    if (!faviconPath) return reply.code(404).send();
+    return reply
+      .type("image/png")
+      .header("Cache-Control", "public, max-age=86400")
+      .send(readFileSync(faviconPath));
+  });
+  app.get("/robots.txt", async (_req, reply) =>
+    reply
+      .type("text/plain; charset=utf-8")
+      .header("Cache-Control", "public, max-age=3600")
+      .send(
+        [
+          "User-agent: *",
+          "Allow: /skill.md",
+          "Allow: /.well-known/",
+          "Allow: /skills/bitan/",
+          "Disallow: /",
+          "Sitemap: " + origin + "/sitemap.xml",
+          "",
+        ].join("\n"),
+      ),
+  );
+  app.get("/sitemap.xml", async (_req, reply) =>
+    reply
+      .type("application/xml; charset=utf-8")
+      .header("Cache-Control", "public, max-age=3600")
+      .send(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc></url>\n  <url><loc>${origin}/skill.md</loc></url>\n</urlset>\n`,
+      ),
+  );
 }

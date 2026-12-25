@@ -90,7 +90,7 @@ export function HelpPlazaPage({
     let alive = true;
     setServerView(null);
     read("help_plaza", {
-      sourceType: "all",
+      sourceType: "need",
       ...(spaceFilter !== "all" ? { spaceKind: spaceFilter } : {}),
       ...(filters.products?.[0] ? { product: filters.products[0] } : {}),
       bucket: tab,
@@ -294,7 +294,7 @@ export function HelpPlazaPage({
             value={kw}
             onChange={(e) => setKw(e.target.value)}
             aria-label="筛选求助缺口"
-            placeholder="按关键词、产品/主题域、受控子专题、技术栈或所需职能筛选缺口…"
+            placeholder="按关键词或职能筛选求助…"
           />
         </div>
         <div className="actions" style={{ marginTop: 10 }} role="group" aria-label="空间范围筛选">

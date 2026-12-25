@@ -300,6 +300,7 @@ export function Modal({
         return next;
       });
     }
+    if (error) setError("");
     snapshotDraft();
   }
 
@@ -349,7 +350,7 @@ export function Modal({
     }
     if (firstInvalid) {
       setFieldErrors(errs);
-      setError(errs[firstInvalid.key]);
+      setError("");
       if (firstInvalid.advanced && firstInvalid.optional) setMoreOpen(true);
       const targetId = uid + "-" + firstInvalid.key;
       requestAnimationFrame(() => {

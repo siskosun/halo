@@ -1479,7 +1479,10 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     )
     .slice(0, 5);
 
-  const openGaps = buildHelpPlaza(s, c, { product: b.product }).items
+  const openGaps = buildHelpPlaza(s, c, {
+    product: b.product,
+    sourceType: "need",
+  }).items
     .filter((g) => g.bucket !== "recentlySolved")
     .slice(0, 5);
 
