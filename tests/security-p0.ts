@@ -638,9 +638,12 @@ try {
       }
     });
     try {
+      const previewRequest = "preview-" + massEvId;
+      const confirmRequest = "confirm-" + massEvId;
       const preview = await api("dev", "withdraw_source", {
         id: massEvId,
         reason: "批量撤回影响面预检",
+        request: previewRequest,
       });
       assert.equal(preview.state, "needsConfirmation");
       assert.equal(preview.previewOnly, true);
@@ -652,10 +655,52 @@ try {
         id: massEvId,
         reason: "确认级联撤回",
         confirmCascade: true,
+        request: confirmRequest,
       });
       assert.equal(done.live, false);
       assert.equal(await read((st) => st.evidence[massEvId].live), false);
       assert.ok(auditEvents.some((e) => e.op === "withdraw_source"));
+      const hooksAfterDone = auditEvents.length;
+      const rowsAfterDone = await read(
+        (st) =>
+          values(st.audit).filter(
+            (x) =>
+              x.op === "operation" &&
+              x.action === "withdraw_source" &&
+              x.target === massEvId,
+          ).length,
+      );
+      const previewReceipt = await api("dev", "request_status", {
+        action: "withdraw_source",
+        requestId: previewRequest,
+      });
+      assert.equal(previewReceipt.state, "needsConfirmation");
+      assert.equal(auditEvents.length, hooksAfterDone, "预览对账不触发新审计钩子");
+      const doneReplay = await api("dev", "withdraw_source", {
+        id: massEvId,
+        reason: "确认级联撤回",
+        confirmCascade: true,
+        request: confirmRequest,
+      });
+      assert.equal(doneReplay.live, false);
+      assert.equal(
+        auditEvents.length,
+        hooksAfterDone,
+        "幂等回放不得重复触发审计钩子",
+      );
+      assert.equal(
+        await read(
+          (st) =>
+            values(st.audit).filter(
+              (x) =>
+                x.op === "operation" &&
+                x.action === "withdraw_source" &&
+                x.target === massEvId,
+            ).length,
+        ),
+        rowsAfterDone,
+        "幂等回放不得重复写入操作审计",
+      );
 
       flags.rateLimitOverrides = { withdrawSourcePer10Min: 2 };
       await assert.rejects(

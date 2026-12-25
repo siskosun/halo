@@ -154,12 +154,12 @@ export function SettingsPage({
   ask,
   form,
   doIt,
+  doWrite,
   refresh,
   reply,
   propose,
   challenge,
   read,
-  api,
   setView,
   toast,
   topic,
@@ -179,12 +179,12 @@ export function SettingsPage({
   | "ask"
   | "form"
   | "doIt"
+  | "doWrite"
   | "refresh"
   | "reply"
   | "propose"
   | "challenge"
   | "read"
-  | "api"
   | "setView"
   | "toast"
   | "topic"
@@ -462,7 +462,7 @@ export function SettingsPage({
               </span>
               <button
                 onClick={() =>
-                  doIt(async () => {
+                  doWrite(async (api) => {
                     await api("subscribe", {
                       product: x.product,
                       fn: x.fn,
@@ -478,7 +478,7 @@ export function SettingsPage({
             </div>
           ))}
         </section>
-        <TrafficPanel home={home} api={api} read={read} />
+        <TrafficPanel home={home} read={read} doWrite={doWrite} />
         <section className="sheet pad">
           <h2 className={webOnly ? undefined : "stepTitleGroup"}>
             {!webOnly && (
@@ -756,7 +756,7 @@ export function SettingsPage({
               <button
                 className="danger-action"
                 onClick={() =>
-                  doIt(async () => {
+                  doWrite(async (api) => {
                     await api("revoke_grant", { id: x.id });
                     await refresh();
                   })
@@ -852,7 +852,7 @@ export function SettingsPage({
               )}
           </section>
         )}
-        <SuggestionPanel read={read} api={api} doIt={doIt}/>
+        <SuggestionPanel read={read} doIt={doIt} doWrite={doWrite}/>
           <section
             className="sheet pad"
             data-testid="commons-spaces-admin"
@@ -898,7 +898,7 @@ export function SettingsPage({
                   <button
                     type="button"
                     onClick={() =>
-                      doIt(async () => {
+                      doWrite(async (api) => {
                         await api("configure_space", {
                           id: sp.id,
                           action: sp.archived ? "restore" : "archive",
@@ -1107,7 +1107,7 @@ export function SettingsPage({
                 </button>
                 <button
                   onClick={() =>
-                    doIt(async () => {
+                    doWrite(async (api) => {
                       const v = await api("retry_delivery", { product: p });
                       toast("已重新排入 " + v.count + " 条失败提醒");
                     })

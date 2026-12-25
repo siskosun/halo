@@ -2,6 +2,7 @@ import type { Home, Notice } from "../../packages/contracts/responses.ts";
 import { spaceName, topicName } from "./presentation.tsx";
 import { date, label } from "./shared.tsx";
 import { f } from "./forms.tsx";
+import type { ScopedApi } from "./main.tsx";
 
 export type InboxItemDeps = {
   home: Home;
@@ -20,11 +21,11 @@ export type InboxItemDeps = {
   toast: (text: string) => void;
   refresh: () => Promise<void>;
   doIt: (fn: () => Promise<unknown>) => void;
-  api: (op: string, body?: Record<string, unknown>) => Promise<any>;
+  doWrite: (fn: (api: ScopedApi) => Promise<unknown>) => void;
 };
 
 export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
-  const { home, navTo, acceptDirectInvite, form, toast, refresh, doIt, api } = deps;
+  const { home, navTo, acceptDirectInvite, form, toast, refresh, doWrite } = deps;
   return (
     <div className="row" key={x.id} style={{ flexWrap: "wrap" }}>
       <button
@@ -101,7 +102,7 @@ export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
       ) : x.state === "pending" ? (
         <button
           onClick={() =>
-            doIt(async () => {
+            doWrite(async (api) => {
               await api("acknowledge", { id: x.id, action: "seen" });
               await refresh();
             })

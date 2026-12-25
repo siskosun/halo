@@ -74,7 +74,7 @@ export function CooperationPage({
   newTask,
   refresh,
   doIt,
-  api,
+  doWrite,
   read,
   toast,
   openNeedForm,
@@ -91,7 +91,7 @@ export function CooperationPage({
   | "newTask"
   | "refresh"
   | "doIt"
-  | "api"
+  | "doWrite"
   | "read"
   | "toast"
   | "openNeedForm"
@@ -181,7 +181,7 @@ export function CooperationPage({
     (x) => x.myState === "offered",
   );
   const acceptDirectInvite = (id: string) =>
-    doIt(async () => {
+    doWrite(async (api) => {
       await api("take_part", { id, action: "start", autoTask: true });
       toast("已接受定向求助");
       await refresh();
@@ -382,7 +382,7 @@ export function CooperationPage({
     );
   }
   const attend = (id: string, action: string) =>
-    doIt(async () => {
+    doWrite(async (api) => {
       await api("attend", {
         task,
         id,

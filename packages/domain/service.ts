@@ -2001,6 +2001,7 @@ export class Service {
     const read = reads.includes(op);
     const readOnlyInit = op === "setup_agent_profile" && b.action === "init";
     const readTx = read || readOnlyInit;
+    let freshWrite = false;
     if (!["ask", "reply", "propose", "evidence", "supplement"].includes(op))
       check(!sensitiveInput(b), "字段含受限内容");
     const key = hash(
@@ -2015,6 +2016,7 @@ export class Service {
     const handler = (s: State, _seq: number, undo: () => void) => {
       wakePending = false;
       profileToBind = undefined;
+      freshWrite = false;
       const c = acting(
         s,
         auth,
@@ -2169,7 +2171,8 @@ export class Service {
             b.domain ?? "general",
             "提交候选",
           );
-        if (!read && !readOnlyInit && !out.previewOnly) {
+        if (!read && !readOnlyInit && !prev) freshWrite = true;
+        if (!read && !readOnlyInit) {
           if (op === "reply" || op === "ask" || op === "supplement") {
             out.applied =
               !!out.message &&
@@ -2255,14 +2258,15 @@ export class Service {
               task: b.task || c.task,
               at: c.now,
             });
-          put(s, "audit", {
-            id: id("A"),
-            ...stamp(c),
-            op: "operation",
-            action: op,
-            target: out.id || out.issue_id,
-            requestHash: key,
-          });
+          if (!out.previewOnly)
+            put(s, "audit", {
+              id: id("A"),
+              ...stamp(c),
+              op: "operation",
+              action: op,
+              target: out.id || out.issue_id,
+              requestHash: key,
+            });
         }
         return out;
       };
@@ -2331,7 +2335,7 @@ export class Service {
     }
     if (this.db.flags.afterCommit?.(op))
       throw new Error("response interrupted");
-    if (!readTx && !result?.previewOnly)
+    if (!readTx && freshWrite)
       this.auditSensitive(auth, op, b, result);
     return result;
   }

@@ -26,12 +26,12 @@ export function HomePage({
   jump,
   task,
   doIt,
+  doWrite,
   notices,
   mainSearch,
   newTask,
   inboxItem,
   editDraft,
-  api,
   refresh,
   map,
   mapDim,
@@ -46,12 +46,12 @@ export function HomePage({
   | "jump"
   | "task"
   | "doIt"
+  | "doWrite"
   | "notices"
   | "mainSearch"
   | "newTask"
   | "inboxItem"
   | "editDraft"
-  | "api"
   | "refresh"
   | "map"
   | "mapDim"
@@ -232,7 +232,7 @@ export function HomePage({
               <button
                 className="danger-action"
                 onClick={() =>
-                  doIt(async () => {
+                  doWrite(async (api) => {
                     await api("discard_draft", { id: d.id });
                     await refresh();
                   })

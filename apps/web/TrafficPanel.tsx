@@ -9,9 +9,9 @@ import {
 
 export function TrafficPanel({
   read,
-  api,
   home,
-}: Pick<Desk, "read" | "api" | "home">) {
+  doWrite,
+}: Pick<Desk, "read" | "home" | "doWrite">) {
   const [panel, set] = useState<Responses["traffic_status"]>();
   const [note, show] = useState("");
   const [busy, wait] = useState(false);
@@ -63,8 +63,9 @@ export function TrafficPanel({
     }
     wait(true);
     show("");
-    void api(op, { ...params, reason })
-      .then(async () => {
+    doWrite(async (api) => {
+      try {
+        await api(op, { ...params, reason });
         form.reset();
         await load();
         show(
@@ -72,9 +73,10 @@ export function TrafficPanel({
             ? "申诉已提交"
             : "已保存，后续请求按新状态处理",
         );
-      })
-      .catch((e) => show(e.message))
-      .finally(() => wait(false));
+      } finally {
+        wait(false);
+      }
+    });
   };
   const reason = (
     <label>

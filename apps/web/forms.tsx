@@ -42,7 +42,14 @@ export type Spec = {
   submit?: string;
   advancedTitle?: string;
   danger?: boolean;
-  handle: (v: Data) => Promise<unknown>;
+  handle: (
+    v: Data,
+    write: FormWrite,
+  ) => Promise<unknown>;
+};
+export type FormWrite = {
+  reconcile: () => Promise<"written" | "absent">;
+  submit: (data: Data) => Promise<unknown>;
 };
 export const adv = (field: Field): Field => ({
   ...field,
@@ -174,6 +181,9 @@ export function Modal({
   const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    [reconcileMode, setReconcileMode] = useState(false),
+    [lastWrite, setLastWrite] = useState<FormWrite>(),
+    [lastData, setLastData] = useState<Data>(),
     [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}),
     [dirty, setDirty] = useState(false),
     [confirmDiscard, setConfirmDiscard] = useState(false),
@@ -317,6 +327,10 @@ export function Modal({
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
+    if (reconcileMode) {
+      await reconcileSubmit();
+      return;
+    }
     const data = new FormData(e.currentTarget),
       out: Data = {},
       errs: Record<string, string> = {};
@@ -368,11 +382,37 @@ export function Modal({
     setError("");
     setFieldErrors({});
     try {
-      await spec.handle(out);
+      const write: FormWrite = {
+        reconcile: async () => "absent",
+        submit: (data) => spec.handle(data, write),
+      };
+      setLastWrite(write);
+      setLastData(out);
+      await write.submit(out);
       if (isLongForm) clearFormDraft(draftKey);
       close();
     } catch (e: any) {
+      setReconcileMode(Boolean(e?.ambiguous));
       setError(e.message || "提交失败，请重试");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reconcileSubmit() {
+    if (!lastWrite || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const outcome = await lastWrite.reconcile();
+      if (outcome === "absent") {
+        if (!lastData) throw Error("表单内容已失效，请重新提交。");
+        await lastWrite.submit(lastData);
+      }
+      if (isLongForm) clearFormDraft(draftKey);
+      close();
+    } catch (e: any) {
+      setReconcileMode(Boolean(e?.ambiguous));
+      setError(e?.message || "提交失败，请重试");
     } finally {
       setBusy(false);
     }
@@ -685,6 +725,21 @@ export function Modal({
         {error && (
           <div className="err-banner" role="alert">
             {error}
+            {reconcileMode && (
+              <>
+                <small style={{ display: "block", marginTop: 4 }}>
+                  本次提交可能已在服务端生效。请先按原请求号核对，确认未生效后再用同一请求号重放。
+                </small>
+                <button
+                  type="button"
+                  disabled={busy}
+                  style={{ marginLeft: 8 }}
+                  onClick={() => void reconcileSubmit()}
+                >
+                  核对是否已生效
+                </button>
+              </>
+            )}
             {/请登录|请重新登录/.test(error) && (
               <button
                 type="button"
@@ -755,7 +810,7 @@ export function Modal({
           </button>
           <button
             className={spec.danger ? "danger-btn" : "primary"}
-            disabled={busy}
+            disabled={busy || reconcileMode}
             aria-busy={busy}
           >
             {busy ? "正在提交…" : spec.submit || "确认提交"}

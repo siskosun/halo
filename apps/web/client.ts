@@ -43,6 +43,7 @@ export type Result = {
   count?: number;
 };
 export type Payload = Record<string, unknown>;
+export type ApiOptions = { request?: string };
 export function newId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   // Intranet HTTP exposes getRandomValues, but not randomUUID.
@@ -78,7 +79,20 @@ export async function go<T>(
       },
       body: data ? JSON.stringify(data) : undefined,
     });
-  let response = await send(webCsrfHooks?.getCsrf() || csrf);
+  const ambiguous = (error: unknown, status?: number) => {
+    const next =
+      error instanceof Error ? error : Error("连接中断，请核对原请求是否生效");
+    return Object.assign(next, {
+      ...(status !== undefined ? { status } : {}),
+      ambiguous: true,
+    });
+  };
+  let response: Response;
+  try {
+    response = await send(webCsrfHooks?.getCsrf() || csrf);
+  } catch (error) {
+    throw ambiguous(error);
+  }
   if (
     response.status === 401 &&
     data &&
@@ -86,9 +100,19 @@ export async function go<T>(
     (path.startsWith("/api/") || path.startsWith("/oauth/"))
   ) {
     const fresh = await webCsrfHooks.refresh().catch(() => null);
-    if (fresh) response = await send(fresh);
+    if (fresh)
+      try {
+        response = await send(fresh);
+      } catch (error) {
+        throw ambiguous(error);
+      }
   }
-  const result = await response.json();
+  let result: any;
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw ambiguous(error, response.status);
+  }
   if (!response.ok)
     throw Object.assign(
       Error(
@@ -98,16 +122,26 @@ export async function go<T>(
       {
         status: response.status,
         code: result.code || result.error,
+        ambiguous: response.status === 408 || response.status >= 500,
       },
     );
-  if (result?.limitedByTraffic) throw Error(result.stopReason);
+  if (result?.limitedByTraffic)
+    throw Object.assign(Error(result.stopReason), {
+      status: response.status,
+      ambiguous: false,
+    });
   return result;
 }
 export function client(csrf: string) {
-  function api<K extends string>(op: K, b: Payload = {}) {
+  function api<K extends string>(
+    op: K,
+    b: Payload = {},
+    options: ApiOptions = {},
+  ) {
+    const request = options.request || b.request || newId();
     return go<K extends keyof Responses ? Responses[K] : Result>(
       "/api/" + op,
-      { ...b, request: newId() },
+      { ...b, request },
       csrf,
     );
   }

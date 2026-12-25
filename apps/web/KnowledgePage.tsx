@@ -46,7 +46,6 @@ export function KnowledgePage({
   bind,
   checkoutArgs,
   read,
-  api,
   setView,
   clearCheckout,
   claimRef,
@@ -63,6 +62,7 @@ export function KnowledgePage({
   q,
   filters,
   toast,
+  doWrite,
   card,
   found,
   searchHint,
@@ -87,7 +87,6 @@ export function KnowledgePage({
   | "bind"
   | "checkoutArgs"
   | "read"
-  | "api"
   | "setView"
   | "clearCheckout"
   | "claimRef"
@@ -104,6 +103,7 @@ export function KnowledgePage({
   | "q"
   | "filters"
   | "toast"
+  | "doWrite"
   | "card"
   | "found"
   | "searchHint"
@@ -306,7 +306,7 @@ export function KnowledgePage({
             </button>
             <button
               onClick={() =>
-                doIt(async () => {
+                doWrite(async (api) => {
                   await api("cite", checkoutArgs(card.issue_id));
                   toast("已登记引用");
                 })
@@ -883,7 +883,7 @@ export function KnowledgePage({
                     disabled={
                       !task || pageView.taskCheck?.canCheckout === false
                     }
-                    onClick={() => doIt(() => take(pageView.id))}
+                    onClick={() => take(pageView.id)}
                   >
                     按当前任务核验取用 <ArrowRight size={15} />
                   </button>
@@ -1372,7 +1372,7 @@ export function KnowledgePage({
                       {!blocked && !isSharedCard && !x.linkedFrom && (
                         <button
                           type="button"
-                          onClick={() => doIt(() => take(x.id))}
+                          onClick={() => take(x.id)}
                         >
                           核验取用 <ArrowRight size={14} aria-hidden="true" />
                         </button>
@@ -1434,7 +1434,7 @@ export function KnowledgePage({
                   {blocked ? "查看状态" : commonsView ? "查看详情" : "范围与状态"}
                 </button>
                 {!blocked && !x.linkedFrom && (
-                  <button onClick={() => doIt(() => take(x.id))}>
+                  <button onClick={() => take(x.id)}>
                     核验取用 <ArrowRight aria-hidden="true" />
                   </button>
                 )}
