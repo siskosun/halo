@@ -13,15 +13,15 @@ import {
   sourceConnector,
   syncLoginIdentity,
 } from "../packages/adapters/identity.ts";
+import { cycles, tick } from "../apps/worker/main.ts";
+import { measuresText } from "../packages/db/telemetry.ts";
 import {
   directoryMode,
   directoryStatus,
 } from "../packages/domain/directory-status.ts";
-import {
-  redactSensitiveText,
-  values,
-} from "../packages/domain/model.ts";
+import { redactSensitiveText, values } from "../packages/domain/model.ts";
 import { hasUnpairedSurrogate } from "../packages/contracts/actions.ts";
+import { Store } from "../packages/db/store.ts";
 
 mkdirSync(".artifacts", { recursive: true });
 
@@ -71,11 +71,7 @@ async function startMockDirectory() {
   const p = await port();
   let fail = false;
   const users = new Map<string, MockUser>();
-  const json = (
-    res: http.ServerResponse,
-    status: number,
-    body: unknown,
-  ) => {
+  const json = (res: http.ServerResponse, status: number, body: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(body));
   };
@@ -208,23 +204,33 @@ const system = () =>
   s.read((st) => structuredClone(st.policies.system)) as Promise<
     Record<string, any>
   >;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const measure = (name: string, suffix: "count" | "sum" | "max" = "count") => {
+  const line = measuresText()
+    .split("\n")
+    .find((x) => x.startsWith(`wanba_community_${name}_${suffix} `));
+  return line ? Number(line.split(" ")[1]) : 0;
+};
 
 try {
   await s.reset();
   applyEnv({ WB_DIRECTORY_MODE: "feishu" });
 
-  await run("DIR-01 模式判定覆盖 JIT、飞书通讯录、外部目录与未配置", async () => {
-    assert.equal(directoryMode({}), "none");
-    assert.equal(
-      directoryMode({ FEISHU_APP_ID: "cli_demo", FEISHU_APP_SECRET: "sec" }),
-      "jit",
-    );
-    assert.equal(directoryMode({ WB_DIRECTORY_MODE: "feishu" }), "feishu");
-    assert.equal(
-      directoryMode({ WB_DIRECTORY_URL: "https://directory.example.test" }),
-      "external",
-    );
-  });
+  await run(
+    "DIR-01 模式判定覆盖 JIT、飞书通讯录、外部目录与未配置",
+    async () => {
+      assert.equal(directoryMode({}), "none");
+      assert.equal(
+        directoryMode({ FEISHU_APP_ID: "cli_demo", FEISHU_APP_SECRET: "sec" }),
+        "jit",
+      );
+      assert.equal(directoryMode({ WB_DIRECTORY_MODE: "feishu" }), "feishu");
+      assert.equal(
+        directoryMode({ WB_DIRECTORY_URL: "https://directory.example.test" }),
+        "external",
+      );
+    },
+  );
 
   await run("DIR-02 模拟目录正常同步记录外部读取时间与管理端来源", async () => {
     const before = await system();
@@ -251,20 +257,31 @@ try {
     assert.match(status.manual, /部署与恢复/);
   });
 
-  await run("DIR-03 外部目录短暂失败保留上次成功时间并显示失败结果", async () => {
-    const before = await system();
-    mock.setFail(true);
-    await assert.rejects(refreshDirectory(db, pull), /飞书接口调用失败/);
-    const after = await system();
-    assert.equal(after.directorySync.state, "failed");
-    assert.ok(after.directorySync.at >= before.directorySync.at);
-    assert.equal(after.externalSyncAt, before.externalSyncAt, "失败不推进成功读取时间");
-    assert.equal(after.lastSync, before.lastSync, "失败不刷新最近核对时间");
-    const home = await s.api("lead", "home");
-    assert.equal(home.directoryStatus.lastResult.state, "failed");
-    assert.equal(home.directoryStatus.externalSyncAt, before.externalSyncAt);
-    assert.equal(home.directoryStatus.fresh, true, "短暂失败仍在 60 秒核对窗口内");
-  });
+  await run(
+    "DIR-03 外部目录短暂失败保留上次成功时间并显示失败结果",
+    async () => {
+      const before = await system();
+      mock.setFail(true);
+      await assert.rejects(refreshDirectory(db, pull), /飞书接口调用失败/);
+      const after = await system();
+      assert.equal(after.directorySync.state, "failed");
+      assert.ok(after.directorySync.at >= before.directorySync.at);
+      assert.equal(
+        after.externalSyncAt,
+        before.externalSyncAt,
+        "失败不推进成功读取时间",
+      );
+      assert.equal(after.lastSync, before.lastSync, "失败不刷新最近核对时间");
+      const home = await s.api("lead", "home");
+      assert.equal(home.directoryStatus.lastResult.state, "failed");
+      assert.equal(home.directoryStatus.externalSyncAt, before.externalSyncAt);
+      assert.equal(
+        home.directoryStatus.fresh,
+        true,
+        "短暂失败仍在 60 秒核对窗口内",
+      );
+    },
+  );
 
   await run("DIR-04 恢复读取并识别成员离开与角色变化", async () => {
     const before = await system();
@@ -274,7 +291,10 @@ try {
     await refreshDirectory(db, pull);
     const after = await system();
     assert.equal(after.directorySync.state, "ok");
-    assert.ok(after.externalSyncAt > before.externalSyncAt, "恢复后推进成功读取时间");
+    assert.ok(
+      after.externalSyncAt > before.externalSyncAt,
+      "恢复后推进成功读取时间",
+    );
     assert.equal(after.lastSync, after.externalSyncAt);
     assert.equal(after.directorySeq, before.directorySeq + 1);
     assert.equal(after.directorySync.departed, 1, "成员离开计入离职停用");
@@ -295,93 +315,103 @@ try {
     assert.ok(!serialized.includes("127.0.0.1"), "状态不含上游地址与凭据");
   });
 
-  await run("DIR-05 管理端页面能分辨正常、失败、恢复并显示模式处理说明", async () => {
-    const page = await s.login("lead");
-    const openSettings = async () => {
-      await page.getByTestId("nav-agent-connect").click();
-      await page.getByTestId("directory-status").waitFor({ timeout: 8000 });
-    };
-    try {
-      await openSettings();
-      assert.match(
-        await page.getByTestId("directory-source").innerText(),
-        /飞书通讯录/,
-      );
-      assert.match(
-        await page.getByTestId("directory-heartbeat").innerText(),
-        /未启用/,
-      );
-      const externalOk = await page
-        .getByTestId("directory-external")
-        .innerText();
-      assert.match(externalOk, /最近一次成功读取/);
-      assert.doesNotMatch(externalOk, /未配置/);
-      const okText = await page.getByTestId("directory-result").innerText();
-      assert.match(okText, /成功/);
-      assert.match(okText, /离职停用 1/);
-      assert.match(await page.getByTestId("directory-people").innerText(), /在职 6 人 · 已停用 1 人/);
-      const guidance = await page.getByTestId("directory-guidance").innerText();
-      assert.match(guidance, /飞书/);
-      assert.match(guidance, /docs\/部署与恢复\.md/);
-      assert.ok(
-        !(await page.getByTestId("directory-status").innerText()).includes(
-          "127.0.0.1",
-        ),
-        "状态区不展示上游地址",
-      );
+  await run(
+    "DIR-05 管理端页面能分辨正常、失败、恢复并显示模式处理说明",
+    async () => {
+      const page = await s.login("lead");
+      const openSettings = async () => {
+        await page.getByTestId("nav-agent-connect").click();
+        await page.getByTestId("directory-status").waitFor({ timeout: 8000 });
+      };
+      try {
+        await openSettings();
+        assert.match(
+          await page.getByTestId("directory-source").innerText(),
+          /飞书通讯录/,
+        );
+        assert.match(
+          await page.getByTestId("directory-heartbeat").innerText(),
+          /未启用/,
+        );
+        const externalOk = await page
+          .getByTestId("directory-external")
+          .innerText();
+        assert.match(externalOk, /最近一次成功读取/);
+        assert.doesNotMatch(externalOk, /未配置/);
+        const okText = await page.getByTestId("directory-result").innerText();
+        assert.match(okText, /成功/);
+        assert.match(okText, /离职停用 1/);
+        assert.match(
+          await page.getByTestId("directory-people").innerText(),
+          /在职 6 人 · 已停用 1 人/,
+        );
+        const guidance = await page
+          .getByTestId("directory-guidance")
+          .innerText();
+        assert.match(guidance, /飞书/);
+        assert.match(guidance, /docs\/部署与恢复\.md/);
+        assert.ok(
+          !(await page.getByTestId("directory-status").innerText()).includes(
+            "127.0.0.1",
+          ),
+          "状态区不展示上游地址",
+        );
 
-      mock.setFail(true);
-      await assert.rejects(refreshDirectory(db, pull));
-      await page.reload();
-      await openSettings();
-      assert.match(
-        await page.getByTestId("directory-result").innerText(),
-        /失败/,
-      );
-      assert.equal(
-        await page.getByTestId("directory-external").innerText(),
-        externalOk,
-        "失败期间保留上次成功读取时间",
-      );
+        mock.setFail(true);
+        await assert.rejects(refreshDirectory(db, pull));
+        await page.reload();
+        await openSettings();
+        assert.match(
+          await page.getByTestId("directory-result").innerText(),
+          /失败/,
+        );
+        assert.equal(
+          await page.getByTestId("directory-external").innerText(),
+          externalOk,
+          "失败期间保留上次成功读取时间",
+        );
 
-      mock.setFail(false);
-      mock.users.get("qa")!.job_title = "质量负责人";
-      await refreshDirectory(db, pull);
-      await page.reload();
-      await openSettings();
-      const recovered = await page.getByTestId("directory-result").innerText();
-      assert.match(recovered, /成功/);
-      assert.doesNotMatch(recovered, /失败/);
-      assert.match(recovered, /变更 1/);
+        mock.setFail(false);
+        mock.users.get("qa")!.job_title = "质量负责人";
+        await refreshDirectory(db, pull);
+        await page.reload();
+        await openSettings();
+        const recovered = await page
+          .getByTestId("directory-result")
+          .innerText();
+        assert.match(recovered, /成功/);
+        assert.doesNotMatch(recovered, /失败/);
+        assert.match(recovered, /变更 1/);
 
-      // JIT 模式说明按登录建档，外部同步显示“未配置”。
-      applyEnv({ WB_DIRECTORY_MODE: "jit" });
-      await s.change((st) => {
-        st.policies.system.heartbeatAt = Date.now();
-        st.policies.system.lastSync = Date.now();
-      });
-      await page.reload();
-      await openSettings();
-      assert.match(
-        await page.getByTestId("directory-source").innerText(),
-        /按登录建档/,
-      );
-      assert.equal(
-        (await page.getByTestId("directory-external").innerText()).trim(),
-        "未配置",
-      );
-      assert.notEqual(
-        (await page.getByTestId("directory-heartbeat").innerText()).trim(),
-        "未启用",
-      );
-      assert.match(
-        await page.getByTestId("directory-guidance").innerText(),
-        /docs\/部署与恢复\.md/,
-      );
-    } finally {
-      await page.close();
-    }
-  });
+        // JIT 模式说明按登录建档，外部同步显示“未配置”。
+        applyEnv({ WB_DIRECTORY_MODE: "jit" });
+        await s.change((st) => {
+          st.policies.system.heartbeatAt = Date.now();
+          st.policies.system.lastSync = Date.now();
+        });
+        await page.reload();
+        await openSettings();
+        assert.match(
+          await page.getByTestId("directory-source").innerText(),
+          /按登录建档/,
+        );
+        assert.equal(
+          (await page.getByTestId("directory-external").innerText()).trim(),
+          "未配置",
+        );
+        assert.notEqual(
+          (await page.getByTestId("directory-heartbeat").innerText()).trim(),
+          "未启用",
+        );
+        assert.match(
+          await page.getByTestId("directory-guidance").innerText(),
+          /docs\/部署与恢复\.md/,
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   await run("DIR-06 JIT 本地心跳与登录建档不推进外部同步时间", async () => {
     assert.equal(directoryMode(), "jit");
@@ -396,7 +426,11 @@ try {
     assert.equal(connector.mode, "jit");
     await refreshDirectory(db, connector.pull);
     let after = await system();
-    assert.equal(after.externalSyncAt, 1111111111111, "本地心跳不推进外部同步时间");
+    assert.equal(
+      after.externalSyncAt,
+      1111111111111,
+      "本地心跳不推进外部同步时间",
+    );
     assert.ok(after.heartbeatAt > 1000, "JIT 心跳更新本地心跳时间");
     assert.ok(after.lastSync > 0);
     assert.equal(after.directorySync.state, "ok");
@@ -409,7 +443,11 @@ try {
     );
     after = await system();
     assert.ok(after.heartbeatAt > heartbeat, "JIT 登录建档更新本地心跳时间");
-    assert.equal(after.externalSyncAt, 1111111111111, "JIT 登录不推进外部同步时间");
+    assert.equal(
+      after.externalSyncAt,
+      1111111111111,
+      "JIT 登录不推进外部同步时间",
+    );
     const home = await s.api("lead", "home");
     const status = home.directoryStatus;
     assert.equal(status.source, "jit");
@@ -610,7 +648,10 @@ try {
       assert.equal(failed.directorySync.state, "failed");
       const diagnostic = String(failed.directorySync.lastError || "");
       assert.ok(diagnostic.includes("members.0.id"), diagnostic);
-      assert.ok(diagnostic.includes('"bad member Bearer [redacted]"'), diagnostic);
+      assert.ok(
+        diagnostic.includes('"bad member Bearer [redacted]"'),
+        diagnostic,
+      );
       assert.ok(!diagnostic.includes("secret-token"), diagnostic);
       assert.ok(diagnostic.length <= 200, diagnostic);
       const failedStatus = await s.read((st) =>
@@ -712,10 +753,7 @@ try {
       const basicPersistedStatus = await s.read((st) =>
         directoryStatus(st, Date.now()),
       );
-      assert.equal(
-        basicPersistedStatus.lastResult?.lastError,
-        basicDiagnostic,
-      );
+      assert.equal(basicPersistedStatus.lastResult?.lastError, basicDiagnostic);
       assert.ok(
         !JSON.stringify(basicPersistedStatus).includes(basicCredential),
         "管理端状态不得保留 Authorization Basic 凭据",
@@ -819,11 +857,12 @@ try {
         "API 状态不得包含 JSON Authorization 凭据",
       );
       try {
-        const pageText = await page
-          .getByTestId("directory-result")
-          .innerText();
+        const pageText = await page.getByTestId("directory-result").innerText();
         assert.match(pageText, /members\.0\.id/);
-        assert.ok(!pageText.includes("supersecret"), "页面文本不得包含连接串密码");
+        assert.ok(
+          !pageText.includes("supersecret"),
+          "页面文本不得包含连接串密码",
+        );
         assert.ok(
           !pageText.includes("Authorization: Basic"),
           "页面文本不得暴露 Authorization Basic 原文",
@@ -867,6 +906,94 @@ try {
       );
     },
   );
+
+  await run(
+    "DIR-08 目录刷新失败不阻断 worker 投递且独立记录目录故障",
+    async () => {
+      await s.reset();
+      applyEnv({ WB_DIRECTORY_MODE: "external" });
+      await s.change((st) => {
+        st.policies.system.lastSync = Date.now();
+      });
+      await tick(db);
+      const job = await s.read((st) =>
+        values(st.outbox).find((x) => x.state === "pending"),
+      );
+      assert.ok(job, "测试前应存在待投递通知");
+      const beforeDirectory = measure("directory_error");
+      const sent: string[] = [];
+      let refreshFailures = 0;
+      const reports: string[] = [];
+      const write = process.stderr.write.bind(process.stderr);
+      process.stderr.write = ((chunk: any) => {
+        reports.push(String(chunk));
+        return true;
+      }) as any;
+      let stop = () => {};
+      try {
+        stop = await cycles(
+          db,
+          async () => {
+            refreshFailures++;
+            throw new Error("directory unavailable");
+          },
+          async (_recipient, event) => {
+            sent.push(event);
+          },
+        );
+        await sleep(50);
+        assert.equal(refreshFailures, 1, "首轮应尝试目录刷新");
+        assert.ok(sent.includes(job.id), "目录刷新失败时仍应执行 tick 并投递");
+        assert.equal(
+          measure("directory_error") - beforeDirectory,
+          1,
+          "目录失败应记录独立指标",
+        );
+        assert.equal((await system()).directorySync.state, "failed");
+        const failure = reports
+          .join("")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .find((row) => row.event === "cycle_failure");
+        assert.equal(failure?.stage, "directory");
+      } finally {
+        stop();
+        process.stderr.write = write;
+      }
+    },
+  );
+
+  await run("DIR-09 首次目录刷新失败会被记录而不阻断启动", async () => {
+    await s.reset();
+    applyEnv({ WB_DIRECTORY_MODE: "external" });
+    const before = measure("directory_init_failed");
+    const reports: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: any) => {
+      reports.push(String(chunk));
+      return true;
+    }) as any;
+    try {
+      const { initializeDirectory } =
+        await import("../apps/server/directory.ts");
+      await initializeDirectory(db, async () => {
+        throw new Error("directory unavailable");
+      });
+    } finally {
+      process.stderr.write = write;
+    }
+    assert.equal(
+      measure("directory_init_failed") - before,
+      1,
+      "首次刷新失败应记录启动失败指标",
+    );
+    assert.equal((await system()).directorySync.state, "failed");
+    assert.match(
+      reports.join(""),
+      /"event":"directory_init_failed".*"reason":"Error"/,
+    );
+  });
 } finally {
   restoreEnv();
   await mock.close();
