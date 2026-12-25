@@ -229,6 +229,28 @@ export const human = (c: Ctx) =>
   need(c.web && !c.agent, "仅限员工本人操作", 403, "human_only");
 export const ownerOrReviewer = (c: Ctx, x: Obj) =>
   c.uid === x.owner || reviewer(c, x);
+export function redactSensitiveText(input: string) {
+  const key = String.raw`\\*["']?(?:password|secret|token|cookie|authorization)\\*["']?`;
+  const quoted = String.raw`(?:\\*"(?:[^"\\]|\\.)*\\*"|\\*'(?:[^'\\]|\\.)*\\*')`;
+  const bare = String.raw`[^\s,;}\])"'\\]+`;
+  return input
+    .replace(
+      /(?<![A-Za-z0-9_])\\*["']?authorization\\*["']?\s*[:=]\s*(?:(?:basic|bearer|digest)\s+)?(?:\\*["'][^"']*\\*["']|[^\s,;}\])"'\\]+)/gi,
+      "[redacted]",
+    )
+    .replace(
+      /Bearer\s+(?:\\*["'][^"']*\\*["']|[A-Za-z0-9._~+/=-]+)/gi,
+      "Bearer [redacted]",
+    )
+    .replace(
+      /\b(?:wb|wbo_at|wbo_rt|wbc|oar)_[A-Za-z0-9_-]{6,}\b/g,
+      "[redacted_token]",
+    )
+    .replace(/postgres(?:ql)?:\/\/[^\s"'\\]+/gi, "postgresql://[redacted]")
+    .replace(new RegExp(`${key}\\s*[:=]\\s*${quoted}`, "gi"), "[redacted]")
+    .replace(new RegExp(`${key}\\s*[:=]\\s*${bare}`, "gi"), "[redacted]")
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+}
 export const sensitive = (text: string) =>
   /(?:wb_grant-[a-zA-Z0-9_-]{12,}|wbo_(?:at|rt)_[a-zA-Z0-9_-]{12,}|(?<![A-Za-z0-9_-])sk-[a-zA-Z0-9_-]{12,}|(?:api[_-]?key|secret|password|密码|密钥)\s*[=:：]\s*\S+|员工明细|用户明细|身份证号|(?<!\d)1[3-9]\d{9}(?!\d)|(?:保密金额|内部合同价|限制披露)\s*[:：]?\s*\d+)/iu.test(
     text,

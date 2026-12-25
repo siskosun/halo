@@ -17,6 +17,21 @@ export const key = z
   .max(110)
   .regex(/^[\p{L}\p{N}._@:-]+$/u)
   .refine((t) => !["__proto__", "prototype", "constructor"].includes(t));
+const unpairedSurrogate =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+export const hasUnpairedSurrogate = (text: string) =>
+  unpairedSurrogate.test(text);
+export const displayName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(110)
+  .refine((t) => !hasUnpairedSurrogate(t), "不能包含无效的 Unicode 代理项")
+  .refine(
+    (t) => !/[\u0000-\u001f\u007f-\u009f]/.test(t),
+    "不能包含控制字符",
+  )
+  .refine((t) => !["__proto__", "prototype", "constructor"].includes(t));
 export const labelKey = z
   .string()
   .trim()

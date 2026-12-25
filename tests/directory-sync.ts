@@ -8,16 +8,25 @@ import {
   type FeishuDirectoryPolicy,
 } from "../packages/adapters/feishu.ts";
 import {
+  normalizePersonName,
   refreshDirectory,
   sourceConnector,
   syncLoginIdentity,
 } from "../packages/adapters/identity.ts";
-import { directoryMode } from "../packages/domain/directory-status.ts";
+import {
+  directoryMode,
+  directoryStatus,
+} from "../packages/domain/directory-status.ts";
+import {
+  redactSensitiveText,
+  values,
+} from "../packages/domain/model.ts";
+import { hasUnpairedSurrogate } from "../packages/contracts/actions.ts";
 
 mkdirSync(".artifacts", { recursive: true });
 
 // 管理端人员来源与目录同步：模拟目录验证正常同步、短暂失败、恢复、成员离开、角色变化，
-// 同时验证 JIT 本地心跳不推进外部同步时间，以及各模式人员变更说明可查。
+// 同时验证展示姓名包含空格、间隔点和括号时各模式均可同步，以及人员变更说明可查。
 const results: string[] = [];
 const run = async (name: string, fn: () => Promise<void>) => {
   await fn();
@@ -421,6 +430,443 @@ try {
       "外部模式读取已记录的外部目录时间",
     );
   });
+
+  await run(
+    "DIR-07 真实姓名含空格、间隔点或括号时各目录模式均可同步",
+    async () => {
+      await s.reset();
+      applyEnv({ WB_DIRECTORY_MODE: "jit" });
+      const jitConnector = sourceConnector(db);
+      let jitName = "";
+      for (const [uid, raw, expected] of [
+        ["space", "  Tom   Li  ", "Tom Li"],
+        ["dot", "李·小明", "李·小明"],
+        ["paren", "Foo (Bar)", "Foo (Bar)"],
+        ["apostrophe", "O'Connor", "O'Connor"],
+        ["control", "Tom\u0007Li", "Tom Li"],
+        ["emoji", "a".repeat(59) + "😀z", "a".repeat(59)],
+      ] as const) {
+        await syncLoginIdentity(
+          db,
+          { uid, name: raw, userId: uid },
+          { jit: true, adminIds: new Set() },
+        );
+        const stored = await s.read((st) => st.people[uid]?.name);
+        assert.equal(stored, expected, "JIT 建档和目录写入应共用姓名规范化");
+        jitName = expected;
+      }
+      const emojiBoundary = normalizePersonName("a".repeat(59) + "😀z");
+      assert.equal(emojiBoundary, "a".repeat(59));
+      assert.equal(hasUnpairedSurrogate(emojiBoundary), false);
+      assert.ok(emojiBoundary.length <= 60);
+      const malformedUnicode = normalizePersonName("Tom\ud83dLi");
+      assert.equal(hasUnpairedSurrogate(malformedUnicode), false);
+      assert.equal(malformedUnicode, "Tom\uFFFDLi");
+      assert.ok(malformedUnicode.length <= 60);
+      await syncLoginIdentity(
+        db,
+        { uid: "reserved", name: "constructor", userId: "reserved" },
+        { jit: true, adminIds: new Set() },
+      );
+      assert.equal(
+        await s.read((st) => st.people.reserved?.name),
+        "reserved",
+        "JIT 建档应回退到合法员工标识，而非持久化保留字面量",
+      );
+      await syncLoginIdentity(
+        db,
+        { uid: "space", name: "prototype", userId: "space" },
+        { jit: true, adminIds: new Set() },
+      );
+      assert.equal(
+        await s.read((st) => st.people.space?.name),
+        "Tom Li",
+        "JIT 更新遇到保留字面量时保留已有合法姓名",
+      );
+      await syncLoginIdentity(
+        db,
+        { uid: "space", name: "Tom\u0001Li", userId: "space" },
+        { jit: true, adminIds: new Set() },
+      );
+      assert.equal(
+        await s.read((st) => st.people.space?.name),
+        "Tom Li",
+        "JIT 更新也必须剥离控制字符",
+      );
+      for (const uid of [
+        "constructor",
+        "prototype",
+        "__proto__",
+        "bad id/with space",
+      ]) {
+        const before = await s.read((st) => structuredClone(st));
+        await assert.rejects(
+          syncLoginIdentity(
+            db,
+            { uid, name: "Tom Li", userId: uid },
+            { jit: true, adminIds: new Set() },
+          ),
+          /员工标识格式无效/,
+        );
+        assert.equal(
+          await s.read((st) => Object.hasOwn(st.people, uid)),
+          false,
+          `非法 JIT 标识 ${uid} 不得建档`,
+        );
+        assert.equal(
+          await s.read((st) => st.policies.system.heartbeatAt),
+          before.policies.system.heartbeatAt,
+          `非法 JIT 标识 ${uid} 不得写入本地心跳`,
+        );
+      }
+      await refreshDirectory(db, jitConnector.pull);
+      let after = await system();
+      assert.notEqual(after.directorySync.state, "failed");
+      assert.match(
+        JSON.stringify(
+          await s.read((st) => values(st.people).map((p) => p.name)),
+        ),
+        new RegExp(jitName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+      );
+
+      mock.users.get("dev")!.name = "Tom Li";
+      mock.users.get("qa")!.name = "李·小明";
+      mock.users.get("ops")!.name = "Foo (Bar)";
+      mock.users.get("other")!.name = "O'Connor";
+      mock.users.get("new")!.name = "a".repeat(59) + "😀z";
+      mock.setFail(false);
+      applyEnv({ WB_DIRECTORY_MODE: "feishu" });
+      await refreshDirectory(db, pull);
+      after = await system();
+      assert.notEqual(after.directorySync.state, "failed");
+      const feishuPeople = await s.read((st) => values(st.people));
+      assert.equal(feishuPeople.find((p) => p.id === "dev")?.name, "Tom Li");
+      assert.equal(feishuPeople.find((p) => p.id === "qa")?.name, "李·小明");
+      assert.equal(feishuPeople.find((p) => p.id === "ops")?.name, "Foo (Bar)");
+      assert.equal(
+        feishuPeople.find((p) => p.id === "other")?.name,
+        "O'Connor",
+      );
+      assert.equal(
+        feishuPeople.find((p) => p.id === "new")?.name,
+        "a".repeat(59),
+      );
+      assert.equal(
+        hasUnpairedSurrogate(
+          feishuPeople.find((p) => p.id === "new")?.name || "",
+        ),
+        false,
+      );
+
+      applyEnv({ WB_DIRECTORY_MODE: "external" });
+      const externalSeq = Number((await system()).directorySeq || 0) + 1;
+      await refreshDirectory(db, async () => ({
+        seq: externalSeq,
+        members: values(await s.read((st) => st.people)).map((p) => ({
+          id: p.id,
+          name: p.name,
+          role: p.role,
+          dept: p.dept,
+          groups: p.groups || [],
+          products: p.products || [],
+          expert: p.expert || [],
+          review: p.review || [],
+          active: Boolean(p.active),
+          ...(p.admin ? { admin: true } : {}),
+        })),
+        products: [
+          { id: "A", releases: ["R7", "R8"], name: "产品A" },
+          { id: "B", releases: ["R7", "R8"], name: "产品B" },
+        ],
+        revocations: [],
+      }));
+      after = await system();
+      assert.notEqual(after.directorySync.state, "failed");
+      assert.equal(after.directorySeq, externalSeq);
+
+      const before = await system();
+      await assert.rejects(
+        refreshDirectory(db, async () => ({
+          seq: Number(before.directorySeq || 0) + 2,
+          members: [
+            {
+              id: "bad member Bearer secret-token",
+              name: "Tom Li",
+              role: "团队成员",
+              dept: "玩吧",
+              groups: [],
+              products: ["A"],
+              expert: ["通用"],
+              review: [],
+              active: true,
+            },
+          ],
+          products: [{ id: "A", releases: ["R7", "R8"] }],
+          revocations: [],
+        })),
+        /Invalid string|invalid/i,
+      );
+      const failed = await system();
+      assert.equal(failed.directorySync.state, "failed");
+      const diagnostic = String(failed.directorySync.lastError || "");
+      assert.ok(diagnostic.includes("members.0.id"), diagnostic);
+      assert.ok(diagnostic.includes('"bad member Bearer [redacted]"'), diagnostic);
+      assert.ok(!diagnostic.includes("secret-token"), diagnostic);
+      assert.ok(diagnostic.length <= 200, diagnostic);
+      const failedStatus = await s.read((st) =>
+        directoryStatus(st, Date.now()),
+      );
+      assert.equal(
+        failedStatus.lastResult?.lastError,
+        diagnostic,
+        "管理端状态应暴露已截断的失败诊断",
+      );
+
+      const beforeCredentialFailure = await system();
+      await assert.rejects(
+        refreshDirectory(db, async () => ({
+          seq: Number(beforeCredentialFailure.directorySeq || 0) + 1,
+          members: [
+            {
+              id: "postgresql://admin:supersecret@db.internal/prod",
+              name: "Tom Li",
+              role: "团队成员",
+              dept: "玩吧",
+              groups: [],
+              products: ["A"],
+              expert: ["通用"],
+              review: [],
+              active: true,
+            },
+          ],
+          products: [{ id: "A", releases: ["R7", "R8"] }],
+          revocations: [],
+        })),
+        /Invalid string|invalid/i,
+      );
+      const credentialDiagnostic = String(
+        (await system()).directorySync.lastError || "",
+      );
+      assert.ok(
+        credentialDiagnostic.includes("members.0.id"),
+        credentialDiagnostic,
+      );
+      assert.ok(
+        credentialDiagnostic.includes("postgresql://[redacted]"),
+        credentialDiagnostic,
+      );
+      assert.ok(
+        !credentialDiagnostic.includes("supersecret"),
+        "持久化诊断不得包含数据库连接串密码",
+      );
+      assert.ok(credentialDiagnostic.length <= 200);
+      const persistedStatus = await s.read((st) =>
+        directoryStatus(st, Date.now()),
+      );
+      assert.equal(persistedStatus.lastResult?.lastError, credentialDiagnostic);
+      assert.ok(
+        !JSON.stringify(persistedStatus).includes("supersecret"),
+        "管理端状态不得返回数据库连接串密码",
+      );
+
+      const beforeBasicFailure = await system();
+      const basicCredential = "dXNlcjpwYXNz";
+      await assert.rejects(
+        refreshDirectory(db, async () => ({
+          seq: Number(beforeBasicFailure.directorySeq || 0) + 1,
+          members: [
+            {
+              id: `Authorization: Basic ${basicCredential}`,
+              name: "Tom Li",
+              role: "团队成员",
+              dept: "玩吧",
+              groups: [],
+              products: ["A"],
+              expert: ["通用"],
+              review: [],
+              active: true,
+            },
+          ],
+          products: [{ id: "A", releases: ["R7", "R8"] }],
+          revocations: [],
+        })),
+        /Invalid string|invalid/i,
+      );
+      const basicDiagnostic = String(
+        (await system()).directorySync.lastError || "",
+      );
+      assert.ok(basicDiagnostic.includes("members.0.id"), basicDiagnostic);
+      assert.ok(
+        basicDiagnostic.includes("[redacted]"),
+        "Authorization Basic 凭据应替换为脱敏占位符",
+      );
+      assert.ok(
+        !basicDiagnostic.includes("Authorization: Basic"),
+        "持久化诊断不得暴露 Authorization Basic 原文",
+      );
+      assert.ok(
+        !basicDiagnostic.includes(basicCredential),
+        "持久化诊断不得保留 Authorization Basic 凭据",
+      );
+      assert.ok(basicDiagnostic.length <= 200);
+      const basicPersistedStatus = await s.read((st) =>
+        directoryStatus(st, Date.now()),
+      );
+      assert.equal(
+        basicPersistedStatus.lastResult?.lastError,
+        basicDiagnostic,
+      );
+      assert.ok(
+        !JSON.stringify(basicPersistedStatus).includes(basicCredential),
+        "管理端状态不得保留 Authorization Basic 凭据",
+      );
+
+      const jsonBasicCredential = "dXNlcjpwYXNz";
+      const jsonBasic = JSON.stringify({
+        Authorization: `Basic ${jsonBasicCredential}`,
+      });
+      assert.ok(
+        !redactSensitiveText(jsonBasic).includes(jsonBasicCredential),
+        "共享脱敏必须覆盖原始 JSON 形态",
+      );
+      const jsonPassword = JSON.stringify({ password: "supersecret-json" });
+      assert.ok(
+        !redactSensitiveText(jsonPassword).includes("supersecret-json"),
+        "共享脱敏必须覆盖 JSON password",
+      );
+      assert.ok(
+        !redactSensitiveText('Authorization: "Basic dXNlcjpwYXNz"').includes(
+          jsonBasicCredential,
+        ),
+        "共享脱敏必须覆盖带引号的 Authorization",
+      );
+
+      const beforeJsonCredentialFailure = await system();
+      await assert.rejects(
+        refreshDirectory(db, async () => ({
+          seq: Number(beforeJsonCredentialFailure.directorySeq || 0) + 1,
+          members: [
+            {
+              id: jsonBasic,
+              name: "Tom Li",
+              role: "团队成员",
+              dept: "玩吧",
+              groups: [],
+              products: ["A"],
+              expert: ["通用"],
+              review: [],
+              active: true,
+            },
+          ],
+          products: [{ id: "A", releases: ["R7", "R8"] }],
+          revocations: [],
+        })),
+        /Invalid string|invalid/i,
+      );
+      const jsonCredentialDiagnostic = String(
+        (await system()).directorySync.lastError || "",
+      );
+      assert.ok(
+        jsonCredentialDiagnostic.includes("members.0.id"),
+        jsonCredentialDiagnostic,
+      );
+      assert.ok(
+        !jsonCredentialDiagnostic.includes(jsonBasicCredential),
+        "JSON Authorization 凭据不得写入持久化诊断",
+      );
+      assert.ok(jsonCredentialDiagnostic.includes("[redacted]"));
+      assert.ok(jsonCredentialDiagnostic.length <= 200);
+      const jsonCredentialStatus = await s.read((st) =>
+        directoryStatus(st, Date.now()),
+      );
+      assert.ok(
+        !JSON.stringify(jsonCredentialStatus).includes(jsonBasicCredential),
+        "管理端状态不得返回 JSON Authorization 凭据",
+      );
+
+      applyEnv({ WB_DIRECTORY_MODE: "feishu" });
+      const page = await s.login("lead");
+      await page.getByTestId("nav-agent-connect").click();
+      await page.getByTestId("directory-status").waitFor({ timeout: 8000 });
+      const credentialApi = await s.web(page, "home");
+      assert.equal(credentialApi.status, 200);
+      assert.equal(
+        credentialApi.body.directoryStatus.lastResult?.lastError,
+        jsonCredentialDiagnostic,
+      );
+      assert.ok(
+        !JSON.stringify(credentialApi.body.directoryStatus).includes(
+          "supersecret",
+        ),
+        "API 状态不得包含数据库连接串密码",
+      );
+      assert.ok(
+        !JSON.stringify(credentialApi.body.directoryStatus).includes(
+          "Authorization: Basic",
+        ),
+        "API 状态不得暴露 Authorization Basic 原文",
+      );
+      assert.ok(
+        !JSON.stringify(credentialApi.body.directoryStatus).includes(
+          basicCredential,
+        ),
+        "API 状态不得包含 Authorization Basic 凭据",
+      );
+      assert.ok(
+        !JSON.stringify(credentialApi.body.directoryStatus).includes(
+          jsonBasicCredential,
+        ),
+        "API 状态不得包含 JSON Authorization 凭据",
+      );
+      try {
+        const pageText = await page
+          .getByTestId("directory-result")
+          .innerText();
+        assert.match(pageText, /members\.0\.id/);
+        assert.ok(!pageText.includes("supersecret"), "页面文本不得包含连接串密码");
+        assert.ok(
+          !pageText.includes("Authorization: Basic"),
+          "页面文本不得暴露 Authorization Basic 原文",
+        );
+        assert.ok(
+          !pageText.includes(basicCredential),
+          "页面文本不得包含 Authorization Basic 凭据",
+        );
+        assert.ok(
+          !pageText.includes(jsonBasicCredential),
+          "页面文本不得包含 JSON Authorization 凭据",
+        );
+      } finally {
+        await page.close();
+      }
+
+      await assert.rejects(
+        refreshDirectory(db, async () => ({
+          seq: Number((await system()).directorySeq || 0) + 1,
+          members: [
+            {
+              id: "valid-id",
+              name: "Tom Li",
+              role: "团队成员",
+              dept: "玩吧",
+              groups: ["bad group"],
+              products: ["A"],
+              expert: ["通用"],
+              review: [],
+              active: true,
+            },
+          ],
+          products: [{ id: "A", releases: ["R7", "R8"] }],
+          revocations: [],
+        })),
+        /Invalid string|invalid/i,
+      );
+      assert.match(
+        String((await system()).directorySync.lastError || ""),
+        /members\.0\.groups\.0/,
+      );
+    },
+  );
 } finally {
   restoreEnv();
   await mock.close();
