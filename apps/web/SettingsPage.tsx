@@ -828,7 +828,7 @@ export function SettingsPage({
                   ? "尚未记录"
                   : home.directoryStatus.lastResult.state === "ok"
                     ? `成功 · ${date(home.directoryStatus.lastResult.at)} · 目录序号 ${home.directoryStatus.lastResult.seq ?? "—"} · 新增 ${home.directoryStatus.lastResult.added ?? 0} / 离职停用 ${home.directoryStatus.lastResult.departed ?? 0} / 变更 ${home.directoryStatus.lastResult.updated ?? 0}`
-                    : `失败 · ${date(home.directoryStatus.lastResult.at)}`}
+                    : `失败 · ${date(home.directoryStatus.lastResult.at)}${home.directoryStatus.lastResult.lastError ? ` · ${home.directoryStatus.lastResult.lastError}` : ""}`}
               </dd>
               <dt>人员状态</dt>
               <dd data-testid="directory-people">

@@ -1,4 +1,9 @@
-import { values, type Item, type State } from "./model.ts";
+import {
+  redactSensitiveText,
+  values,
+  type Item,
+  type State,
+} from "./model.ts";
 
 // 人员来源模式：JIT 按登录建档（本地心跳）、飞书通讯录、外部目录接口，或未配置外部目录。
 export type DirectoryMode = "jit" | "feishu" | "external" | "none";
@@ -10,6 +15,7 @@ export type DirectorySyncResult = {
   added?: number;
   departed?: number;
   updated?: number;
+  lastError?: string;
 };
 
 export type DirectoryStatus = {
@@ -102,6 +108,8 @@ function syncResult(raw: unknown): DirectorySyncResult | null {
     result.added = count(row.added);
     result.departed = count(row.departed);
     result.updated = count(row.updated);
+  } else if (typeof row.lastError === "string" && row.lastError.trim()) {
+    result.lastError = redactSensitiveText(row.lastError).trim().slice(0, 200);
   }
   return result;
 }

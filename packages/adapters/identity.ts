@@ -15,6 +15,7 @@ import {
   put,
   belongs,
   id,
+  redactSensitiveText,
 } from "../domain/model.ts";
 import type { Store } from "../db/store.ts";
 import { withdrawEvidence, notice, pathAccess } from "../domain/knowledge.ts";
@@ -28,7 +29,11 @@ import {
   memberCanReviewSpace,
   memberHasSpace,
 } from "../domain/commons.ts";
-import { key } from "../contracts/actions.ts";
+import {
+  displayName,
+  hasUnpairedSurrogate,
+  key,
+} from "../contracts/actions.ts";
 export const randomKey = () => randomBytes(32).toString("base64url");
 export const pkceChallenge = (verifier: string) =>
   createHash("sha256").update(verifier).digest("base64url");
@@ -160,6 +165,32 @@ function endpoint(n: string, fallback?: string, allowLoopback = false) {
 }
 export const LOGIN_SOURCE_CAP = 25;
 export const LOGIN_GLOBAL_CAP = 2000;
+const PERSON_NAME_MAX_UNITS = 60;
+/** 展示姓名的统一规范化：修正代理项、移除控制字符、折叠空白、按完整码点截断并满足展示名契约。 */
+export function normalizePersonName(name: string | undefined, fallback = "") {
+  const normalize = (value: string | undefined) => {
+    const cleaned = String(value || "")
+      .replace(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+        "\uFFFD",
+      )
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    let truncated = "";
+    for (const char of cleaned) {
+      if (truncated.length + char.length > PERSON_NAME_MAX_UNITS) break;
+      truncated += char;
+    }
+    return truncated.trimEnd();
+  };
+  for (const candidate of [normalize(name), normalize(fallback)]) {
+    if (hasUnpairedSurrogate(candidate)) continue;
+    const parsed = displayName.safeParse(candidate);
+    if (parsed.success) return parsed.data;
+  }
+  return "";
+}
 function pendingStore(db?: Store) {
   const local = new Map<
     string,
@@ -453,7 +484,8 @@ export function feishuProvider(
       );
       return {
         uid: uid.trim(),
-        name: (profile?.name || profile?.en_name || "").trim() || undefined,
+        name:
+          normalizePersonName(profile?.name || profile?.en_name) || undefined,
         openId: profile?.open_id?.trim() || undefined,
         unionId: profile?.union_id?.trim() || undefined,
         userId: profile?.user_id?.trim() || undefined,
@@ -479,9 +511,9 @@ const directory = z.object({
   members: z.array(
     z.object({
       id: key,
-      name: key,
-      role: key,
-      dept: key,
+      name: displayName,
+      role: displayName,
+      dept: displayName,
       groups: keys,
       products: keys,
       expert: keys,
@@ -495,7 +527,7 @@ const directory = z.object({
     z.object({
       id: key,
       releases: keys,
-      name: key.optional(),
+      name: displayName.optional(),
       aliases: keys.optional(),
     }),
   ),
@@ -512,6 +544,12 @@ export async function syncLoginIdentity(
   },
   options: { jit?: boolean; adminIds?: Set<string> } = {},
 ) {
+  const parsedUid = key.safeParse(identity.uid);
+  check(
+    parsedUid.success,
+    "员工标识格式无效：仅支持字母、数字、点、下划线、@、冒号与连字符，且不能使用保留字",
+  );
+  identity = { ...identity, uid: parsedUid.data };
   const admins = options.adminIds ?? adminIdSet();
   const feishuIds = Array.from(
     new Set(
@@ -561,9 +599,11 @@ export async function syncLoginIdentity(
         : firstCommons
           ? "通用"
           : (s.policies[starterProduct]?.releases?.[0] as string | undefined) || "R7";
+      const initialName =
+        normalizePersonName(identity.name, identity.uid) || "未知成员";
       put(s, "people", {
         id: identity.uid,
-        name: (identity.name || identity.uid).slice(0, 60),
+        name: initialName,
         role: isAdmin ? "社区管理员" : "团队成员",
         dept: "玩吧",
         groups: isAdmin ? ["验收组", "测试组"] : [],
@@ -599,8 +639,12 @@ export async function syncLoginIdentity(
     existing.feishuIds = Array.from(
       new Set([...(existing.feishuIds || []), ...feishuIds]),
     );
-    if (jit && identity.name && existing.name !== identity.name)
-      existing.name = identity.name.slice(0, 60);
+    const normalizedName =
+      normalizePersonName(identity.name, existing.name) ||
+      normalizePersonName(undefined, identity.uid) ||
+      "未知成员";
+    if (jit && normalizedName && existing.name !== normalizedName)
+      existing.name = normalizedName;
     if (isAdmin) {
       const nextProducts = Array.from(
         new Set([...(existing.products || []), ...defaultProducts]),
@@ -639,6 +683,11 @@ export async function syncLoginIdentity(
 }
 export async function syncDirectory(db: Store, input: unknown) {
   const data = directory.parse(input);
+  for (const member of data.members)
+    member.name = normalizePersonName(member.name, member.id);
+  for (const product of data.products)
+    if (product.name)
+      product.name = normalizePersonName(product.name, product.id);
   // JIT 快照由本地成员生成，属于本地心跳，不推进外部目录同步时间。
   const local = directoryMode() === "jit";
   const admins = adminIdSet();
@@ -930,7 +979,52 @@ export async function syncDirectory(db: Store, input: unknown) {
   );
 }
 // 外部目录读取失败只记录结果时间，保留上次成功时间与可核实时间，管理员据此分辨短暂失败与恢复。
-export async function noteDirectoryFailure(db: Store) {
+function diagnosticValue(value: unknown) {
+  if (typeof value === "string")
+    return JSON.stringify(redactSensitiveText(value).slice(0, 160));
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    value === null
+  )
+    return String(value);
+  return Array.isArray(value) ? "数组" : "对象";
+}
+function offendingValue(input: unknown, path: PropertyKey[]) {
+  let value = input;
+  for (const part of path) {
+    if (
+      !value ||
+      (typeof value !== "object" && typeof value !== "function") ||
+      !Object.prototype.hasOwnProperty.call(value, part)
+    )
+      return undefined;
+    value = (value as Record<PropertyKey, unknown>)[part];
+  }
+  return value;
+}
+function directoryFailure(error: unknown, input?: unknown) {
+  const clean = (value: string) => redactSensitiveText(value);
+  if (error instanceof z.ZodError) {
+    const issue = error.issues[0];
+    const path = issue?.path.length ? issue.path.join(".") : "目录快照";
+    const detail = clean(String(issue?.message || "格式无效")).trim();
+    const value = offendingValue(input, issue?.path || []);
+    const offending =
+      value === undefined ? "" : ` (${clean(diagnosticValue(value))})`;
+    return `${path}: ${detail}${offending}`.slice(0, 200);
+  }
+  return clean(
+    String((error as Error | undefined)?.message || error || "未知错误"),
+  )
+    .trim()
+    .slice(0, 200);
+}
+export async function noteDirectoryFailure(
+  db: Store,
+  error?: unknown,
+  input?: unknown,
+) {
   const scope = {
     op: "directory_status",
     auth: { uid: "service", web: false, client: "directory" },
@@ -944,7 +1038,13 @@ export async function noteDirectoryFailure(db: Store) {
       const at = Date.now();
       if (meta.directorySync && Number(meta.directorySync.at || 0) > at)
         return;
-      meta.directorySync = { at, state: "failed" };
+      meta.directorySync = {
+        at,
+        state: "failed",
+        ...(error === undefined
+          ? {}
+          : { lastError: directoryFailure(error, input) }),
+      };
     },
     false,
     false,
@@ -956,11 +1056,18 @@ export async function refreshDirectory(
   db: Store,
   pull: () => Promise<unknown> | unknown,
 ) {
+  let input: unknown;
   try {
-    return await syncDirectory(db, await pull());
+    input = await pull();
+    const snapshot = structuredClone(input);
+    return await syncDirectory(db, snapshot);
   } catch (error) {
     try {
-      await noteDirectoryFailure(db);
+      await noteDirectoryFailure(
+        db,
+        error,
+        error instanceof z.ZodError ? input : undefined,
+      );
     } catch {}
     throw error;
   }
@@ -1032,9 +1139,9 @@ export function sourceConnector(db: Store) {
               seq: Math.max(1, Number(meta.directorySeq || 0)),
               members: values(s.people).map((p) => ({
                 id: p.id,
-                name: p.name,
-                role: p.role,
-                dept: p.dept,
+                name: normalizePersonName(p.name, p.id),
+                role: normalizePersonName(p.role, "团队成员"),
+                dept: normalizePersonName(p.dept, "玩吧"),
                 groups: p.groups || [],
                 products: p.products || [],
                 expert: p.expert || [],

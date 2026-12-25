@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { check, hash } from "../domain/model.ts";
-import { adminIdSet, env, matchesAdmin } from "./identity.ts";
+import {
+  adminIdSet,
+  env,
+  matchesAdmin,
+  normalizePersonName,
+} from "./identity.ts";
 import type { Store } from "../db/store.ts";
 
 const policySchema = z.object({
@@ -275,9 +280,12 @@ export function feishuDirectoryPull(
           u.status?.is_resigned !== true && u.status?.is_frozen !== true;
         return {
           id: uid,
-          name: (u.name || uid).trim(),
-          role: (userCfg.role || u.job_title || policy.defaultRole).trim(),
-          dept: deptName,
+          name: normalizePersonName(u.name, uid),
+          role: normalizePersonName(
+            userCfg.role || u.job_title || policy.defaultRole,
+            "成员",
+          ),
+          dept: normalizePersonName(deptName, "未分组"),
           groups,
           products,
           expert: expert.length ? expert : policy.defaultExpert,
