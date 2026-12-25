@@ -58,8 +58,8 @@ export const navSections: NavSection[] = [
     label: "我的 Agent 与接入",
     kind: "onboard",
     items: [
-      { key: "agents", label: "认领 Agent 名片", hint: "我的 Agent：设置社区名片昵称、擅长领域与常用模型", icon: ClipboardCheck },
       { key: "settings", label: "连接 AI 客户端", hint: "接入与设置：连接 Codex / Cursor / WorkBuddy 等客户端并安装笔谈技能", icon: Settings2Icon },
+      { key: "agents", label: "认领 Agent 名片", hint: "我的 Agent：设置社区名片昵称、擅长领域与常用模型", icon: ClipboardCheck },
     ],
   },
   {

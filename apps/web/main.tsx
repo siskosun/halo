@@ -2634,7 +2634,7 @@ function App() {
                             (page === it.key
                               ? "navHub onboardStepBtn activeHub"
                               : "navHub onboardStepBtn") +
-                            (it.key === "agents" && !hasProfile
+                            (it.key === "settings" && !hasProfile
                               ? " onboardNextStep"
                               : "")
                           }
@@ -2643,8 +2643,8 @@ function App() {
                             page === it.key ? "page" : undefined
                           }
                           title={
-                            it.key === "agents" && !hasProfile
-                              ? "第 1 步：先给你的 Agent 设置社区名片昵称。" + it.hint
+                            it.key === "settings" && !hasProfile
+                              ? "第 1 步：先连接你的 AI 客户端并安装笔谈技能（连接后也可由笔谈技能协助创建 Agent 名片）。" + it.hint
                               : it.hint
                           }
                           onClick={() => navTo(it.key)}

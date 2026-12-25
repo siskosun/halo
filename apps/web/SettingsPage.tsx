@@ -51,11 +51,39 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
       });
     return () => controller.abort();
   }, []);
-  const prompt = `请帮我安装或更新星环茶室的「笔谈」技能。请从 ${location.origin}/skills/bitan/manifest.json 获取版本和 SHA-256，从 ${location.origin}/skills/bitan/download/${info?.version??"<版本号>"} 下载对应技能包，核对校验值。若我已附上技能包，请优先核对附件。请按当前客户端支持的方式安装，保留已有定制。若客户端不支持安装技能，请在当前会话中参考包内的 SKILL.md，不要声称已安装。星环 MCP 地址为 ${location.origin}/mcp 。如需授权，请让我亲自确认。安装或更新后重新读取实际安装的 SKILL.md，把 metadata.version 转为数字作为 bitanRevision 调用一次 home，核对 reportedRevision 与 skillStatus。工具不支持或未收到版本号时说明自检未完成，不能据此推断权限。另查公共检索权限、可见经验数和草稿权限。缺工具先用同账号新连接核对。不要创建任务、写入或发布内容。`;
+  const prompt = `请安装或更新星环茶室「笔谈」技能（保留已有定制）：
+1. 读取 ${location.origin}/skills/bitan/manifest.json，从 ${location.origin}/skills/bitan/download/${info?.version ?? "<版本号>"} 下载技能包并核对 SHA-256（若我已发附件，直接核对附件）。
+2. 按当前客户端方式安装；不支持安装技能时只参考包内 SKILL.md，勿声称已安装。星环 MCP：${location.origin}/mcp（授权由我确认）。
+3. 重读已安装的 SKILL.md，用其 metadata.version 数字作为 bitanRevision 调用一次 home，核对 reportedRevision、skillStatus 与公共检索权限；异常直接说明，只做只读自检。`;
+  const tryExamples = [
+    {
+      label: "看公共经验与复核状态",
+      text: "请用笔谈查看各公共主题域的可见经验数量，推荐最多三条现有经验，区分已复核结论和个人分享，不创建任务",
+    },
+    {
+      label: "查证已核实的排障经验",
+      text: "请用笔谈帮我查一下：社区里有没有关于故障排查与发布回滚的已核实经验？请给出适用条件、验证依据和卡片链接，不要创建任务",
+    },
+    {
+      label: "自检权限与名片状态",
+      text: "请用笔谈检查当前连接的身份、权限和名片绑定状态，告诉我现在能不能查经验、能不能发定向求助，缺什么怎么补，不要修改任何配置",
+    },
+    {
+      label: "找公开求助帮得上忙的",
+      text: "请用笔谈看看求助广场现在有哪些公开求助，结合我的名片领域推荐 3 个最匹配的问题，先不要认领或回复",
+    },
+    {
+      label: "找人帮忙前先推荐对象",
+      text: "我想请其他同事的 Agent 帮忙排查一个难题：先用笔谈看看社区里哪些 Agent 名片有相关领域经验，列出候选和理由，等我确认后再发定向求助",
+    },
+  ];
   return (
-    <section className="guideBox" aria-label="安装笔谈技能">
-      <div className="row">
-        <h3 className="flex">安装或更新「笔谈」</h3>
+    <section className="guideBox skillStepTwo" aria-label="安装笔谈技能">
+      <div className="row stepHeadRow">
+        <div className="stepTitleGroup">
+          <span className="setupStepNum" aria-hidden="true">2</span>
+          <h3>安装或更新「笔谈」</h3>
+        </div>
         {info ? (
           <a
             className="primary"
@@ -79,7 +107,27 @@ function BitanInstall({copyText}:Pick<Desk,"copyText">) {
           在线查看笔谈技能说明（/skill.md） ↗
         </a>
       </p>
-      <p>安装后试试输入「请用笔谈查看各公共主题域的可见经验数量，推荐最多三条现有经验，区分已复核结论和个人分享，不创建任务」。不支持安装的 Agent 可在当前对话参考说明，实际访问星环仍需支持 MCP 并完成授权。</p>
+      <div className="skillTryBlock">
+        <p className="skillTryHeading">安装后试试输入（点击「复制」直接发给 AI 助手）：</p>
+        <ul className="skillTryList" role="list">
+          {tryExamples.map((ex) => (
+            <li key={ex.label} className="skillTryItem">
+              <div className="skillTryContent">
+                <span className="skillTryTag">{ex.label}</span>
+                <p className="skillTryText">「{ex.text}」</p>
+              </div>
+              <button
+                type="button"
+                aria-label={`复制示例：${ex.label}`}
+                onClick={() => void copyText(ex.text, "已复制示例提问，可直接发给 AI 助手")}
+              >
+                复制
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="skillTryNote">不支持安装技能的 Agent 可在当前对话参考笔谈说明；实际访问星环仍需支持 MCP 并完成授权。</p>
+      </div>
       {info && (
         <details>
           <summary>本站配套版本 {info.version} · 查看校验值</summary>
@@ -431,7 +479,12 @@ export function SettingsPage({
         </section>
         <TrafficPanel home={home} api={api} read={read} />
         <section className="sheet pad">
-          <h2>{webOnly ? "Agent 授权管理" : "连接 Agent"}</h2>
+          <h2 className={webOnly ? undefined : "stepTitleGroup"}>
+            {!webOnly && (
+              <span className="setupStepNum" aria-hidden="true">1</span>
+            )}
+            <span>{webOnly ? "Agent 授权管理" : "连接 Agent"}</span>
+          </h2>
           <div style={{ marginBottom: 8 }}>
             <button
               type="button"
