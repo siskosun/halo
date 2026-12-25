@@ -34,6 +34,15 @@ import {
   hasUnpairedSurrogate,
   key,
 } from "../contracts/actions.ts";
+import { readSessionMinutes } from "../domain/session.ts";
+export {
+  readSessionAbsoluteMinutes,
+  readSessionMinutes,
+  SESSION_ABSOLUTE_MINUTES_DEFAULT,
+  SESSION_MINUTES_DEFAULT,
+  SESSION_MINUTES_MAX,
+  SESSION_MINUTES_MIN,
+} from "../domain/session.ts";
 export const randomKey = () => randomBytes(32).toString("base64url");
 export const pkceChallenge = (verifier: string) =>
   createHash("sha256").update(verifier).digest("base64url");
@@ -137,16 +146,6 @@ export type IdentityProvider = {
   }>;
   token?: (token: string, resource: string) => Promise<Auth>;
 };
-export function readSessionMinutes() {
-  const sessionMinutes = Number(process.env.WB_SESSION_MINUTES || 60);
-  check(
-    Number.isInteger(sessionMinutes) &&
-      sessionMinutes >= 5 &&
-      sessionMinutes <= 10080,
-    "会话时长范围 5 至 10080 分钟",
-  );
-  return sessionMinutes;
-}
 export function env(name: string) {
   let v = process.env[name];
   if (!v) throw Error("缺少配置 " + name);

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { sandbox } from "./sandbox.ts";
 import { hash, type Obj } from "../packages/domain/model.ts";
-import { readSessionMinutes } from "../packages/adapters/identity.ts";
+import {
+  readSessionAbsoluteMinutes,
+  readSessionMinutes,
+} from "../packages/adapters/identity.ts";
+import { Store } from "../packages/db/store.ts";
+import {
+  Service,
+  SENSITIVE_ADMIN_FRESH_OPS,
+} from "../packages/domain/service.ts";
 import { skillRevision } from "../packages/domain/release.ts";
 
 const s = await sandbox();
@@ -17,43 +25,233 @@ async function loginWeb(uid: string) {
 
 try {
   const prevEnv = process.env.WB_SESSION_MINUTES;
+  const prevAbsoluteEnv = process.env.WB_SESSION_ABSOLUTE_MINUTES;
   try {
     delete process.env.WB_SESSION_MINUTES;
+    delete process.env.WB_SESSION_ABSOLUTE_MINUTES;
     assert.equal(readSessionMinutes(), 60);
+    assert.equal(readSessionAbsoluteMinutes(), 480);
     process.env.WB_SESSION_MINUTES = "10080";
     assert.equal(readSessionMinutes(), 10080);
     process.env.WB_SESSION_MINUTES = "10081";
     assert.throws(() => readSessionMinutes());
+    process.env.WB_SESSION_ABSOLUTE_MINUTES = "10081";
+    assert.throws(() => readSessionAbsoluteMinutes());
+    assert.throws(() => new Store(s.db.url, s.db.tenant));
+
+    process.env.WB_SESSION_MINUTES = "60";
+    process.env.WB_SESSION_ABSOLUTE_MINUTES = "15";
+    const captured = new Store(s.db.url, s.db.tenant);
+    try {
+      assert.equal(captured.sessionTtlMs, 60 * 60000);
+      assert.equal(captured.sessionAbsoluteTtlMs, 15 * 60000);
+      process.env.WB_SESSION_MINUTES = "10080";
+      process.env.WB_SESSION_ABSOLUTE_MINUTES = "10080";
+      assert.equal(captured.sessionTtlMs, 60 * 60000, "请求路径不得重读闲置时限");
+      assert.equal(captured.sessionAbsoluteTtlMs, 15 * 60000, "请求路径不得重读绝对上限");
+    } finally {
+      await captured.close();
+    }
 
     process.env.WB_SESSION_MINUTES = "10080";
+    process.env.WB_SESSION_ABSOLUTE_MINUTES = "10080";
+    s.db.sessionTtlMs = 10080 * 60000;
+    s.db.sessionAbsoluteTtlMs = 10080 * 60000;
     const sevenDayKey = "sess-ttl-7d-" + Date.now();
     const sevenExp = Date.now() + 10 * 60000;
-    await s.db.saveSession(sevenDayKey, { uid: "ops", client: "browser", web: true, exp: sevenExp, verified: true }, sevenExp);
+    const sevenSaved = await s.db.saveSession(sevenDayKey, { uid: "ops", client: "browser", web: true, exp: sevenExp, verified: true }, sevenExp);
+    assert.equal(sevenSaved.exp, sevenExp, "绝对上限未到不应改变本次登录的初始终止时间");
     const sevenLoaded = await s.db.loadSession(sevenDayKey);
     assert.ok(sevenLoaded && sevenLoaded.exp! > Date.now() + 6 * 24 * 3600000, "7 天 TTL 下不足半期会话应顺延到约 7 天");
 
     process.env.WB_SESSION_MINUTES = "60";
+    process.env.WB_SESSION_ABSOLUTE_MINUTES = "15";
+    s.db.sessionTtlMs = 60 * 60000;
+    s.db.sessionAbsoluteTtlMs = 15 * 60000;
+    const absoluteStart = Date.now();
     const nearKey = "sess-near-" + Date.now();
-    const nearExp = Date.now() + 10 * 60000;
-    await s.db.saveSession(nearKey, { uid: "ops", client: "browser", web: true, exp: nearExp, verified: true }, nearExp);
+    const nearExp = Date.now() + 60 * 60000;
+    const nearSaved = await s.db.saveSession(nearKey, { uid: "ops", client: "browser", web: true, exp: nearExp, verified: true }, nearExp);
+    assert.ok(
+      nearSaved.exp! >= absoluteStart + 14 * 60000 &&
+        nearSaved.exp! <= absoluteStart + 16 * 60000,
+      "saveSession 将 initial exp 限制在绝对上限内",
+    );
     const nearLoaded = await s.db.loadSession(nearKey);
-    assert.ok(nearLoaded && nearLoaded.exp! > Date.now() + 55 * 60000, "不足一半有效期应触发滑动续期");
+    assert.ok(
+      nearLoaded &&
+        nearLoaded.exp! > Date.now() + 14 * 60000 &&
+        nearLoaded.exp! <= absoluteStart + 16 * 60000,
+      "滑动续期不得越过 absolute_until",
+    );
+    assert.equal(
+      nearLoaded?.authenticatedAt,
+      nearSaved.authenticatedAt,
+      "滑动续期不得改变首次登录时间",
+    );
 
+    s.db.sessionAbsoluteTtlMs = 120 * 60000;
     const farKey = "sess-far-" + Date.now();
     const farExp = Date.now() + 50 * 60000;
-    await s.db.saveSession(farKey, { uid: "ops", client: "browser", web: true, exp: farExp, verified: true }, farExp);
+    const farSaved = await s.db.saveSession(farKey, { uid: "ops", client: "browser", web: true, exp: farExp, verified: true }, farExp);
     const farLoaded = await s.db.loadSession(farKey);
-    assert.equal(farLoaded?.exp, farExp, "剩余超过一半时不重复续期");
+    assert.equal(farLoaded?.exp, farSaved.exp, "绝对上限内剩余超过一半时不重复续期");
+
+    s.db.sessionAbsoluteTtlMs = 15 * 60000;
+    await s.db.pool.query(
+      "update sessions set absolute_until=$3, until_at=least(until_at,$3) where tenant=$1 and token_hash=$2",
+      [s.db.tenant, hash(nearKey), new Date(Date.now() - 1000)],
+    );
+    assert.equal(await s.db.loadSession(nearKey), undefined, "达到绝对上限后必须拒绝会话，即使期间持续访问");
 
     await s.db.pool.query("delete from sessions where tenant=$1 and token_hash = any($2::text[])", [
       s.db.tenant,
       [nearKey, farKey, sevenDayKey].map((k) => hash(k)),
     ]);
+    s.db.sessionTtlMs = 15 * 60000;
+    s.db.sessionAbsoluteTtlMs = 15 * 60000;
+    const demoLogin = await fetch(s.origin + "/auth/demo", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: s.origin,
+      },
+      body: JSON.stringify({ uid: "ops" }),
+    });
+    assert.equal(demoLogin.status, 200);
+    const setCookie = demoLogin.headers.get("set-cookie") || "";
+    const initialMaxAge = Number(/Max-Age=(\d+)/i.exec(setCookie)?.[1]);
+    assert.ok(
+      initialMaxAge > 14 * 60 && initialMaxAge <= 15 * 60,
+      "登录 Cookie 的 maxAge 必须受绝对上限封顶",
+    );
+    const rawToken = setCookie.split(";")[0].split("=")[1];
+    const cookieHeader = setCookie.split(";")[0];
+    const sessionRefresh = await fetch(s.origin + "/auth/session", {
+      headers: { cookie: cookieHeader },
+    });
+    assert.equal(sessionRefresh.status, 200);
+    const refreshedCookie = sessionRefresh.headers.get("set-cookie") || "";
+    const refreshedMaxAge = Number(
+      /Max-Age=(\d+)/i.exec(refreshedCookie)?.[1],
+    );
+    assert.ok(
+      refreshedMaxAge > 14 * 60 && refreshedMaxAge <= 15 * 60,
+      "已登录请求刷新 Cookie 时仍不得超过 absolute_until",
+    );
+    const csrf = ((await sessionRefresh.json()) as Obj).identity?.csrf as string;
+    const checkout = await fetch(s.origin + "/api/checkout_knowledge", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: cookieHeader,
+        origin: s.origin,
+        "x-wb-csrf": csrf,
+      },
+      body: JSON.stringify({
+        task: "ops-A-R7",
+        id: s.seedData.claim,
+        request: "cookie-absolute-cap",
+      }),
+    });
+    assert.equal(checkout.status, 200);
+    const checkoutCookie = checkout.headers.get("set-cookie") || "";
+    const checkoutMaxAge = Number(
+      /Max-Age=(\d+)/i.exec(checkoutCookie)?.[1],
+    );
+    assert.ok(
+      checkoutMaxAge > 14 * 60 && checkoutMaxAge <= 15 * 60,
+      "正常已登录 API 请求必须按同一绝对到期时间续写 Cookie",
+    );
+    await s.db.pool.query(
+      "update sessions set absolute_until=$3, until_at=least(until_at,$3) where tenant=$1 and token_hash=$2",
+      [s.db.tenant, hash(rawToken), new Date(Date.now() - 1000)],
+    );
+    const expired = await fetch(s.origin + "/auth/session", {
+      headers: { cookie: cookieHeader },
+    });
+    const expiredCookie = expired.headers.get("set-cookie") || "";
+    assert.match(expiredCookie, /wb_session=;.*Max-Age=0/i);
+    assert.equal(((await expired.json()) as Obj).identity, undefined);
+    await s.db.logout(rawToken);
+    s.db.sessionTtlMs = 60 * 60000;
+    s.db.sessionAbsoluteTtlMs = 8 * 3600000;
   } finally {
     if (prevEnv === undefined) delete process.env.WB_SESSION_MINUTES;
     else process.env.WB_SESSION_MINUTES = prevEnv;
+    if (prevAbsoluteEnv === undefined) delete process.env.WB_SESSION_ABSOLUTE_MINUTES;
+    else process.env.WB_SESSION_ABSOLUTE_MINUTES = prevAbsoluteEnv;
   }
-  results.push("S1 OK 会话时长上限放宽到 10080 分钟（7 天）且 loadSession 按半期滑动续期、cookie 同步逻辑可用");
+  results.push("S1 OK 会话滑动续期受绝对上限约束，首次登录时间不滑动，达到上限后拒绝继续使用");
+
+  const staleSessionKey = "sess-stale-admin-" + Date.now();
+  const liveSessionKey = "sess-live-admin-" + Date.now();
+  const sessionStart = Date.now();
+  assert.deepEqual(
+    [...SENSITIVE_ADMIN_FRESH_OPS].sort(),
+    ["channels", "configure_space", "freeze", "traffic_decide"],
+    "四类敏感管理操作都必须执行新近认证校验",
+  );
+  try {
+    s.db.flags.now = () => sessionStart;
+    await s.db.saveSession(
+      staleSessionKey,
+      {
+        uid: "lead",
+        client: "browser",
+        web: true,
+        exp: Date.now() + 8 * 3600000,
+        verified: true,
+      },
+      Date.now() + 8 * 3600000,
+    );
+    await s.db.saveSession(
+      liveSessionKey,
+      {
+        uid: "lead",
+        client: "browser",
+        web: true,
+        exp: Date.now() + 8 * 3600000,
+        verified: true,
+      },
+      Date.now() + 8 * 3600000,
+    );
+    s.db.flags.now = () => sessionStart + 16 * 60000;
+    const staleLoaded = await s.db.loadSession(staleSessionKey);
+    s.db.flags.now = () => sessionStart + 5 * 60000;
+    const liveLoaded = await s.db.loadSession(liveSessionKey);
+    s.db.flags.now = () => sessionStart + 5 * 60000;
+    assert.ok(staleLoaded && liveLoaded, "管理会话测试样本应可读取");
+    const service = new Service(s.db);
+    s.db.flags.now = () => sessionStart + 16 * 60000;
+    await assert.rejects(
+      service.execute(staleLoaded, "freeze", {
+        product: "A",
+        enabled: true,
+        request: "stale-admin-freeze",
+      }),
+      (e: any) => e?.status === 401 && e?.code === "login",
+    );
+    s.db.flags.now = () => sessionStart + 5 * 60000;
+    const freshFreeze = await service.execute(liveLoaded, "freeze", {
+      product: "A",
+      enabled: true,
+      request: "fresh-admin-freeze",
+    });
+    assert.equal(freshFreeze.frozen, true, "未超过 15 分钟的敏感管理操作仍可执行");
+    await service.execute(liveLoaded, "freeze", {
+      product: "A",
+      enabled: false,
+      request: "fresh-admin-unfreeze",
+    });
+  } finally {
+    delete s.db.flags.now;
+    await s.db.pool.query("delete from sessions where tenant=$1 and token_hash = any($2::text[])", [
+      s.db.tenant,
+      [staleSessionKey, liveSessionKey].map((key) => hash(key)),
+    ]);
+  }
+  results.push("S4 OK 敏感管理操作在登录超过 15 分钟后返回 401 并要求重新认证");
 
   const p1 = await loginWeb("ops");
   try {

@@ -72,14 +72,19 @@ export function areasFor(paths: readonly string[]): Area[] {
       /^(packages\/db\/|packages\/domain\/(records|model|service|community|knowledge|access|review|traffic|commons)\.ts|tests\/card-projection|migrations\/)/.test(
         path,
       )
-    )
+    ) {
       areas.add("cards");
+      if (path.startsWith("migrations/")) areas.add("session");
+    }
     if (
       /^(packages\/adapters\/(identity|oauth-broker)\.ts|packages\/db\/store\.ts|apps\/server\/(http|mcp)\.ts|apps\/web\/(client\.ts|main\.tsx)|tests\/(session-and-dedup|retry-idempotency|connection-reauth)\.ts)$/.test(
         path,
       )
     )
       areas.add("session");
+    if (path === "packages/domain/session.ts") areas.add("session");
+    if (path === "packages/domain/model.ts") areas.add("session");
+    if (path === "packages/domain/service.ts") areas.add("session");
     if (
       /^(packages\/domain\/(assistance|routing|board|community-map)\.ts|packages\/contracts\/(collaboration|model-families)\.ts|packages\/adapters\/feishu\.ts|apps\/companion\/policy\.ts|apps\/server\/mcp\.ts|ops\/rollback-direct-help\.ts|tests\/(assistance|paired-events|direct-help|direct-guard|direct-collab-profile|direct-unbound-flow|draft-gate-reason|model-identity)\.ts)$/.test(
         path,
