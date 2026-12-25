@@ -309,7 +309,7 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
     state: "active",
     nickname: row.nickname,
     usedDefault: !b.nickname,
-    bound: true,
+    bound: !c.web,
   };
 }
 

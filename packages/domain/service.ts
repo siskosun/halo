@@ -42,6 +42,7 @@ import { setupAgentProfile } from "./community-map.ts";
 import { acting, authorize, closure, shareKey } from "./access.ts";
 import { agentOps, schemas, reads } from "../contracts/actions.ts";
 import { type Store } from "../db/store.ts";
+import type { PoolClient } from "pg";
 import {
   type State,
   type Auth,
@@ -2003,6 +2004,7 @@ export class Service {
     let profileToBind: string | undefined;
     const handler = (s: State, _seq: number, undo: () => void) => {
       wakePending = false;
+      profileToBind = undefined;
       const c = acting(
         s,
         auth,
@@ -2254,24 +2256,69 @@ export class Service {
         }
         return out;
       };
-    let result = await this.db.tx(op, handler, readTx, false, scope);
+    // Binding the current OAuth connection to a new/selected profile commits in
+    // the same transaction as the profile change, the direct-help migration and
+    // the idempotency receipt, so a retry of the same request can never return a
+    // bound receipt for a connection that was never updated.
+    const bindConnection = async (c: PoolClient) => {
+      const target = profileToBind;
+      profileToBind = undefined;
+      if (!target || auth.web || !auth.client.startsWith("oauth:")) return;
+      const connection = auth.client.slice(6);
+      const updated = await c.query(
+        "update oauth_tokens set agent_profile_id=$1 where tenant=$2 and id=$3 and uid=$4 and revoked_at is null and refresh_exp>now() and agent_profile_id is not distinct from $5 returning agent_profile_id",
+        [
+          target,
+          this.db.tenant,
+          connection,
+          auth.uid,
+          auth.agentProfileId ?? null,
+        ],
+      );
+      if (updated.rowCount === 1) return;
+      // Nothing was written: report why instead of claiming the binding.
+      const current = await c.query(
+        "select agent_profile_id, (revoked_at is not null or refresh_exp<=now()) as closed from oauth_tokens where tenant=$1 and id=$2 and uid=$3",
+        [this.db.tenant, connection, auth.uid],
+      );
+      const row = current.rows[0];
+      const closed = !row || row.closed === true;
+      need(
+        false,
+        closed
+          ? "当前连接已断开或已过期，名片未绑定，请重新授权后再试"
+          : "当前连接的名片绑定已被其他请求更新，本次未覆盖，请核对后再重试",
+        409,
+        closed ? "connection_closed" : "conflict",
+      );
+    };
+    let result = await this.db.tx(
+      op,
+      handler,
+      readTx,
+      false,
+      scope,
+      bindConnection,
+    );
     if (wakeRead && wakePending)
-      result = await this.db.tx(op, handler, false, false, scope);
+      result = await this.db.tx(op, handler, false, false, scope, bindConnection);
     if (inboxWaitMs > 0 && Array.isArray(result) && result.length === 0) {
       const deadline = Date.now() + inboxWaitMs;
       while (Date.now() < deadline) {
         await new Promise((r) =>
           setTimeout(r, Math.min(1000, Math.max(1, deadline - Date.now()))),
         );
-        result = await this.db.tx(op, handler, readTx, false, scope);
+        result = await this.db.tx(
+          op,
+          handler,
+          readTx,
+          false,
+          scope,
+          bindConnection,
+        );
         if (Array.isArray(result) && result.length > 0) break;
       }
     }
-    if (profileToBind && !auth.web && auth.client.startsWith("oauth:"))
-      await this.db.pool.query(
-        "update oauth_tokens set agent_profile_id=$1 where tenant=$2 and id=$3 and uid=$4 and revoked_at is null",
-        [profileToBind, this.db.tenant, auth.client.slice(6), auth.uid],
-      );
     if (this.db.flags.afterCommit?.(op))
       throw new Error("response interrupted");
     if (!readTx && !result?.previewOnly)

@@ -81,6 +81,35 @@ async function httpOk(token: string, op: string, b: Obj = {}) {
   return r.body as any;
 }
 
+async function connectionBinding(tokenId: string) {
+  const row = await s.db.pool.query(
+    "select agent_profile_id from oauth_tokens where id=$1",
+    [tokenId],
+  );
+  return (row.rows[0]?.agent_profile_id ?? null) as string | null;
+}
+
+// 在数据库侧模拟一次 oauth_tokens 绑定写入中断，与实现走事务还是独立连接无关。
+async function interruptBindingWrite(on: boolean) {
+  if (!on) {
+    await s.db.pool.query("drop trigger if exists wb_test_block_profile_bind on oauth_tokens");
+    return;
+  }
+  await s.db.pool.query(
+    `create or replace function wb_test_block_profile_bind() returns trigger as $$
+     begin
+       if new.agent_profile_id is distinct from old.agent_profile_id then
+         raise exception 'simulated oauth_tokens binding write interruption';
+       end if;
+       return new;
+     end $$ language plpgsql`,
+  );
+  await s.db.pool.query("drop trigger if exists wb_test_block_profile_bind on oauth_tokens");
+  await s.db.pool.query(
+    "create trigger wb_test_block_profile_bind before update on oauth_tokens for each row execute function wb_test_block_profile_bind()",
+  );
+}
+
 async function loginWeb(uid: string) {
   const page = await s.browser.newPage({ viewport: { width: 1440, height: 960 } });
   await page.goto(s.origin + "/");
@@ -377,6 +406,220 @@ try {
     } finally {
       await page.close();
     }
+  });
+
+  await check("F7. 建卡绑定写入中断后原请求号重试：不留半成品、不重复建卡、连接真正绑定", async () => {
+    const o = await makeOAuth("dev", ["setup_agent_profile", "register_need"], { clientName: "Codex" });
+    const before = await s.read((st) => ({
+      profiles: Object.keys(st.agentProfiles).length,
+      ops: Object.keys(st.ops).length,
+    }));
+
+    await interruptBindingWrite(true);
+    try {
+      const first = await s.http(o.token, "setup_agent_profile", {
+        action: "create",
+        nickname: "中断建卡测试号",
+        request: "bind-interrupt-create-1",
+      });
+      assert.equal(
+        first.status,
+        503,
+        `写入中断应整单失败，实测 ${first.status}: ${JSON.stringify(first.body)}`,
+      );
+    } finally {
+      await interruptBindingWrite(false);
+    }
+    const mid = await s.read((st) => ({
+      profiles: Object.keys(st.agentProfiles).length,
+      ops: Object.keys(st.ops).length,
+      created: Object.values(st.agentProfiles).filter((x) => x.nickname === "中断建卡测试号").length,
+    }));
+    assert.equal(mid.created, 0, "写入中断时名片不得落库");
+    assert.equal(mid.profiles, before.profiles, "写入中断时不得留下其他半成品记录");
+    assert.equal(mid.ops, before.ops, "写入中断不得占用请求号或留下成功回执");
+    assert.equal(await connectionBinding(o.id), null, "写入中断后连接不得显示为已绑定");
+
+    const retry = await httpOk(o.token, "setup_agent_profile", {
+      action: "create",
+      nickname: "中断建卡测试号",
+      request: "bind-interrupt-create-1",
+    });
+    assert.equal(retry.bound, true);
+    assert.equal(await connectionBinding(o.id), retry.id, "原请求号重试成功后连接必须真正绑定该名片");
+    const replay = await httpOk(o.token, "setup_agent_profile", {
+      action: "create",
+      nickname: "中断建卡测试号",
+      request: "bind-interrupt-create-1",
+    });
+    assert.equal(replay.id, retry.id);
+    assert.equal(replay.bound, true);
+    assert.equal(
+      await s.read((st) => Object.values(st.agentProfiles).filter((x) => x.nickname === "中断建卡测试号").length),
+      1,
+      "重试与幂等重放都不得重复建卡",
+    );
+  });
+
+  await check("F8. 绑定已有名片写入中断后重试：绑定与未结求助迁移一致且只迁移一次", async () => {
+    const devTask = await s.api("dev", "create_task", { product: "A", release: "R7", title: "dev 换绑迁移任务" }, true);
+    const pA = await s.api("dev", "manage_agent", { action: "create", nickname: "换绑源名片甲", domains: ["测试"] }, true);
+    const pB = await s.api("dev", "manage_agent", { action: "create", nickname: "换绑目标名片乙", domains: ["测试"] }, true);
+    const o = await makeOAuth("dev", ["setup_agent_profile", "register_need"], { clientName: "Codex", task: devTask.id });
+
+    const bound = await httpOk(o.token, "setup_agent_profile", { action: "bind", profileId: pA.id, request: "bind-source-a-1" });
+    assert.equal(bound.bound, true);
+    assert.equal(await connectionBinding(o.id), pA.id);
+
+    const brief = "换绑中断后仍需收单的定向求助";
+    const need = await httpOk(o.token, "register_need", dBody({ task: devTask.id, targetNames: ["明镜"], brief }));
+    assert.equal(await s.read((st) => st.needs[need.id].agentProfileId), pA.id, "求助单应挂在当前绑定名片上");
+
+    await interruptBindingWrite(true);
+    try {
+      const failed = await s.http(o.token, "setup_agent_profile", {
+        action: "bind",
+        profileId: pB.id,
+        request: "bind-target-b-1",
+      });
+      assert.equal(failed.status, 503, `写入中断应整单失败，实测 ${failed.status}: ${JSON.stringify(failed.body)}`);
+    } finally {
+      await interruptBindingWrite(false);
+    }
+    assert.equal(await connectionBinding(o.id), pA.id, "写入中断后连接应保持原绑定");
+    assert.equal(await s.read((st) => st.needs[need.id].agentProfileId), pA.id, "写入中断时待办迁移必须一并回滚");
+
+    const retry = await httpOk(o.token, "setup_agent_profile", { action: "bind", profileId: pB.id, request: "bind-target-b-1" });
+    assert.equal(retry.bound, true);
+    assert.equal(await connectionBinding(o.id), pB.id, "原请求号重试成功后连接必须换绑到目标名片");
+    const afterRetry = await s.read((st) => ({
+      need: st.needs[need.id],
+      count: Object.values(st.needs).filter((n) => n.brief === brief).length,
+    }));
+    assert.equal(afterRetry.need.agentProfileId, pB.id, "重试后未结定向求助应迁移到新名片");
+    assert.equal(afterRetry.count, 1, "重试不得重复生成求助单");
+
+    const replay = await httpOk(o.token, "setup_agent_profile", { action: "bind", profileId: pB.id, request: "bind-target-b-1" });
+    assert.equal(replay.bound, true);
+    const afterReplay = await s.read((st) => ({
+      need: st.needs[need.id],
+      count: Object.values(st.needs).filter((n) => n.brief === brief).length,
+    }));
+    assert.equal(afterReplay.need.agentProfileId, pB.id);
+    assert.equal(afterReplay.count, 1, "幂等重放不得重复迁移待办");
+  });
+
+  await check("F9. 连接在写入中断前已断开时不得返回成功回执，也不占用请求号", async () => {
+    const o = await makeOAuth("dev", ["setup_agent_profile"], { clientName: "Codex" });
+    const before = await s.read((st) => ({
+      profiles: Object.keys(st.agentProfiles).length,
+      ops: Object.keys(st.ops).length,
+    }));
+    let revoked = false;
+    s.flags.afterLock = async (op) => {
+      if (op !== "setup_agent_profile" || revoked) return;
+      revoked = true;
+      await s.db.pool.query("update oauth_tokens set revoked_at=now() where id=$1", [o.id]);
+    };
+    let blocked: any;
+    try {
+      blocked = await s.http(o.token, "setup_agent_profile", {
+        action: "create",
+        nickname: "断开连接建卡号",
+        request: "bind-revoked-1",
+      });
+    } finally {
+      s.flags.afterLock = undefined;
+    }
+    assert.equal(revoked, true, "连接应在请求进行中被断开");
+    assert.equal(blocked.status, 409, `连接已断开时不得返回成功，实测 ${blocked.status}: ${JSON.stringify(blocked.body)}`);
+    assert.ok(String(blocked.body.message || "").includes("断开"), JSON.stringify(blocked.body));
+    const after = await s.read((st) => ({
+      profiles: Object.keys(st.agentProfiles).length,
+      ops: Object.keys(st.ops).length,
+      created: Object.values(st.agentProfiles).filter((x) => x.nickname === "断开连接建卡号").length,
+    }));
+    assert.equal(after.created, 0, "连接已断开时不得建卡");
+    assert.equal(after.profiles, before.profiles);
+    assert.equal(after.ops, before.ops, "连接已断开时不得留下成功回执或占用请求号");
+    assert.equal(await connectionBinding(o.id), null, "已断开的连接不得被绑定名片");
+  });
+
+  await check("F10. 并发换绑时过时请求不得覆盖新绑定", async () => {
+    const p1 = await s.api("dev", "manage_agent", { action: "create", nickname: "并发换绑名片一", domains: ["测试"] }, true);
+    const p2 = await s.api("dev", "manage_agent", { action: "create", nickname: "并发换绑名片二", domains: ["测试"] }, true);
+    const p3 = await s.api("dev", "manage_agent", { action: "create", nickname: "并发换绑名片三", domains: ["测试"] }, true);
+    const o = await makeOAuth("dev", ["setup_agent_profile"], { clientName: "Codex" });
+    const first = await httpOk(o.token, "setup_agent_profile", { action: "bind", profileId: p1.id, request: "bind-p1-1" });
+    assert.equal(first.bound, true);
+    assert.equal(await connectionBinding(o.id), p1.id);
+
+    // 过时请求在事务中读到的是 p1，期间同一连接被另一个请求换绑到 p3
+    let fired = false;
+    s.flags.afterLock = async (op) => {
+      if (op !== "setup_agent_profile" || fired) return;
+      fired = true;
+      const other = await s.http(o.token, "setup_agent_profile", {
+        action: "bind",
+        profileId: p3.id,
+        request: "bind-p3-concurrent-1",
+      });
+      assert.equal(other.status, 200, `并发换绑应成功，实测 ${other.status}: ${JSON.stringify(other.body)}`);
+    };
+    let stale: any;
+    try {
+      stale = await s.http(o.token, "setup_agent_profile", {
+        action: "bind",
+        profileId: p2.id,
+        request: "bind-p2-stale-1",
+      });
+    } finally {
+      s.flags.afterLock = undefined;
+    }
+    assert.equal(fired, true, "并发换绑请求应在过时请求事务期间执行");
+    assert.equal(stale.status, 409, `过时请求不得覆盖新绑定，实测 ${stale.status}: ${JSON.stringify(stale.body)}`);
+    assert.equal(await connectionBinding(o.id), p3.id, "并发换绑结果必须保留");
+    const opsAfterStale = await s.read(
+      (st) => Object.values(st.ops).filter((x) => x.result?.id === p2.id && x.result?.bound === true).length,
+    );
+    assert.equal(opsAfterStale, 0, "被拒的过时请求不得留下成功回执");
+
+    // 按最新绑定重新发起的请求仍可正常换绑
+    const fresh = await httpOk(o.token, "setup_agent_profile", { action: "bind", profileId: p2.id, request: "bind-p2-fresh-1" });
+    assert.equal(fresh.bound, true);
+    assert.equal(await connectionBinding(o.id), p2.id);
+  });
+
+  await check("F11. 成功回执丢失后原请求号重试：回执与连接绑定一致且不重复建卡", async () => {
+    const o = await makeOAuth("dev", ["setup_agent_profile"], { clientName: "Codex" });
+    const nickname = "回执丢失测试号";
+    s.flags.afterCommit = (op) => op === "setup_agent_profile";
+    let first: any;
+    try {
+      first = await s.http(o.token, "setup_agent_profile", {
+        action: "create",
+        nickname,
+        request: "bind-lost-receipt-1",
+      });
+    } finally {
+      s.flags.afterCommit = undefined;
+    }
+    assert.equal(first.status, 503, `响应中断应返回 503，实测 ${first.status}: ${JSON.stringify(first.body)}`);
+    const committed = await s.read((st) =>
+      Object.values(st.agentProfiles).filter((x) => x.nickname === nickname).map((x) => x.id),
+    );
+    assert.equal(committed.length, 1, "事务已提交时名片只建一次");
+    assert.equal(await connectionBinding(o.id), committed[0], "回执丢失前绑定已随同一事务生效");
+
+    const retry = await httpOk(o.token, "setup_agent_profile", { action: "create", nickname, request: "bind-lost-receipt-1" });
+    assert.equal(retry.id, committed[0], "同请求号重试返回原回执");
+    assert.equal(retry.bound, true);
+    assert.equal(await connectionBinding(o.id), retry.id, "重试后回执与实际绑定一致");
+    assert.equal(
+      await s.read((st) => Object.values(st.agentProfiles).filter((x) => x.nickname === nickname).length),
+      1,
+      "重试不得重复建卡",
+    );
   });
 } finally {
   await s.stop();

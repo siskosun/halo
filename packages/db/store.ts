@@ -636,6 +636,10 @@ export class Store {
     readOnly = false,
     setup = false,
     scope?: Scope,
+    // Writes outside the record projection (for example binding an OAuth
+    // connection to an agent profile) that must commit or roll back together
+    // with the projected delta and the idempotency receipt.
+    beforeCommit?: (c: PoolClient) => Promise<void>,
   ): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       const c = await this.pool.connect();
@@ -791,6 +795,7 @@ export class Store {
             observe("disjoint_commit");
           }
         }
+        if (beforeCommit && !readOnly) await beforeCommit(c);
         if (prev) await this.write(c, delta);
         observe(readOnly ? "read_ms" : "write_ms", performance.now() - start);
         if (setup)
