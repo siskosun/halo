@@ -23,6 +23,7 @@ import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
 import {
   evaluateMetricContract,
   type ContractCheckResult,
+  type MetricContractInput,
 } from "./metrics.ts";
 import {
   SAFE_COMMONS_KINDS,
@@ -692,6 +693,60 @@ export function supportsQuestion(query: string, terms: string[]) {
     tokens.every((x) => texts.some((t) => t.includes(x.segment)))
   );
 }
+/**
+ * 指标契约闸门：正式取用、旧凭证重验与登记引用共用同一判定，避免同一凭证在不同入口
+ * 得到相反结论。影子模式只告警、不阻断；严格模式下冲突或未登记版本不可发放。
+ * 只读事务（如 revalidate）不落库审计，用 audit:false 显式跳过。
+ */
+export function metricGate(
+  s: State,
+  c: Ctx,
+  x: Item,
+  opts: {
+    stage: string;
+    target: string;
+    request?: MetricContractInput;
+    audit?: boolean;
+  },
+): { contractCheck?: ContractCheckResult; blocked: boolean } {
+  if (!opts.request && !x.metricContract) return { blocked: false };
+  const policy = s.policies[x.product];
+  const mode = policy?.contractMode ?? "shadow";
+  const claimCheck = x.metricContract
+    ? evaluateMetricContract(x.metricContract, policy?.metrics, mode)
+    : undefined;
+  const reqCheck = opts.request
+    ? evaluateMetricContract(opts.request, policy?.metrics, mode)
+    : undefined;
+  const contractCheck =
+    reqCheck && ["conflict", "unknown_version"].includes(reqCheck.status)
+      ? reqCheck
+      : (claimCheck ?? reqCheck);
+  if (
+    opts.audit !== false &&
+    contractCheck &&
+    contractCheck.status !== "consistent"
+  )
+    put(s, "audit", {
+      id: id("A"),
+      ...stamp(c),
+      op: "shadow_check",
+      stage: opts.stage,
+      kind: "metric_contract",
+      target: opts.target,
+      claim: x.id,
+      status: contractCheck.status,
+      issues: contractCheck.issues.map((i) => i.code),
+    });
+  return {
+    ...(contractCheck ? { contractCheck } : {}),
+    blocked: Boolean(
+      contractCheck &&
+        mode === "strict" &&
+        ["conflict", "unknown_version"].includes(contractCheck.status),
+    ),
+  };
+}
 export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
   const old = values(s.issues).find((r) => r.key === key);
   if (old)
@@ -813,50 +868,20 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
               (t.metric ? "目标口径为 " + t.metric + "。" : "")
             : "请核对原始记录或联系领域复核人。其他独立指标可以继续处理。",
     };
-  const policy = s.policies[chosen.product];
-  const contractMode = policy?.contractMode ?? "shadow";
-  let contractCheck: ContractCheckResult | undefined;
-  if (b.metricContract || chosen.metricContract) {
-    const claimCheck = chosen.metricContract
-      ? evaluateMetricContract(
-          chosen.metricContract,
-          policy?.metrics,
-          contractMode,
-        )
-      : undefined;
-    const reqCheck = b.metricContract
-      ? evaluateMetricContract(b.metricContract, policy?.metrics, contractMode)
-      : undefined;
-    contractCheck =
-      reqCheck && ["conflict", "unknown_version"].includes(reqCheck.status)
-        ? reqCheck
-        : (claimCheck ?? reqCheck);
-    if (contractCheck && contractCheck.status !== "consistent") {
-      put(s, "audit", {
-        id: id("A"),
-        ...stamp(c),
-        op: "shadow_check",
-        stage: "checkout_knowledge",
-        kind: "metric_contract",
-        target: chosen.id,
-        status: contractCheck.status,
-        issues: contractCheck.issues.map((i) => i.code),
-      });
-    }
-    if (
-      contractCheck &&
-      contractMode === "strict" &&
-      ["conflict", "unknown_version"].includes(contractCheck.status)
-    ) {
-      return {
-        decision: "needs_evidence",
-        can_cite: false,
-        issue_id: null,
-        contractCheck,
-        next: "指标契约存在冲突或未登记版本，请核对指标口径后再取用。",
-      };
-    }
-  }
+  const gate = metricGate(s, c, chosen, {
+    stage: "checkout_knowledge",
+    target: chosen.id,
+    ...(b.metricContract ? { request: b.metricContract } : {}),
+  });
+  const contractCheck = gate.contractCheck;
+  if (gate.blocked)
+    return {
+      decision: "needs_evidence",
+      can_cite: false,
+      issue_id: null,
+      ...(contractCheck ? { contractCheck } : {}),
+      next: "指标契约存在冲突或未登记版本，请核对指标口径后再取用。",
+    };
   const row =
     old ||
     put(s, "issues", {
@@ -1141,40 +1166,18 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
       r.verified = false;
     }
   }
-  let contractCheck: ContractCheckResult | undefined;
-  if ((op === "cite" || op === "bind_artifact") && x.metricContract) {
-    const policy = s.policies[x.product];
-    const mode = policy?.contractMode ?? "shadow";
-    contractCheck = evaluateMetricContract(
-      x.metricContract,
-      policy?.metrics,
-      mode,
+  const gate: { contractCheck?: ContractCheckResult; blocked: boolean } =
+    op === "cite" || op === "bind_artifact"
+      ? metricGate(s, c, x, { stage: op, target: r.id })
+      : { blocked: false };
+  const contractCheck = gate.contractCheck;
+  if (gate.blocked)
+    need(
+      false,
+      "指标契约存在冲突或已废弃，请重新核对口径",
+      409,
+      "contract_conflict",
     );
-    if (contractCheck.status !== "consistent") {
-      put(s, "audit", {
-        id: id("A"),
-        ...stamp(c),
-        op: "shadow_check",
-        stage: op,
-        kind: "metric_contract",
-        target: r.id,
-        claim: x.id,
-        status: contractCheck.status,
-        issues: contractCheck.issues.map((i) => i.code),
-      });
-    }
-    if (
-      mode === "strict" &&
-      ["conflict", "unknown_version"].includes(contractCheck.status)
-    ) {
-      need(
-        false,
-        "指标契约存在冲突或已废弃，请重新核对口径",
-        409,
-        "contract_conflict",
-      );
-    }
-  }
   return {
     id: r.id,
     cited: r.cited,

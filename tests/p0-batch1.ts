@@ -377,6 +377,88 @@ try {
           version: "v2",
         }),
       );
+
+      // 同一旧凭证在重验、详情、登记和关联四个入口结论必须一致
+      const blockedRv = await a("ops", "revalidate", {
+        task: task("ops"),
+        id: co.issue_id,
+      });
+      eq(blockedRv.can_cite, false);
+      eq(blockedRv.contractCheck.status, "conflict");
+      ok(
+        blockedRv.contractCheck.issues.some(
+          (i: Obj) => i.code === "deprecated_version",
+        ),
+      );
+      ok(blockedRv.next.includes("口径"));
+      const blockedPage = await a("ops", "inspect_knowledge", {
+        task: task("ops"),
+        id: p1.id,
+        issue: co.issue_id,
+      });
+      eq(blockedPage.authorized, false);
+      eq(blockedPage.can_cite, false);
+      eq(blockedPage.content, undefined);
+      ok(blockedPage.issueError.includes("指标契约"));
+
+      // 影子模式保留告警：同一旧凭证仍可引用，但契约冲突照常提示
+      await a("lead", "configure_metric", {
+        ...catalogArgs,
+        deprecated: true,
+        contractMode: "shadow",
+      });
+      const shadowRv = await a("ops", "revalidate", {
+        task: task("ops"),
+        id: co.issue_id,
+      });
+      eq(shadowRv.can_cite, true);
+      eq(shadowRv.contractCheck.status, "conflict");
+      ok(
+        shadowRv.contractCheck.issues.some(
+          (i: Obj) => i.code === "deprecated_version",
+        ),
+      );
+
+      // 严格模式下未废弃的口径仍可正常取用
+      await a("lead", "configure_metric", {
+        ...catalogArgs,
+        metricId: "demo.d2",
+        version: "v1",
+        contractMode: "strict",
+      });
+      const v2 = await a("dev", "propose", {
+        ...common,
+        refs: [e1],
+        body: "按未废弃的口径核对本构建数据。",
+        metricContract: { ...validContract, metricRef: "demo.d2@v1" },
+      });
+      await a("lead", "review", {
+        id: v2.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "未废弃口径核对",
+        scenario: "口径升级验收",
+      });
+      const freshCo = await a("ops", "checkout_knowledge", {
+        task: task("ops"),
+        id: v2.id,
+      });
+      eq(freshCo.can_cite, true);
+      eq(freshCo.contractCheck.status, "consistent");
+      eq(
+        (
+          await a("ops", "revalidate", {
+            task: task("ops"),
+            id: freshCo.issue_id,
+          })
+        ).can_cite,
+        true,
+      );
+      eq(
+        (await a("ops", "cite", { task: task("ops"), id: freshCo.issue_id }))
+          .contractCheck.status,
+        "consistent",
+      );
     },
   );
 

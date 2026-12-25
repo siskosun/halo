@@ -79,6 +79,7 @@ import {
   readable,
   totals,
   recordUse,
+  metricGate,
   unresolved,
   notice,
   invalidate,
@@ -814,11 +815,26 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         "资料已变更，请重新核验",
         409,
       );
+      // 重验与正式取用共用同一指标契约闸门，口径废弃后旧凭证不能继续提示可引用。
+      // revalidate 走只读事务，告警只随返回值下发，不再写审计。
+      const gate = metricGate(s, c, x, {
+        stage: "revalidate",
+        target: r.id,
+        audit: false,
+      });
+      if (gate.blocked)
+        return {
+          can_cite: false,
+          decision: "needs_evidence",
+          ...(gate.contractCheck ? { contractCheck: gate.contractCheck } : {}),
+          next: "指标口径已废弃或存在冲突，请重新核对口径后再取用。",
+        };
       return {
         issue_id: r.id,
         can_cite: true,
         decision: "usable",
         card: detail(x),
+        ...(gate.contractCheck ? { contractCheck: gate.contractCheck } : {}),
         sources: x.refs.map((k: string) => {
           const { id, source, revision, locator, root } = s.evidence[k];
           return { id, source, revision, locator, root };
