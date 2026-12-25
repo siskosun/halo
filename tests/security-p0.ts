@@ -4,6 +4,12 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { sandbox } from "./sandbox.ts";
 import { safeReturnTo, feishuProvider } from "../packages/adapters/identity.ts";
+import {
+  hashReturnPath,
+  loginEntryUrl,
+  loginReturnPath,
+  safeReturnPath,
+} from "../apps/web/client.ts";
 import { oauthBroker, OAuthError } from "../packages/adapters/oauth-broker.ts";
 import { application } from "../apps/server/http.ts";
 import { Service } from "../packages/domain/service.ts";
@@ -49,6 +55,45 @@ try {
     assert.equal(safeReturnTo("/#topics?topic=Q-1"), "/#topics?topic=Q-1");
     assert.equal(safeReturnTo("/k/WB-K-1"), "/k/WB-K-1");
     assert.equal(safeReturnTo("/?a=1#inbox"), "/?a=1#inbox");
+    // 前端主登录、会话过期重登与快捷入口共用同一站内回跳处理，保留页面片段与参数。
+    assert.equal(safeReturnPath("/#inbox"), "/#inbox");
+    assert.equal(hashReturnPath("#inbox"), "/#inbox");
+    assert.equal(hashReturnPath("#topics?topic=Q-1"), "/#topics?topic=Q-1");
+    assert.equal(hashReturnPath("#"), undefined);
+    assert.equal(hashReturnPath(""), undefined);
+    assert.equal(hashReturnPath("#\\evil.example"), undefined);
+    assert.equal(
+      loginReturnPath({ hash: "#inbox", next: "/k/WB-K-1" }),
+      "/#inbox",
+    );
+    assert.equal(
+      loginReturnPath({ hash: "", next: "/k/WB-K-1" }),
+      "/k/WB-K-1",
+    );
+    assert.equal(
+      loginReturnPath({ hash: "#topics?topic=Q-1", next: "//evil.example" }),
+      "/#topics?topic=Q-1",
+    );
+    assert.equal(loginReturnPath({ hash: "#\\evil", next: "//evil.example" }), undefined);
+    assert.equal(loginEntryUrl("/#inbox"), "/auth/login?next=%2F%23inbox");
+    assert.equal(loginEntryUrl(undefined), "/auth/login");
+    for (const hostile of [
+      "//evil.example",
+      "https://evil.example/x",
+      "/\\evil.example",
+      "/\t/evil",
+      "/%09/evil.example",
+      "#//evil.example",
+      "#/\\evil.example",
+    ]) {
+      const target = loginReturnPath({ hash: hostile, next: hostile });
+      assert.ok(
+        target === undefined ||
+          (target.startsWith("/") && !target.startsWith("//")),
+        "站内回跳不得指向站外: " + hostile + " → " + String(target),
+      );
+      assert.ok(loginEntryUrl(target).startsWith("/auth/login"));
+    }
   });
 
   await test("SEC-02 昵称不得撞他人飞书姓名；targetNames 真人姓名优先于存量冲突昵称", async () => {

@@ -934,6 +934,277 @@ try {
     }
   });
 
+  await check("企业会话未登录打开站内片段链接，主登录、会话过期重登、快捷入口与独立经验页都保留原页面与参数", async () => {
+    const feishu = await startMockFeishu();
+    const origin = "https://teahouse.wanba.internal";
+    const host = new URL(origin).host;
+    // 本机目录 ACL（等同 npm run serve 的默认非演示配置），避免 60 秒新鲜度窗口影响浏览器多步验证。
+    flags.localAcl = true;
+    const app = await application({
+      db,
+      origin,
+      provider: feishuProvider(origin, db, {
+        appId: "cli_wanba_test",
+        appSecret: "sec_wanba_test",
+        authBase: feishu.baseUrl,
+        apiBase: feishu.baseUrl,
+        idField: "user_id",
+        allowLoopback: true,
+      }),
+    });
+    // 浏览器只用真实 https 来源，请求转交同一应用实例，保留 Cookie 与跳转语义。
+    const enterprisePage = async () => {
+      const page = await s.browser.newPage({
+        viewport: { width: 1280, height: 900 },
+        locale: "zh-CN",
+        serviceWorkers: "block",
+      });
+      page.setDefaultTimeout(10000);
+      await page.route("**/*", async (route) => {
+        const req = route.request();
+        const url = new URL(req.url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === "/auth/login") {
+          // 明文回环模拟飞书不能作为 https 页面的浏览器跳转目标，这一跳由测试进程按真实链路
+          // 取回最终回跳地址与会话 Cookie，浏览器只执行回跳后的落地页面。
+          const done = await completeLogin(url.pathname + url.search);
+          // 落地不能用 route.fulfill 合成 302 触发：Playwright 对 3xx 之后那一跳的拦截不稳定，
+          // 落地请求会停顿 1–15 秒甚至丢失（表现为落地标题随机超时）。这里返回一份立刻跳转的
+          // 中转文档，浏览器先提交 /auth/login 文档，再发起一次真实的跨文档导航回到原地址。
+          return route.fulfill({
+            status: 200,
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "cache-control": "no-store",
+              "set-cookie": done.cookies.join("\n"),
+            },
+            body:
+              '<!doctype html><meta charset="utf-8"><script>location.replace(' +
+              JSON.stringify(done.location) +
+              ")</script>",
+          });
+        }
+        const headers: Record<string, string> = { host };
+        for (const [k, v] of Object.entries(req.headers()))
+          if (k !== "host" && k !== "content-length") headers[k] = String(v);
+        const result = await app.inject({
+          method: req.method() as "GET" | "POST",
+          url: url.pathname + url.search,
+          headers,
+          payload: req.postData() ?? undefined,
+        });
+        const out: Record<string, string> = { "cache-control": "no-store" };
+        for (const [k, v] of Object.entries(result.headers)) {
+          if (k === "set-cookie") continue;
+          out[k] = Array.isArray(v) ? v.join(", ") : String(v);
+        }
+        const cookies = result.headers["set-cookie"];
+        if (cookies)
+          out["set-cookie"] = ([] as string[])
+            .concat(cookies as string | string[])
+            .join("\n");
+        await route.fulfill({
+          status: result.statusCode,
+          headers: out,
+          body: result.rawPayload,
+        });
+      });
+      return page;
+    };
+    const completeLogin = async (loginUrl: string) => {
+      const start = await app.inject({
+        method: "GET",
+        url: loginUrl,
+        headers: { host },
+      });
+      eq(start.statusCode, 302);
+      const state = start.cookies.find((c) => c.name === "oidc_state")?.value;
+      assert.ok(state, "登录起始应写入一次性 state Cookie");
+      const fsResp = await fetch(String(start.headers.location), {
+        redirect: "manual",
+      });
+      eq(fsResp.status, 302);
+      const callback = new URL(fsResp.headers.get("location")!);
+      const done = await app.inject({
+        method: "GET",
+        url: callback.pathname + callback.search,
+        headers: { host },
+        cookies: { oidc_state: state },
+      });
+      eq(done.statusCode, 302);
+      return {
+        location: String(done.headers.location),
+        cookies: ([] as string[]).concat(
+          (done.headers["set-cookie"] || []) as string | string[],
+        ),
+      };
+    };
+    const loginLocation = async (loginUrl: string) =>
+      (await completeLogin(loginUrl)).location;
+    try {
+      const topicId = await s.read((st) => Object.keys(st.topics)[0]);
+      const topicTitle = await s.read((st) => String(st.topics[topicId].title));
+      const targets = [
+        { path: "/#inbox", hash: "#inbox", text: "待办与通知" },
+        {
+          path: "/#topics?topic=" + topicId,
+          hash: "#topics?topic=" + topicId,
+          text: topicTitle,
+        },
+        { path: "/#settings", hash: "#settings", text: "连接 Agent" },
+        { path: "/#authorize?req=oar_missing", hash: "#authorize?req=oar_missing" },
+      ];
+      for (const target of targets) {
+        const page = await enterprisePage();
+        try {
+          await page.goto(origin + target.path);
+          const primary = page.locator("a.loginPrimaryBtn");
+          await primary.waitFor();
+          eq(
+            await primary.getAttribute("href"),
+            "/auth/login?next=" + encodeURIComponent(target.path),
+            "主登录按钮应保留原页面片段与参数: " + target.path,
+          );
+          for (const [key, hash] of [
+            ["inbox", "#inbox"],
+            ["topics", "#topics"],
+            ["settings", "#settings"],
+            ["knowledge", "#knowledge"],
+          ])
+            eq(
+              await page
+                .locator('[data-testid="login-link-' + key + '"]')
+                .getAttribute("href"),
+              "/auth/login?next=" + encodeURIComponent("/" + hash),
+              "快捷入口应与主登录共用同一站内回跳地址: " + key,
+            );
+          if (!target.text) continue;
+          await primary.click({ noWaitAfter: true });
+          await page
+            .getByRole("heading", { name: target.text })
+            .first()
+            .waitFor({ timeout: 20000 });
+          await page.waitForFunction(
+            (expected) => location.hash === expected,
+            target.hash,
+            { timeout: 20000 },
+          );
+          eq(page.url(), origin + target.path, "登录后应回到原链接");
+        } finally {
+          await page.close();
+        }
+      }
+
+      // 快捷入口点击后直达对应页面，不再需要手动再输入地址。
+      const quick = await enterprisePage();
+      try {
+        await quick.goto(origin + "/");
+        await quick
+          .locator('[data-testid="login-link-settings"]')
+          .click({ noWaitAfter: true });
+        await quick
+          .getByRole("heading", { name: "连接 Agent" })
+          .first()
+          .waitFor({ timeout: 20000 });
+        await quick.waitForFunction(() => location.hash === "#settings", undefined, {
+          timeout: 20000,
+        });
+        eq(quick.url(), origin + "/#settings", "快捷入口登录后应直达所选页面");
+      } finally {
+        await quick.close();
+      }
+
+      // 会话过期后「刷新登录状态」仍回到原位置，而不是退回首页。
+      const expired = await enterprisePage();
+      try {
+        await expired.goto(origin + "/#inbox");
+        await expired.locator("a.loginPrimaryBtn").click({ noWaitAfter: true });
+        await expired
+          .getByRole("heading", { name: "待办与通知" })
+          .first()
+          .waitFor({ timeout: 20000 });
+        await db.pool.query("delete from sessions where tenant=$1", [db.tenant]);
+        await expired
+          .locator('nav[aria-label="主导航"] button', { hasText: "社区议题" })
+          .first()
+          .click();
+        const banner = expired.locator(".sticky-err");
+        await banner.waitFor({ timeout: 20000 });
+        eq(expired.url(), origin + "/#topics", "掉线时应停留在当前页");
+        // 标记当前文档，确认重登真的换了新文档而不是留在旧页面。
+        await expired.evaluate(() => {
+          (window as { __wbReloginProbe?: boolean }).__wbReloginProbe = true;
+        });
+        await banner
+          .getByRole("button", { name: "刷新登录状态" })
+          .click({ noWaitAfter: true });
+        let reloaded = false;
+        for (let i = 0; i < 100 && !reloaded; i++) {
+          try {
+            reloaded = !(await expired.evaluate(
+              () => (window as { __wbReloginProbe?: boolean }).__wbReloginProbe,
+            ));
+          } catch {
+            // 正在跳转，稍后重试。
+          }
+          if (!reloaded) await new Promise((r) => setTimeout(r, 200));
+        }
+        assert.ok(reloaded, "重新登录应通过登录入口跳转并回到新文档");
+        await expired.locator("main#main-content").waitFor({ timeout: 20000 });
+        await expired
+          .getByText(topicTitle.slice(0, 12))
+          .first()
+          .waitFor({ timeout: 20000 });
+        eq(expired.url(), origin + "/#topics", "会话过期重登应回到原页面");
+      } finally {
+        await expired.close();
+      }
+
+      // 独立经验页继续回跳到服务端渲染地址，非站内目标一律落到首页。
+      const series = s.seedData.claim.split("@")[0];
+      const knowledgePage = "/k/" + series;
+      eq(
+        await loginLocation(
+          "/auth/login?next=" + encodeURIComponent(knowledgePage),
+        ),
+        knowledgePage,
+      );
+      const unauth = await app.inject({
+        method: "GET",
+        url: knowledgePage,
+        headers: { host, accept: "text/html" },
+      });
+      eq(unauth.statusCode, 401);
+      assert.ok(
+        unauth.body.includes(
+          'href="/auth/login?next=' + encodeURIComponent(knowledgePage) + '"',
+        ),
+        "未登录经验页应带出保留原地址的登录入口",
+      );
+      eq(
+        await loginLocation(
+          "/auth/login?next=" +
+            encodeURIComponent("/#topics?topic=" + topicId),
+        ),
+        "/#topics?topic=" + topicId,
+      );
+      for (const hostile of [
+        "//evil.example/login",
+        "https://evil.example/login",
+        "/\\evil.example",
+        "/%09/evil.example",
+      ])
+        eq(
+          await loginLocation("/auth/login?next=" + encodeURIComponent(hostile)),
+          "/",
+          "仍须拒绝非站内回跳目标: " + hostile,
+        );
+    } finally {
+      await app.close();
+      await feishu.close();
+    }
+  });
+
   await check("内网 HTTP 须显式开启，允许飞书网页会话并禁止明文 Agent 授权", async () => {
     checkListener();
     const feishu = await startMockFeishu();
