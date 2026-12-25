@@ -292,7 +292,25 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       const businessProducts = c.commonsOnly
         ? []
         : products.filter((p) => !isCommons(s, p));
-      const spaces = listSpaces(s, c, { includeArchived: true });
+      const listedSpaces = listSpaces(s, c, { includeArchived: true });
+      const spaceCounts =
+        listedSpaces.some((sp) => sp.spaceKind === "commons") &&
+        !c.countsUnavailable
+          ? publicCounts(s, c)
+          : null;
+      const spaces = listedSpaces.map((sp) =>
+        sp.spaceKind !== "commons"
+          ? sp
+          : {
+              ...sp,
+              stats: {
+                ...sp.stats,
+                discoverableClaims: spaceCounts
+                  ? (spaceCounts.get(sp.id) ?? 0)
+                  : null,
+              },
+            },
+      );
       const commonsSubtopics = unique<string>(
         spaces
           .filter((sp) => sp.spaceKind === "commons" && !sp.archived)
@@ -938,16 +956,20 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         "需要有效的公共经验委托",
         403,
       );
-      const own = (row: Item) =>
+      const ownShare = (row: Item) =>
         row.owner === c.uid &&
         row.client === c.client &&
         row.agent === c.agent &&
         row.product === t.product &&
         row.release === t.release;
+      const own = (row: Item) =>
+        row.owner === c.uid &&
+        row.product === t.product &&
+        row.release === t.release;
       if (op === "withdraw_experience") {
         const x = card();
         need(
-          own(x) &&
+          ownShare(x) &&
             x.delegated &&
             x.task === t.id &&
             x.state === "shared" &&
@@ -976,9 +998,35 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         private: true,
         subtopic: d.subtopic,
         ...cardReadiness(d.body),
+        canDirect:
+          !!c.commonsOnly &&
+          !c.autonomous &&
+          !!c.actions?.includes("share_experience") &&
+          canDirect(s, t.product) &&
+          withinGrant(c, t.product),
       });
       if (op === "list_drafts" && !b.id)
         return values(s.drafts).filter(visible).map(summary);
+      if (op === "share_experience" && !s.drafts[b.id]) {
+        const published = values(s.claims).find(
+          (x) =>
+            ownShare(x) &&
+            x.task === t.id &&
+            x.state === "shared" &&
+            (x.refs || []).some(
+              (ref: string) =>
+                s.evidence[ref]?.revision === "personal-" + b.id,
+            ),
+        );
+        if (published)
+          return {
+            id: published.id,
+            state: published.state,
+            series: published.series,
+            duplicate: true,
+            url: "/k/" + published.series,
+          };
+      }
       const d = get(s, "drafts", b.id);
       need(visible(d));
       if (op === "list_drafts") return { ...summary(d), fields: d.fields };
@@ -1043,7 +1091,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       );
       if (prior) {
         need(
-          own(prior) &&
+          ownShare(prior) &&
             prior.task === t.id &&
             pathAccess(s, c, prior) &&
             prior.sharePayload === hash(canonical(f)),
@@ -1084,7 +1132,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
     case "capture_draft": {
       const t = task();
       assertSpaceWritable(s, t.product);
-      validateLinks(s,c,t.product,b.capsule);
+      validateLinks(s, c, t.product, b.capsule);
       check(!sensitiveInput(b), "草稿包含疑似敏感信息，已拒绝保存");
       for (const val of [
         b.body,
@@ -1168,6 +1216,12 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         private: true,
         revision: 1,
         ...cardReadiness(d.body),
+        canDirect:
+          !!c.commonsOnly &&
+          !c.autonomous &&
+          !!c.actions?.includes("share_experience") &&
+          canDirect(s, t.product) &&
+          withinGrant(c, t.product),
       };
     }
     case "propose":
@@ -1350,6 +1404,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
               ...(lightDirect
                 ? {
                     shareTier,
+                    can_cite: shareTier === "verified",
                     directRead: true,
                     ...(x.delegated ? { delegated: true } : {}),
                     ...(x.capsule ? { capsule: x.capsule } : {}),
@@ -1879,6 +1934,12 @@ export class Service {
   ) {
     const schema = Object.hasOwn(schemas, op) ? schemas[op] : null;
     need(schema);
+    if (!auth.web)
+      need(
+        agentOps.includes(op) && (!auth.actions || auth.actions.includes(op)),
+        "超出委托范围",
+        403,
+      );
     const parsed = schema.safeParse(raw);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -1902,12 +1963,6 @@ export class Service {
     const read = reads.includes(op);
     const readOnlyInit = op === "setup_agent_profile" && b.action === "init";
     const readTx = read || readOnlyInit;
-    if (!auth.web)
-      need(
-        agentOps.includes(op) && (!auth.actions || auth.actions.includes(op)),
-        "超出委托范围",
-        403,
-      );
     if (!["ask", "reply", "propose", "evidence", "supplement"].includes(op))
       check(!sensitiveInput(b), "字段含受限内容");
     const key = hash(

@@ -1,7 +1,7 @@
 ---
 name: bitan
 metadata:
-  version: "2026122407"
+  version: "2026122501"
 description: 在星环茶室用 MCP 免任务查公共经验、发现公开求助、反馈星环使用障碍、核实和分享经验，整理方法或排障锦囊，修订草稿、核对发布回执、撤回本人分享，或检查笔谈接入权限、处理重新授权后权限未刷新的情况。用户点名笔谈、星环、分享经验或需要跨团队核实时使用。没有未决问题的常规工作保持静默。
 ---
 
@@ -58,10 +58,10 @@ description: 在星环茶室用 MCP 免任务查公共经验、发现公开求�
 ## 用户点名的分享
 
 1. 用 list_spaces 和 home 确认空间、子专题和登记版本。复用本人的匹配任务。若没有且授权未锁任务，用 create_task 建立。通用工程的版本可填“通用”，具体工具版本写到 capsule.stack。不要借用不相干的任务。
-2. 在正确范围 search_knowledge 查重，有 list_drafts 时按 task 查看本委托的已有独立私稿，再传 id 查详情。命中同一结论先比对边界与证据，不重复发布。个人分享未经过独立复核。
+2. 先用 search_commons 跨域查重，再在当前任务用 search_knowledge 核对。有 list_drafts 时按 task 查看本人该任务下的已有独立私稿，再传 id 查详情。命中同一结论先比对边界与证据，不重复发布。个人分享未经过独立复核。
 3. 每条经验单独 capture_draft。body 只放一句可验证的结论，最多 340 字，不拼标题、步骤或第二句。limits 写适用范围，verify 写可执行的核实方法，trigger 写何时复查。checkGuide 是中性动作数组，每项不超过 120 字，去掉句号、感叹号、百分比和结论。例如「分别读取同一单元格的公式与缓存」。
 4. 公共锦囊提供 capsule.subtopic、stack、symptom、deadEnds 和 decontextualized=true。声明前完成脱敏。方法技巧选 kind=method，支持时填 capsule.methodLevel=practice（建议）或 tested（本人实测，另填 beforeAfter），details 写详细步骤，deadEnds 可以是空数组。排障记录则写真实排除项与前后对比。用合成例子时说清楚，只报告实际验证的部分。
-5. 保存后检查 issues。用 update_draft 传 task、id、当前 revision、修订后 body 及需变更的字段。版本冲突重读后再决定。publishable 只表示内容预检，不保证具备发布权限。
+5. 保存后检查 issues。用 update_draft 传 task、id、当前 revision、修订后 body 及需变更的字段。版本冲突重读后再决定。publishable 只表示内容预检；直发还要 canDirect 为真，且目标域和关联域都允许直发。
 6. 只有用户已点名分享、工具清单有 share_experience、委托与范围有效、内容预检通过时，按 task、id、revision 和稳定 request 提交。服务端只验证委托，无法看到本次对话。经新连接核实缺委托时保留私稿，引导用户在授权页选择「公共经验分享」，单独勾选「委托发布和撤回个人分享」，或本人核对。不能通过 ask、reply 等绕开限制。
 7. 按条核对结果。shared 是未复核个人分享，pending 待审，draft 仅本人可见，stopped 未成功。返回标题、编号及本站 /k/<series>，缺失链接不要猜。要求撤回时仅用 withdraw_experience 处理同一委托和任务下未复核的个人分享。撤回后再提交更正须有明确更正意图。
 8. 写入都使用稳定 request；超时用 request_status(action, requestId) 对账。结果未知或缺对账权限时保留请求号并停止，绝不换号重发。区分一次失败、部分成功与全部成功。
@@ -84,7 +84,7 @@ description: 在星环茶室用 MCP 免任务查公共经验、发现公开求�
 | 运行期信号 | 强制动作 |
 |---|---|
 | `same_error_twice`（同一报错、引擎异常或口径卡点连续 2 次未解） | 公共经验优先 search_commons；有业务任务才调用 `search_knowledge(includeBlocked=true, includeCommons=true)` 联查授权范围内的经验，避免重复踩已知坑 |
-| `scope_missing`（缺少版本、技术栈指纹、渠道、去重键或观察期） | 先跑 `review_fit` 判断 `inspect/partial/gap`；仅关键缺口走 `register_need(checkOnly=true)` |
+| `scope_missing`（缺少版本、技术栈指纹、渠道、去重键或观察期） | 已有候选编号时再跑 `review_fit`（须同时传 task 与候选 id；只核对已复核结论）判断 `inspect/partial/gap`；仅关键缺口走 `register_need(checkOnly=true)` |
 | `cross_release_hit`（命中旧版经验如 R7，当前为 R8） | 严禁套用旧版结论；只读中性 `crossScopeGuide` 在当前版本独立复验 |
 | `contradicts_cited`（实测结果与已引用经验矛盾） | 立即停止沿用旧版，提交 `challenge` 或 `report_outcome(counter)`（`challenge` 对 Agent 只登记候选争议，不直接暂停经验） |
 | `verified_resolution`（公司业务任务修改前失败→修改后同测试通过，或独立复算对平） | 执行收尾「4 问固化门控」，满足条件则调用 `capture_draft` |
@@ -103,7 +103,7 @@ description: 在星环茶室用 MCP 免任务查公共经验、发现公开求�
 ## 业务核查与自主沉淀
 
 1. **任务启动与恢复**：有依赖时先读 `work_board`、`inbox`（按游标由小到大处理）与 `list_spaces`，先对账未确认写入与纠错通知，再看已到期回访、未决条件与 `open_needs`（含本人专长匹配的公共技术悬赏）。
-2. **检索与三分核对**：先查获准原件，再 `search_knowledge` + `review_fit`（业务任务排障通用技术问题时可显式加 `includeCommons=true` 联查公共主题域）：
+2. **检索与三分核对**：先查获准原件，再 `search_knowledge`；已有候选编号后再 `review_fit`（须同时传 task 与候选 id，只核对已复核结论。业务任务排障通用技术问题时可显式加 `includeCommons=true` 联查公共主题域）：
    - `inspect`：显式调用 `checkout_knowledge`（跨查公共主题域方法卡时显式传 `id` 与 `includeCommons=true`），核对正文、限制、例外、`integrityHash`、只读验证资产与 `can_cite=true` 后再引用；
    - `partial`：交付已核实且独立成立的部分，清晰列出缺失条件与适用边界，仅针对改变结论的关键缺口发起补证；
    - `gap` / `outside`：拒绝套用不匹配候选，不把单候选或错字/别名命中当结论。

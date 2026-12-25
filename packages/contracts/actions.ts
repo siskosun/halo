@@ -727,7 +727,7 @@ export const descriptions: Record<string, string> = {
   supplement: "为当前议题补充一条新依据",
   evidence_detail: "按权限核实原始依据",
   attachment: "受控读取文本附件",
-  capture_draft: "将流程/排障经验存为个人私有草稿（不广播，待本人确认公开）",
+  capture_draft: "将流程/排障经验存为个人私有草稿（不广播）。publishable 只表示内容预检；能否直发看返回的 canDirect 与当前委托",
   propose: "提交一项待人工确认/复核的经验主张",
   challenge: "标记经验已过时、有反例、分母错误或范围不符。Agent 调用仅登记候选争议（investigate/question），即使 reproduced=true 也不会暂停经验；需具备复核资格的员工本人在网页确认后才执行 hold。同一经验相近未结争议会自动合并（duplicate=true），请勿换措辞重复提交",
   withdraw_source:

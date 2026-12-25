@@ -3,6 +3,7 @@ import { Store } from "../packages/db/store.ts";
 import { seed } from "./seed.ts";
 import { application } from "../apps/server/http.ts";
 import { cycles } from "../apps/worker/main.ts";
+import { ensureDefaultCommonsSpaces } from "../packages/domain/commons.ts";
 import { existsSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -24,6 +25,9 @@ try {
   const db = new Store(await pg.database(name), "demo");
   await db.migrate();
   if (!(await db.ready())) await seed(db);
+  await db.tx("seed_commons", (s) => {
+    ensureDefaultCommonsSpaces(s);
+  });
   const port = Number(process.env.WB_PORT || 4397),
     origin = "http://127.0.0.1:" + port;
   const app = await application({ db, origin, demo: true });
