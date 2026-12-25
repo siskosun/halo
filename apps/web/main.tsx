@@ -120,6 +120,25 @@ type Cooperation = {
 };
 type ToastTone = "info" | "ok" | "warn" | "err";
 type ToastItem = { id: string; text: string; tone: ToastTone };
+export type ScopedApi = (
+  op: string,
+  body?: Payload,
+  options?: { request?: string },
+) => Promise<any>;
+type WriteStep = {
+  op: string;
+  payload?: Payload;
+  request: string;
+  attempted: boolean;
+};
+type WriteAction = {
+  steps: WriteStep[];
+  run: () => Promise<unknown>;
+};
+
+function ambiguousFailure(error: unknown): boolean {
+  return Boolean((error as { ambiguous?: boolean })?.ambiguous);
+}
 
 function useDesk() {
   const [session, setSession] = useState<Session>({ demo: false }),
@@ -217,8 +236,22 @@ function useDesk() {
   const [checking, mask] = useState(false),
     [loading, wait] = useState(false);
   const seq = useRef(0),
-    lastAction = useRef<(() => Promise<unknown>) | undefined>(undefined);
-  const { read, api } = client(session.identity?.csrf || "");
+    lastAction = useRef<(() => Promise<unknown>) | undefined>(undefined),
+    lastWrite = useRef<WriteAction | undefined>(undefined),
+    [retryMode, setRetryMode] = useState<"retry" | "reconcile">("retry");
+  const { read, api: rawApi } = client(session.identity?.csrf || "");
+  const checkStep = async (step: WriteStep): Promise<boolean> => {
+    try {
+      await read("request_status", {
+        action: step.op,
+        requestId: step.request,
+      });
+      return true;
+    } catch (error) {
+      if ((error as { status?: number })?.status === 404) return false;
+      throw error;
+    }
+  };
   async function copyText(text: string, okMsg: string) {
     const current = seq.current;
     try {
@@ -330,16 +363,119 @@ function useDesk() {
       bc?.close();
     };
   }, []);
-  const doIt = (fn: () => Promise<unknown>) => {
+  const startAction = (
+    fn: () => Promise<unknown>,
+    write?: WriteAction,
+  ) => {
     lastAction.current = fn;
+    lastWrite.current = write;
+    setRetryMode("retry");
     fail("");
     setErrorStatus(undefined);
-    void fn().catch(errorOut);
+    const run = write ? write.run : fn;
+    void run()
+      .then(() => {
+        if (lastAction.current !== fn) return;
+        lastAction.current = undefined;
+        lastWrite.current = undefined;
+        setRetryMode("retry");
+      })
+      .catch((error) => {
+        if (write && ambiguousFailure(error)) setRetryMode("reconcile");
+        errorOut(error);
+      });
+  };
+  const doIt = (fn: () => Promise<unknown>) => startAction(() => fn());
+  const doWrite = (
+    fn: (api: ScopedApi, reserve: (op: string) => string) => Promise<unknown>,
+  ) => {
+    const steps: WriteStep[] = [];
+    const byOp = new Map<string, WriteStep>();
+    const reserve = (op: string) => {
+      const current = byOp.get(op);
+      if (current) return current.request;
+      const step: WriteStep = {
+        op,
+        request: newId(),
+        attempted: false,
+      };
+      byOp.set(op, step);
+      steps.push(step);
+      return step.request;
+    };
+    const scoped: ScopedApi = (op, body = {}, options = {}) => {
+      let step = byOp.get(op);
+      if (step && options.request && options.request !== step.request)
+        throw Error("写入步骤已变化，请刷新页面后再试。");
+      if (!step) {
+        step = {
+          op,
+          payload: body,
+          request: options.request || newId(),
+          attempted: false,
+        };
+        byOp.set(op, step);
+        steps.push(step);
+      }
+      if (step.attempted)
+        return rawApi(step.op, step.payload!, { request: step.request });
+      step.payload = body;
+      step.attempted = true;
+      return rawApi(op, body, { request: step.request });
+    };
+    const run = async () => {
+      return fn(scoped, reserve);
+    };
+    const action: WriteAction = { steps, run };
+    startAction(action.run, action);
+  };
+  const reconcileLast = async () => {
+    const action = lastWrite.current;
+    if (!action) return;
+    fail("");
+    setErrorStatus(undefined);
+    try {
+      const results = await Promise.all(
+        action.steps.map((step) =>
+          step.attempted ? checkStep(step) : Promise.resolve(false),
+        ),
+      );
+      if (results.some((ok) => !ok)) {
+        startAction(action.run, action);
+        return;
+      }
+      if (lastWrite.current !== action) return;
+      lastAction.current = undefined;
+      lastWrite.current = undefined;
+      setRetryMode("retry");
+      await refresh();
+      toast("已核对原请求，界面已按最新状态刷新");
+      fail("");
+      setErrorStatus(undefined);
+    } catch (error) {
+      errorOut(error);
+    }
   };
   const retryLast = () => {
-    const fn = lastAction.current;
-    if (fn) doIt(fn);
+    const action = lastAction.current;
+    if (!action) return;
+    if (lastWrite.current && retryMode === "reconcile") {
+      void reconcileLast();
+      return;
+    }
+    const write = lastWrite.current;
+    startAction(action, write);
   };
+  const retryLabel =
+    lastWrite.current && retryMode === "reconcile"
+      ? "核对是否已生效"
+      : "重试";
+  const retryHint =
+    lastWrite.current && retryMode === "reconcile"
+      ? "本次写入可能已在服务端生效。先点「核对是否已生效」按原请求号查询；只在确认未生效后才用同一请求号重放。"
+      : lastWrite.current
+        ? "重试会沿用原请求号，不会重复写入。"
+        : "";
   const who = (key: string) =>
     home?.directory.find((p) => p.id === key)?.name || "团队成员";
   const whoRole = (key: string) =>
@@ -946,14 +1082,190 @@ function useDesk() {
     fs: Field[],
     args: Payload = {},
     transform: (d: Data) => Payload = (d) => d,
-    after?: (r: Result) => Promise<void>,
+    after?: (r: Result, api: ScopedApi) => Promise<void>,
     description?: string,
     submit?: string,
     advancedTitle?: string,
     danger = op === "withdraw_source",
   ) {
-    let req = newId(),
-      last = "";
+    type FormStep = {
+      op: string;
+      payload?: Payload;
+      request: string;
+      attempted: boolean;
+      result?: Result;
+    };
+    const steps: FormStep[] = [];
+    const byStep = new Map<string, FormStep>();
+    const reserve = (key: string, op: string) => {
+      const prior = byStep.get(key);
+      if (prior) {
+        return prior;
+      }
+      const step: FormStep = {
+        op,
+        request: newId(),
+        attempted: false,
+      };
+      byStep.set(key, step);
+      steps.push(step);
+      return step;
+    };
+    const primary = reserve("primary", op);
+    const confirm =
+      op === "withdraw_source" ? reserve("confirm", op) : undefined;
+    let lastSignature = "",
+      dSaved: Data | undefined;
+    const reconcile = async (): Promise<"written" | "absent"> => {
+      if (!steps.length) return "absent";
+      const statusOf = async (step: FormStep) => {
+        if (!step.attempted) return null;
+        try {
+          return await read("request_status", {
+            action: step.op,
+            requestId: step.request,
+          });
+        } catch (error) {
+          if ((error as { status?: number })?.status === 404) return null;
+          throw error;
+        }
+      };
+      const primaryStatus = await statusOf(primary);
+      if (!primaryStatus) return "absent";
+      const others = steps.filter(
+        (step) =>
+          step !== primary &&
+          step !== confirm &&
+          step.attempted,
+      );
+      if (!(await Promise.all(others.map(statusOf))).every(Boolean))
+        return "absent";
+      if (
+        op === "withdraw_source" &&
+        confirm &&
+        primaryStatus.state === "needsConfirmation"
+      ) {
+        if (!(await statusOf(confirm))) {
+          if (!dSaved) return "absent";
+          if (!confirm.attempted) {
+            const goOn = window.confirm(
+              "确认继续撤回该来源版本？已核对预检请求，将按原确认请求号提交。",
+            );
+            if (!goOn) {
+              await refresh();
+              return "written";
+            }
+          }
+          const payload =
+            confirm.payload || {
+              ...args,
+              ...transform(dSaved),
+              confirmCascade: true,
+            };
+          confirm.payload = payload;
+          confirm.attempted = true;
+          confirm.result = await rawApi(op, payload, {
+            request: confirm.request,
+          });
+        }
+      }
+      await refresh();
+      return "written";
+    };
+    const run = async (d: Data) => {
+      if (["promote_draft", "propose", "quick_share"].includes(op)) {
+        const issue = cardIssues(String(d.body || ""))[0];
+        if (issue) throw Error(issue.hint);
+      }
+      const signature = JSON.stringify(d);
+      if (lastSignature && lastSignature !== signature) {
+        for (const step of steps) {
+          step.attempted = false;
+          step.payload = undefined;
+          step.result = undefined;
+          step.request = newId();
+        }
+      }
+      lastSignature = signature;
+      dSaved = d;
+      const payload = { ...args, ...transform(d) };
+      primary.payload = payload;
+      primary.attempted = true;
+      let r: any = await rawApi(op, payload, {
+        request: primary.request,
+      });
+      primary.result = r;
+      if (op === "withdraw_source" && r.state === "needsConfirmation") {
+        const affected = Number(
+          (r as Record<string, unknown>).affectedCount || 0,
+        );
+        const goOn = window.confirm(
+          `撤回该来源版本将级联暂停 ${affected} 条已生效经验并通知相关同事。确认继续撤回吗？`,
+        );
+        if (!goOn) {
+          toast("已取消撤回，未修改任何数据");
+          return;
+        }
+        const confirmedPayload = { ...payload, confirmCascade: true };
+        confirm!.payload = confirmedPayload;
+        confirm!.attempted = true;
+        r = await rawApi(op, confirmedPayload, {
+          request: confirm!.request,
+        });
+        confirm!.result = r;
+      }
+      const done: Record<string, string> = {
+        reply: "回复已提交",
+        ask: "议题已提交",
+        supplement: "原始依据已关联议题",
+        propose: "主张已提交",
+        withdraw_source: "来源已撤回并通知受影响负责人",
+        promote_draft:
+          r.state === "shared"
+            ? "已发布个人分享"
+            : r.state === "pending"
+              ? "已提交复核"
+              : "请核对草稿状态",
+        quick_share:
+          r.state === "shared"
+            ? "流程经验已公开发布（跨部门立即可查）"
+            : "经验提案已提交至经验审核",
+        challenge: "已标记过时/反例并提醒原作者与复核人",
+        review: "复核意见已记录",
+        subscribe: "订阅已更新",
+        delegate: "授权已生成",
+      };
+      const toastBefore = toastSeq.current;
+      if (after) {
+        const scoped: ScopedApi = (afterOp, body = {}, options = {}) => {
+          const key = "after|" + afterOp + "|" + JSON.stringify(body);
+          let step = byStep.get(key);
+          if (!step) {
+            step = {
+              op: afterOp,
+              payload: body,
+              request: options.request || newId(),
+              attempted: false,
+            };
+            byStep.set(key, step);
+            steps.push(step);
+          }
+          step.payload = body;
+          step.attempted = true;
+          return rawApi(afterOp, body, { request: step.request });
+        };
+        await after(r, scoped);
+      } else await refresh();
+      if (toastSeq.current === toastBefore)
+        toast(
+          r.why ||
+            r.reason ||
+            (["draft", "merged", "stopped"].includes(r.state || "")
+              ? label(r.state!)
+              : done[op] || "已保存"),
+        );
+      return r;
+    };
     open({
       title,
       op,
@@ -968,73 +1280,9 @@ function useDesk() {
       submit,
       advancedTitle,
       danger,
-      handle: async (d) => {
-        if (["promote_draft", "propose", "quick_share"].includes(op)) {
-          const issue = cardIssues(String(d.body || ""))[0];
-          if (issue) throw Error(issue.hint);
-        }
-        const signature = JSON.stringify(d);
-        if (last && last !== signature) req = newId();
-        last = signature;
-        let r = await go<Result>(
-          "/api/" + op,
-          { ...args, ...transform(d), request: req },
-          session.identity!.csrf,
-        );
-        if (op === "withdraw_source" && r.state === "needsConfirmation") {
-          const affected = Number(
-            (r as Record<string, unknown>).affectedCount || 0,
-          );
-          const goOn = window.confirm(
-            `撤回该来源版本将级联暂停 ${affected} 条已生效经验并通知相关同事。确认继续撤回吗？`,
-          );
-          if (!goOn) {
-            toast("已取消撤回，未修改任何数据");
-            return;
-          }
-          r = await go<Result>(
-            "/api/" + op,
-            {
-              ...args,
-              ...transform(d),
-              confirmCascade: true,
-              request: newId(),
-            },
-            session.identity!.csrf,
-          );
-        }
-        const done: Record<string, string> = {
-          reply: "回复已提交",
-          ask: "议题已提交",
-          supplement: "原始依据已关联议题",
-          propose: "主张已提交",
-          withdraw_source: "来源已撤回并通知受影响负责人",
-          promote_draft:
-            r.state === "shared"
-              ? "已发布个人分享"
-              : r.state === "pending"
-                ? "已提交复核"
-                : "请核对草稿状态",
-          quick_share:
-            r.state === "shared"
-              ? "流程经验已公开发布（跨部门立即可查）"
-              : "经验提案已提交至经验审核",
-          challenge: "已标记过时/反例并提醒原作者与复核人",
-          review: "复核意见已记录",
-          subscribe: "订阅已更新",
-          delegate: "授权已生成",
-        };
-        const toastBefore = toastSeq.current;
-        if (after) await after(r);
-        else await refresh();
-        if (toastSeq.current === toastBefore)
-          toast(
-            r.why ||
-              r.reason ||
-              (["draft", "merged", "stopped"].includes(r.state || "")
-                ? label(r.state!)
-                : done[op] || "已保存"),
-          );
+      handle: async (d, write) => {
+        write.reconcile = reconcile;
+        return run(d);
       },
     });
   }
@@ -1514,7 +1762,7 @@ function useDesk() {
           payload.kind = "answer";
         return payload;
       },
-      async (r) => {
+      async (r, api) => {
         if (!isPromote && r.state !== "stopped")
           await api("discard_draft", { id: d.id });
         await refresh();
@@ -1878,7 +2126,8 @@ function useDesk() {
     setCheckout(item);
     return { shown: true };
   }
-  const take = async (id: string) => {
+  const take = (id: string) =>
+    doWrite(async (api) => {
     const turn = ++seq.current;
     setCheckout(undefined);
     setView(undefined);
@@ -1907,7 +2156,7 @@ function useDesk() {
       setPageView(undefined);
       fail(shown.reason);
     }
-  };
+    });
   const checkoutArgs = (id: string) => {
     const current = route();
     if (
@@ -1963,8 +2212,10 @@ function useDesk() {
     );
   };
   const acceptDirectInvite = (x: Notice) =>
-    doIt(async () => {
+    doWrite(async (api, reserve) => {
       if (!x.need || !x.product) return;
+      const createRequest = reserve("create_task");
+      const takeRequest = reserve("take_part");
       const rel = x.release || "通用";
       const existing = (home?.tasks || []).find(
         (t) => !t.workState && t.product === x.product && t.release === rel,
@@ -1976,7 +2227,7 @@ function useDesk() {
           product: x.product,
           release: rel,
           title: `承接：${topicName(x.summary)}`.slice(0, 40),
-        })) as { id: string };
+        }, { request: createRequest })) as { id: string };
         taskId = nt.id;
         created = true;
       }
@@ -1986,7 +2237,7 @@ function useDesk() {
         action: "start",
         role: "事实核对",
         reason: "本人在网页接受定向求助",
-      });
+      }, { request: takeRequest });
       toast(created ? "已新建承接任务并接受求助" : "已接受定向求助");
       await refresh();
     });
@@ -1999,7 +2250,7 @@ function useDesk() {
       toast,
       refresh,
       doIt,
-      api,
+      doWrite,
     });
   const runSearch = (query: string) => {
     if (knowledgeTopicRef.current) {
@@ -2433,7 +2684,10 @@ function useDesk() {
     quickShare,
     form,
     doIt,
+    doWrite,
     retryLast,
+    retryLabel,
+    retryHint,
     refresh,
     addSource,
     reply,
@@ -2444,7 +2698,6 @@ function useDesk() {
     bind,
     checkoutArgs,
     read,
-    api,
     setView,
     clearCheckout,
     claimRef,
@@ -2538,6 +2791,8 @@ function App() {
     home,
     doIt,
     retryLast,
+    retryLabel,
+    retryHint,
     fail,
     show,
     name,
@@ -2880,7 +3135,7 @@ function App() {
                   <small style={{ display: "block", marginTop: 4 }}>
                     {isAuthError
                       ? "会话可能已超过有效期，或在其他标签页完成登录/授权后本页旧凭证已失效。先点「刷新登录状态」通常可免重登恢复（原请求未执行，不会重复写入）；若已掉线请点「重新登录」，登录后会回到本页面。"
-                      : errorHint(error)}
+                      : retryHint || errorHint(error)}
                   </small>
                 </div>
                 <div className="line">
@@ -2902,7 +3157,7 @@ function App() {
                     </>
                   ) : (
                     <button type="button" onClick={retryLast}>
-                      重试
+                      {retryLabel}
                     </button>
                   )}
                   <button

@@ -92,6 +92,8 @@ npm.cmd start
 
 模块还包括 `web`、`session`、`collab`、`oauth`、`discovery`、`search`、`traffic` 和 `review`，会启动相关集成测试，需准备测试数据库和浏览器。`web` 覆盖导航、共享样式与布局用例，先执行构建再运行全部界面浏览器回归；`session` 覆盖会话与连接重授权专项；`collab` 覆盖协助、直接求助、名片绑定、草稿门控和模型标识等定向协作专项。需要浏览器的模块会先执行 `build` 再运行浏览器回归，共用测试数据库的步骤按顺序串行执行。路径规则用于缩短日常反馈时间，未匹配路径仅做基础检查。不要并行运行共享测试实例。
 
+会话专项同时覆盖错误横幅写入重试与 `request_status` 对账回归，验证多步定向求助接受及单次写入在超时/503 后不重复建单或认领。
+
 拉取请求由 `.github/workflows/fast-verify.yml` 自动先展示 `--plan` 计划再执行适用检查；发布前仍按 `package.json` 中的 `verify:live` 执行完整回归。
 
 `npm run test:cards` 对比增加 11,000 条无关合成记录前后的数据加载情况，要求七个操作返回的行数和序列化状态大小不增长。结果在 `.artifacts/card-projection.json`，每个数组依次为 SQL 返回行数、状态 JSON 的 UTF-8 字节数和五次加载的中位毫秒数。耗时受环境影响，不设固定门槛。

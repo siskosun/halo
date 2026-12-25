@@ -739,6 +739,14 @@ export type SuggestionList = {
     reports:{goal:string;obstacle:string;reproduce:string;acceptance:string;proposal?:string;build:string;at:number}[]}[]
 };
 export type Responses = {
+  request_status: {
+    id?: string;
+    state?: string;
+    current?: string;
+    applied?: boolean;
+    message?: string;
+    reason?: string;
+  };
   search_suggestions:SuggestionList;
   traffic_status: {
     limits: import("./traffic.ts").Limits;

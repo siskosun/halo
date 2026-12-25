@@ -19,9 +19,9 @@ const areas: Record<string, string> = {
 };
 export function SuggestionPanel({
   read,
-  api,
   doIt,
-}: Pick<Desk, "read" | "api" | "doIt">) {
+  doWrite,
+}: Pick<Desk, "read" | "doIt" | "doWrite">) {
   const [list, setList] = useState<SuggestionList>();
   const [history, setHistory] = useState(false);
   const [page, setPage] = useState(0);
@@ -96,7 +96,7 @@ export function SuggestionPanel({
                       onClick={() => {
                         const reason = window.prompt("请填写处理原因");
                         if (reason?.trim())
-                          doIt(async () => {
+                          doWrite(async (api) => {
                             await api("manage_suggestion", {
                               id: x.id,
                               decision: k,

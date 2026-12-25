@@ -31,8 +31,8 @@ export function AgentsPage({
   fields,
   agents,
   form,
-  api,
   doIt,
+  doWrite,
   refresh,
   navTo,
   toast,
@@ -45,8 +45,8 @@ export function AgentsPage({
   | "fields"
   | "agents"
   | "form"
-  | "api"
   | "doIt"
+  | "doWrite"
   | "refresh"
   | "navTo"
   | "toast"
@@ -341,7 +341,7 @@ export function AgentsPage({
           <button onClick={() => navTo("settings")}>绑定客户端 / 令牌</button>
           <button
             onClick={() =>
-              doIt(async () => {
+              doWrite(async (api) => {
                 await api("manage_agent", {
                   action: a.active ? "disable" : "enable",
                   id: a.id,
@@ -479,7 +479,7 @@ export function AgentsPage({
                           type="button"
                           className="danger-action"
                           onClick={() =>
-                            doIt(async () => {
+                            doWrite(async (api) => {
                               await api("discard_draft", { id: d.id });
                               setConfirmDraftId("");
                               toast("已删除草稿");

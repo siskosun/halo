@@ -12,7 +12,7 @@ import { application } from "../apps/server/http.ts";
 import { Store } from "../packages/db/store.ts";
 import { tick, MAX_ATTEMPTS } from "../apps/worker/main.ts";
 import { robot, person } from "../ops/seed.ts";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 const eq: typeof assert.equal = assert.equal;
 mkdirSync(".artifacts", { recursive: true });
 const s = await sandbox(),
@@ -44,6 +44,105 @@ async function check(name: string, fn: () => Promise<void>) {
   console.log("OK", name);
 }
 try {
+  await check(
+    "所有网页写入均通过稳定请求号路径，禁止 doIt 内联 api 写入",
+    async () => {
+      const root = "apps/web";
+      const files = readdirSync(root).filter((name) =>
+        /\.(?:ts|tsx)$/.test(name) && !name.endsWith(".d.ts"),
+      );
+      const writeWithoutStableId: string[] = [];
+      const inlineWriteRetry: string[] = [];
+      const rawGoWrites: string[] = [];
+      const freshRequests: string[] = [];
+      for (const name of files) {
+        const source = readFileSync(`${root}/${name}`, "utf8");
+        const writeCalls = source.match(/\bapi\s*\(/g) || [];
+        if (
+          writeCalls.length &&
+          !source.includes("doWrite") &&
+          name !== "client.ts"
+        )
+          writeWithoutStableId.push(name);
+        for (const match of source.matchAll(
+          /doIt\s*\(\s*async\s*\(\s*\)\s*=>\s*\{/g,
+        )) {
+          const start = (match.index ?? 0) + match[0].length;
+          let depth = 1;
+          let end = start;
+          while (end < source.length && depth > 0) {
+            if (source[end] === "{") depth++;
+            else if (source[end] === "}") depth--;
+            end++;
+          }
+          const body = source.slice(start, end);
+          if (/\bapi\s*\(/.test(body))
+            inlineWriteRetry.push(
+              `${name}:${source.slice(0, match.index).split("\n").length}`,
+            );
+        }
+        for (const match of source.matchAll(
+          /doIt\s*\(\s*(?:async\s*)?\(\s*\)\s*=>\s*api\s*\(/g,
+        ))
+          inlineWriteRetry.push(
+            `${name}:${source.slice(0, match.index).split("\n").length}`,
+          );
+        if (!["client.ts", "GrantEditor.tsx"].includes(name))
+          for (const match of source.matchAll(
+            /\bgo(?:<[^>]+>)?\s*\(\s*["'`]\/api\//g,
+          ))
+            rawGoWrites.push(
+              `${name}:${source.slice(0, match.index).split("\n").length}`,
+            );
+        for (const match of source.matchAll(/request:\s*newId\(\)/g)) {
+          const line = source.slice(0, match.index).split("\n").length;
+          const around = source
+            .split("\n")
+            .slice(Math.max(0, line - 40), line + 2)
+            .join("\n");
+          if (
+            !/const\s+reserve\s*=/.test(around) &&
+            !/pending\.current|const\s+pending\s*=/.test(around)
+          )
+            freshRequests.push(`${name}:${line}`);
+        }
+      }
+      assert.deepEqual(
+        writeWithoutStableId,
+        [],
+        "写入组件必须使用 doWrite 作用域 api，避免重试换请求号: " +
+          writeWithoutStableId.join(", "),
+      );
+      assert.deepEqual(
+        inlineWriteRetry,
+        [],
+        "doIt 闭包不得直接调用 api 写入: " + inlineWriteRetry.join(", "),
+      );
+      assert.deepEqual(
+        rawGoWrites,
+        [],
+        "网页写入不得绕过稳定请求号直接 go('/api/...'): " +
+          rawGoWrites.join(", "),
+      );
+      assert.deepEqual(
+        freshRequests,
+        [],
+        "网页重放路径不得直接 request:newId(): " + freshRequests.join(", "),
+      );
+      const rejectedSamples = [
+        `async () => api("cite", { id: "x", request: newId() })`,
+        `await go("/api/cite", { id: "x", request: newId() })`,
+      ];
+      assert.ok(
+        rejectedSamples.every(
+          (sample) =>
+            /request:\s*newId\(\)/.test(sample) ||
+            /\bgo\(.*\/api\//.test(sample),
+        ),
+        "负向样例应命中不稳定请求号规则",
+      );
+    },
+  );
   await check(
     "非演示模式配置不全拒启，伪造 Origin 与未授权请求被拒绝",
     async () => {

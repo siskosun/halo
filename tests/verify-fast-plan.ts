@@ -47,6 +47,7 @@ const rows: Row[] = [
       "build",
       "test:ui-layout",
       "test:session-dedup",
+      "test:retry-idempotency",
       "test:connection-reauth",
     ],
   },
@@ -115,6 +116,12 @@ const rows: Row[] = [
     paths: ["tests/session-and-dedup.ts"],
     areas: ["session"],
     includes: ["build", "test:session-dedup"],
+  },
+  {
+    name: "重试幂等用例本身选中会话专项",
+    paths: ["tests/retry-idempotency.ts"],
+    areas: ["session"],
+    includes: ["build", "test:retry-idempotency"],
   },
   {
     name: "连接重授权用例本身选中对应专项",

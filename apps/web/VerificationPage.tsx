@@ -44,9 +44,9 @@ export function VerificationPage({
   t,
   reviewData,
   form,
-  api,
   read,
   doIt,
+  doWrite,
   refresh,
   personOptions,
   navTo,
@@ -59,9 +59,9 @@ export function VerificationPage({
   | "t"
   | "reviewData"
   | "form"
-  | "api"
   | "read"
   | "doIt"
+  | "doWrite"
   | "refresh"
   | "personOptions"
   | "navTo"
@@ -135,7 +135,7 @@ export function VerificationPage({
     );
   };
   const act = (op: string, body: Record<string, unknown>) =>
-    doIt(async () => {
+    doWrite(async (api) => {
       const r = await api(op, { task, ...body });
       toast(r.state === "queued" ? "作业等待配额" : "已登记核验操作");
       await refresh();

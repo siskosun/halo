@@ -25,7 +25,11 @@ export const suites = {
     browser: true,
   },
   session: {
-    scripts: ["test:session-dedup", "test:connection-reauth"],
+    scripts: [
+      "test:session-dedup",
+      "test:retry-idempotency",
+      "test:connection-reauth",
+    ],
     browser: true,
   },
   collab: {
@@ -71,7 +75,7 @@ export function areasFor(paths: readonly string[]): Area[] {
     )
       areas.add("cards");
     if (
-      /^(packages\/adapters\/(identity|oauth-broker)\.ts|packages\/db\/store\.ts|apps\/server\/(http|mcp)\.ts|apps\/web\/(client\.ts|main\.tsx)|tests\/(session-and-dedup|connection-reauth)\.ts)$/.test(
+      /^(packages\/adapters\/(identity|oauth-broker)\.ts|packages\/db\/store\.ts|apps\/server\/(http|mcp)\.ts|apps\/web\/(client\.ts|main\.tsx)|tests\/(session-and-dedup|retry-idempotency|connection-reauth)\.ts)$/.test(
         path,
       )
     )

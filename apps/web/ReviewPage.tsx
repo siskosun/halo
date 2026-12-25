@@ -114,11 +114,11 @@ export function ReviewPage({
   navTo,
   form,
   doIt,
+  doWrite,
   refresh,
   propose,
   decide,
   read,
-  api,
   setView,
   panel,
   setPanel,
@@ -133,11 +133,11 @@ export function ReviewPage({
   | "navTo"
   | "form"
   | "doIt"
+  | "doWrite"
   | "refresh"
   | "propose"
   | "decide"
   | "read"
-  | "api"
   | "setView"
   | "panel"
   | "setPanel"
@@ -255,7 +255,7 @@ export function ReviewPage({
                   key={d}
                   className={d === "reject" ? "danger-action" : ""}
                   onClick={() =>
-                    doIt(async () => {
+                    doWrite(async (api) => {
                       await api("moderate", { id: x.id, decision: d });
                       await refresh();
                     })
@@ -542,7 +542,7 @@ export function ReviewPage({
               {x.state === "draft" && x.owner === home.user.id && (
                 <button
                   onClick={() =>
-                    doIt(async () => {
+                    doWrite(async (api) => {
                       await api("resume_draft", { id: x.id });
                       await refresh();
                     })
