@@ -43,6 +43,8 @@ import {
   type DirectRelayMeta,
 } from "../../packages/adapters/feishu.ts";
 import { pathToFileURL } from "node:url";
+// 领取即计次，八次后不再自动重发。人工重试沿用原事件标识，由中继按事件编号去重。
+export const MAX_ATTEMPTS = 8;
 export async function tick(
   db: Store,
   send?: (recipient: string, event: string, meta?: DirectRelayMeta) => Promise<void>,
@@ -100,12 +102,21 @@ export async function tick(
               notice(s, p.id, "late-" + q.id, "followup", q.id, now, q.id);
         }
       if (!send) return [];
+      // 领取后未写结算结果就中断（发送前重启，或外部已收但结算提交失败）的记录，
+      // 只有租约过期才回收：外部可能已经收到，不自动重发，转为人工并标明结果待核对。
+      for (const j of values(s.outbox))
+        if (j.state === "sending" && j.next <= now && j.tries >= MAX_ATTEMPTS) {
+          delete j.lease;
+          j.state = "manual";
+          j.reconcile = true;
+          observe("delivery_unsettled");
+        }
       const jobs = values(s.outbox)
         .filter(
           (j) =>
             j.next <= now &&
-            j.state !== "done" &&
-            j.tries < 8 &&
+            !["done", "manual"].includes(j.state) &&
+            j.tries < MAX_ATTEMPTS &&
             s.people[j.owner]?.active,
         )
         .filter((j) => {
@@ -258,7 +269,7 @@ export async function tick(
         x.lastError = outcomes.get(j.id) || null;
         const ok = !x.lastError;
         delete x.lease;
-        x.state = ok ? "done" : x.tries >= 8 ? "manual" : "retry";
+        x.state = ok ? "done" : x.tries >= MAX_ATTEMPTS ? "manual" : "retry";
         x.next = Date.now() + Math.min(3600000, 5000 * 2 ** x.tries);
         if (
           ok &&

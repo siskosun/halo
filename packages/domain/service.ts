@@ -608,6 +608,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           issueIds.has(x.issue) && !["unneeded", "fixed"].includes(x.action),
       );
       const capacity = budget(s, product, c.now);
+      const failed = values(s.outbox).filter(
+        (j) => j.state === "manual" && governs(s, c, j, product),
+      );
       return {
         capacity,
         minutesToClear: capacity.queuedMinutes,
@@ -634,9 +637,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
               canRead(s, c, s.topics[i.topic]),
           )
           .map((i) => i.topic),
-        failed: values(s.outbox).filter(
-          (j) => j.state === "manual" && governs(s, c, j, product),
-        ).length,
+        failed: failed.length,
+        // 其中投递中断、外部可能已收到的条目，重试前需先对外部对账。
+        reconcile: failed.filter((j) => j.reconcile).length,
         oldestOpen: impacted.length
           ? Math.min(...impacted.map((x) => x.at))
           : null,
@@ -1282,9 +1285,11 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         (j) => j.state === "manual" && governs(s, c, j, b.product),
       );
       for (const j of pending) {
+        // 沿用原事件标识重新排入，中继按事件编号去重，不会再发一条新提醒。
         j.tries = 0;
         j.state = "retry";
         j.next = c.now;
+        delete j.reconcile;
       }
       return { id: b.product, count: pending.length };
     }

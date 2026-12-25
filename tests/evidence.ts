@@ -51,7 +51,7 @@ for (const [i, row] of rows.entries()) {
   assert.ok(e.trace.length > 0 && e.duration >= 0 && Date.parse(e.started) > 0);
 }
 const extra = JSON.parse(read("guards.json"));
-assert.equal(new Set(extra.tests).size, 15);
+assert.equal(new Set(extra.tests).size, 18);
 const zh = JSON.parse(read("search-guards.json"));
 const blind = JSON.parse(read("blind.json"));
 assert.equal(new Set(zh.tests).size, 10);
@@ -163,5 +163,5 @@ writeFileSync(
   ),
 );
 console.log(
-  "64 项编号、原始要求、状态、日志、6 张截图、15 个附加检查、10 个检索检查、前四轮 264 题回放和第五轮 66 道盲测均已核对。",
+  "64 项编号、原始要求、状态、日志、6 张截图、18 个附加检查、10 个检索检查、前四轮 264 题回放和第五轮 66 道盲测均已核对。",
 );
