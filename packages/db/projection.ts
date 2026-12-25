@@ -16,6 +16,7 @@ import {
 } from "../domain/model.ts";
 import { dictionaryVersion, prepare, clean } from "../domain/chinese.ts";
 import { isLightShare } from "../domain/share-mode.ts";
+import { SAFE_COMMONS_KINDS } from "../domain/commons.ts";
 export type Scope = { op: string; auth: Auth; b: Obj; key: string };
 export async function indexClaims(
   c: PoolClient,
@@ -726,6 +727,58 @@ async function loadProjection(
       await read("kind='invites' and body->>'owner'=$2",[auth.uid]);
       return;
     }
+    // Candidate selection stays inside the requested domain slice. publicCards only
+    // accepts cards from these spaces, in these structural states, so narrowing here
+    // drops other domains' records and evidence without changing any visible card.
+    const readDiscoveryClaims = async () => {
+      const args: unknown[] = [products];
+      const bind = (value: unknown) => {
+        args.push(value);
+        return "$" + (args.length + 1);
+      };
+      let where =
+        "kind='claims' and body->>'product'=any($2::text[])" +
+        " and body->>'state' in ('active','shared')" +
+        " and body->>'kind'=any(" + bind([...SAFE_COMMONS_KINDS]) + "::text[])" +
+        " and coalesce(body->>'group','')='' and coalesce(body->>'privateTo','')=''" +
+        " and coalesce(body->>'restricted','false')<>'true'" +
+        " and (case when jsonb_typeof(body->'limitedInputs')='array'" +
+        " then jsonb_array_length(body->'limitedInputs') else 0 end)=0";
+      if (op === "search_commons") {
+        // Browsing a domain also reaches the cards cross-listed into it.
+        if (b.product !== undefined && b.product !== null && String(b.product))
+          where +=
+            " and (body->>'product'=" +
+            bind(String(b.product)) +
+            " or (body->'relatedSpaces') ? " +
+            bind(String(b.product)) +
+            ")";
+        if (b.subtopic !== undefined && b.subtopic !== null && String(b.subtopic))
+          where +=
+            " and (body->>'subtopic'=" +
+            bind(String(b.subtopic)) +
+            " or body->'capsule'->>'subtopic'=" +
+            bind(String(b.subtopic)) +
+            ")";
+        const series = (Array.isArray(b.series) ? b.series : [])
+          .map((x) => String(x))
+          .filter(Boolean);
+        if (series.length) {
+          const sr = bind(series);
+          where += ` and (body->>'series'=any(${sr}::text[]) or id=any(${sr}::text[]))`;
+        }
+        if (b.topic !== undefined && b.topic !== null && String(b.topic)) {
+          const topicId = String(b.topic);
+          await getIds("topics", [topicId]);
+          const tp = bind(topicId);
+          const refs = (s.topics[topicId]?.refs ?? []).filter(Boolean);
+          where += refs.length
+            ? ` and (body->>'topic'=${tp} or (body->'refs') ?| ${bind(refs)}::text[])`
+            : ` and body->>'topic'=${tp}`;
+        }
+      }
+      await read(where, args);
+    };
     const rawQ = String(b.query || "").trim();
     const canSqlPrefilter =
       process.env.WB_COMMONS_SQL_PREFILTER !== "0" &&
@@ -765,9 +818,7 @@ async function loadProjection(
         if (found.truncated) markSearchPool(s, preLimit);
       }
     }
-    if (!prefetched) {
-      await read("kind='claims' and body->>'product'=any($2::text[])",[products]);
-    }
+    if (!prefetched) await readDiscoveryClaims();
     for (
       let depth = 0, front = values(s.claims);
       front.length && depth < 64;

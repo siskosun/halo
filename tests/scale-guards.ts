@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-import { rmSync } from "node:fs";
+import { rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PoolClient } from "pg";
 import { cluster } from "../ops/postgres.ts";
@@ -9,6 +9,7 @@ import { Store } from "../packages/db/store.ts";
 import { Service } from "../packages/domain/service.ts";
 import { indexClaims } from "../packages/db/projection.ts";
 import { notice } from "../packages/domain/knowledge.ts";
+import { measuresText } from "../packages/db/telemetry.ts";
 import { reads } from "../packages/contracts/actions.ts";
 
 const label = "test-sg" + Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "x");
@@ -53,6 +54,16 @@ const insertRows = async (kind: string, rows: any[]) => {
 const checks: [string, () => Promise<void>][] = [];
 const test = (name: string, fn: () => Promise<void>) => checks.push([name, fn]);
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const p95 = (xs: number[]) => {
+  const sorted = [...xs].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
+};
+const rowsSum = () => {
+  const line = measuresText()
+    .split("\n")
+    .find((l) => l.startsWith("wanba_community_projection_search_commons_rows_sum "));
+  return line ? Number(line.split(" ")[1]) : 0;
+};
 
 test("SG-01 协作看板/求助广场/星图在大量历史已结需求下保持窗口投影与毫秒级响应", async () => {
   const now = Date.now();
@@ -551,6 +562,171 @@ test("SG-06 direct 接收方未结邀请上限 422、代选跳过满员与婉拒
   });
   assert.notEqual(a3.id, a1.id);
   assert.notEqual(a3.state, "merged");
+});
+
+test("SG-07 按域浏览公共经验只加载请求域切片，并记录万卡规模首屏与翻页 p95", async () => {
+  const setup = await db.tx(
+    "sg7-base",
+    (s) => {
+      const space = Object.values(s.policies).find(
+        (p: any) =>
+          p.spaceKind === "commons" && p.openToAll !== false && !p.frozen && !p.archived,
+      ) as any;
+      const other = Object.values(s.policies).find(
+        (p: any) =>
+          p.spaceKind === "commons" &&
+          p.openToAll !== false &&
+          !p.frozen &&
+          !p.archived &&
+          p.id !== space.id,
+      ) as any;
+      return {
+        space: String(space.id),
+        subtopic: String(space.subtopics?.[0] || "通用"),
+        otherSpace: String(other.id),
+        otherSubtopic: String(other.subtopics?.[0] || "通用"),
+      };
+    },
+    true,
+  );
+  const evId = "EV-SG7-" + setup.space;
+  const now = Date.now();
+  await insertRows("evidence", [
+    {
+      id: evId,
+      product: setup.space,
+      release: "通用",
+      source: "SG7-SOURCE",
+      revision: "1",
+      locator: "第1行",
+      body: "压力核对原始依据记录正文内容",
+      root: evId,
+      live: true,
+      owner: "ops",
+      depts: [],
+      functions: [],
+      refs: [],
+      at: now,
+    },
+  ]);
+  const mkCard = (id: string, product: string, subtopic: string, at: number) => ({
+    id,
+    series: "SG7-SER-" + id,
+    version: 1,
+    product,
+    release: "通用",
+    kind: "method",
+    body: "压力核对结论正文 " + id,
+    limits: "仅限压力核对场景",
+    verify: "重放相同请求比对隔离标识",
+    subtopic,
+    capsule: { subtopic, stack: "通用", depts: [], functions: [] },
+    refs: [evId],
+    roots: [evId],
+    functions: [],
+    aliases: [],
+    depts: [],
+    parents: [],
+    mentions: [],
+    rebuts: [],
+    state: "active",
+    reviewedBy: "lead",
+    reviewedAt: at - 3600000,
+    at,
+    until: now + 86400000,
+  });
+  const cards: any[] = [];
+  for (let i = 0; i < 10_000; i++)
+    cards.push(mkCard("SG7-CARD-" + String(i).padStart(5, "0"), setup.space, setup.subtopic, now - 100_000 - i * 10));
+  for (let i = 0; i < 2_000; i++)
+    cards.push(
+      mkCard(
+        "SG7-OTHER-SUB-" + String(i).padStart(5, "0"),
+        setup.space,
+        setup.subtopic + "-其他子专题",
+        now - 500_000 - i * 10,
+      ),
+    );
+  for (let i = 0; i < 2_000; i++)
+    cards.push(
+      mkCard(
+        "SG7-OTHER-SPACE-" + String(i).padStart(5, "0"),
+        setup.otherSpace,
+        setup.otherSubtopic,
+        now - 900_000 - i * 10,
+      ),
+    );
+  await insertRows("claims", cards);
+  await db.pool.query("analyze record");
+
+  const request = { product: setup.space, subtopic: setup.subtopic, mode: "browse", view: "card", limit: 20 };
+  const before = rowsSum();
+  const first: any = await call(person("ops"), "search_commons", request);
+  const firstRows = rowsSum() - before;
+  assert.equal(first.items.length, 20);
+  assert.ok(first.total >= 10_000, `按域浏览应统计本切片全部卡片，实际 total=${first.total}`);
+  assert.ok(typeof first.nextCursor === "string", "万卡切片应可继续翻页");
+  assert.ok(
+    firstRows < 10_400,
+    `首屏只应加载请求域切片，实际加载 ${firstRows} 行（含 ${cards.length} 张合成卡）`,
+  );
+  const beforeNext = rowsSum();
+  const next: any = await call(person("ops"), "search_commons", {
+    ...request,
+    cursor: first.nextCursor,
+  });
+  const nextRows = rowsSum() - beforeNext;
+  assert.equal(next.items.length, 20);
+  assert.ok(!next.items.some((x: any) => first.items.some((y: any) => y.id === x.id)), "翻页不应重复卡片");
+  assert.ok(nextRows <= firstRows, `翻页加载不应超过首屏，实际 ${nextRows} > ${firstRows}`);
+
+  const samples = 15;
+  const cold = { first: [] as number[], next: [] as number[] };
+  await call(person("ops"), "search_commons", request);
+  for (let i = 0; i < samples; i++) {
+    const t0 = performance.now();
+    await call(person("ops"), "search_commons", request);
+    cold.first.push(performance.now() - t0);
+    const t1 = performance.now();
+    await call(person("ops"), "search_commons", {
+      ...request,
+      cursor: first.nextCursor,
+    });
+    cold.next.push(performance.now() - t1);
+  }
+  const stats = {
+    at: new Date().toISOString(),
+    cardsInSlice: 10_000,
+    rowsPerCall: { firstPage: firstRows, nextPage: nextRows },
+    total: first.total,
+    p95Ms: {
+      firstPage: Number(p95(cold.first).toFixed(1)),
+      nextPage: Number(p95(cold.next).toFixed(1)),
+    },
+    medianMs: {
+      firstPage: Number(
+        [...cold.first].sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1),
+      ),
+      nextPage: Number(
+        [...cold.next].sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1),
+      ),
+    },
+    samples,
+  };
+  mkdirSync(".artifacts", { recursive: true });
+  writeFileSync(
+    ".artifacts/commons-browse-scale.json",
+    JSON.stringify(stats, null, 2),
+  );
+  console.log("SG-07 万卡按域浏览:", JSON.stringify(stats));
+  assert.ok(
+    stats.p95Ms.firstPage < 3000,
+    `万卡切片首屏 p95 过高: ${stats.p95Ms.firstPage}ms`,
+  );
+  assert.ok(
+    stats.p95Ms.nextPage < 3000,
+    `万卡切片翻页 p95 过高: ${stats.p95Ms.nextPage}ms`,
+  );
 });
 
 try {
