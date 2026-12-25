@@ -1,0 +1,50 @@
+name: 快速检查
+
+# 拉取请求自动展示并执行按变更选中的检查；发布前仍需完整执行 npm run verify:live。
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-fast:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      WB_VERIFY_BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: 安装依赖
+        run: npm.cmd ci --no-audit --no-fund
+      - name: 定位本地浏览器
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+          )
+          $browser = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw "需要本机 Chrome 或 Edge 运行浏览器回归" }
+          "WB_BROWSER=$browser" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: 展示适用的检查计划
+        shell: pwsh
+        run: |
+          $plan = npm.cmd run verify:fast -- --plan
+          $code = $LASTEXITCODE
+          $plan | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $plan | Write-Output
+          if ($code -ne 0) { exit $code }
+      - name: 执行适用的检查
+        run: npm.cmd run verify:fast

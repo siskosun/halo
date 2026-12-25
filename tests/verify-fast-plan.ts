@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  areasFor,
+  baseSteps,
+  planFor,
+  suites,
+  type Area,
+} from "../ops/verify-fast-plan.ts";
+
+const packageJson = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../package.json", import.meta.url)),
+    "utf8",
+  ),
+) as { scripts: Record<string, string> };
+
+type Row = {
+  name: string;
+  paths: string[];
+  areas: Area[];
+  includes: string[];
+  excludes?: string[];
+};
+
+// 表驱动：覆盖源码、测试文件本身、多模块合并去重与纯文档变更。
+const rows: Row[] = [
+  {
+    name: "导航配置源码选中 Web 构建与导航布局浏览器回归",
+    paths: ["apps/web/navConfig.ts"],
+    areas: ["web"],
+    includes: ["build", "test:ia-nav", "test:ui-layout"],
+    excludes: ["test:session-dedup", "test:direct-help"],
+  },
+  {
+    name: "共享样式源码选中 Web 构建与布局浏览器回归",
+    paths: ["apps/web/style.css"],
+    areas: ["web"],
+    includes: ["build", "test:ui-layout"],
+  },
+  {
+    name: "Web 客户端与主入口改动同时选中会话与连接回归",
+    paths: ["apps/web/main.tsx"],
+    areas: ["web", "session"],
+    includes: [
+      "build",
+      "test:ui-layout",
+      "test:session-dedup",
+      "test:connection-reauth",
+    ],
+  },
+  {
+    name: "会话时长实现改动选中会话专项与目录回归",
+    paths: ["packages/adapters/identity.ts"],
+    areas: ["session", "directory"],
+    includes: [
+      "build",
+      "test:session-dedup",
+      "test:connection-reauth",
+      "test:directory",
+    ],
+  },
+  {
+    name: "会话存储改动选中会话专项与卡片投影回归",
+    paths: ["packages/db/store.ts"],
+    areas: ["cards", "session"],
+    includes: ["test:cards", "test:session-dedup", "test:connection-reauth"],
+  },
+  {
+    name: "连接重授权改动选中会话专项与 OAuth 回归",
+    paths: ["packages/adapters/oauth-broker.ts"],
+    areas: ["session", "oauth"],
+    includes: ["build", "test:connection-reauth", "test:oauth"],
+  },
+  {
+    name: "定向求助路由源码选中定向协作专项",
+    paths: ["packages/domain/routing.ts"],
+    areas: ["collab"],
+    includes: [
+      "build",
+      "test:direct-help",
+      "test:assistance",
+      "test:direct-collab",
+    ],
+    excludes: ["test:cards", "test:session-dedup"],
+  },
+  {
+    name: "模型系列契约改动合并卡片、Web 与定向协作模块",
+    paths: ["packages/contracts/model-families.ts"],
+    areas: ["cards", "web", "collab"],
+    includes: ["build", "test:cards", "test:ui-layout", "test:model-identity"],
+  },
+  {
+    name: "布局用例本身选中 Web 构建与对应浏览器回归",
+    paths: ["tests/ui-layout-nav.ts"],
+    areas: ["web"],
+    includes: ["build", "test:ui-layout"],
+    excludes: ["test:cards"],
+  },
+  {
+    name: "导航偏好用例本身选中 Web 导航回归",
+    paths: ["tests/ia-pref-nav.ts"],
+    areas: ["web"],
+    includes: ["build", "test:ia-nav"],
+  },
+  {
+    name: "浏览器界面用例本身选中 Web 回归",
+    paths: ["tests/human-ui.ts"],
+    areas: ["web"],
+    includes: ["build", "test:human-ui"],
+  },
+  {
+    name: "会话用例本身选中会话专项",
+    paths: ["tests/session-and-dedup.ts"],
+    areas: ["session"],
+    includes: ["build", "test:session-dedup"],
+  },
+  {
+    name: "连接重授权用例本身选中对应专项",
+    paths: ["tests/connection-reauth.ts"],
+    areas: ["session"],
+    includes: ["build", "test:connection-reauth"],
+  },
+  {
+    name: "定向协作用例本身选中对应专项",
+    paths: ["tests/direct-guard.ts"],
+    areas: ["collab"],
+    includes: ["build", "test:direct-guard", "test:direct-help"],
+  },
+  {
+    name: "直接求助用例本身选中对应专项",
+    paths: ["tests/direct-help.ts"],
+    areas: ["collab"],
+    includes: ["build", "test:direct-help"],
+  },
+  {
+    name: "导航、共享样式与布局用例同批改动命中 Web 回归",
+    paths: [
+      "apps/web/CooperationPage.tsx",
+      "apps/web/HelpPlazaPage.tsx",
+      "apps/web/VerificationPage.tsx",
+      "apps/web/cooperation.css",
+      "apps/web/main.tsx",
+      "apps/web/style.css",
+      "tests/ui-layout-nav.ts",
+    ],
+    areas: ["web", "session"],
+    includes: ["build", "test:ui-layout", "test:ia-nav", "test:session-dedup"],
+  },
+  {
+    name: "多模块、多文件合并后步骤去重且构建只出现一次",
+    paths: [
+      "apps/web/main.tsx",
+      "packages/db/store.ts",
+      "packages/domain/routing.ts",
+      "tests/ui-layout-nav.ts",
+      "packages/contracts/model-families.ts",
+    ],
+    areas: ["cards", "web", "session", "collab"],
+    includes: [
+      "build",
+      "test:cards",
+      "test:ui-layout",
+      "test:session-dedup",
+      "test:connection-reauth",
+      "test:direct-help",
+      "test:model-identity",
+    ],
+  },
+  {
+    name: "同模块多文件合并去重",
+    paths: [
+      "apps/web/style.css",
+      "tests/ui-layout-nav.ts",
+      "apps/web/navConfig.ts",
+    ],
+    areas: ["web"],
+    includes: ["build", "test:ui-layout", "test:ia-nav"],
+  },
+  {
+    name: "纯文档变更仅执行基础检查",
+    paths: ["README.md", "docs/排期待办.md", "docs/部署与恢复.md"],
+    areas: [],
+    includes: ["typecheck", "test:fast-plan", "test:p0:unit"],
+    excludes: [
+      "build",
+      "test:cards",
+      "test:ui-layout",
+      "test:session-dedup",
+      "test:direct-guard",
+    ],
+  },
+  {
+    name: "既有目录模块选择保持生效",
+    paths: ["packages/domain/directory-status.ts"],
+    areas: ["directory"],
+    includes: ["build", "test:directory"],
+  },
+  {
+    name: "既有卡片投影测试文件选择保持生效",
+    paths: ["tests/card-projection.ts"],
+    areas: ["cards"],
+    includes: ["test:cards"],
+    excludes: ["build"],
+  },
+];
+
+for (const row of rows) {
+  const plan = planFor([], () => row.paths);
+  assert.equal(plan.preview, false, row.name);
+  assert.deepEqual(areasFor(row.paths), row.areas, row.name + ": 模块选择");
+  assert.deepEqual(plan.areas, row.areas, row.name + ": 计划模块");
+  assert.equal(
+    new Set(plan.steps).size,
+    plan.steps.length,
+    row.name + ": 步骤不得重复",
+  );
+  for (const step of baseSteps)
+    assert.ok(plan.steps.includes(step), row.name + ": 缺少基础检查 " + step);
+  for (const step of row.includes)
+    assert.ok(plan.steps.includes(step), row.name + ": 缺少 " + step);
+  for (const step of row.excludes ?? [])
+    assert.ok(!plan.steps.includes(step), row.name + ": 不应包含 " + step);
+  const buildAt = plan.steps.indexOf("build");
+  if (buildAt >= 0) {
+    assert.equal(buildAt, baseSteps.length, row.name + ": 构建应紧接基础检查");
+    for (const step of plan.steps.slice(buildAt + 1)) {
+      assert.ok(
+        !baseSteps.includes(step as (typeof baseSteps)[number]),
+        row.name,
+      );
+      assert.ok(
+        buildAt < plan.steps.indexOf(step),
+        row.name + ": 构建必须先于 " + step,
+      );
+    }
+  }
+}
+
+// --plan 只预览同一份步骤，不额外引入模块。
+const preview = planFor(["--plan"], () => [
+  "apps/web/style.css",
+  "tests/direct-guard.ts",
+]);
+assert.equal(preview.preview, true);
+assert.deepEqual(
+  preview.steps,
+  planFor([], () => ["apps/web/style.css", "tests/direct-guard.ts"]).steps,
+);
+
+// 显式 unit 仍保持纯基础检查，不受工作树路径影响。
+const unit = planFor(["unit"], () => [
+  "apps/web/style.css",
+  "packages/domain/routing.ts",
+]);
+assert.deepEqual(unit.areas, ["unit"]);
+assert.deepEqual(unit.steps, [...baseSteps]);
+
+// 显式多个模块按固定顺序合并去重。
+const explicit = planFor(["web", "unit", "cards", "web"], () => []);
+assert.deepEqual(explicit.areas, ["unit", "cards", "web"]);
+assert.equal(new Set(explicit.steps).size, explicit.steps.length);
+assert.ok(explicit.steps.includes("build"));
+assert.ok(explicit.steps.includes("test:cards"));
+assert.ok(explicit.steps.includes("test:ui-layout"));
+
+assert.throws(() => planFor(["missing-area"], () => []), /可选模块/);
+assert.throws(
+  () => planFor(["missing-area"], () => ["apps/web/style.css"]),
+  /可选模块/,
+);
+
+// 计划引用的每个 npm 脚本都必须真实存在。
+const scripts = new Set<string>([
+  ...baseSteps,
+  ...Object.values(suites).flatMap((suite) => suite.scripts),
+]);
+for (const script of scripts)
+  assert.ok(packageJson.scripts[script], "package.json 缺少脚本: " + script);
+
+console.log("verify-fast 路径选择表驱动用例通过:", rows.length);
