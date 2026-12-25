@@ -81,6 +81,7 @@ import {
   recordUse,
   metricGate,
   unresolved,
+  reuseDecision,
   notice,
   invalidate,
   withdrawEvidence,
@@ -1514,16 +1515,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           verified: r.verified,
           independent: r.independent,
           outcome: r.outcome,
-          status: decision(
-            s,
-            c,
-            s.claims[r.claim],
-            s.tasks[r.task],
-            new Set(),
-            {
-              allowCommons: r.crossCommons === true,
-            },
-          ),
+          status: reuseDecision(s, c, r),
           disputed: unresolved(s, r.claim),
         }));
       const effects = values(s.effects)

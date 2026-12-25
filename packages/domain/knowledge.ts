@@ -309,6 +309,22 @@ export const unresolved = (s: State, claim: string) =>
   values(s.disputes).some(
     (d) => d.claim === claim && !["dismiss", "uphold"].includes(d.state),
   );
+// 复用有效性：由原取用凭证的跨域标记判断公共经验能否在业务任务中按有效复用计入。
+// 引用与纠错看板与协作指标共用同一判据，双方各自保留原有的用户、产品和时间范围过滤。
+export function reuseDecision(s: State, c: Ctx, r: Item) {
+  return decision(s, c, s.claims[r.claim], s.tasks[r.task], new Set(), {
+    allowCommons: r.crossCommons === true,
+  });
+}
+export function effectiveReuse(s: State, c: Ctx, r: Item) {
+  return (
+    !!r.verified &&
+    r.outcome === "success" &&
+    !!r.independent &&
+    !unresolved(s, r.claim) &&
+    reuseDecision(s, c, r) === "ok"
+  );
+}
 function blockedReasonFor(
   s: State,
   c: Ctx,
