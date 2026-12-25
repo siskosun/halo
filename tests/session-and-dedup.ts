@@ -205,6 +205,189 @@ try {
   }
   results.push("D2 OK 网页发起议题弹窗实时显示相似未结议题卡片（新标签打开保留草稿），输入无关内容后消失");
 
+  // D3：相似求助按单号直达求助广场定位高亮（含第 2 页目标），相似议题仍直达原讨论；
+  // 已结案/已撤回/不可见时按当前可见范围提示且不跳转到无关条目。
+  const D3 = "青柠回归测试清单核对";
+  const d3Base = {
+    task: "ops-A-R7",
+    decision: "确认青柠回归测试清单是否可直接复用",
+    conditions: ["给出可核对的复用结论"],
+    kind: "single",
+    visibility: "open",
+    necessary: false,
+  };
+  const d3Topic = await s.api("ops", "ask", {
+    ...baseFields,
+    title: D3 + "方式请教",
+    body: "想确认青柠回归测试清单核对应该找哪些角色一起看。",
+  }, true);
+  assert.ok(d3Topic.id && d3Topic.state !== "draft" && d3Topic.state !== "merged");
+  let d3Clock = Date.now();
+  s.flags.now = () => d3Clock;
+  let d3NeedA: any, d3NeedB: any, d3NeedCancel: any, d3NeedSolved: any;
+  try {
+    d3NeedA = await s.api("ops", "register_need", {
+      ...d3Base, brief: D3 + "（甲）", missing: "缺少甲样本的独立核对", subject: subjectA,
+    }, true);
+    d3Clock += 3000;
+    d3NeedB = await s.api("ops", "register_need", {
+      ...d3Base, brief: D3 + "（乙）", missing: "缺少乙样本的独立核对", subject: subjectB,
+    }, true);
+    d3Clock += 3000;
+    d3NeedCancel = await s.api("ops", "register_need", {
+      ...d3Base, brief: "撤回样本的相似求助单", missing: "缺少撤回样本的独立核对", subject: subjectA,
+    }, true);
+    d3Clock += 3000;
+    d3NeedSolved = await s.api("ops", "register_need", {
+      ...d3Base, brief: "结案样本的相似求助单", missing: "缺少结案样本的独立核对", subject: subjectB,
+    }, true);
+    // 后续占位需求更晚创建，把两条相似求助挤到求助广场第 2 页。
+    for (let i = 1; i <= 22; i++) {
+      d3Clock += 3000;
+      await s.api("ops", "register_need", {
+        ...d3Base,
+        brief: `占位需求条目第${i}号`,
+        decision: `占位决策第${i}号`,
+        missing: `占位缺口第${i}号`,
+        subject: i % 2 ? subjectA : subjectB,
+      }, true);
+    }
+  } finally {
+    delete s.flags.now;
+  }
+  const d3Hidden = await s.api("qa", "register_need", {
+    task: "qa-A-R7",
+    decision: "仅自己保留的核对样本",
+    missing: "仅自己可见的缺口",
+    conditions: ["给出独立核对结论"],
+    kind: "single",
+    visibility: "private",
+    necessary: false,
+    brief: "私有范围的样本求助单",
+    subject: subjectA,
+  }, true);
+  const d3Page1 = await s.api("ops", "help_plaza", {
+    sourceType: "all", bucket: "open", paged: true, limit: 20, offset: 0,
+  }, true);
+  assert.ok(
+    !d3Page1.items.some((x: any) => x.id === d3NeedA.id || x.id === d3NeedB.id),
+    "两条相似求助都应位于求助广场第 2 页",
+  );
+  const d3FocusA = await s.api("ops", "help_plaza", {
+    sourceType: "all", need: d3NeedA.id, paged: true, limit: 20, offset: 0,
+  }, true);
+  assert.equal(d3FocusA.focus?.status, "open", "help_plaza 传 need 应返回未结求助定位信息");
+  assert.ok((d3FocusA.focus?.page || 0) >= 2, "定位信息应给出第 2 页页码");
+
+  const d3Cancelled = await s.api("ops", "manage_need", {
+    task: "ops-A-R7", id: d3NeedCancel.id, action: "cancel", reason: "确认不再征集这条求助",
+  }, true);
+  assert.equal(d3Cancelled.state, "cancelled");
+  await s.change((st) => { st.needs[d3NeedSolved.id].state = "solved"; });
+  const d3FocusCancelled = await s.api("ops", "help_plaza", { need: d3NeedCancel.id }, true);
+  assert.equal(d3FocusCancelled.focus?.status, "cancelled", "已撤回求助应报 cancelled 而不是跳到无关条目");
+  const d3FocusSolved = await s.api("ops", "help_plaza", { need: d3NeedSolved.id }, true);
+  assert.equal(d3FocusSolved.focus?.status, "solved", "已结案求助应报 solved 并给出去向");
+  const d3FocusHidden = await s.api("ops", "help_plaza", { need: d3Hidden.id }, true);
+  assert.equal(d3FocusHidden.focus?.status, "hidden", "不可见求助应报 hidden");
+  results.push("D3 OK help_plaza 传 need 返回当前可见范围内的定位（含第 2 页页码）与已结案/已撤回/不可见状态");
+
+  const p5 = await loginWeb("ops");
+  try {
+    await p5.getByLabel("当前任务", { exact: true }).selectOption("ops-A-R7");
+    await p5.waitForTimeout(600);
+    await p5.locator('button:has-text("发起议题"):visible').first().click();
+    const dlg = p5.getByRole("dialog");
+    await dlg.locator("h2").filter({ hasText: "发起议题" }).waitFor({ timeout: 10000 });
+    const titleInput = dlg.getByLabel(/议题标题/);
+    await titleInput.fill(D3);
+    const precheck = p5.getByTestId("dedup-precheck");
+    await precheck.waitFor({ timeout: 12000 });
+    const linkA = precheck.locator(`a[data-similar-id="${d3NeedA.id}"]`);
+    const linkB = precheck.locator(`a[data-similar-id="${d3NeedB.id}"]`);
+    const linkTopic = precheck.locator(`a[data-similar-id="${d3Topic.id}"]`);
+    await linkA.waitFor({ timeout: 8000 });
+    await linkB.waitFor({ timeout: 8000 });
+    await linkTopic.waitFor({ timeout: 8000 });
+    assert.equal(await linkA.getAttribute("target"), "_blank", "相似求助应在新标签页打开以保留草稿");
+    assert.equal(
+      await linkA.getAttribute("href"),
+      "/#plaza?need=" + encodeURIComponent(d3NeedA.id),
+      "相似求助链接应带目标求助单号，而不是广场首页",
+    );
+    assert.equal(
+      await linkTopic.getAttribute("href"),
+      "/#topics?topic=" + encodeURIComponent(d3Topic.id),
+      "相似议题仍应直达原讨论",
+    );
+    const openLink = async (link: any) => {
+      const [tab] = await Promise.all([p5.waitForEvent("popup"), link.click()]);
+      return tab;
+    };
+
+    const tabA = await openLink(linkA);
+    await tabA.locator(`[data-need-id="${d3NeedA.id}"][data-highlighted="true"]`).waitFor({ timeout: 15000 });
+    assert.ok(
+      tabA.url().includes("need=" + encodeURIComponent(d3NeedA.id)),
+      "新标签页地址应保留目标求助单号: " + tabA.url(),
+    );
+    await tabA.locator('nav[aria-label="分页导航"]').filter({ hasText: "第 2 /" }).waitFor({ timeout: 10000 });
+    const noteA = tabA.getByTestId("plaza-focus-note");
+    assert.equal(await noteA.getAttribute("data-focus-status"), "open");
+    assert.match(await noteA.innerText(), /已定位到相似求助/, "应提示已定位到相似求助");
+    assert.equal(await tabA.locator('[data-highlighted="true"]').count(), 1, "只应高亮目标求助条目");
+    await tabA.close();
+
+    const tabB = await openLink(linkB);
+    await tabB.locator(`[data-need-id="${d3NeedB.id}"][data-highlighted="true"]`).waitFor({ timeout: 15000 });
+    assert.ok(tabB.url().includes("need=" + encodeURIComponent(d3NeedB.id)));
+    await tabB.close();
+
+    const tabTopic = await openLink(linkTopic);
+    await tabTopic.locator("h1").filter({ hasText: D3 }).waitFor({ timeout: 15000 });
+    assert.ok(
+      tabTopic.url().includes("topic=" + encodeURIComponent(d3Topic.id)),
+      "相似议题新标签页应带原议题编号: " + tabTopic.url(),
+    );
+    await tabTopic.close();
+
+    assert.equal(await titleInput.inputValue(), D3, "新标签页核对后原表单内容应保留");
+    assert.equal(await p5.getByRole("dialog").count(), 1, "打开新标签页后原表单弹窗不得被关闭");
+
+    const gotoNeed = async (needId: string) => {
+      await p5.goto(s.origin + "/#plaza?need=" + encodeURIComponent(needId));
+      await p5.reload();
+      await p5.locator("main#main-content").waitFor({ timeout: 15000 });
+    };
+
+    await gotoNeed(d3NeedCancel.id);
+    const cancelNote = p5.getByTestId("plaza-focus-note");
+    await cancelNote.waitFor({ timeout: 15000 });
+    assert.equal(await cancelNote.getAttribute("data-focus-status"), "cancelled");
+    assert.match(await cancelNote.innerText(), /已撤回或取消/, "撤回求助应给出可理解的提示");
+    assert.equal(await p5.locator('[data-highlighted="true"]').count(), 0, "撤回求助不得跳转到无关条目");
+
+    await gotoNeed(d3NeedSolved.id);
+    await p5.locator(`[data-need-id="${d3NeedSolved.id}"][data-highlighted="true"]`).waitFor({ timeout: 15000 });
+    const solvedNote = p5.getByTestId("plaza-focus-note");
+    assert.equal(await solvedNote.getAttribute("data-focus-status"), "solved");
+    assert.match(await solvedNote.innerText(), /已结案/, "已结案求助应按当前可见范围给出提示");
+    assert.ok(
+      (await p5.locator('.tea-tabs button[aria-pressed="true"]').innerText()).includes("最近解决待沉淀"),
+      "已结案求助应切到当前可见的「最近解决待沉淀」分类",
+    );
+
+    await gotoNeed(d3Hidden.id);
+    const hiddenNote = p5.getByTestId("plaza-focus-note");
+    await hiddenNote.waitFor({ timeout: 15000 });
+    assert.equal(await hiddenNote.getAttribute("data-focus-status"), "hidden");
+    assert.match(await hiddenNote.innerText(), /不在当前账号的可见范围/, "不可见求助应说明可见范围");
+    assert.equal(await p5.locator('[data-highlighted="true"]').count(), 0, "不可见求助不得跳转到无关条目");
+  } finally {
+    await p5.close();
+  }
+  results.push("D4 OK 查重结果点击各条相似求助在新标签页定位并高亮目标单号（含第 2 页），相似议题直达原讨论，已结案/撤回/不可见给出可见范围提示");
+
   const p4 = await loginWeb("ops");
   try {
     await p4.evaluate(

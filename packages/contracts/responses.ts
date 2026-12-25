@@ -513,6 +513,18 @@ export type HelpPlazaGap = {
   task?: string;
   ownerName: string;
 };
+// 深链定位：传 need 时返回目标求助单在当前可见范围内的状态与页码，供前端定位高亮。
+export type HelpPlazaFocus = {
+  id: string;
+  status: "open" | "solved" | "cancelled" | "hidden" | "missing" | "filtered";
+  state?: string;
+  bucket?: HelpPlazaGap["bucket"];
+  tab?: "open" | "recentlySolved";
+  index?: number;
+  page?: number;
+  brief?: string;
+  product?: string;
+};
 export type HelpPlazaView = {
   counts: {
     all: number;
@@ -525,6 +537,7 @@ export type HelpPlazaView = {
   items: HelpPlazaGap[];
   total?: number;
   nextOffset?: number | null;
+  focus?: HelpPlazaFocus;
 };
 export type CommunityMapView = {
   dimension: "product" | "dept" | "function";

@@ -55,6 +55,7 @@ import type {
   CommunityGalaxy,
   CommunityLink,
   CommunityMapView,
+  HelpPlazaFocus,
   HelpPlazaGap,
   HelpPlazaView,
   RecentDelta,
@@ -1864,6 +1865,58 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       : bucket === "recentlySolved"
         ? typedItems.filter((x) => x.bucket === "recentlySolved")
         : typedItems.filter((x) => Boolean(x[bucket as "recurring" | "partial" | "stalled"]));
+  // 深链定位：按单号回答目标求助单是否可见、落在哪个分类与第几页，不随筛选/分页丢失目标。
+  const focus = (() => {
+    const target = b.need ? String(b.need) : "";
+    if (!target) return undefined;
+    const n = s.needs[target];
+    if (!n) return { id: target, status: "missing" } as HelpPlazaFocus;
+    const st = String(notifyState(s, n, c.now));
+    if (!needs.includes(n)) {
+      // 不在本次可见范围内：定向/私有求助、无权空间，或被当前产品、子专题等筛选排除。
+      const viewerVisible =
+        n.visibility !== "direct" &&
+        visibleNeedFor(s, c, n, tNeeds) &&
+        visibleSpacesFor(s, c, {
+          includeBusiness: true,
+          includeCommons: true,
+        }).includes(n.product);
+      return {
+        id: target,
+        status: viewerVisible ? "filtered" : "hidden",
+        state: st,
+      } as HelpPlazaFocus;
+    }
+    if (st === "cancelled")
+      return { id: target, status: "cancelled", state: st } as HelpPlazaFocus;
+    const item = typedItems.find(
+      (x) => x.sourceType === "need" && x.id === target,
+    );
+    if (!item)
+      return { id: target, status: "filtered", state: st } as HelpPlazaFocus;
+    const tab: "open" | "recentlySolved" =
+      item.bucket === "recentlySolved" ? "recentlySolved" : "open";
+    const tabList = typedItems.filter((x) =>
+      tab === "recentlySolved"
+        ? x.bucket === "recentlySolved"
+        : x.bucket !== "recentlySolved",
+    );
+    const index = tabList.findIndex(
+      (x) => x.sourceType === "need" && x.id === target,
+    );
+    const limit = Math.min(100, Math.max(1, Number(b.limit || 20)));
+    return {
+      id: target,
+      status: tab === "recentlySolved" ? "solved" : "open",
+      state: st,
+      bucket: item.bucket,
+      tab,
+      index,
+      page: Math.floor(index / limit) + 1,
+      brief: item.brief,
+      product: item.product,
+    } as HelpPlazaFocus;
+  })();
   if (b.paged === true) {
     const limit = Math.min(100, Math.max(1, Number(b.limit || 20)));
     const offset = Math.max(0, Number(b.offset || 0));
@@ -1874,10 +1927,12 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       items: pageItems,
       total: bucketItems.length,
       nextOffset: next < bucketItems.length ? next : null,
+      ...(focus ? { focus } : {}),
     };
   }
   return {
     counts,
     items: bucketItems,
+    ...(focus ? { focus } : {}),
   };
 }
