@@ -838,6 +838,7 @@ export function SettingsPage({
                         暂停中的争议: data.holds,
                         逾期邀请: data.stalled,
                         提醒重试耗尽: data.failed,
+                        结果待核对: data.reconcile,
                         已领取任务: data.counts.issued,
                         关联产物任务: data.counts.bound,
                         合格复用任务: data.counts.reused,

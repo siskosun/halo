@@ -10,7 +10,7 @@ import {
 import { Service } from "../packages/domain/service.ts";
 import { application } from "../apps/server/http.ts";
 import { Store } from "../packages/db/store.ts";
-import { tick } from "../apps/worker/main.ts";
+import { tick, MAX_ATTEMPTS } from "../apps/worker/main.ts";
 import { robot, person } from "../ops/seed.ts";
 import { writeFileSync, mkdirSync } from "node:fs";
 const eq: typeof assert.equal = assert.equal;
@@ -578,6 +578,110 @@ try {
       assert.ok(sent.includes(notice.id));
     },
   );
+  const seedJob = () =>
+    read((st) => values(st.outbox).find((j) => j.topic === s.seedData.topic)!);
+  const relay = (sent: string[]) => async (_: string, key: string) => {
+    sent.push(key);
+  };
+  await check(
+    "发送前重启的提醒过期后转人工待核对，不自动重发，人工重试沿用原事件标识",
+    async () => {
+      // 最后一次领取已提交，进程在发送前退出：本地仍是 sending 且重试已耗尽。
+      const job = await seedJob();
+      await change((st) => {
+        const j = st.outbox[job.id];
+        j.state = "sending";
+        j.lease = "job-interrupted";
+        j.tries = MAX_ATTEMPTS;
+        j.next = Date.now() - 1000;
+      });
+      const sent: string[] = [];
+      await tick(db, relay(sent));
+      await tick(db, relay(sent));
+      assert.ok(!sent.includes(job.id), "外部结果未知时不得自动重发");
+      const recovered = await read((st) => st.outbox[job.id]);
+      eq(recovered.state, "manual");
+      eq(recovered.tries, MAX_ATTEMPTS);
+      eq(recovered.reconcile, true);
+      eq(recovered.lease, undefined);
+      const ops = await a("lead", "operations", { product: "A" });
+      eq(ops.failed, 1);
+      eq(ops.reconcile, 1);
+      eq((await a("lead", "retry_delivery", { product: "A" })).count, 1);
+      eq(
+        await read((st) => st.outbox[job.id].reconcile),
+        undefined,
+        "人工重试后不再标记结果待核对",
+      );
+      await tick(db, relay(sent));
+      assert.ok(sent.includes(job.id), "人工重试沿用原事件标识重发");
+      eq(await read((st) => st.outbox[job.id].state), "done");
+    },
+  );
+  await check(
+    "外部已收但结算失败的提醒租约有效时不抢占，过期后转人工待核对",
+    async () => {
+      const job = await seedJob();
+      await change((st) => {
+        const j = st.outbox[job.id];
+        j.state = "retry";
+        j.tries = MAX_ATTEMPTS - 1;
+        j.next = Date.now() - 1000;
+        delete j.lease;
+      });
+      const sent: string[] = [];
+      // 第 8 次领取已外发，但结算提交失败，本地仍停在 sending。
+      flags.fail = (op) => op === "delivery";
+      await assert.rejects(tick(db, relay(sent)));
+      delete flags.fail;
+      assert.ok(sent.includes(job.id), "第 8 次领取已外发");
+      const pending = await read((st) => st.outbox[job.id]);
+      eq(pending.state, "sending");
+      eq(pending.tries, MAX_ATTEMPTS);
+      assert.ok(pending.next > Date.now(), "租约仍在有效期内");
+      // 全量巡检会读到租约未过期的记录，但不得抢占。
+      sent.length = 0;
+      await db.pool.query("update upkeep set dirty=true where tenant=$1", [
+        db.tenant,
+      ]);
+      await tick(db, relay(sent));
+      assert.ok(!sent.includes(job.id), "租约有效时不抢占");
+      const held = await read((st) => st.outbox[job.id]);
+      eq(held.state, "sending");
+      eq(held.lease, pending.lease);
+      await change((st) => {
+        st.outbox[job.id].next = Date.now() - 1000;
+      });
+      await tick(db, relay(sent));
+      const recovered = await read((st) => st.outbox[job.id]);
+      eq(recovered.state, "manual");
+      eq(recovered.reconcile, true);
+      assert.ok(!sent.includes(job.id), "结果待核对期间不自动重发");
+      eq((await a("lead", "operations", { product: "A" })).reconcile, 1);
+      eq((await a("lead", "retry_delivery", { product: "A" })).count, 1);
+      await tick(db, relay(sent));
+      assert.ok(sent.includes(job.id), "人工重试沿用原事件标识重发");
+      eq(await read((st) => st.outbox[job.id].state), "done");
+    },
+  );
+  await check("未耗尽重试的中断提醒仍自动重试，正常成功不转人工", async () => {
+    const job = await seedJob();
+    await change((st) => {
+      const j = st.outbox[job.id];
+      j.state = "sending";
+      j.lease = "job-interrupted";
+      j.tries = MAX_ATTEMPTS - 1;
+      j.next = Date.now() - 1000;
+    });
+    const sent: string[] = [];
+    await tick(db, relay(sent));
+    assert.ok(sent.includes(job.id));
+    const row = await read((st) => st.outbox[job.id]);
+    eq(row.state, "done");
+    eq(row.tries, MAX_ATTEMPTS);
+    eq(row.reconcile, undefined);
+    eq((await a("lead", "operations", { product: "A" })).failed, 0);
+  });
   await check("浏览器提交主张并由另一会话签认，旧版本撤回后重查", async () => {
     const p = await s.login("dev");
     await p.getByLabel("当前任务").selectOption("dev-A-R7");

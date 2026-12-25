@@ -707,6 +707,7 @@ export type Operations = {
   holds: number;
   stalled: string[];
   failed: number;
+  reconcile: number;
   counts: Impact["counts"];
 };
 export type HistoryData = {
