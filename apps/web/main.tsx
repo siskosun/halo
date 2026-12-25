@@ -709,13 +709,20 @@ function useDesk() {
           await reload;
           if (stale()) return;
           if (issued) {
+            // reload 已经把详情换成未核验落地页（不含受控正文），失效时只撤下成功卡，
+            // 留在落地页说明原因，方便重新核对口径后再取用。
             const next = await read("revalidate", { id: issued, task });
             if (stale()) return;
             if (next.can_cite) {
-              await showCheckout(next, loadTurn);
+              const shown = await showCheckout(next, loadTurn);
+              if (stale()) return;
+              // 重验仍称可引用，但详情已明确不可取用：同样撤下成功卡并说明原因。
+              if (!shown.shown && shown.reason) {
+                setCheckout(undefined);
+                fail(shown.reason);
+              }
             } else {
               setCheckout(undefined);
-              setPageView(undefined);
               fail(next.next || "原取用经验已失效或撤回，已清除受控正文。");
             }
           }
@@ -1830,21 +1837,26 @@ function useDesk() {
       isLight ? "补充原记录定位或验证人独立复现信息" : undefined,
     );
   }
+  // 详情是唯一权威：凭证与详情不一致（含严格模式口径冲突）时不再展示成功卡，
+  // 由调用方决定撤下卡片并给出原因。
   async function showCheckout(
     item: Extract<Checkout, { can_cite: true }>,
     turn: number,
-  ) {
+  ): Promise<{ shown: true } | { shown: false; reason?: string }> {
     const pv = await read("inspect_knowledge", {
       id: item.card.id,
       task,
       issue: item.issue_id,
     });
-    if (turn !== seq.current) return false;
+    if (turn !== seq.current) return { shown: false };
     if (!matchesCheckout(item, pv))
-      throw Error(pv.issueError || "取用凭证与当前版本或任务不匹配，请重新核验。");
+      return {
+        shown: false,
+        reason: pv.issueError || "取用凭证与当前版本或任务不匹配，请重新核验。",
+      };
     setPageView(pv);
     setCheckout(item);
-    return true;
+    return { shown: true };
   }
   const take = async (id: string) => {
     const turn = ++seq.current;
@@ -1868,7 +1880,13 @@ function useDesk() {
     }
     if (item.card.id !== id)
       throw Error("取用凭证与请求版本不匹配，请重新核验。");
-    if (await showCheckout(item, turn)) toast("核验成功，可登记引用");
+    const shown = await showCheckout(item, turn);
+    if (shown.shown) toast("核验成功，可登记引用");
+    else if (shown.reason) {
+      setCheckout(undefined);
+      setPageView(undefined);
+      fail(shown.reason);
+    }
   };
   const checkoutArgs = (id: string) => {
     const current = route();

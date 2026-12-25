@@ -760,6 +760,130 @@ try {
       await page.close();
     },
   );
+
+  await check(
+    "KP-006",
+    "严格模式废弃口径后切回标签页撤下可引用卡片并说明需重新核对口径",
+    async () => {
+      const BODY = "按新客留存口径核对后，留存率按自然日切天计算。";
+      const catalog = {
+        product: "A",
+        metricId: "kp.retention",
+        version: "v1",
+        unit: "ratio",
+        formula: "retained / total",
+        requiredRoles: [
+          {
+            role: "retained",
+            allowedAggregations: ["count_distinct"],
+            dedupKey: "user_id",
+            filterDimensions: ["app"],
+          },
+          {
+            role: "total",
+            allowedAggregations: ["count_distinct"],
+            dedupKey: "user_id",
+            filterDimensions: ["app"],
+          },
+        ],
+        requiredWindowDays: 7,
+        reason,
+        contractMode: "strict",
+      };
+      const contract = {
+        metricRef: "kp.retention@v1",
+        unit: "ratio",
+        formula: "retained / total",
+        inputs: [
+          {
+            role: "retained",
+            aggregation: "count_distinct",
+            dedupKey: "user_id",
+            filters: { app: "wanba" },
+          },
+          {
+            role: "total",
+            aggregation: "count_distinct",
+            dedupKey: "user_id",
+            filters: { app: "wanba" },
+          },
+        ],
+        window: { mature: true, observedDays: 7 },
+      };
+      eq((await a("lead", "configure_metric", catalog)).state, "active");
+      const claim = await a("dev", "propose", {
+        ...common,
+        refs: [e1],
+        body: BODY,
+        metricContract: contract,
+      });
+      await a("lead", "review", {
+        id: claim.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "新客留存口径核查",
+        scenario: "留存口径验收",
+      });
+
+      const page = await s.login("ops");
+      const landing = page.getByTestId("knowledge-landing");
+      const checkout = page.getByTestId("checkout");
+      await page.goto(`${origin}/#k/${claim.series}/revisions/1`);
+      await page.getByLabel("当前任务").selectOption("ops-A-R7");
+      await landing.waitFor({ timeout: 6000 });
+      await landing
+        .getByRole("button", { name: /按当前任务核验取用/ })
+        .click();
+      await checkout.getByRole("heading", { name: /本次可引用/ }).waitFor();
+      await checkout.getByText(BODY, { exact: true }).waitFor();
+      eq(
+        await checkout
+          .getByRole("button", { name: /登记引用|关联交付物/ })
+          .count(),
+        2,
+      );
+      await s.shot(page, "metric-checked-out");
+
+      // 管理员把同一口径版本标为废弃并启用严格校验：经验、权限和任务都不变。
+      await a("lead", "configure_metric", {
+        ...catalog,
+        deprecated: true,
+        contractMode: "strict",
+      });
+      const response = page.waitForResponse((r) =>
+        r.url().endsWith("/api/revalidate"),
+      );
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      eq((await response).status(), 200);
+      await page.getByRole("alert").first().waitFor({ timeout: 6000 });
+      // 成功卡与原有提交按钮必须消失，正文不再展示
+      eq(await checkout.count(), 0);
+      eq(
+        await page.getByRole("button", { name: /登记引用|关联交付物/ }).count(),
+        0,
+      );
+      const text = await page.locator("body").innerText();
+      ok(!text.includes("本次可引用"));
+      ok(!text.includes(BODY));
+      const alert = await page.getByRole("alert").first().innerText();
+      ok(alert.includes("口径"));
+      ok(/核对口径|重新取用|重新核验/.test(alert));
+      await landing.waitFor({ timeout: 6000 });
+      await s.shot(page, "metric-deprecated-landing");
+
+      // 落地页同步给出严格模式口径提示，取用入口保持禁用
+      const landingText = await landing.innerText();
+      ok(landingText.includes("指标契约在严格模式下存在冲突或未登记版本"));
+      ok(
+        await landing
+          .getByRole("button", { name: /按当前任务核验取用/ })
+          .isDisabled(),
+      );
+      await page.close();
+    },
+  );
 } finally {
   await s.stop();
 }
