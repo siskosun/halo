@@ -24,6 +24,8 @@ export type Auth = PublicationScope & {
   external?: boolean;
   epoch?: number;
   exp?: number;
+  /** Fixed login time for step-up checks; sliding renewal never changes it. */
+  authenticatedAt?: number;
   actions?: string[];
   legacyPublicRead?: boolean;
   task?: string;

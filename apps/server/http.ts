@@ -167,30 +167,41 @@ export async function application({
   const touchSessionCookie = (
     r: FastifyRequest,
     reply: FastifyReply | undefined,
-    user: Auth | undefined | "",
+    user: Auth | undefined,
   ) => {
     const rawToken = r.cookies?.[sessionName];
-    if (!reply || typeof rawToken !== "string" || !rawToken || !user || !user.exp)
+    if (!reply || typeof rawToken !== "string" || !rawToken) return;
+    if (!user || !user.exp) {
+      reply.clearCookie(sessionName, cookie);
       return;
-    reply.setCookie(sessionName, rawToken, {
-      ...cookie,
-      maxAge: Math.max(60, Math.floor((user.exp - Date.now()) / 1000)),
-    });
+    }
+    const now = db.flags.now?.() ?? Date.now();
+    const maxAge = Math.max(0, Math.floor((user.exp - now) / 1000));
+    if (maxAge > 0) {
+      reply.setCookie(sessionName, rawToken, {
+        ...cookie,
+        maxAge,
+      });
+    } else {
+      reply.clearCookie(sessionName, cookie);
+    }
   };
   async function login(
     reply: FastifyReply,
     uid: string,
-    exp = Date.now() + 8 * 3600000,
+    exp = (db.flags.now?.() ?? Date.now()) + db.sessionTtlMs,
   ) {
     const token = randomKey(),
       p: Auth = { uid, client: "browser", web: true, exp, verified: true };
     const u = await db.profile(p);
     p.epoch = u.epoch;
-    await db.saveSession(storeKey(token), p, exp);
-    reply.setCookie(sessionName, token, {
-      ...cookie,
-      maxAge: Math.floor((exp - Date.now()) / 1000),
-    });
+    const session = await db.saveSession(storeKey(token), p, exp);
+    const maxAge = Math.max(
+      0,
+      Math.floor((session.exp! - (db.flags.now?.() ?? Date.now())) / 1000),
+    );
+    if (maxAge > 0) reply.setCookie(sessionName, token, { ...cookie, maxAge });
+    else reply.clearCookie(sessionName, cookie);
     return { name: u.name, uid, csrf: csrf(storeKey(token)) };
   }
   const loginErrorPage = (
@@ -426,8 +437,8 @@ export async function application({
     const key = sessionKey(r);
     need(key && equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
-    need(user, "请登录", 401);
     touchSessionCookie(r, reply, user);
+    need(user, "请登录", 401);
     return user;
   }
   async function sessionUser(r: FastifyRequest, requireCsrf = false, reply?: FastifyReply) {
@@ -435,9 +446,9 @@ export async function application({
     need(key, "请登录", 401);
     if (requireCsrf) need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
+    touchSessionCookie(r, reply, user);
     need(user, "请登录", 401);
     await db.profile(user);
-    touchSessionCookie(r, reply, user);
     return user;
   }
   function oauthBody(r: FastifyRequest): Record<string, unknown> {
@@ -467,7 +478,7 @@ export async function application({
   });
   app.get("/auth/session", async (r, reply) => {
     const key = sessionKey(r),
-      u = key && (await db.loadSession(key));
+      u = key ? await db.loadSession(key) : undefined;
     touchSessionCookie(r, reply, u);
     let identity;
     if (u)

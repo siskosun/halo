@@ -4,6 +4,10 @@ import { readFile } from "node:fs/promises";
 import { project, indexClaims, type Scope } from "./projection.ts";
 import { observe } from "./telemetry.ts";
 import {
+  readSessionAbsoluteMinutes,
+  readSessionMinutes,
+} from "../domain/session.ts";
+import {
   blank,
   check,
   context,
@@ -54,12 +58,18 @@ function changes(old: ReturnType<typeof before>, s: State) {
 }
 export class Store {
   pool: Pool;
+  sessionTtlMs: number;
+  sessionAbsoluteTtlMs: number;
   constructor(
     public url: string,
     public tenant: string,
     public flags: Flags = {},
   ) {
     check(/^[a-z0-9_-]{1,48}$/.test(tenant), "组织配置错误");
+    this.sessionTtlMs = readSessionMinutes() * 60000;
+    this.sessionAbsoluteTtlMs = readSessionAbsoluteMinutes() * 60000;
+    // Session configuration is validated once at process construction. The
+    // request path must use these snapshots rather than reinterpret the env.
     this.pool = new Pool({
       connectionString: url,
       max: 14,
@@ -83,6 +93,7 @@ export class Store {
         "007_publish_spaces.sql",
         "008_security_hardening.sql",
         "009_notice_cursor_seq.sql",
+        "010_session_absolute_until.sql",
       ])
         await c.query(
           await readFile(
@@ -113,39 +124,78 @@ export class Store {
   async close() {
     await this.pool.end();
   }
-  async saveSession(key: string, profile: Auth, expires: number) {
-    await this.pool.query("insert into sessions values($1,$2,$3,$4)", [
-      this.tenant,
-      hash(key),
-      profile,
-      new Date(expires),
-    ]);
+  private sessionNow() {
+    return this.flags.now?.() ?? Date.now();
+  }
+  async saveSession(
+    key: string,
+    profile: Auth,
+    expires: number,
+  ): Promise<Auth> {
+    const now = this.sessionNow();
+    const absoluteUntil = now + this.sessionAbsoluteTtlMs;
+    const effectiveExp = Math.min(expires, absoluteUntil);
+    const stored = {
+      ...profile,
+      exp: effectiveExp,
+      authenticatedAt: now,
+    };
     await this.pool.query(
-      "delete from sessions where tenant=$1 and until_at<=now()",
-      [this.tenant],
+      `insert into sessions(
+         tenant, token_hash, profile, until_at, absolute_until, authenticated_at
+       ) values($1,$2,$3,$4,$5,$6)`,
+      [
+        this.tenant,
+        hash(key),
+        stored,
+        new Date(effectiveExp),
+        new Date(absoluteUntil),
+        new Date(now),
+      ],
     );
+    await this.pool.query(
+      "delete from sessions where tenant=$1 and (until_at<=$2 or absolute_until<=$2)",
+      [this.tenant, new Date(now)],
+    );
+    return stored;
   }
   async loadSession(key: string) {
+    const now = this.sessionNow();
     const res = await this.pool.query(
-      "select profile, extract(epoch from (until_at - now()))*1000 as rem_ms from sessions where tenant=$1 and token_hash=$2 and until_at>now()",
-      [this.tenant, hash(key)],
+      `select profile,
+              extract(epoch from until_at)*1000 as until_ms,
+              extract(epoch from absolute_until)*1000 as absolute_ms,
+              extract(epoch from authenticated_at)*1000 as auth_ms
+         from sessions
+        where tenant=$1 and token_hash=$2
+          and until_at>$3 and absolute_until>$3`,
+      [this.tenant, hash(key), new Date(now)],
     );
     const row = res.rows[0];
     if (!row) return undefined;
-    const rawTtl = Number(process.env.WB_SESSION_MINUTES || 60);
-    const ttlMinutes =
-      Number.isInteger(rawTtl) && rawTtl >= 5 && rawTtl <= 10080 ? rawTtl : 60;
-    const ttlMs = ttlMinutes * 60000;
-    if (Number(row.rem_ms) < ttlMs / 2) {
-      const exp = Date.now() + ttlMs;
-      const profile = { ...(row.profile as Auth), exp };
-      await this.pool.query(
-        "update sessions set until_at=$3, profile=$4 where tenant=$1 and token_hash=$2",
-        [this.tenant, hash(key), new Date(exp), profile],
+    const base = row.profile as Auth;
+    const untilMs = Math.round(Number(row.until_ms));
+    const absoluteMs = Math.round(Number(row.absolute_ms));
+    const authenticatedAt = Math.round(Number(row.auth_ms));
+    if (!Number.isFinite(absoluteMs)) {
+      // Defensive fallback for a session inserted by an older process during
+      // a rolling deployment. It may not renew past its current deadline.
+      return { ...base, exp: untilMs };
+    }
+    const freshAuth = Number.isFinite(authenticatedAt)
+      ? { authenticatedAt }
+      : {};
+    if (untilMs - now < this.sessionTtlMs / 2 && absoluteMs > untilMs) {
+      const exp = Math.min(now + this.sessionTtlMs, absoluteMs);
+      const profile = { ...base, exp, ...freshAuth };
+      const changed = await this.pool.query(
+        "update sessions set until_at=$3, profile=$4 where tenant=$1 and token_hash=$2 and absolute_until>$5",
+        [this.tenant, hash(key), new Date(exp), profile, new Date(now)],
       );
+      if (!changed.rowCount) return undefined;
       return profile;
     }
-    return row.profile as Auth;
+    return { ...base, exp: untilMs, ...freshAuth };
   }
   async logout(key: string) {
     await this.pool.query(
@@ -982,7 +1032,7 @@ export class Store {
       counts.sessions =
         (
           await c.query(
-            "delete from sessions where tenant=$1 and until_at<=now()",
+            "delete from sessions where tenant=$1 and (until_at<=now() or absolute_until<=now())",
             [this.tenant],
           )
         ).rowCount ?? 0;

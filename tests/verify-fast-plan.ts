@@ -69,6 +69,24 @@ const rows: Row[] = [
     includes: ["test:cards", "test:session-dedup", "test:connection-reauth"],
   },
   {
+    name: "会话配置解析改动选中会话专项",
+    paths: ["packages/domain/session.ts"],
+    areas: ["session"],
+    includes: ["build", "test:session-dedup", "test:connection-reauth"],
+  },
+  {
+    name: "会话身份模型与服务校验改动选中会话专项",
+    paths: ["packages/domain/model.ts", "packages/domain/service.ts"],
+    areas: ["cards", "session"],
+    includes: ["build", "test:cards", "test:session-dedup", "test:connection-reauth"],
+  },
+  {
+    name: "会话迁移改动同时选中卡片投影与会话回归",
+    paths: ["migrations/010_session_absolute_until.sql"],
+    areas: ["cards", "session"],
+    includes: ["test:cards", "test:session-dedup", "test:connection-reauth"],
+  },
+  {
     name: "连接重授权改动选中会话专项与 OAuth 回归",
     paths: ["packages/adapters/oauth-broker.ts"],
     areas: ["session", "oauth"],

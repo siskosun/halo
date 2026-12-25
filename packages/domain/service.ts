@@ -1897,6 +1897,13 @@ const SENSITIVE_ADMIN_OPS = new Set([
   "configure_space",
   "freeze",
 ]);
+export const SENSITIVE_ADMIN_FRESHNESS_MS = 15 * 60000;
+export const SENSITIVE_ADMIN_FRESH_OPS = new Set([
+  "traffic_decide",
+  "configure_space",
+  "channels",
+  "freeze",
+]);
 export class Service {
   constructor(public db: Store) {}
   private async enforceWriteBudget(auth: Auth, op: string) {
@@ -1970,6 +1977,20 @@ export class Service {
     raw: unknown,
     transport?: { model?: unknown },
   ) {
+    if (
+      auth.web &&
+      typeof auth.authenticatedAt === "number" &&
+      SENSITIVE_ADMIN_FRESH_OPS.has(op)
+    ) {
+      const now = this.db.flags.now?.() ?? Date.now();
+      need(
+        now >= auth.authenticatedAt &&
+          now - auth.authenticatedAt <= SENSITIVE_ADMIN_FRESHNESS_MS,
+        "敏感管理操作前需要重新登录确认身份",
+        401,
+        "login",
+      );
+    }
     const schema = Object.hasOwn(schemas, op) ? schemas[op] : null;
     need(schema);
     if (!auth.web)
