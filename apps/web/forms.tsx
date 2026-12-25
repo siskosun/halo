@@ -716,22 +716,30 @@ export function Modal({
             <b>发现 {similarItems.length} 条相似未结求助或议题</b>
             <div>
               <small>
-                可先在新标签页核对是否已有同题内容（不会关闭或丢失当前表单草稿）：
+                可先在新标签页核对是否已有同题内容（不会关闭或丢失当前表单草稿）；相似求助会直接定位到该求助单：
               </small>
             </div>
             <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
               {similarItems.map((it) => {
+                // 相似求助带单号直达求助广场定位，相似议题仍直达原讨论。
                 const href = it.topicId
                   ? location.pathname +
                     "#topics?topic=" +
                     encodeURIComponent(it.topicId)
-                  : location.pathname + "#plaza";
+                  : location.pathname +
+                    "#plaza?need=" +
+                    encodeURIComponent(it.id);
                 return (
                   <li key={it.kind + ":" + it.id}>
                     <span className="chip">
                       {it.kind === "need" ? "求助" : "议题"}
                     </span>{" "}
-                    <a href={href} target="_blank" rel="noreferrer">
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-similar-id={it.id}
+                    >
                       {it.title}
                     </a>
                   </li>

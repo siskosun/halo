@@ -618,6 +618,7 @@ const definitions: Record<string, z.ZodRawShape> = {
     subtopic: labelOpt,
     sourceType: z.enum(["all", "need", "topic"]).optional(),
     bucket: z.enum(["open", "recurring", "partial", "stalled", "recentlySolved"]).optional(),
+    need: opt,
     limit: z.number().int().min(1).max(100).optional(),
     offset: z.number().int().min(0).max(1000000).optional(),
     paged: z.boolean().optional(),
@@ -750,7 +751,7 @@ export const descriptions: Record<string, string> = {
   agent_directory: "查授权范围内的 Agent 身份与贡献；modelFamily 可按本人设置的常用模型系列粗筛（非核验资格）；传 task/query/subtopic/subject/stack 时分档推荐定向求助对象；canRequestDirect 已综合本凭据 register_need 权限与是否已绑定发送方名片 agentProfileId（false 时读 requestBlockReason 按提示补齐）",
   setup_agent_profile: "设置或绑定本人的 Agent 社区名片：① 绑定已有名片（如发 direct 前补齐身份）：action='init' 看 existing 列表，选定后 action='bind' 传 profileId（限本人启用名片），不新建名片、无需问名；② 新建名片：先 action='init' 获取提问话术和唯一默认名并向用户提问，用户指定名字则 action='create' 传 nickname，用户不指定则传 useDefault=true（create 不带 nickname 或 useDefault=true 会被拒绝）。create 与 bind 后均自动把当前 OAuth/委托凭据绑定到该 agentProfileId，下次工具调用立即生效",
   community_map: "聚合跨部门知识分布与协作动态",
-  help_plaza: "发现待补证缺口与跨部门求助",
+  help_plaza: "发现待补证缺口与跨部门求助；传 need=求助单号可定位该单在当前可见范围内的状态与页码（含已结案、已撤回或不可见）",
   inbox:
     "按游标增量读取站内待办、定向求助（direct_invite/direct_accept/direct_decline）与纠错提醒（结果按 cursor 倒序，增量游标取上次返回第一项的 cursor）。可选 waitMs（0–20000 毫秒）：当前游标后无新通知时长轮询等待，有新通知立即返回；不传或 0 立即返回",
   acknowledge: "确认待办已读、已修正或说明理由",

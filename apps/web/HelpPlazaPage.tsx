@@ -8,7 +8,11 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import type { HelpPlazaGap, HelpPlazaView } from "../../packages/contracts/responses.ts";
+import type {
+  HelpPlazaFocus,
+  HelpPlazaGap,
+  HelpPlazaView,
+} from "../../packages/contracts/responses.ts";
 import { date, Empty, Pagination } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 import { StatCatalog } from "./StatCatalog.tsx";
@@ -66,14 +70,17 @@ export function HelpPlazaPage({
   const [serverView, setServerView] = useState<HelpPlazaView | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  // 深链定位：相似求助单号来自 #plaza?need=<id>，由服务端回答它当前可见状态与所在页码。
+  const [focusNeed, setFocusNeed] = useState("");
+  const [focusStatus, setFocusStatus] = useState<"" | HelpPlazaFocus["status"]>(
+    "",
+  );
+  const [focusBrief, setFocusBrief] = useState("");
 
   useEffect(() => {
     const t = setTimeout(() => setKwDebounced(kw.trim()), 250);
     return () => clearTimeout(t);
   }, [kw]);
-  useEffect(() => {
-    setPPage(1);
-  }, [tab, spaceFilter, kwDebounced]);
   useEffect(() => {
     if (
       pageTab === "open" ||
@@ -81,9 +88,69 @@ export function HelpPlazaPage({
       pageTab === "partial" ||
       pageTab === "stalled" ||
       pageTab === "recentlySolved"
-    )
+    ) {
       setTab(pageTab);
+      setPPage(1);
+    }
   }, [pageTab]);
+
+  // 深链目标单号只在进入求助广场时从地址片段读取，避免跟随本地筛选/分页丢失。
+  useEffect(() => {
+    if (page !== "plaza") return;
+    let target = "";
+    try {
+      target = (
+        new URLSearchParams(location.hash.split("?")[1] || "").get("need") || ""
+      ).trim();
+    } catch {
+      target = "";
+    }
+    setFocusNeed(target);
+    if (!target) {
+      setFocusStatus("");
+      setFocusBrief("");
+    }
+  }, [page, reloadTick]);
+
+  // 定位目标求助单：清空本地关键词/空间筛选，并跳到该单所在分类与页码。
+  useEffect(() => {
+    if (page !== "plaza" || !focusNeed) return;
+    let alive = true;
+    setKw("");
+    setKwDebounced("");
+    setSpaceFilter("all");
+    read("help_plaza", {
+      sourceType: "all",
+      need: focusNeed,
+      paged: true,
+      limit: 20,
+      offset: 0,
+    })
+      .then((res) => {
+        if (!alive) return;
+        const focus = (res as HelpPlazaView).focus;
+        const status = focus?.status ?? "missing";
+        setFocusStatus(status);
+        setFocusBrief(focus?.brief || "");
+        if (!focus || (status !== "open" && status !== "solved")) return;
+        setTab(focus.tab === "recentlySolved" ? "recentlySolved" : "open");
+        setPPage(Math.max(1, focus.page || 1));
+        const productFilter = filters.products?.[0];
+        if (productFilter && focus.product && focus.product !== productFilter) {
+          // 目标在当前产品筛选之外：清掉全局筛选，否则这一页仍看不到它。
+          doIt(() => jump("plaza", undefined, "", task, {}));
+        }
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setFocusStatus("missing");
+        setFocusBrief("");
+        setLoadErr(e instanceof Error ? e.message : "求助广场加载失败");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [page, focusNeed]);
 
   useEffect(() => {
     if (page !== "plaza") return;
@@ -112,6 +179,24 @@ export function HelpPlazaPage({
       alive = false;
     };
   }, [page, tab, spaceFilter, kwDebounced, pPage, reloadTick, plaza, filters.products]);
+
+  const focusLocating = focusStatus === "open" || focusStatus === "solved";
+  const focusFound = !!(
+    focusLocating &&
+    focusNeed &&
+    serverView?.items.some(
+      (g) => g.sourceType === "need" && g.id === focusNeed,
+    )
+  );
+  useEffect(() => {
+    if (!focusNeed || !focusFound) return;
+    const tmr = setTimeout(() => {
+      document
+        .getElementById("plaza-need-" + focusNeed)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 80);
+    return () => clearTimeout(tmr);
+  }, [focusNeed, focusFound]);
 
   if (page !== "plaza") return null;
   if (pageFocus === "resolved") {
@@ -156,8 +241,41 @@ export function HelpPlazaPage({
     ["recentlySolved", "最近解决待沉淀", counts.recentlySolved],
   ];
 
+  const focusNote = (() => {
+    if (!focusNeed || !focusStatus) return "";
+    const label = focusBrief ? "「" + topicName(focusBrief) + "」" : "";
+    if (focusStatus === "open")
+      return focusFound
+        ? `已定位到相似求助${label}，已高亮该条；原表单草稿仍保留在打开它的标签页。`
+        : serverView
+          ? "未能在当前列表定位到这条相似求助，可能被筛选条件挡住；可清空关键词与空间筛选后重试。"
+          : "正在定位相似求助单…";
+    if (focusStatus === "solved")
+      return focusFound
+        ? `相似求助${label}已结案，已切到「最近解决待沉淀」并高亮该条，可在核对后沉淀经验。`
+        : serverView
+          ? "这条相似求助已结案，但当前列表未能定位到它；可在「最近解决待沉淀」中查找。"
+          : "正在定位已结案的相似求助单…";
+    if (focusStatus === "cancelled")
+      return "这条相似求助已撤回或取消，不再在求助广场公开展示；未定位到条目，下方仍是当前可见的求助单。";
+    if (focusStatus === "hidden")
+      return "这条相似求助不在当前账号的可见范围内（可能是指定求助、其他空间或权限受限）；未定位到条目，下方仍是当前可见的求助单。";
+    if (focusStatus === "filtered")
+      return "这条相似求助被当前筛选条件挡住，未在列表中定位到；清空关键词与空间筛选后可重新查找。";
+    return "未找到这条相似求助，它可能已被移除或当前不可见；未定位到条目，下方仍是当前可见的求助单。";
+  })();
+  const focusIsTarget = (g: HelpPlazaGap) =>
+    focusFound && g.sourceType === "need" && g.id === focusNeed;
+
   const renderGap = (g: HelpPlazaGap) => (
-    <article key={g.sourceType + "-" + g.id} className="gapCard" data-testid="plaza-gap-card">
+    <article
+      key={g.sourceType + "-" + g.id}
+      id={g.sourceType === "need" ? "plaza-need-" + g.id : undefined}
+      className={"gapCard" + (focusIsTarget(g) ? " focusNeedCard" : "")}
+      data-testid="plaza-gap-card"
+      data-need-id={g.sourceType === "need" ? g.id : undefined}
+      data-highlighted={focusIsTarget(g) ? "true" : undefined}
+    >
       <div className="between">
         <div className="line">
           <span
@@ -292,7 +410,10 @@ export function HelpPlazaPage({
           <Search size={18} />
           <input
             value={kw}
-            onChange={(e) => setKw(e.target.value)}
+            onChange={(e) => {
+              setKw(e.target.value);
+              setPPage(1);
+            }}
             aria-label="筛选求助缺口"
             placeholder="按关键词、产品/主题域、受控子专题、技术栈或所需职能筛选缺口…"
           />
@@ -309,7 +430,10 @@ export function HelpPlazaPage({
               key={k}
               type="button"
               className={spaceFilter === k ? "primary" : ""}
-              onClick={() => setSpaceFilter(k)}
+              onClick={() => {
+                setSpaceFilter(k);
+                setPPage(1);
+              }}
             >
               {text}
             </button>
@@ -328,13 +452,40 @@ export function HelpPlazaPage({
         )}
       </section>
 
+      {focusNote && (
+        <section
+          className="sheet pad"
+          role="status"
+          data-testid="plaza-focus-note"
+          data-focus-status={focusStatus}
+          data-focus-need={focusNeed}
+        >
+          <div className="between">
+            <span>{focusNote}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setFocusNeed("");
+                setFocusStatus("");
+                setFocusBrief("");
+              }}
+            >
+              关闭提示
+            </button>
+          </div>
+        </section>
+      )}
+
       <div className="tea-tabs" role="group" aria-label="知识缺口分类">
         {tabs.map(([k, title, n]) => (
           <button
             key={k}
             type="button"
             aria-pressed={tab === k}
-            onClick={() => setTab(k)}
+            onClick={() => {
+              setTab(k);
+              setPPage(1);
+            }}
           >
             {title}
             {n > 0 && <em>{n}</em>}
