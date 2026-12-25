@@ -45,44 +45,24 @@ export const matches = (r: Item, f: Obj) =>
   (!f.kinds?.length || !r.kind || f.kinds.includes(r.kind)) &&
   (!f.subtopic || r.subtopic === f.subtopic || r.capsule?.subtopic === f.subtopic);
 
-export function isBlindIsolated(
-  s: State,
-  c: Ctx,
-  x: Item | undefined,
-): boolean {
-  if (!x || !c.uid) return false;
-  const topicIds = new Set<string>();
-  if (x.topic) topicIds.add(x.topic);
-  if (x.base && s.claims[x.base]?.topic) topicIds.add(s.claims[x.base].topic);
-  const myPendingInvites = values(s.invites).filter(
-    (inv) =>
-      inv.owner === c.uid && !inv.answered && s.topics[inv.topic]?.important,
-  );
-  if (myPendingInvites.length) {
-    const pendingClaims = values(s.claims).filter(
-      (cl) => cl.state === "pending",
-    );
-    for (const inv of myPendingInvites) {
-      const linkedPending = pendingClaims.some(
-        (cl) =>
-          cl.topic === inv.topic &&
-          (cl.id === x.id ||
-            cl.base === x.id ||
-            (cl.series && cl.series === x.series) ||
-            (x.topic && cl.topic === x.topic)),
-      );
-      if (linkedPending) return true;
-      if (topicIds.has(inv.topic)) {
-        const anyAnswered = values(s.invites).some(
-          (other) => other.topic === inv.topic && other.answered,
-        );
-        if (!anyAnswered) return true;
-      }
-    }
+export type BlindChecker = (x: Item | undefined) => boolean;
+export function createBlindChecker(s: State, c: Ctx): BlindChecker {
+  if (!c.uid) return () => false;
+  const uid = c.uid;
+  const importantPending: Item[] = [];
+  const answeredTopics = new Set<string>();
+  for (const inv of values(s.invites)) {
+    if (inv.answered) answeredTopics.add(inv.topic);
+    else if (inv.owner === uid && s.topics[inv.topic]?.important)
+      importantPending.push(inv);
   }
+  const leaseIdsOrBase = new Set<string>();
+  const leaseSeries = new Set<string>();
+  const leaseTopics = new Set<string>();
+  let leaseCount = 0;
   for (const lease of values(s.leases)) {
     if (
-      lease.owner !== c.uid ||
+      lease.owner !== uid ||
       lease.state !== "taken" ||
       lease.until <= c.now ||
       s.opinions[lease.id]
@@ -97,15 +77,67 @@ export function isBlindIsolated(
       continue;
     const pc = s.claims[p.claim];
     if (!pc) continue;
-    if (
-      pc.id === x.id ||
-      pc.base === x.id ||
-      (pc.series && pc.series === x.series) ||
-      (pc.topic && x.topic && pc.topic === x.topic)
-    )
-      return true;
+    leaseCount++;
+    leaseIdsOrBase.add(pc.id);
+    if (pc.base) leaseIdsOrBase.add(pc.base);
+    if (pc.series) leaseSeries.add(pc.series);
+    if (pc.topic) leaseTopics.add(pc.topic);
   }
-  return false;
+  if (!importantPending.length && !leaseCount) return () => false;
+  const pendingByTopic = new Map<
+    string,
+    { idsOrBase: Set<string>; series: Set<string> }
+  >();
+  if (importantPending.length) {
+    const wanted = new Set(importantPending.map((inv) => inv.topic));
+    for (const topic of wanted)
+      pendingByTopic.set(topic, { idsOrBase: new Set(), series: new Set() });
+    for (const cl of values(s.claims)) {
+      if (cl.state !== "pending" || !wanted.has(cl.topic)) continue;
+      const b = pendingByTopic.get(cl.topic)!;
+      b.idsOrBase.add(cl.id);
+      if (cl.base) b.idsOrBase.add(cl.base);
+      if (cl.series) b.series.add(cl.series);
+    }
+  }
+  return (x: Item | undefined) => {
+    if (!x) return false;
+    if (importantPending.length) {
+      const topicIds = new Set<string>();
+      if (x.topic) topicIds.add(x.topic);
+      if (x.base && s.claims[x.base]?.topic)
+        topicIds.add(s.claims[x.base].topic);
+      for (const inv of importantPending) {
+        const b = pendingByTopic.get(inv.topic)!;
+        if (
+          b.idsOrBase.size > 0 &&
+          (b.idsOrBase.has(x.id) ||
+            (!!x.series && b.series.has(x.series)) ||
+            (!!x.topic && x.topic === inv.topic))
+        )
+          return true;
+        if (topicIds.has(inv.topic) && !answeredTopics.has(inv.topic))
+          return true;
+      }
+    }
+    if (leaseCount) {
+      if (
+        leaseIdsOrBase.has(x.id) ||
+        (!!x.series && leaseSeries.has(x.series)) ||
+        (!!x.topic && leaseTopics.has(x.topic))
+      )
+        return true;
+    }
+    return false;
+  };
+}
+export function isBlindIsolated(
+  s: State,
+  c: Ctx,
+  x: Item | undefined,
+  checker?: BlindChecker,
+): boolean {
+  return (checker ?? createBlindChecker(s, c))(x);
 }
 // 保持旧版逐字匹配判据用于一键取用资格。召回扩展永远不能给一个原本不匹配的查询签发正文。
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
@@ -243,12 +275,20 @@ export function decision(
   x: Item,
   t: Item,
   seen = new Set<string>(),
-  opts: { allowCommons?: boolean } = {},
+  opts: {
+    allowCommons?: boolean;
+    blind?: BlindChecker;
+    holdDisputes?: Set<string>;
+    rootChecked?: boolean;
+  } = {},
 ): string {
   if (!x || seen.has(x.id) || seen.size >= 128) return "broken";
+  const blind = opts.blind ?? createBlindChecker(s, c);
+  const opts2 = opts.blind ? opts : { ...opts, blind };
   const clone = new Set(seen);
   clone.add(x.id);
-  if (!pathAccess(s, c, x) || isBlindIsolated(s, c, x)) return "hidden";
+  if (!(opts.rootChecked && seen.size === 0) && (!pathAccess(s, c, x) || blind(x)))
+    return "hidden";
   if (
     x.promote &&
     (!x.shareFrom?.length ||
@@ -282,11 +322,15 @@ export function decision(
     x.voucherStatus === "mismatch"
   )
     return "stopped";
-  if (values(s.disputes).some((d) => d.claim === x.id && d.state === "hold"))
+  if (
+    opts2.holdDisputes
+      ? opts2.holdDisputes.has(x.id)
+      : values(s.disputes).some((d) => d.claim === x.id && d.state === "hold")
+  )
     return "stopped";
   if (
     x.parents.some(
-      (p: string) => decision(s, c, s.claims[p], t, clone, opts) !== "ok",
+      (p: string) => decision(s, c, s.claims[p], t, clone, opts2) !== "ok",
     )
   )
     return "broken";
@@ -324,6 +368,15 @@ export function effectiveReuse(s: State, c: Ctx, r: Item) {
     !unresolved(s, r.claim) &&
     reuseDecision(s, c, r) === "ok"
   );
+}
+export function disputeIndex(s: State) {
+  const open = new Set<string>(),
+    hold = new Set<string>();
+  for (const d of values(s.disputes)) {
+    if (!["dismiss", "uphold"].includes(d.state)) open.add(d.claim);
+    if (d.state === "hold") hold.add(d.claim);
+  }
+  return { open, hold };
 }
 function blockedReasonFor(
   s: State,
@@ -368,7 +421,47 @@ function linkedCard(s:State,c:Ctx,t:Item,x:Item){
   (x.state==="active" || (x.state==="shared" && isLightShare(s,t.product) && isLightShare(s,x.product) && !s.policies[t.product]?.moderate)) &&
   [x.product,t.product].every(id=>isOpenCommons(s,id) && !s.policies[id].archived && !s.policies[id].frozen && sees(c,{product:id}));
 }
-export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, discovery = false) {
+export type SearchShared = {
+  blind: BlindChecker;
+  reviewedTerms: Map<string, Item[]>;
+  openDisputeClaims: Set<string>;
+  holdDisputeClaims: Set<string>;
+  uses: Map<string, Set<string>>;
+  claimsByProduct: Map<string, Item[]>;
+};
+export function createSearchShared(s: State, c: Ctx): SearchShared {
+  const reviewedTerms = new Map<string, Item[]>();
+  for (const alias of values(s.aliases)) {
+    if (!reviewedTerms.has(alias.claim)) reviewedTerms.set(alias.claim, []);
+    reviewedTerms.get(alias.claim)!.push(alias);
+  }
+  const { open: openDisputeClaims, hold: holdDisputeClaims } = disputeIndex(s);
+  const uses = new Map<string, Set<string>>();
+  for (const issue of values(s.issues))
+    if (
+      issue.verified &&
+      issue.independent &&
+      issue.outcome === "success" &&
+      !openDisputeClaims.has(issue.claim)
+    ) {
+      if (!uses.has(issue.claim)) uses.set(issue.claim, new Set());
+      uses.get(issue.claim)!.add(issue.task);
+    }
+  const claimsByProduct = new Map<string, Item[]>();
+  for (const x of values(s.claims)) {
+    if (!claimsByProduct.has(x.product)) claimsByProduct.set(x.product, []);
+    claimsByProduct.get(x.product)!.push(x);
+  }
+  return {
+    blind: createBlindChecker(s, c),
+    reviewedTerms,
+    openDisputeClaims,
+    holdDisputeClaims,
+    uses,
+    claimsByProduct,
+  };
+}
+export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, discovery = false, shared?: SearchShared) {
   const match = compileQuery(input.query);
   const hasReleaseFilter = Boolean(input.releases?.length);
   const allowCrossCommons =
@@ -380,71 +473,48 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
     (input.includeBlocked === true ||
       Boolean(input.status) ||
       hasReleaseFilter);
+  const contextMemo = new Map<string, boolean>();
+  const contextOk = (product: string, release?: string) => {
+    const k = product + "\n" + (release ?? "");
+    let v = contextMemo.get(k);
+    if (v === undefined) {
+      v = queryFitsContext(input.query, product, release, s.policies);
+      contextMemo.set(k, v);
+    }
+    return v;
+  };
   const contextFits = hasReleaseFilter
     ? (input.releases as string[]).some((rel) =>
-        queryFitsContext(input.query, t.product, rel, s.policies),
+        contextOk(t.product, rel),
       )
-    : queryFitsContext(input.query, t.product, t.release, s.policies);
+    : contextOk(t.product, t.release);
   if (!contextFits && !allowCrossCommons && !(onlyOk && isOpenCommons(s,t.product))) return [];
-  const reviewedTerms = new Map<string, Item[]>();
-  for (const alias of values(s.aliases)) {
-    if (!reviewedTerms.has(alias.claim)) reviewedTerms.set(alias.claim, []);
-    reviewedTerms.get(alias.claim)!.push(alias);
-  }
-  const uses = new Map<string, Set<string>>();
-  for (const issue of values(s.issues))
-    if (
-      issue.verified &&
-      issue.independent &&
-      issue.outcome === "success" &&
-      !unresolved(s, issue.claim)
-    ) {
-      if (!uses.has(issue.claim)) uses.set(issue.claim, new Set());
-      uses.get(issue.claim)!.add(issue.task);
-    }
-  const openDisputeClaims = new Set<string>();
-  const holdDisputeClaims = new Set<string>();
-  for (const d of values(s.disputes)) {
-    if (!["dismiss", "uphold"].includes(d.state)) openDisputeClaims.add(d.claim);
-    if (d.state === "hold") holdDisputeClaims.add(d.claim);
-  }
-  const hasBlindInvites =
-    !!c.uid &&
-    values(s.invites).some(
-      (inv) =>
-        inv.owner === c.uid && !inv.answered && s.topics[inv.topic]?.important,
-    );
-  const hasBlindLeases =
-    !!c.uid &&
-    values(s.leases).some(
-      (l) =>
-        l.owner === c.uid &&
-        l.state === "taken" &&
-        l.until > c.now &&
-        !s.opinions[l.id],
-    );
-  const checkBlind = hasBlindInvites || hasBlindLeases;
-  return values(s.claims)
+  const sh = shared ?? createSearchShared(s, c);
+  const { reviewedTerms, openDisputeClaims, holdDisputeClaims, uses, blind } = sh;
+  const sourceClaims = discovery
+    ? sh.claimsByProduct.get(t.product) ?? []
+    : values(s.claims);
+  return sourceClaims
     .filter((x) => {
       const sameProduct = x.product === t.product;
       if(discovery && !sameProduct)return false;
       const light = onlyOk && isLightShare(s, x.product);
       const isSharedLive = light && x.state === "shared";
-      const associated=onlyOk && linkedCard(s,c,t,x);
+      const associated=!discovery && onlyOk && linkedCard(s,c,t,x);
       const crossCommons = associated ||
         !sameProduct &&
         allowCrossCommons &&
         isCommons(s, x.product) &&
         !x.restricted &&
         (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
-        queryFitsContext(input.query, x.product, "通用", s.policies);
+        contextOk(x.product, "通用");
       if (
         (!sameProduct && !crossCommons) ||
-        (sameProduct && !(discovery ? queryFitsContext(input.query,x.product,x.release,s.policies) : contextFits)) ||
+        (sameProduct && !(discovery ? contextOk(x.product, x.release) : contextFits)) ||
         !sees(c, x) ||
         !matches(associated?{...x,product:t.product}:x, input) ||
         !pathAccess(s, c, x) ||
-        (checkBlind && isBlindIsolated(s, c, x))
+        blind(x)
       )
         return false;
       if (!extended) return x.state === "active" || isSharedLive;
@@ -466,7 +536,7 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
       return true;
     })
     .map((x) => {
-      const associated=onlyOk && linkedCard(s,c,t,x);
+      const associated=!discovery && onlyOk && linkedCard(s,c,t,x);
       const isCrossCommons = associated ||
         allowCrossCommons && x.product !== t.product && isCommons(s, x.product);
       const lightShared =
@@ -495,6 +565,9 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
       } else {
         status = decision(s, c, x, associated || discovery ? {...t,product:x.product,release:x.release}:t, new Set(), {
           allowCommons: isCrossCommons,
+          blind,
+          holdDisputes: holdDisputeClaims,
+          rootChecked: true,
         });
       }
       const usable = status === "ok";
@@ -527,6 +600,27 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
       return i.x.state === input.status;
     })
     .map(({ x, status, usable, hasDispute, blockedReason, isCrossCommons }) => {
+      const quality =
+        Math.min(3, x.roots.length) + Math.min(3, uses.get(x.id)?.size || 0);
+      if (!input.query) {
+        return {
+          x,
+          status,
+          usable,
+          hasDispute,
+          blockedReason,
+          score: 1,
+          eligible: !onlyOk,
+          quality,
+          reason:
+            x.product !== t.product && isCommons(s, t.product)
+              ? "关联锦囊，正式引用请切换至主域任务"
+              : isCrossCommons
+                ? "公共经验主题域通用参考"
+                : "主题与任务范围匹配",
+          relation: null,
+        };
+      }
       const terms = reviewedTerms.get(x.id) || [];
       const exact = entityMatch(s, input.query, x);
       const capsuleTerms = x.capsule
@@ -564,8 +658,6 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
         (exact ||
           literalEligibility(input.query, [x.id, x.series, ...fields]) > 0 ||
           terms.some((a) => literalEligibility(input.query, [a.term]) > 0));
-      const quality =
-        Math.min(3, x.roots.length) + Math.min(3, uses.get(x.id)?.size || 0);
       return {
         x,
         status,
@@ -817,6 +909,7 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
   const d = decision(s, c, chosen, t, new Set(), {
     allowCommons: isCrossCommons,
   });
+
   if (
     d === "ok" &&
     b.query &&
@@ -970,7 +1063,11 @@ export function notice(
     (topic ? s.topics[topic]?.owner : s.claims[object]?.owner);
   const root = topic || s.claims[object]?.topic || object;
   if (!vital(kind) && !reserve(s, owner, root, sender, k, now)) return;
-  const cursor = (s.policies.system.cursor += 1);
+  const alloc = (s as unknown as { __allocNoticeCursor?: (id: string) => number })
+    .__allocNoticeCursor;
+  const cursor = alloc
+    ? alloc(k)
+    : (s.policies.system.cursor += 1);
   const n = put(s, "notices", {
     chain: root,
     sender,

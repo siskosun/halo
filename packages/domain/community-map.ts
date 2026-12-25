@@ -22,11 +22,13 @@ import {
 import {
   decision,
   isBlindIsolated,
+  createBlindChecker,
   neutral,
   pathAccess,
   readable,
   sourceLive,
   unresolved,
+  disputeIndex,
 } from "./knowledge.ts";
 import { assertProfileNickname } from "./names.ts";
 import { canRead, preview } from "./community.ts";
@@ -314,17 +316,23 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
 }
 
 function visibleClaimsFor(s: State, c: Ctx) {
+  const blind = createBlindChecker(s, c);
   return values(s.claims).filter(
     (x) =>
       x.reviewedBy &&
       !["pending", "draft", "rejected"].includes(x.state) &&
       sees(c, x) &&
       pathAccess(s, c, x) &&
-      !isBlindIsolated(s, c, x),
+      !blind(x),
   );
 }
 
-function isClaimHealthy(s: State, c: Ctx, x: Item): boolean {
+function isClaimHealthy(
+  s: State,
+  c: Ctx,
+  x: Item,
+  holdClaims?: Set<string>,
+): boolean {
   if (x.state !== "active") return false;
   if ((x.from ?? 0) > c.now || (x.until ?? Infinity) <= c.now) return false;
   if (s.policies[x.product]?.frozen) return false;
@@ -338,9 +346,40 @@ function isClaimHealthy(s: State, c: Ctx, x: Item): boolean {
     x.voucherStatus === "mismatch"
   )
     return false;
-  if (values(s.disputes).some((d) => d.claim === x.id && d.state === "hold"))
+  if (
+    holdClaims
+      ? holdClaims.has(x.id)
+      : values(s.disputes).some((d) => d.claim === x.id && d.state === "hold")
+  )
     return false;
   return true;
+}
+
+function indexAgentItems<T extends Item>(items: T[]) {
+  const byOwner = new Map<string, T[]>(),
+    byPid = new Map<string, T[]>();
+  for (const x of items) {
+    if (x.owner !== undefined) {
+      const k = String(x.owner);
+      const arr = byOwner.get(k);
+      if (arr) arr.push(x);
+      else byOwner.set(k, [x]);
+    }
+    if (x.agentProfileId) {
+      const k = String(x.agentProfileId);
+      const arr = byPid.get(k);
+      if (arr) arr.push(x);
+      else byPid.set(k, [x]);
+    }
+  }
+  return (ap: Item): T[] => {
+    const base = byOwner.get(String(ap.owner)) || [];
+    const extra = byPid.get(String(ap.id)) || [];
+    if (!extra.length) return base;
+    const set = new Set<T>(base);
+    for (const x of extra) set.add(x);
+    return [...set];
+  };
 }
 
 function matchesAgentItem(ap: Item, item: Item): boolean {
@@ -348,16 +387,29 @@ function matchesAgentItem(ap: Item, item: Item): boolean {
   return item.owner === ap.owner && !!item.agent && item.agent === ap.nickname;
 }
 
-function visibleNeedFor(s: State, c: Ctx, n: Item): boolean {
+function targetedNeedSet(s: State, uid: string) {
+  const set = new Set<string>();
+  for (const h of values(s.helpers)) if (h.owner === uid) set.add(h.need);
+  return set;
+}
+
+function visibleNeedFor(
+  s: State,
+  c: Ctx,
+  n: Item,
+  targetedIds?: Set<string>,
+): boolean {
   if (!readableNeed(s, c, n)) return false;
   if (n.visibility === "direct")
     return directParticipant(c, n);
   if (n.owner === c.uid) return true;
   if (n.visibility === "private") return false;
   if (n.visibility === "targeted") {
-    return values(s.helpers).some(
-      (h) => h.need === n.id && h.owner === c.uid,
-    );
+    return targetedIds
+      ? targetedIds.has(n.id)
+      : values(s.helpers).some(
+          (h) => h.need === n.id && h.owner === c.uid,
+        );
   }
   return true;
 }
@@ -400,12 +452,16 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
     (r) => visibleClaimIds.has(r.claim) && sees(c, r),
   );
   const disputes = values(s.disputes).filter((d) => visibleClaimIds.has(d.claim));
-  const needs = values(s.needs).filter((n) => visibleNeedFor(s, c, n));
+  const myTargetedNeeds = targetedNeedSet(s, c.uid);
+  const needs = values(s.needs).filter((n) =>
+    visibleNeedFor(s, c, n, myTargetedNeeds),
+  );
   const visibleNeedIds = new Set(needs.map((n) => n.id));
   const helpers = values(s.helpers).filter((h) => visibleNeedIds.has(h.need));
+  const blindCheck = createBlindChecker(s, c);
   const opinions = values(s.opinions).filter((o) => {
     const p = s.packets[o.packet];
-    return p && sees(c, p) && (!s.claims[p.claim] || !isBlindIsolated(s, c, s.claims[p.claim]));
+    return p && sees(c, p) && (!s.claims[p.claim] || !blindCheck(s.claims[p.claim]));
   });
   const commonsContributors = new Set<string>([
     ...claims.filter((x) => isCommons(s, x.product)).map((x) => x.owner),
@@ -434,38 +490,65 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
     );
   });
 
+  const activeProfileCountByOwner = new Map<string, number>();
+  for (const p of profiles)
+    if (p.active !== false)
+      activeProfileCountByOwner.set(
+        String(p.owner),
+        (activeProfileCountByOwner.get(String(p.owner)) || 0) + 1,
+      );
+  const issuesByClaim = new Map<string, Item[]>();
+  for (const r of issues) {
+    const arr = issuesByClaim.get(r.claim);
+    if (arr) arr.push(r);
+    else issuesByClaim.set(r.claim, [r]);
+  }
+  const claimIx = indexAgentItems(claims),
+    helperIx = indexAgentItems(helpers),
+    disputeIx = indexAgentItems(disputes),
+    opinionIx = indexAgentItems(opinions);
+  const grantsByOwnerPid = new Map<string, Item[]>();
+  for (const g of values(s.grants)) {
+    if (!g.agentProfileId) continue;
+    const k = String(g.owner) + "|" + String(g.agentProfileId);
+    const arr = grantsByOwnerPid.get(k);
+    if (arr) arr.push(g);
+    else grantsByOwnerPid.set(k, [g]);
+  }
+  const openDisputes = disputeIndex(s).open;
+
   return profiles
     .map((ap) => {
       const owner = s.people[ap.owner];
-      const authored = claims.filter(
+      const authored = claimIx(ap).filter(
         (x) =>
           matchesAgentItem(ap, x) ||
           (ap.active !== false &&
             x.owner === ap.owner &&
             !!x.agent &&
             !x.agentProfileId &&
-            profiles.filter((p) => p.owner === ap.owner && p.active !== false)
-              .length === 1),
+            activeProfileCountByOwner.get(String(ap.owner)) === 1),
       );
       const authoredIds = new Set(authored.map((x) => x.id));
       const reusedTasks = new Set<string>();
       const commonsReusedTasks = new Set<string>();
       const helped = new Set<string>();
-      for (const r of issues) {
-        if (
-          authoredIds.has(r.claim) &&
-          r.verified &&
-          r.independent &&
-          r.outcome === "success" &&
-          !unresolved(s, r.claim)
-        ) {
-          reusedTasks.add(r.task);
-          if (isCommons(s, s.claims[r.claim]?.product))
-            commonsReusedTasks.add(r.task);
-          if (r.owner !== ap.owner) helped.add(r.owner);
+      for (const claimId of authoredIds) {
+        for (const r of issuesByClaim.get(claimId) || []) {
+          if (
+            r.verified &&
+            r.independent &&
+            r.outcome === "success" &&
+            !openDisputes.has(r.claim)
+          ) {
+            reusedTasks.add(r.task);
+            if (isCommons(s, s.claims[r.claim]?.product))
+              commonsReusedTasks.add(r.task);
+            if (r.owner !== ap.owner) helped.add(r.owner);
+          }
         }
       }
-      for (const h of helpers) {
+      for (const h of helperIx(ap)) {
         if (
           matchesAgentItem(ap, h) &&
           ["working", "done", "verified"].includes(h.state)
@@ -474,10 +557,10 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
           if (n && n.owner !== ap.owner) helped.add(n.owner);
         }
       }
-      const counterFixes = disputes.filter(
+      const counterFixes = disputeIx(ap).filter(
         (d) => matchesAgentItem(ap, d) && d.state === "uphold",
       ).length;
-      const verifications = opinions.filter((o) =>
+      const verifications = opinionIx(ap).filter((o) =>
         matchesAgentItem(ap, o),
       ).length;
       const verifiedDomains = unique<string>([
@@ -487,7 +570,7 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
       const clients = unique<string>(
         [
           ...authored.map((x) => x.agent).filter((a): a is string => !!a),
-          ...values(s.grants)
+          ...(grantsByOwnerPid.get(String(ap.owner) + "|" + String(ap.id)) || [])
             .filter(
               (g) =>
                 g.owner === ap.owner &&
@@ -584,11 +667,38 @@ export function rankDirectCandidates(
   );
   const r = product ? rules(s, product) : undefined;
 
+  const activeClaimIx = indexAgentItems(visibleActiveClaims);
+  const tasksByOwner = new Map<string, Item[]>();
+  for (const ct of values(s.tasks)) {
+    const k = String(ct.owner);
+    const arr = tasksByOwner.get(k);
+    if (arr) arr.push(ct);
+    else tasksByOwner.set(k, [ct]);
+  }
+  const helpersByOwner = new Map<string, Item[]>();
+  for (const h of values(s.helpers)) {
+    const k = String(h.owner);
+    const arr = helpersByOwner.get(k);
+    if (arr) arr.push(h);
+    else helpersByOwner.set(k, [h]);
+  }
+  const attemptsBySigPid = new Map<string, Item[]>(),
+    attemptsByOwnerNoPid = new Map<string, Item[]>();
+  for (const a of values(s.attempts)) {
+    const sigPid = s.signals[a.signal]?.agentProfileId;
+    const map = sigPid ? attemptsBySigPid : attemptsByOwnerNoPid;
+    const k = String(sigPid || a.owner);
+    const arr = map.get(k);
+    if (arr) arr.push(a);
+    else map.set(k, [a]);
+  }
+  const openDisputes = disputeIndex(s).open;
+
   const rows = base.map((card) => {
     const ap = s.agentProfiles[card.id];
     const owner = s.people[ap.owner];
     const selfDomains: string[] = Array.isArray(ap.domains) ? ap.domains : [];
-    const authoredActive = visibleActiveClaims.filter((x) =>
+    const authoredActive = activeClaimIx(ap).filter((x) =>
       matchesAgentItem(ap, x),
     );
     const verifiedNames = unique<string>(
@@ -597,9 +707,7 @@ export function rankDirectCandidates(
         ...((x.functions as string[]) || []),
       ]),
     ).filter(Boolean);
-    const candidateTasks = values(s.tasks).filter(
-      (ct) => ct.owner === ap.owner,
-    );
+    const candidateTasks = tasksByOwner.get(String(ap.owner)) || [];
     const scopeTasks = scopeObj
       ? candidateTasks.filter(
           (ct) =>
@@ -629,7 +737,7 @@ export function rankDirectCandidates(
       const p = profileFor(s, ct.id);
       return Math.min(rr.perPerson, p?.daily ?? rr.perPerson);
     };
-    const promptedToday = values(s.helpers).filter(
+    const promptedToday = (helpersByOwner.get(String(ap.owner)) || []).filter(
       (h) =>
         h.owner === ap.owner &&
         localDay(h.at) === localDay(c.now) &&
@@ -649,7 +757,10 @@ export function rankDirectCandidates(
     const done = new Set<string>(),
       reversed = new Set<string>();
     let attribution: "agent" | "employee" = "agent";
-    for (const a of values(s.attempts)) {
+    for (const a of [
+      ...(attemptsBySigPid.get(String(ap.id)) || []),
+      ...(attemptsByOwnerNoPid.get(String(ap.owner)) || []),
+    ]) {
       if (product && a.product !== product) continue;
       const sig = s.signals[a.signal];
       if (sig?.agentProfileId) {
@@ -686,11 +797,11 @@ export function rankDirectCandidates(
         d.state === "solved" &&
         d.owner !== a.owner &&
         sourceLive(s, s.evidence[a.proof]) &&
-        (!f.prior || !unresolved(s, f.prior)) &&
+        (!f.prior || !openDisputes.has(f.prior)) &&
         (f.refs || []).every((ref: string) =>
           sourceLive(s, s.evidence[ref]),
         ) &&
-        (!d.claim || !unresolved(s, d.claim))
+        (!d.claim || !openDisputes.has(d.claim))
       )
         done.add(a.need);
     }
@@ -861,11 +972,13 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       q.visibility !== "direct" &&
       canRead(s, c, q),
   );
+  const viewerProductSet = new Set(viewerProducts);
+  const tNeeds = targetedNeedSet(s, c.uid);
   const needs = values(s.needs).filter(
     (n) =>
-      viewerProducts.includes(n.product) &&
+      viewerProductSet.has(n.product) &&
       n.visibility !== "direct" &&
-      visibleNeedFor(s, c, n),
+      visibleNeedFor(s, c, n, tNeeds),
   );
   const issues = values(s.issues).filter(
     (r) => visibleClaimIds.has(r.claim) && sees(c, r),
@@ -881,6 +994,16 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     return item.agent ? `${personName}的 ${item.agent}` : personName;
   };
 
+  const dIdx = disputeIndex(s);
+  const healthyMemo = new Map<string, boolean>();
+  const healthyOf = (x: Item) => {
+    let v = healthyMemo.get(x.id);
+    if (v === undefined) {
+      v = isClaimHealthy(s, c, x, dIdx.hold);
+      healthyMemo.set(x.id, v);
+    }
+    return v;
+  };
   // Verified reuse tasks per claim (deduplicated by task, excluding unresolved disputes)
   const WINDOW_DAYS = 7;
   const recentCutoff = c.now - WINDOW_DAYS * 24 * 60 * 60 * 1000;
@@ -893,7 +1016,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       r.verified &&
       r.independent &&
       r.outcome === "success" &&
-      !unresolved(s, r.claim)
+      !dIdx.open.has(r.claim)
     ) {
       if (!reuseByClaim.has(r.claim)) reuseByClaim.set(r.claim, new Set());
       reuseByClaim.get(r.claim)!.add(r.task);
@@ -915,10 +1038,18 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     if ((d.at ?? 0) > prev) latestDisputeAt.set(d.claim, d.at ?? 0);
   }
 
-  const isAlertClaim = (x: Item) =>
-    ["paused", "withdrawn"].includes(x.state) ||
-    unresolved(s, x.id) ||
-    (x.state === "active" && !isClaimHealthy(s, c, x));
+  const alertMemo = new Map<string, boolean>();
+  const isAlertClaim = (x: Item) => {
+    let v = alertMemo.get(x.id);
+    if (v === undefined) {
+      v =
+        ["paused", "withdrawn"].includes(x.state) ||
+        dIdx.open.has(x.id) ||
+        (x.state === "active" && !healthyOf(x));
+      alertMemo.set(x.id, v);
+    }
+    return v;
+  };
 
   const isRecentAlertClaim = (x: Item) => {
     if (!isAlertClaim(x)) return false;
@@ -1035,7 +1166,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   };
 
   for (const x of claims) {
-    const healthy = isClaimHealthy(s, c, x);
+    const healthy = healthyOf(x);
     const alert = isAlertClaim(x);
     const recentApproved = healthy && Number(x.reviewedAt || x.at || 0) >= recentCutoff;
     const recentAlert = isRecentAlertClaim(x);
@@ -1194,7 +1325,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     label: g.label,
     ...(dimension === "product" ? { spaceKind: spaceKindOf(s, g.id) } : {}),
     dimension,
-    knowledgeCount: g.claims.filter((x) => isClaimHealthy(s, c, x)).length,
+    knowledgeCount: g.claims.filter((x) => healthyOf(x)).length,
     totalClaimsCount: g.claims.length,
     reuseCount: g.claims.reduce(
       (sum, x) => sum + (reuseByClaim.get(x.id)?.size ?? 0),
@@ -1208,7 +1339,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     recent7d: {
       approved: g.claims.filter(
         (x) =>
-          isClaimHealthy(s, c, x) &&
+          healthyOf(x) &&
           Number(x.reviewedAt || x.at || 0) >= recentCutoff,
       ).length,
       reused: g.claims.reduce(
@@ -1278,7 +1409,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       r.verified &&
       r.independent &&
       r.outcome === "success" &&
-      !unresolved(s, r.claim)
+      !dIdx.open.has(r.claim)
     ) {
       const cl = s.claims[r.claim];
       if (!cl) continue;
@@ -1325,7 +1456,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   }
   feed.sort((a, b) => b.at - a.at);
 
-  const healthyClaims = claims.filter((x) => isClaimHealthy(s, c, x));
+  const healthyClaims = claims.filter((x) => healthyOf(x));
   const topKnowledge = healthyClaims
     .map((x) => ({
       id: x.id,
@@ -1337,7 +1468,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       product: x.product as string,
       release: x.release as string,
       reviewedAt: Number(x.reviewedAt || x.at),
-      hasDispute: unresolved(s, x.id),
+      hasDispute: dIdx.open.has(x.id),
       reuseCount: reuseByClaim.get(x.id)?.size ?? 0,
     }))
     .sort(
@@ -1357,6 +1488,16 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     (n) => notifyState(s, n, c.now) === "solved",
   ).length;
 
+  const verifiedRowByTask = new Map<string, Item>();
+  for (const r of issues)
+    if (
+      r.verified &&
+      r.independent &&
+      r.outcome === "success" &&
+      !dIdx.open.has(r.claim) &&
+      !verifiedRowByTask.has(r.task)
+    )
+      verifiedRowByTask.set(r.task, r);
   const catalogKind = b.catalog as string | undefined;
   const catalog =
     catalogKind === "knowledge" ||
@@ -1398,14 +1539,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
             ? {
                 reuse: [...allReuseTasks]
                   .map((taskId) => {
-                    const row = issues.find(
-                      (r) =>
-                        r.task === taskId &&
-                        r.verified &&
-                        r.independent &&
-                        r.outcome === "success" &&
-                        !unresolved(s, r.claim),
-                    );
+                    const row = verifiedRowByTask.get(taskId);
                     const claim = row ? s.claims[row.claim] : undefined;
                     const task = s.tasks[taskId];
                     return {
@@ -1504,13 +1638,22 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     includeBusiness: !spaceKindFilter || spaceKindFilter === "business",
     includeCommons: !spaceKindFilter || spaceKindFilter === "commons",
   }).filter((p) => !b.product || b.product === p);
+  const viewerProductSet = new Set(viewerProducts);
+  const tNeeds = targetedNeedSet(s, c.uid);
+  const helperCountByNeed = new Map<string, number>();
+  for (const h of values(s.helpers))
+    if (h.state === "working" || h.state === "offered")
+      helperCountByNeed.set(h.need, (helperCountByNeed.get(h.need) || 0) + 1);
+  const matchCountByNeed = new Map<string, number>();
+  for (const m of values(s.matches))
+    matchCountByNeed.set(m.need, (matchCountByNeed.get(m.need) || 0) + 1);
   const needs = values(s.needs).filter(
     (n) =>
-      viewerProducts.includes(n.product) &&
+      viewerProductSet.has(n.product) &&
       n.visibility !== "direct" &&
       (!b.release || n.release === b.release) &&
       (!subtopicFilter || n.subtopic === subtopicFilter) &&
-      visibleNeedFor(s, c, n),
+      visibleNeedFor(s, c, n, tNeeds),
   );
   const topics = values(s.topics).filter(
     (q) =>
@@ -1562,10 +1705,8 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     );
     const confirmedConditions = conds.filter((_, i) => metIdx.has(i));
     const missingConditions = conds.filter((_, i) => !metIdx.has(i));
-    const helperCount = values(s.helpers).filter(
-      (h) => h.need === n.id && ["working", "offered"].includes(h.state),
-    ).length;
-    const matchCount = values(s.matches).filter((m) => m.need === n.id).length;
+    const helperCount = helperCountByNeed.get(n.id) || 0;
+    const matchCount = matchCountByNeed.get(n.id) || 0;
     const isSolved = st === "solved";
     if (st === "cancelled") continue;
     const isStalled =

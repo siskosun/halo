@@ -688,7 +688,13 @@ export function protect(
           false,
         );
     }
-    if (auto && backlogged(s, product)) return block("产品审核积压", false);
+    const onExistingChain = Boolean(b.topic || b.need);
+    if (
+      auto &&
+      backlogged(s, product) &&
+      (candidate || !onExistingChain || b.kind === "question")
+    )
+      return block("产品审核积压", false);
     if (root) {
       const l = ledger(s, root);
       const depth =

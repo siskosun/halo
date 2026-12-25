@@ -13,6 +13,7 @@ import {
 import {
   decision,
   isBlindIsolated,
+  createBlindChecker,
   neutral,
   pathAccess,
   readable,
@@ -331,10 +332,11 @@ export function impactGraph(s: State, c: Ctx, b: Obj) {
   });
 
   const nodeDetails: Record<string, ImpactGraphNodeDetail> = {};
+  const blindCheck = createBlindChecker(s, c);
   for (const nodeId of full.nodes) {
     const cl = s.claims[nodeId];
     if (cl) {
-      const blind = isBlindIsolated(s, c, cl);
+      const blind = blindCheck(cl);
       const meta = blind ? undefined : neutral(cl);
       nodeDetails[nodeId] = {
         id: nodeId,

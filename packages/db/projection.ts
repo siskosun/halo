@@ -42,12 +42,14 @@ export async function indexClaims(
         x.id,
         x.series,
         x.topic,
+        x.release,
         x.neutralTitle,
         x.scenario,
         x.subtopic,
         x.capsule?.subtopic,
         x.capsule?.stack,
         x.capsule?.symptom,
+        x.capsule?.details,
         ...(x.capsule?.deadEnds ?? []),
         x.body,
         x.limits,
@@ -67,10 +69,10 @@ type ProjectionClient = {
   query(sql: string, args: unknown[]): Promise<import("pg").QueryResult>;
 };
 function candidatePoolLimit() {
-  const raw = Number(process.env.WB_SEARCH_CANDIDATE_LIMIT || 160);
+  const raw = Number(process.env.WB_SEARCH_CANDIDATE_LIMIT || 300);
   return Number.isFinite(raw)
     ? Math.min(1000, Math.max(40, Math.floor(raw)))
-    : 160;
+    : 300;
 }
 function markSearchPool(s: State, poolLimit: number) {
   Object.defineProperty(s, "searchMeta", {
@@ -105,6 +107,45 @@ async function loadProjection(
 ) {
   const { op, auth, b, key } = p,
     s = blank();
+  const runCandidatePool = async (
+    scopeBtreeWhere: string,
+    scopeBtreeArgs: unknown[],
+    recordScopeWhere: string,
+    poolLimit: number,
+    terms: string[],
+  ): Promise<{ ids: string[]; truncated: boolean }> => {
+    const scopeRows = await query(
+      `select id from search_doc where ${scopeBtreeWhere} limit ${poolLimit + 1}`,
+      scopeBtreeArgs,
+    );
+    if (scopeRows.rows.length <= poolLimit)
+      return { ids: scopeRows.rows.map((r) => String(r.id)), truncated: false };
+    const innerCap = Math.min(8000, Math.max(2400, poolLimit * 8));
+    let candIds: string[] = [];
+    await query("savepoint wb_gin_sp", []);
+    await query("set local enable_seqscan=off", []);
+    await query("set local enable_indexscan=off", []);
+    try {
+      const r = await query(
+        `select id from search_doc where terms && $1::text[] limit ${innerCap} offset 0`,
+        [terms],
+      );
+      candIds = r.rows.map((x) => String(x.id));
+    } finally {
+      await query("rollback to savepoint wb_gin_sp", []).catch(() => {});
+      await query("release savepoint wb_gin_sp", []).catch(() => {});
+    }
+    if (!candIds.length) return { ids: [], truncated: true };
+    const r2 = await query(
+      `select id from record where tenant=$1 and kind='claims' and id=any($2::text[]) and (${recordScopeWhere})
+       order by (body->>'state'='active' and body->>'reviewedBy' is not null) desc, id desc limit ${poolLimit}`,
+      [tenant, candIds, ...scopeBtreeArgs.slice(1)],
+    );
+    return {
+      ids: r2.rows.map((x) => String(x.id)),
+      truncated: r2.rows.length >= poolLimit,
+    };
+  };
   const read = async (
     where: string,
     args: unknown[] = [],
@@ -207,8 +248,30 @@ async function loadProjection(
   };
   const loadCollaboration = async () => {
     await read(
-      "kind in ('needs','helpers','attempts','signals','matches','capabilities','links','visits','followups','people','tasks','policies','agentProfiles')",
+      "kind in ('attempts','signals','capabilities','links','visits','followups','people','tasks','policies','agentProfiles')",
     );
+    const refNow = Number(b.now || Date.now());
+    const cutoff = refNow - 45 * 86400000;
+    const taskArg = typeof b.task === "string" && b.task ? b.task : null;
+    const needScope =
+      "(body->>'state' not in ('solved','cancelled') or body->>'owner'=$2 or coalesce((body->>'at')::bigint,0) >= $3 or ($4::text is not null and body->>'task'=$4) or id in (select body->>'need' from record where tenant=$1 and kind='attempts' and body->>'need' is not null) or id in (select body->>'need' from record where tenant=$1 and kind='matches' and body->>'need' is not null))";
+    await read("kind='needs' and " + needScope, [auth.uid, cutoff, taskArg]);
+    await read(
+      "kind='helpers' and (body->>'need' in (select body->>'id' from record where tenant=$1 and kind='needs' and " +
+        needScope +
+        ") or body->>'owner'=$2 or ($4::text is not null and body->>'task'=$4))",
+      [auth.uid, cutoff, taskArg],
+    );
+    await read(
+      "kind='matches' and body->>'need' in (select body->>'id' from record where tenant=$1 and kind='needs' and " +
+        needScope +
+        ")",
+      [auth.uid, cutoff, taskArg],
+    );
+    await getIds("needs", [b.id, b.need]);
+    if (typeof b.need === "string" && b.need)
+      await read("kind='helpers' and body->>'need'=$2", [b.need]);
+    if (op === "assess_finding") await getIds("matches", [b.id]);
     if (op === "register_need" && s.tasks[b.task])
       await read(
         "kind='topics' and body->>'product'=$2 and body->>'release'=$3",
@@ -544,10 +607,26 @@ async function loadProjection(
     return s;
   }
   if (["community_map", "agent_directory", "help_plaza"].includes(op)) {
-    await read(
-      "kind in ('policies','people','agentProfiles','topics','needs','helpers','matches','packets','opinions') or (kind='tasks' and body->>'owner'=$2) or (kind='grants' and body->>'owner'=$2)",
-      [auth.uid],
-    );
+    if (op === "help_plaza") {
+      await read(
+        "kind in ('policies','people','agentProfiles','topics','matches','packets','opinions') or (kind='tasks' and body->>'owner'=$2) or (kind='grants' and body->>'owner'=$2)",
+        [auth.uid],
+      );
+      const hpCutoff = Date.now() - 45 * 86400000;
+      await read(
+        "kind='needs' and (body->>'state' not in ('solved','cancelled') or coalesce((body->>'at')::bigint,0) >= $2)",
+        [hpCutoff],
+      );
+      await read(
+        "kind='helpers' and (body->>'state' in ('working','offered') or body->>'owner'=$2)",
+        [auth.uid],
+      );
+    } else {
+      await read(
+        "kind in ('policies','people','agentProfiles','topics','needs','helpers','matches','packets','opinions') or (kind='tasks' and body->>'owner'=$2) or (kind='grants' and body->>'owner'=$2)",
+        [auth.uid],
+      );
+    }
     if (op === "agent_directory") {
       const tReq = b.task ? s.tasks[b.task] : undefined;
       const scopeProduct = b.product || tReq?.product;
@@ -642,9 +721,76 @@ async function loadProjection(
       await read("kind='invites' and body->>'owner'=$2",[auth.uid]);
       return;
     }
-    await read("kind in ('claims','evidence') and body->>'product'=any($2::text[])",[products]);
-    await byClaim("disputes",Object.keys(s.claims));
-    await byClaim("aliases",Object.keys(s.claims));
+    const rawQ = String(b.query || "").trim();
+    const canSqlPrefilter =
+      process.env.WB_COMMONS_SQL_PREFILTER !== "0" &&
+      op === "search_commons" &&
+      rawQ &&
+      b.mode !== "browse" &&
+      b.cursor === undefined &&
+      !b.topic &&
+      !(Array.isArray(b.series) && b.series.length);
+    let prefetched = false;
+    const qCleanForEntity = clean(rawQ);
+    const isEntityQuery =
+      qCleanForEntity &&
+      values(s.policies).some(
+        (p) =>
+          p.spaceKind === "commons" &&
+          [p.id, p.name, ...(p.aliases ?? [])].some(
+            (v) => v && clean(String(v)) === qCleanForEntity,
+          ),
+      );
+    if (canSqlPrefilter && !isEntityQuery && products.length) {
+      const terms = prepare([rawQ]).terms;
+      if (terms.length) {
+        const preLimit = Math.min(
+          1200,
+          Math.max(600, Number(b.limit || 10) * 40),
+        );
+        const found = await runCandidatePool(
+          "tenant=$1 and product=any($2::text[])",
+          [tenant, products],
+          "body->>'product'=any($3::text[])",
+          preLimit,
+          terms,
+        );
+        await getIds("claims", [...found.ids, rawQ]);
+        prefetched = true;
+        if (found.truncated) markSearchPool(s, preLimit);
+      }
+    }
+    if (!prefetched) {
+      await read("kind='claims' and body->>'product'=any($2::text[])",[products]);
+    }
+    for (
+      let depth = 0, front = values(s.claims);
+      front.length && depth < 64;
+      depth++
+    ) {
+      const next = new Set<string>();
+      for (const x of front) {
+        for (const k of [...(x.parents ?? []), ...(x.mentions ?? []), ...(x.rebuts ?? []), ...(x.base ? [x.base] : [])])
+          if (!s.claims[k]) next.add(k);
+      }
+      await getIds("claims", [...next]);
+      front = [...next].map((k) => s.claims[k]).filter(Boolean);
+    }
+    let evQueue = [...new Set(values(s.claims).flatMap((x) => x.refs ?? []))];
+    for (let depth = 0; evQueue.length && depth < 64; depth++) {
+      await getIds("evidence", evQueue);
+      evQueue = [
+        ...new Set(
+          evQueue
+            .map((k) => s.evidence[k]?.origin)
+            .filter((k): k is string => !!k && !s.evidence[k]),
+        ),
+      ];
+    }
+    const claimKeys = Object.keys(s.claims);
+    if (claimKeys.length)
+      await read("kind='disputes' and body->>'claim'=any($2::text[]) and coalesce(body->>'state','') not in ('dismiss','uphold')", [claimKeys]);
+    await byClaim("aliases", claimKeys);
     await loadBlindContext();
   };
   if(op==="search_commons" || op==="search_open_questions"){
@@ -1064,30 +1210,48 @@ async function loadProjection(
         else if (isCommonsTask) {
           const terms = prepare([b.query]).terms;
           const allRel = t.release === "通用" || t.release === "*";
-          const found = await query(
-            `with scope as materialized (select id from search_doc where tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用')) limit 201)
- select id from scope where (select count(*) from scope)<=200
- union all
- (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用')) and (terms && $5::text[] or id=$6)
- order by (id=$6) desc,(select count(*) from unnest(terms) word where word=any($5)) desc,id limit ${candidatePoolLimit()})`,
-            [tenant, t.product, allRel, t.release, terms, b.query],
-          );
-          claimIds.push(...found.rows.map((r) => r.id));
-          if (found.rows.length >= candidatePoolLimit())
-            markSearchPool(s, candidatePoolLimit());
+          const poolLimit = candidatePoolLimit();
+          if (terms.length) {
+            const found = await runCandidatePool(
+              "tenant=$1 and product=$2 and ($3::boolean or release in ($4,'*','通用'))",
+              [tenant, t.product, allRel, t.release],
+              "body->>'product'=$3 and ($4::boolean or body->>'release' in ($5,'*','通用'))",
+              poolLimit,
+              terms,
+            );
+            claimIds.push(...found.ids, String(b.query));
+            if (found.truncated)
+              markSearchPool(s, poolLimit);
+          } else {
+            await read(
+              lightProd
+                ? "kind='claims' and body->>'product'=$2 and body->>'state' in ('active','shared')"
+                : "kind='claims' and body->>'product'=$2 and body->>'state'='active'",
+              [t.product],
+            );
+          }
         } else {
           const terms = prepare([b.query]).terms;
-          const found = await query(
-            `with scope as materialized (select id from search_doc where tenant=$1 and product=$2 and release in ($3,'*') limit 201)
- select id from scope where (select count(*) from scope)<=200
- union all
- (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=$2 and release in ($3,'*') and (terms && $4::text[] or id=$5)
- order by (id=$5) desc,(select count(*) from unnest(terms) word where word=any($4)) desc,id limit ${candidatePoolLimit()})`,
-            [tenant, t.product, t.release, terms, b.query],
-          );
-          claimIds.push(...found.rows.map((r) => r.id));
-          if (found.rows.length >= candidatePoolLimit())
-            markSearchPool(s, candidatePoolLimit());
+          const poolLimit = candidatePoolLimit();
+          if (terms.length) {
+            const found = await runCandidatePool(
+              "tenant=$1 and product=$2 and release in ($3,'*')",
+              [tenant, t.product, t.release],
+              "body->>'product'=$3 and body->>'release' in ($4,'*')",
+              poolLimit,
+              terms,
+            );
+            claimIds.push(...found.ids, String(b.query));
+            if (found.truncated)
+              markSearchPool(s, poolLimit);
+          } else {
+            await read(
+              lightProd
+                ? "kind='claims' and body->>'product'=$2 and body->>'state' in ('active','shared')"
+                : "kind='claims' and body->>'product'=$2 and body->>'state'='active'",
+              [t.product],
+            );
+          }
         }
       }
       if (op==="search_knowledge" && isCommonsTask && !auth.task) {
@@ -1105,16 +1269,24 @@ async function loadProjection(
         } else {
           const terms = prepare([b.query]).terms;
           const poolLimit = candidatePoolLimit();
-          const found = await query(
-            `with scope as materialized (select id from search_doc where tenant=$1 and product=any($2::text[]) limit 201)
- select id from scope where (select count(*) from scope)<=200
- union all
- (select id from search_doc where (select count(*) from scope)>200 and tenant=$1 and product=any($2::text[]) and (terms && $3::text[] or id=$4)
- order by (id=$4) desc,(select count(*) from unnest(terms) word where word=any($3)) desc,id limit ${poolLimit})`,
-            [tenant, commonsProds, terms, b.query],
-          );
-          claimIds.push(...found.rows.map((r) => r.id));
-          if (found.rows.length >= poolLimit) markSearchPool(s, poolLimit);
+          if (terms.length) {
+            const found = await runCandidatePool(
+              "tenant=$1 and product=any($2::text[])",
+              [tenant, commonsProds],
+              "body->>'product'=any($3::text[])",
+              poolLimit,
+              terms,
+            );
+            claimIds.push(...found.ids, String(b.query));
+            if (found.truncated) markSearchPool(s, poolLimit);
+          } else {
+            await read(
+              commonsProds.some((p) => isLightShare(s, p))
+                ? "kind='claims' and body->>'product'=any($2::text[]) and body->>'state' in ('active','shared')"
+                : "kind='claims' and body->>'product'=any($2::text[]) and body->>'state'='active'",
+              [commonsProds],
+            );
+          }
         }
       }
     }

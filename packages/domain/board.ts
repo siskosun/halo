@@ -37,6 +37,7 @@ import {
   neutral,
   pathAccess,
   unresolved,
+  disputeIndex,
   readable,
   sourceLive,
   effectiveReuse,
@@ -203,6 +204,25 @@ export function board(s: State, c: Ctx, t: Item) {
     p = profileSummary(s, c, t),
     cfg = rules(s, t.product),
     reviewerAccess = reviewer(c, t);
+  const helpersByNeedRound = new Map<string, Item[]>();
+  for (const h of values(s.helpers)) {
+    const key = String(h.need) + "\n" + String(h.round);
+    const arr = helpersByNeedRound.get(key);
+    if (arr) arr.push(h);
+    else helpersByNeedRound.set(key, [h]);
+  }
+  const altOptions = c.web
+    ? values(s.tasks)
+        .filter(
+          (x) =>
+            same(t, x) &&
+            s.people[x.owner]?.active &&
+            x.owner !== c.uid &&
+            !x.workState &&
+            s.capabilities[x.id]?.discover,
+        )
+        .map((x) => ({ id: x.id, name: s.people[x.owner].name }))
+    : [];
   const needs = values(s.needs)
     .filter((n) => my(n) && readableNeed(s, c, n))
     .map((n) => ({
@@ -222,19 +242,9 @@ export function board(s: State, c: Ctx, t: Item) {
         !!suggest(s, n, c.now).length,
       alternatives:
         !n.group && c.web
-          ? values(s.tasks)
-              .filter(
-                (x) =>
-                  same(t, x) &&
-                  s.people[x.owner]?.active &&
-                  x.owner !== c.uid &&
-                  !x.workState &&
-                  s.capabilities[x.id]?.discover,
-              )
-              .map((x) => ({ id: x.id, name: s.people[x.owner].name }))
+          ? [...altOptions]
           : [],
-      assigned: values(s.helpers)
-        .filter((h) => h.need === n.id && h.round === n.round)
+      assigned: (helpersByNeedRound.get(String(n.id) + "\n" + String(n.round)) || [])
         .map((h) => ({
           stage: h.state,
           role: h.role,
@@ -407,6 +417,7 @@ export function board(s: State, c: Ctx, t: Item) {
       revision: e.revision,
       locator: e.locator,
     }));
+  const openDisputes = disputeIndex(s).open;
   const work = values(s.issues)
     .filter(
       (r) =>
@@ -420,7 +431,7 @@ export function board(s: State, c: Ctx, t: Item) {
       status: decision(s, c, s.claims[r.claim], t, new Set(), {
         allowCommons: r.crossCommons === true,
       }),
-      disputed: unresolved(s, r.claim),
+      disputed: openDisputes.has(r.claim),
     }));
   const directInbox = values(s.needs)
     .filter(
@@ -601,10 +612,11 @@ export function metrics(s: State, c: Ctx, b: Obj) {
       reviewMinutes: sum(rows, "reviewMinutes"),
     };
   };
+  const nIds = new Set(n.map((y) => y.id));
   const cases = values(s.attempts).filter(
     (x) =>
       filter(x) &&
-      n.some((y) => y.id === x.need) &&
+      nIds.has(x.need) &&
       available(s, c, s.signals[x.signal]),
   );
   const member = (x: Item) => s.needs[x.need];

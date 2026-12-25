@@ -399,7 +399,11 @@ const pushDirectNotice = (
 ) => {
   const key = hash([p.owner, p.event, p.kind, p.object].join("/"));
   if (s.notices[key]) return;
-  const cursor = (s.policies.system.cursor = (Number(s.policies.system.cursor) || 0) + 1);
+  const alloc = (s as unknown as { __allocNoticeCursor?: (id: string) => number })
+    .__allocNoticeCursor;
+  const cursor = alloc
+    ? alloc(key)
+    : (s.policies.system.cursor = (Number(s.policies.system.cursor) || 0) + 1);
   const row = put(s, "notices", {
     chain: p.topic || p.object,
     id: key,
@@ -455,6 +459,7 @@ function resolveDirectTargets(
   c: Ctx,
   t: Item,
   b: Obj,
+  opts: { skipOfferedCap?: boolean } = {},
 ): {
   ids: string[];
   owners: string[];
@@ -483,6 +488,18 @@ function resolveDirectTargets(
     );
   const whys: Record<string, string> = {};
   const mismatchNotes: Record<string, string> = {};
+  const offeredCountByOwner = new Map<string, number>();
+  if (!opts.skipOfferedCap) {
+    for (const h of values(s.helpers))
+      if (h.direct && h.state === "offered")
+        offeredCountByOwner.set(
+          h.owner,
+          (offeredCountByOwner.get(h.owner) || 0) + 1,
+        );
+  }
+  const capRaw = Number(process.env.WB_DIRECT_OFFERED_CAP || 30);
+  const offeredCap =
+    Number.isFinite(capRaw) && capRaw > 0 ? Math.floor(capRaw) : 30;
   let ids: string[];
   if (b.targetNames?.length) {
     const names = b.targetNames
@@ -561,7 +578,12 @@ function resolveDirectTargets(
       subject: b.subject,
       ...(b.subtopic ? { subtopic: b.subtopic } : {}),
       limit: 20,
-    }).filter((x) => x.canRequestDirect && x.matchTier !== "broad_fit");
+    }).filter(
+      (x) =>
+        x.canRequestDirect &&
+        x.matchTier !== "broad_fit" &&
+        (offeredCountByOwner.get(String(x.owner)) || 0) < offeredCap,
+    );
     const chosen = ranked.slice(0, b.targetCount);
     if (!chosen.length) return null;
     ids = chosen.map((x) => x.id);
@@ -595,6 +617,15 @@ function resolveDirectTargets(
       "对方不在当前产品或空间可见范围",
       422,
     );
+    if (
+      !opts.skipOfferedCap &&
+      (offeredCountByOwner.get(ap.owner) || 0) >= offeredCap
+    )
+      need(
+        false,
+        `对方待回应的定向邀请已达 ${offeredCap} 条上限，请改走公开求助（visibility='open'）或稍后重试`,
+        422,
+      );
     owners.push(ap.owner);
     if (!b.targetCount) {
       const apDomains: string[] = Array.isArray(ap.domains) ? ap.domains : [];
@@ -1279,9 +1310,15 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       check(!b.due || b.due > c.now, "请更新期限");
       const directPlan =
         n.visibility === "direct"
-          ? resolveDirectTargets(s, c, t, {
-              targetAgentIds: n.targetAgentIds,
-            })
+          ? resolveDirectTargets(
+              s,
+              c,
+              t,
+              {
+                targetAgentIds: n.targetAgentIds,
+              },
+              { skipOfferedCap: true },
+            )
           : null;
       if (n.visibility === "direct" && !directPlan)
         check(false, "原指定 Agent 不可用，无法重开");

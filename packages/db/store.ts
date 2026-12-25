@@ -82,6 +82,7 @@ export class Store {
         "006_rate_limits.sql",
         "007_publish_spaces.sql",
         "008_security_hardening.sql",
+        "009_notice_cursor_seq.sql",
       ])
         await c.query(
           await readFile(
@@ -701,6 +702,17 @@ export class Store {
                 ),
               );
         const prev = readOnly ? null : before(s);
+        const pendingSeqNotices: string[] = [];
+        if (!readOnly) {
+          let seqCounter = 0;
+          Object.defineProperty(s, "__allocNoticeCursor", {
+            value: (noticeId: string) => {
+              pendingSeqNotices.push(noticeId);
+              return -(++seqCounter);
+            },
+            configurable: true,
+          });
+        }
         const readSnapshotKeys = disjointSafe && prev ? new Set(prev.keys()) : null;
         const result = fn(s, Number(res.rows[0].seq), () => {
           // Restore the projected snapshot, then persist only the denial, summary and receipt.
@@ -717,7 +729,7 @@ export class Store {
               s[kind][id] = JSON.parse(json);
           }
         });
-        const delta = prev ? changes(prev, s) : [];
+        let delta = prev ? changes(new Map(prev), s) : [];
         if (optimistic) {
           const waiting = performance.now();
           const now = await c.query(
@@ -793,6 +805,24 @@ export class Store {
               continue;
             }
             observe("disjoint_commit");
+          }
+        }
+        if (prev && pendingSeqNotices.length) {
+          const ids = pendingSeqNotices.filter(
+            (nid) =>
+              s.notices[nid] && Number(s.notices[nid].cursor) < 0,
+          );
+          if (ids.length) {
+            const seqRes = await c.query(
+              "select nextval('wb_notice_cursor_seq') as v from generate_series(1, $1)",
+              [ids.length],
+            );
+            ids.forEach((nid, idx) => {
+              const cur = Number(seqRes.rows[idx]?.v || 0);
+              s.notices[nid].cursor = cur;
+              if (s.outbox[nid]) s.outbox[nid].cursor = cur;
+            });
+            delta = changes(new Map(prev), s);
           }
         }
         if (beforeCommit && !readOnly) await beforeCommit(c);

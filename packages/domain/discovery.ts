@@ -16,7 +16,7 @@ import {
   SAFE_COMMONS_KINDS,
 } from "./commons.ts";
 import { isLightShare, isVisibleShareClaim } from "./share-mode.ts";
-import { search, readable, isBlindIsolated } from "./knowledge.ts";
+import { search, readable, createSearchShared } from "./knowledge.ts";
 import { active, available, rules } from "./routing.ts";
 import { canRead, blind } from "./community.ts";
 import { compileQuery } from "./chinese.ts";
@@ -40,14 +40,15 @@ function publicScope(s: State, c: Ctx) {
 // Keep the visibility and cross-listing rules identical for counts and searches.
 function publicCards(s: State, c: Ctx, b: Obj) {
   const { spaces, allowed } = publicScope(s, c);
+  const shared = createSearchShared(s, c);
   const hits = spaces.flatMap((product) =>
     search(s, c, { id: "", product, release: "通用" },
-      { query: b.query, subtopic: b.subtopic }, true, true)
+      { query: b.query, subtopic: b.subtopic }, true, true, shared)
   );
   const byId = new Map<string, { hit: (typeof hits)[number]; products: Set<string> }>();
   for (const hit of hits) {
     const { x, usable } = hit;
-    if (!usable || !allowed(x) || isBlindIsolated(s, c, x)) continue;
+    if (!usable || !allowed(x) || shared.blind(x)) continue;
     // Legacy discovery must stay within inspect_knowledge visibility.
     if (c.legacyPublicRead && !isVisibleShareClaim(s, x)) continue;
     if (!(SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind)) continue;
@@ -238,17 +239,21 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
     const items = ranked
       .slice(0, limit)
       .map(({ x, hasDispute }) => project(x, hasDispute));
-    if (b.withMeta)
+    if (b.withMeta) {
+      const poolTruncated = Boolean(
+        (s as unknown as { searchMeta?: { poolTruncated?: boolean } }).searchMeta?.poolTruncated,
+      );
+      const truncated = ranked.length > limit || poolTruncated;
       return {
         items,
-        truncated: ranked.length > limit,
+        truncated,
         returned: items.length,
         limit,
-        hint:
-          ranked.length > limit
-            ? "结果已截断，请缩小 query 关键词或补充 product/subtopic 后再查。未返回不表示库里没有。"
-            : undefined,
+        hint: truncated
+          ? "结果已截断，请缩小 query 关键词或补充 product/subtopic 后再查。未返回不表示库里没有。"
+          : undefined,
       };
+    }
     return items;
   }
   const { allowed } = publicScope(s, c);

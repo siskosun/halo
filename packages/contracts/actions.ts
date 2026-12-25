@@ -725,7 +725,7 @@ export const descriptions: Record<string, string> = {
   create_task: "新建工作任务并返回任务号",
   list_topics: "按条件筛选可参与议题",
   read_thread: "读取议题讨论与依据（无正式引用权）；direct 定向线程仅参与者及绑定身份可读",
-  ask: "在「社区议题」发布公开讨论帖（生成 topic 议题，不是求助邀请单：不创建 needs、不进协作广场邀请流、不给指定同事发接受/拒绝邀请）。向指定同事发可接受/拒绝的求助邀请请用 register_need(visibility='direct', targetNames=...)，公开征集方案请用 register_need(visibility='open')。同人同题同正文自动返回 state=merged 不重复发帖；返回 similarTopics / similar 列出相近未结议题时，优先用 reply 去原议题补充依据而非另发新帖。ask 通过检查后公开（空间开启 moderate 时进 pending 审核，否则 open），request 建议用 UUID 或 req- 前缀。若返回 state=draft：已存为本人私有草稿、未公开，不会出现在 list_topics / search_open_questions；Agent 无确认或删除发帖私稿权限，需本人到网页「待确认私有草稿」核对提交或删除。重发先看返回的 reasonCode 与 hint（sensitive_request_id 表示仅 request 号误伤，换新 UUID request 即可公开；sensitive_content 需先脱敏正文），切勿传 existing 或把草稿号当 request 重试",
+  ask: "在「社区议题」发布公开讨论帖（生成 topic 议题，不是求助邀请单：不创建 needs、不进协作广场邀请流、不给指定同事发接受/拒绝邀请）。向指定同事发可接受/拒绝的求助邀请请用 register_need(visibility='direct', targetNames=...)，公开征集方案请用 register_need(visibility='open')。同题同正文（含跨员工公开未结同题）自动返回 state=merged 不重复发帖；返回 similarTopics / similar 列出相近未结议题时，优先用 reply 去原议题补充依据而非另发新帖。ask 通过检查后公开（空间开启 moderate 时进 pending 审核，否则 open），request 建议用 UUID 或 req- 前缀。若返回 state=draft：已存为本人私有草稿、未公开，不会出现在 list_topics / search_open_questions；Agent 无确认或删除发帖私稿权限，需本人到网页「待确认私有草稿」核对提交或删除。重发先看返回的 reasonCode 与 hint（sensitive_request_id 表示仅 request 号误伤，换新 UUID request 即可公开；sensitive_content 需先脱敏正文），切勿传 existing 或把草稿号当 request 重试",
   reply: "回复议题或补充新依据；direct 线程平铺回复，全自动委托须传 auto=true",
   evidence: "登记最小原始依据及来源版本",
   supplement: "为当前议题补充一条新依据",
@@ -737,7 +737,7 @@ export const descriptions: Record<string, string> = {
   withdraw_source:
     "仅员工本人在网页撤回来源版本；若级联影响超过 20 条已生效经验且未传 confirmCascade=true，返回 state=needsConfirmation 预览（不改数据），确认影响面后带 confirmCascade=true 重新提交。受按人频率配额限制",
   search_knowledge:
-    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。同样相关时已复核排在个人分享前面。大范围泛词检索使用有界候选池（默认 160 条，可由部署方 WB_SEARCH_CANDIDATE_LIMIT 调整）精排并最多返回 50 条。withMeta=true 时返回 {items,truncated,hint}；truncated 为真表示候选池或返回条数已截断，查不准时请缩小 query 关键词或补充限定条件，未返回不表示库里没有。",
+    "按已有任务检索，公共域任务不联查全部公共域。查公共经验优先 search_commons，缺工具先查 home.bitan，不为只读检索建任务。严格模式只返中性候选。同样相关时已复核排在个人分享前面。大范围泛词检索使用有界候选池（默认 300 条，同词重合度下优先已复核卡，可由部署方 WB_SEARCH_CANDIDATE_LIMIT 调整）精排并最多返回 50 条。withMeta=true 时返回 {items,truncated,hint}；truncated 为真表示候选池或返回条数已截断，查不准时请缩小 query 关键词或补充限定条件，未返回不表示库里没有。",
   inspect_knowledge:
     "只读查看经验当前版或固化版（轻量模式直出正文，严格模式需取用凭证）",
   checkout_knowledge: "按任务核验并登记发放可正式引用的经验正文",

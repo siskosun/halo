@@ -4,11 +4,20 @@ export type ShareMode = "strict" | "light";
 export type UiMode = "full" | "pilot";
 export type RateLimitMode = "memory" | "postgres" | "gateway";
 
+let cachedRawMode: string | undefined;
+let cachedShareMode: ShareMode | undefined;
 export function envShareMode(): ShareMode {
-  const raw = (process.env.WB_SHARE_MODE || "").trim().toLowerCase();
-  if (!raw || raw === "light") return "light";
-  if (raw === "strict") return "strict";
-  throw Error("WB_SHARE_MODE 仅支持 strict 或 light");
+  const envVal = process.env.WB_SHARE_MODE;
+  if (cachedShareMode !== undefined && envVal === cachedRawMode)
+    return cachedShareMode;
+  const raw = (envVal || "").trim().toLowerCase();
+  let mode: ShareMode;
+  if (!raw || raw === "light") mode = "light";
+  else if (raw === "strict") mode = "strict";
+  else throw Error("WB_SHARE_MODE 仅支持 strict 或 light");
+  cachedRawMode = envVal;
+  cachedShareMode = mode;
+  return mode;
 }
 
 export function envUiMode(): UiMode {

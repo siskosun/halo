@@ -763,6 +763,27 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
     );
     if (same && same.owner === c.uid)
       return { id: same.id, state: "merged", independent: 0, similar: similar.map((x) => x.id) };
+    const crossSame = existing.find(
+      (x) =>
+        x.owner !== c.uid &&
+        x.visibility !== "direct" &&
+        x.state === "open" &&
+        x.title === b.title &&
+        values(s.messages).some(
+          (m) =>
+            m.topic === x.id &&
+            m.body === b.body &&
+            m.kind === "question" &&
+            roots.every((k) => m.roots.includes(k)),
+        ),
+    );
+    if (crossSame)
+      return {
+        id: crossSame.id,
+        state: "merged",
+        independent: 0,
+        similar: similar.map((x) => x.id),
+      };
     const matchTitle = compileQuery(b.title);
     similar = existing.filter(
       (x) =>

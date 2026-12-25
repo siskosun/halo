@@ -68,7 +68,8 @@
     "evidence:p0": "tsx tests/p0-evidence.ts",
     "maintain": "tsx ops/maintain.ts",
     "test:security-p0": "tsx tests/security-p0.ts",
-    "test:ui-layout": "tsx tests/ui-layout-nav.ts"
+    "test:ui-layout": "tsx tests/ui-layout-nav.ts",
+    "test:scale-guards": "tsx tests/scale-guards.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",

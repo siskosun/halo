@@ -1,7 +1,7 @@
 {
-  "version": "2026122407",
+  "version": "2026122503",
   "files": {
-    "SKILL.md": "fff322e819639a16ea6303fd92aab5b6ff384af4f4b31367d0100077f52b514f",
+    "SKILL.md": "7e5aa682b0b3809fe1700519bc2dcd35e4cb5539955145b81df4d7dcb13e9562",
     "agents/openai.yaml": "6c1765bf5a984bf0f8dbf3a09bb521c38da79c906d2fb7123efba9448207ea75"
   }
 }

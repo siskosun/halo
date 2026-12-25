@@ -11,6 +11,7 @@ import {
 import {
   decision,
   isBlindIsolated,
+  createBlindChecker,
   neutral,
   pathAccess,
   readable,
@@ -432,6 +433,7 @@ export function projectKnowledgePage(
   c: Ctx,
   input: InspectKnowledgeInput,
 ): KnowledgePageView {
+  const blindCheck = createBlindChecker(s, c);
   let target: Item | undefined;
   let routeKind: "current" | "revision" = "current";
   if (input.id) {
@@ -447,7 +449,7 @@ export function projectKnowledgePage(
           x.series === input.series &&
           isVisibleShareClaim(s, x) &&
           pathAccess(s, c, x) &&
-          !isBlindIsolated(s, c, x),
+          !blindCheck(x),
       )
       .sort((a, b) => b.version - a.version);
     target =
@@ -460,7 +462,7 @@ export function projectKnowledgePage(
     !target ||
     !isVisibleShareClaim(s, target) ||
     !pathAccess(s, c, target) ||
-    isBlindIsolated(s, c, target)
+    blindCheck(target)
   ) {
     throw new Problem(404, "没有可查看的记录", "not_found");
   }
@@ -475,7 +477,7 @@ export function projectKnowledgePage(
         y.series === series &&
         isVisibleShareClaim(s, y) &&
         pathAccess(s, c, y) &&
-        !isBlindIsolated(s, c, y),
+        !blindCheck(y),
     )
     .sort((a, b) => b.version - a.version);
   const latestActive = visibleSeries.find((y) => y.state === "active");
@@ -511,7 +513,7 @@ export function projectKnowledgePage(
           y.state === "active" &&
           y.reviewedBy &&
           pathAccess(s, c, y) &&
-          !isBlindIsolated(s, c, y),
+          !blindCheck(y),
       )
       .sort((a, b) => b.version - a.version)[0];
     if (rep) {
@@ -539,6 +541,7 @@ export function projectKnowledgePage(
       isCommons(s, target.product) && !isCommons(s, t.product);
     const d = decision(s, c, target, t, new Set(), {
       allowCommons: crossCommons,
+      blind: blindCheck,
     });
     const cc = strictContractCheck(s, target);
     const canCheckout = d === "ok" && !cc.blocked;
@@ -580,6 +583,7 @@ export function projectKnowledgePage(
     } else {
       const d = decision(s, c, target, t, new Set(), {
         allowCommons: r.crossCommons === true,
+        blind: blindCheck,
       });
       const cc = strictContractCheck(s, target);
       if (d !== "ok" || cc.blocked) {
