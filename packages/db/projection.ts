@@ -177,6 +177,11 @@ async function loadProjection(
         [k, ids],
       );
   };
+  // JIT 目录心跳与首次初始化只涉及策略与人员，不读业务记录与冷热日志。
+  if (op === "jit_directory_heartbeat" || op === "jit_directory_init") {
+    await read("kind in ('policies','people')");
+    return s;
+  }
   // Card operations load only the chain ledgers of referenced records.
   if (loadTraffic(op)) await read(cardOperations.has(op) ? "kind='traffic' and id not like 'c-%'" : "kind='traffic'");
   else if (!auth.web) await getIds("traffic", ["u-" + hash(auth.uid)]);

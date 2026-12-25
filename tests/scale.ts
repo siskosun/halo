@@ -1,12 +1,17 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { cluster } from "../ops/postgres.ts";
-import { person, seed } from "../ops/seed.ts";
+import { empty, person, seed } from "../ops/seed.ts";
 import { Store } from "../packages/db/store.ts";
 import { Service } from "../packages/domain/service.ts";
 import { reconcile } from "../packages/domain/knowledge.ts";
 import { blank } from "../packages/domain/model.ts";
 import { tick } from "../apps/worker/main.ts";
+import {
+  sourceConnector,
+  syncDirectory,
+} from "../packages/adapters/identity.ts";
+import { defaultCommonsSpaces } from "../packages/domain/commons.ts";
 import { measuresText } from "../packages/db/telemetry.ts";
 import { id, type Obj } from "../packages/domain/model.ts";
 import { indexClaims } from "../packages/db/projection.ts";
@@ -31,6 +36,12 @@ async function timed<T>(fn: () => Promise<T>) {
   return { ms: Math.round((performance.now() - st) * 10) / 10, v };
 }
 const query = (sql: string, args: unknown[] = []) => db.pool.query(sql, args);
+const measureSum = (name: string) => {
+  const line = measuresText()
+    .split("\n")
+    .find((l) => l.startsWith("wanba_community_" + name + "_sum "));
+  return line ? Number(line.split(" ")[1]) : 0;
+};
 function dist(xs: number[]) {
   const a = [...xs].sort((a, b) => a - b);
   return {
@@ -90,6 +101,107 @@ try {
   report.initialSweepMs = first.ms;
   const idle = await timed(() => tick(db));
   report.idleMs = idle.ms;
+  // JIT 目录刷新周期与 apps/worker 的 cycles 一致：目录心跳 → 目录同步 → 收尾 tick。
+  // 日常心跳只读策略与人员，归档增长不应改变它读取的行数和载入的内容。
+  process.env.WB_DIRECTORY_MODE = "jit";
+  const directory = sourceConnector(db);
+  const refresh = async () => {
+    const rows = measureSum("projection_jit_directory_heartbeat_rows");
+    const snapshot = await directory.pull();
+    await syncDirectory(db, snapshot);
+    await tick(db);
+    return {
+      rows: measureSum("projection_jit_directory_heartbeat_rows") - rows,
+      bytes: JSON.stringify(snapshot).length,
+    };
+  };
+  // 首次刷新补齐默认目录并建立目录序号，此后每次刷新都是日常心跳。
+  const initCycle = await timed(refresh);
+  const baseCycle = await timed(refresh);
+  report.jit = {
+    initMs: initCycle.ms,
+    baseline: { ...baseCycle.v, ms: baseCycle.ms },
+    phases: [],
+  };
+  assert.equal(
+    report.jit.baseline.rows,
+    Number(
+      (
+        await query(
+          "select count(*)::int n from record where tenant='scale' and kind in ('policies','people')",
+        )
+      ).rows[0].n,
+    ),
+    "日常心跳只应读取策略与人员",
+  );
+  // 首次建档：全新组织补齐默认产品与默认公共空间，目录同步落定序号后转入日常心跳。
+  const fresh = new Store(db.url, "jit_fresh");
+  try {
+    await fresh.migrate();
+    await fresh.init(empty());
+    const connector = sourceConnector(fresh);
+    const read = () =>
+      fresh.tx(
+        "jit_fresh_state",
+        (s) => ({
+          business: Object.values(s.policies)
+            .filter((p) => p.id !== "system" && p.spaceKind !== "commons")
+            .map((p) => String(p.id)),
+          commons: Object.values(s.policies).filter(
+            (p) => p.spaceKind === "commons",
+          ).length,
+          total: Object.keys(s.policies).length,
+          people: Object.keys(s.people).length,
+          seq: Number(s.policies.system.directorySeq || 0),
+        }),
+        true,
+      );
+    const bare = await read();
+    assert.deepEqual(bare.business, [], "全新组织不应预先存在业务策略");
+    const firstPull = await timed(() => connector.pull());
+    const payload = firstPull.v as Obj;
+    assert.equal(payload.seq, 1, "首次目录序号应为 1");
+    const provisioned = await read();
+    assert.deepEqual(
+      provisioned.business,
+      ["A"],
+      "首次初始化应补齐默认产品",
+    );
+    assert.equal(
+      provisioned.commons,
+      defaultCommonsSpaces().length,
+      "首次初始化应补齐默认公共空间",
+    );
+    await syncDirectory(fresh, payload);
+    const synced = await read();
+    assert.equal(synced.seq, 1, "目录同步应落定首次序号");
+    const rowsBefore = measureSum("projection_jit_directory_heartbeat_rows");
+    const heartbeat = (await connector.pull()) as Obj;
+    const heartbeatRows =
+      measureSum("projection_jit_directory_heartbeat_rows") - rowsBefore;
+    assert.equal(heartbeat.seq, 1, "日常心跳沿用已建立的目录序号");
+    assert.equal(
+      heartbeatRows,
+      synced.total,
+      "日常心跳读取行数应等于策略与人员记录数",
+    );
+    const steady = await read();
+    assert.equal(
+      steady.total,
+      synced.total,
+      "日常心跳不应重复补齐默认策略",
+    );
+    report.jit.fresh = {
+      initMs: firstPull.ms,
+      business: provisioned.business,
+      commons: provisioned.commons,
+      rows: heartbeatRows,
+      policies: steady.total,
+      seq: steady.seq,
+    };
+  } finally {
+    await fresh.close();
+  }
   const checkouts: string[] = [];
   for (let phase = 0; phase < 3; phase++) {
     if (phase)
@@ -97,6 +209,18 @@ try {
         `insert into journal select 'scale','audit','growth-'||n,jsonb_build_object('id','growth-'||n,'op','operation','at',2) from generate_series($1::int,$2::int)n`,
         [(phase - 1) * 50000 + 1, phase * 50000],
       );
+    const cycle = await timed(refresh);
+    report.jit.phases.push({ ...cycle.v, ms: cycle.ms });
+    assert.equal(
+      cycle.v.rows,
+      report.jit.baseline.rows,
+      "归档增长后目录心跳读取行数应保持稳定",
+    );
+    assert.equal(
+      cycle.v.bytes,
+      report.jit.baseline.bytes,
+      "归档增长后目录心跳载入内容应保持稳定",
+    );
     const latencies: Record<string, number[]> = {
       lookup: [],
       issue: [],
@@ -153,6 +277,59 @@ try {
     });
   }
   assert.equal(new Set(checkouts).size, 36);
+  // 心跳与发帖、草稿保存并发：心跳读取期间不持有当前租户的工作区行锁，写入不必等它结束。
+  let openGate!: () => void;
+  const gate = new Promise<void>((r) => {
+    openGate = r;
+  });
+  let paused = false;
+  db.flags.afterLock = async (op: string) => {
+    if (op === "jit_directory_heartbeat" && !paused) {
+      paused = true;
+      await gate;
+    }
+  };
+  try {
+    const refreshing = timed(refresh);
+    for (let i = 0; !paused && i < 400; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    assert.ok(paused, "目录心跳未进入待测阶段");
+    const lockBefore = measureSum("lock_ms");
+    const saving = timed(() =>
+      service.execute(auth, "capture_draft", {
+        task,
+        kind: "method",
+        body: "退出统计口径核对时先确认接收端事件与构建号一致再计算退出率",
+        limits: "仅适用于产品 A 的 R7，事件缺失不能按零处理。",
+        verify: "复测两台设备并核对接收端退出事件日志与构建号一致。",
+        trigger: "发布新版本后复查",
+        request: id("rq"),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    const waiting = await query(
+      "select count(*)::int n from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like 'select seq,ready%'",
+    );
+    const lockWaitMs = Math.round((measureSum("lock_ms") - lockBefore) * 10) / 10;
+    openGate();
+    const saved = await saving;
+    await refreshing;
+    report.jit.concurrency = {
+      blocked: waiting.rows[0].n,
+      writeMs: saved.ms,
+      lockWaitMs,
+    };
+    assert.equal(
+      waiting.rows[0].n,
+      0,
+      "业务写入不应等待目录心跳持有的工作区行锁",
+    );
+    assert.equal(saved.v.state, "draft");
+    assert.equal(saved.v.private, true);
+  } finally {
+    openGate();
+    delete db.flags.afterLock;
+  }
   // Register the same real usage twice from concurrent connections.
   const input = { ...args, request: "same-issuance" };
   const same = await Promise.all(

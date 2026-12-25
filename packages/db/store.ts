@@ -681,6 +681,8 @@ export class Store {
             "report_outcome",
             "acknowledge",
             "add_alias",
+            // 目录心跳只读写策略与人员，其余类别的并发提交不应让它重试或等锁。
+            "jit_directory_heartbeat",
           ].includes(scope!.op);
         const res = await c.query(
           "select seq,ready from workspace where tenant=$1" +

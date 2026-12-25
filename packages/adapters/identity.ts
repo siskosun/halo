@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   type Auth,
   type Item,
+  type State,
   need,
   check,
   get,
@@ -919,31 +920,43 @@ export function sourceConnector(db: Store) {
           process.env.FEISHU_DIRECTORY_POLICY ||
             process.env.FEISHU_DIRECTORY_POLICY_JSON,
         )));
+  // JIT 目录只有策略与人员参与，心跳不再读取业务记录与冷热日志。
+  const jitProducts = (s: State) =>
+    values(s.policies).filter(
+      (p) =>
+        p.id !== "system" &&
+        p.spaceKind !== "commons" &&
+        Array.isArray(p.releases),
+    );
+  // 首次初始化：补齐默认产品与默认公共空间，仅在目录序号尚未建立时执行。
+  const initJitDirectory = (s: State) => {
+    if (!jitProducts(s).length)
+      put(s, "policies", {
+        id: "A",
+        spaceKind: "business",
+        name: "产品A",
+        aliases: ["A端"],
+        releases: ["R7", "R8"],
+        minutes: 600,
+        reserved: 30,
+        cost: 15,
+      });
+    ensureDefaultCommonsSpaces(s);
+  };
   const pull = useJit
     ? async () => {
+        // 日常心跳只读策略与人员；目录序号建立后的每次刷新增删行数不随归档增长。
+        const system = await db.point("policies", "system");
+        const initialized = Number(system?.directorySeq || 0) > 0;
+        const op = initialized
+          ? "jit_directory_heartbeat"
+          : "jit_directory_init";
         const current = await db.tx(
-          "jit_directory_heartbeat",
+          op,
           (s) => {
             const meta = get(s, "policies", "system");
             meta.lastSync = Date.now();
-            const prods = values(s.policies).filter(
-              (p) =>
-                p.id !== "system" &&
-                p.spaceKind !== "commons" &&
-                Array.isArray(p.releases),
-            );
-            if (!prods.length)
-              put(s, "policies", {
-                id: "A",
-                spaceKind: "business",
-                name: "产品A",
-                aliases: ["A端"],
-                releases: ["R7", "R8"],
-                minutes: 600,
-                reserved: 30,
-                cost: 15,
-              });
-            ensureDefaultCommonsSpaces(s);
+            if (!initialized) initJitDirectory(s);
             return {
               seq: Math.max(1, Number(meta.directorySeq || 0)),
               members: values(s.people).map((p) => ({
@@ -959,23 +972,23 @@ export function sourceConnector(db: Store) {
                 ...(p.admin ? { admin: true } : {}),
                 ...(p.validator ? { validator: true } : {}),
               })),
-              products: values(s.policies)
-                .filter(
-                  (p) =>
-                    p.id !== "system" &&
-                    p.spaceKind !== "commons" &&
-                    Array.isArray(p.releases),
-                )
-                .map((p) => ({
-                  id: p.id,
-                  releases: p.releases,
-                  ...(p.name ? { name: p.name } : {}),
-                  ...(p.aliases ? { aliases: p.aliases } : {}),
-                })),
+              products: jitProducts(s).map((p) => ({
+                id: p.id,
+                releases: p.releases,
+                ...(p.name ? { name: p.name } : {}),
+                ...(p.aliases ? { aliases: p.aliases } : {}),
+              })),
               revocations: [],
             };
           },
           false,
+          false,
+          {
+            op,
+            auth: { uid: "service", web: false, client: "directory" },
+            b: {},
+            key: "",
+          },
         );
         return current;
       }
