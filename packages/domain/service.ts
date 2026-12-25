@@ -35,6 +35,7 @@ import {
   visibleSpacesFor,
 } from "./commons.ts";
 import { envUiMode, isLightShare, shareModeOf } from "./share-mode.ts";
+import { directoryStatus } from "./directory-status.ts";
 import { govern, issuePacket } from "./governance.ts";
 import { govOps } from "../contracts/governance.ts";
 import { assist, collaborative, control, insertTaskRecord } from "./assistance.ts";
@@ -497,6 +498,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
             products.map((p) => [p, shareModeOf(s, p)]),
           ),
         },
+        ...(c.web && c.user.admin
+          ? { directoryStatus: directoryStatus(s, c.now) }
+          : {}),
         spaces,
         notices: inbox(s, c, 0),
         ...(c.web
@@ -644,6 +648,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           ? Math.min(...impacted.map((x) => x.at))
           : null,
         checked: s.policies.system.lastSync || null,
+        directory: directoryStatus(s, c.now),
       };
     }
     case "risk": {

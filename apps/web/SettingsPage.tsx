@@ -737,6 +737,67 @@ export function SettingsPage({
               <span>公共经验主题域、运营容量、指标口径与治理策略（点击展开或收起）</span>
             </summary>
             <div className="adminFoldBody">
+        {home.directoryStatus && (
+          <section
+            className="sheet pad"
+            data-testid="directory-status"
+            aria-label="人员来源与目录同步"
+          >
+            <h2>人员来源与目录同步</h2>
+            <dl className="kv">
+              <dt>人员来源</dt>
+              <dd data-testid="directory-source">
+                <b>{home.directoryStatus.sourceLabel}</b>
+                <br />
+                <small>{home.directoryStatus.sourceDetail}</small>
+              </dd>
+              <dt>本地心跳</dt>
+              <dd data-testid="directory-heartbeat">
+                {home.directoryStatus.source === "jit"
+                  ? home.directoryStatus.heartbeatAt
+                    ? date(home.directoryStatus.heartbeatAt)
+                    : "尚未记录"
+                  : "未启用"}
+              </dd>
+              <dt>外部目录</dt>
+              <dd data-testid="directory-external">
+                {home.directoryStatus.externalSync
+                  ? home.directoryStatus.externalSyncAt
+                    ? "最近一次成功读取 " +
+                      date(home.directoryStatus.externalSyncAt)
+                    : "尚未成功读取"
+                  : "未配置"}
+              </dd>
+              <dt>最近一次同步结果</dt>
+              <dd data-testid="directory-result">
+                {!home.directoryStatus.lastResult
+                  ? "尚未记录"
+                  : home.directoryStatus.lastResult.state === "ok"
+                    ? `成功 · ${date(home.directoryStatus.lastResult.at)} · 目录序号 ${home.directoryStatus.lastResult.seq ?? "—"} · 新增 ${home.directoryStatus.lastResult.added ?? 0} / 离职停用 ${home.directoryStatus.lastResult.departed ?? 0} / 变更 ${home.directoryStatus.lastResult.updated ?? 0}`
+                    : `失败 · ${date(home.directoryStatus.lastResult.at)}`}
+              </dd>
+              <dt>人员状态</dt>
+              <dd data-testid="directory-people">
+                在职 {home.directoryStatus.people.active} 人 · 已停用{" "}
+                {home.directoryStatus.people.inactive} 人
+              </dd>
+              <dt>人员变更处理</dt>
+              <dd data-testid="directory-guidance">
+                {home.directoryStatus.guidance}
+                <br />
+                <small>核对步骤见 {home.directoryStatus.manual}</small>
+              </dd>
+            </dl>
+            {home.directoryStatus.externalSync &&
+              !home.directoryStatus.fresh && (
+                <p role="status" data-testid="directory-stale">
+                  超过 60
+                  秒未成功核对人员状态，外部 ACL
+                  模式下相关入口会暂时阻断，恢复读取后自动解除。
+                </p>
+              )}
+          </section>
+        )}
         <SuggestionPanel read={read} api={api} doIt={doIt}/>
           <section
             className="sheet pad"

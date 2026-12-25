@@ -8,6 +8,7 @@ const suites = {
   cards: ["test:cards"],
   web: ["build"],
   oauth: ["test:oauth"],
+  directory: ["test:directory"],
   discovery: ["test:discovery"],
   search: ["test:search"],
   traffic: ["test:traffic"],
@@ -31,6 +32,12 @@ function areasFor(paths: string[]): Area[] {
       )
     )
       areas.add("oauth");
+    if (
+      /^(packages\/adapters\/identity|packages\/domain\/directory-status|apps\/worker\/main|tests\/directory-sync)/.test(
+        path,
+      )
+    )
+      areas.add("directory");
     if (
       /\/(discovery|bitan-status|legacy-public-read|release)\.ts$|^skills\/bitan\//.test(
         path,
