@@ -43,11 +43,11 @@ export function KnowledgePage({
   quickShare,
   take,
   bind,
+  checkoutArgs,
   read,
   api,
   setView,
-  setCard,
-  setPageView,
+  clearCheckout,
   claimRef,
   pageView,
   openClaim,
@@ -82,11 +82,11 @@ export function KnowledgePage({
   | "quickShare"
   | "take"
   | "bind"
+  | "checkoutArgs"
   | "read"
   | "api"
   | "setView"
-  | "setCard"
-  | "setPageView"
+  | "clearCheckout"
   | "claimRef"
   | "pageView"
   | "openClaim"
@@ -249,18 +249,9 @@ export function KnowledgePage({
         </section>
       );
     }
-    const pv =
-      pageView && pageView.authorized && pageView.id === card.card.id
-        ? pageView
-        : undefined;
-    const parsed = parseClaimId(card.card.id);
-    const currentUrl =
-      pv?.currentUrl || "/k/" + encodeURIComponent(parsed.series);
-    const revisionUrl =
-      pv?.revisionUrl ||
-      (parsed.rev
-        ? `${currentUrl}/revisions/${parsed.rev}`
-        : currentUrl);
+    const pv = pageView;
+    if (!pv) return null;
+    const { currentUrl, revisionUrl } = pv;
     const authHtmlUrl = `${revisionUrl}?issue=${encodeURIComponent(card.issue_id)}`;
     const authMdUrl = `${revisionUrl}.md?issue=${encodeURIComponent(card.issue_id)}`;
     const sources = pv?.content?.sources;
@@ -278,10 +269,7 @@ export function KnowledgePage({
           <button
             onClick={() => {
               if (claimRef) openClaim(claimRef.series, claimRef.rev);
-              else {
-                setCard(undefined);
-                setPageView(undefined);
-              }
+              else clearCheckout();
             }}
           >
             收起
@@ -295,7 +283,7 @@ export function KnowledgePage({
             <button
               onClick={() =>
                 doIt(async () => {
-                  await api("cite", { id: card.issue_id, task });
+                  await api("cite", checkoutArgs(card.issue_id));
                   toast("已登记引用");
                 })
               }

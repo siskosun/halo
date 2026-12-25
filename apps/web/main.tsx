@@ -177,7 +177,7 @@ function useDesk() {
   const [q, setQ] = useState(""),
     [found, results] = useState<Candidate[]>([]),
     [topic, setTopic] = useState<Thread>(),
-    [card, setCard] = useState<Checkout>(),
+    [checkout, setCheckout] = useState<Checkout>(),
     [claimRef, setClaimRef] = useState<ClaimRef>(),
     [pageView, setPageView] = useState<KnowledgePageView>(),
     [rows, setRows] = useState<Topic[]>([]),
@@ -229,6 +229,34 @@ function useDesk() {
   }
   const csrfRef = useRef("");
   const recheckSeq = useRef(0);
+  const matchesCheckout = (item: Checkout, pv?: KnowledgePageView) =>
+    item.can_cite &&
+    pv?.usable &&
+    pv.authorized &&
+    pv.can_cite &&
+    pv.id === item.card.id &&
+    pv.content?.issueId === item.issue_id &&
+    pv.content.task === task &&
+    pv.taskCheck?.task === task &&
+    pv.taskCheck.canCheckout &&
+    (!claimRef ||
+      (pv.series === claimRef.series &&
+        (claimRef.rev === undefined || claimRef.rev === pv.version)));
+  const card =
+    !checkout?.can_cite || matchesCheckout(checkout, pageView)
+      ? checkout
+      : undefined;
+  // A retry or an open artifact dialog can outlive the render that created it.
+  const activeIssue = useRef<string | undefined>(undefined);
+  React.useLayoutEffect(() => {
+    activeIssue.current = card?.can_cite && !checking ? card.issue_id : undefined;
+  }, [card, checking]);
+  function clearCheckout() {
+    activeIssue.current = undefined;
+    setCheckout(undefined);
+    setPageView(undefined);
+    dialog((prev) => (prev?.op === "bind_artifact" ? undefined : prev));
+  }
   const refreshCsrfRef = useRef<(() => Promise<string | null>) | null>(null);
   useEffect(() => {
     if (session.identity?.csrf) csrfRef.current = session.identity.csrf;
@@ -331,7 +359,7 @@ function useDesk() {
     query = q,
     filterValues = filters,
     force = false,
-    refTarget: ClaimRef | undefined = claimRef,
+    refTarget?: ClaimRef,
   ) {
     const n = ++seq.current;
     wait(true);
@@ -529,9 +557,8 @@ function useDesk() {
     fail("");
     show(false);
     setPage(p);
-    if (!samePage || newTask !== task) setCard(undefined);
+    clearCheckout();
     setClaimRef(p === "knowledge" ? nextRef : undefined);
-    if (!samePage || !sameRef) setPageView(undefined);
     if (!samePage || !sameTopic) setTopic(undefined);
     if (!samePage || !sameRef || newTask !== task) setView(undefined);
     if (p === "coop" && newTask !== task) setCollab(undefined);
@@ -579,16 +606,17 @@ function useDesk() {
     );
   const openAuditArchive = (series: string, rev: number) =>
     doIt(async () => {
+      const turn = seq.current;
       const pv = await read("inspect_knowledge", {
         series,
         rev,
         ...(task ? { task } : {}),
         audit: true,
       });
-      setPageView(pv);
+      if (turn === seq.current) setPageView(pv);
     });
   async function refresh() {
-    setCard(undefined);
+    clearCheckout();
     setView(undefined);
     await load(page, task, topic?.id, q, filters, true, claimRef);
   }
@@ -670,35 +698,30 @@ function useDesk() {
         if (turn === recheckSeq.current) mask(false);
       }, 20000);
       void (async () => {
+        const reload = load(page, task, topic?.id, q, filters, true, claimRef);
+        const loadTurn = seq.current;
+        const stale = () => turn !== recheckSeq.current || loadTurn !== seq.current;
         try {
           const issued = card?.can_cite ? card.issue_id : undefined;
           const oneTime = view && "WB_TOKEN" in view ? view : undefined;
           if (oneTime && Date.now() - Number(oneTime.created) >= 90000)
             setView(undefined);
-          await load(page, task, topic?.id, q, filters, true, claimRef);
-          if (turn !== recheckSeq.current) return;
+          await reload;
+          if (stale()) return;
           if (issued) {
             const next = await read("revalidate", { id: issued, task });
-            if (turn !== recheckSeq.current) return;
+            if (stale()) return;
             if (next.can_cite) {
-              setCard(next);
-              try {
-                const pv = await read("inspect_knowledge", {
-                  id: next.card.id,
-                  task,
-                  issue: next.issue_id,
-                });
-                if (turn === recheckSeq.current) setPageView(pv);
-              } catch {}
+              await showCheckout(next, loadTurn);
             } else {
-              setCard(undefined);
+              setCheckout(undefined);
               setPageView(undefined);
               fail(next.next || "原取用经验已失效或撤回，已清除受控正文。");
             }
           }
         } catch (e) {
-          if (turn !== recheckSeq.current) return;
-          setCard(undefined);
+          if (stale()) return;
+          setCheckout(undefined);
           setPageView(undefined);
           setView(undefined);
           setTopic(undefined);
@@ -1807,9 +1830,25 @@ function useDesk() {
       isLight ? "补充原记录定位或验证人独立复现信息" : undefined,
     );
   }
+  async function showCheckout(
+    item: Extract<Checkout, { can_cite: true }>,
+    turn: number,
+  ) {
+    const pv = await read("inspect_knowledge", {
+      id: item.card.id,
+      task,
+      issue: item.issue_id,
+    });
+    if (turn !== seq.current) return false;
+    if (!matchesCheckout(item, pv))
+      throw Error(pv.issueError || "取用凭证与当前版本或任务不匹配，请重新核验。");
+    setPageView(pv);
+    setCheckout(item);
+    return true;
+  }
   const take = async (id: string) => {
     const turn = ++seq.current;
-    setCard(undefined);
+    setCheckout(undefined);
     setView(undefined);
     const hit = found.find((x) => x.id === id);
     const crossCommons =
@@ -1823,18 +1862,25 @@ function useDesk() {
       ...(crossCommons ? { includeCommons: true } : {}),
     });
     if (turn !== seq.current) return;
-    setCard(item);
-    if (item.can_cite) {
-      toast("核验成功，可登记引用");
-      try {
-        const pv = await read("inspect_knowledge", {
-          id: item.card.id,
-          task,
-          issue: item.issue_id,
-        });
-        if (turn === seq.current) setPageView(pv);
-      } catch {}
+    if (!item.can_cite) {
+      setCheckout(item);
+      return;
     }
+    if (item.card.id !== id)
+      throw Error("取用凭证与请求版本不匹配，请重新核验。");
+    if (await showCheckout(item, turn)) toast("核验成功，可登记引用");
+  };
+  const checkoutArgs = (id: string) => {
+    const current = route();
+    if (
+      activeIssue.current !== id ||
+      currentTask.current !== task ||
+      current.page !== "knowledge" ||
+      current.claimRef?.series !== claimRef?.series ||
+      current.claimRef?.rev !== claimRef?.rev
+    )
+      throw Error("当前版本或任务已变更，请重新核验取用。");
+    return { id, task };
   };
   const bind = (r: string) =>
     form(
@@ -1842,7 +1888,7 @@ function useDesk() {
       "bind_artifact",
       [f("artifact", "报告编号或 HTTPS 链接"), f("version", "产物版本", "v1")],
       { id: r, task },
-      (d) => d,
+      (d) => ({ ...d, ...checkoutArgs(r) }),
       async () => jump("impact"),
       "提交时将再次核实版本与权限。",
     );
@@ -2257,7 +2303,6 @@ function useDesk() {
     setKnowledgeSourceState(next);
     commonsCursorRef.current = null;
     setCommonsNextCursor(null);
-    setCard(undefined);
     doIt(() => jump("knowledge", undefined, q, task, next === "commons" ? {} : filters));
   };
   const openTopicKnowledge = (t: { id: string; title: string }) => {
@@ -2268,7 +2313,6 @@ function useDesk() {
     setKnowledgeSourceState("commons");
     commonsCursorRef.current = null;
     setCommonsNextCursor(null);
-    setCard(undefined);
     setQ("");
     doIt(() => jump("knowledge", undefined, "", task, {}));
   };
@@ -2360,11 +2404,11 @@ function useDesk() {
     challenge,
     take,
     bind,
+    checkoutArgs,
     read,
     api,
     setView,
-    setCard,
-    setPageView,
+    clearCheckout,
     claimRef,
     pageView,
     openClaim,

@@ -640,6 +640,126 @@ try {
       await page.close();
     },
   );
+
+  await check(
+    "KP-005",
+    "取用凭证随版本、任务和浏览历史失效，重新核验后只登记当前版",
+    async () => {
+      const publish = async (body: string, base?: string) => {
+        const version = await a("dev", "propose", {
+          ...common,
+          ...(base ? { base } : {}),
+          refs: [e1],
+          body,
+          limits: "限 R7 主渠道",
+          verify: "核对退出上报日志",
+          trigger: "发版后复查",
+        });
+        await a("lead", "review", {
+          id: version.id,
+          decision: "approve",
+          reason,
+          neutralTitle: "退出上报口径核查",
+          scenario: "版本验收",
+        });
+        return version;
+      };
+      const v1 = await publish("历史结论_旧版退出口径");
+      const body = "现行结论_新版退出口径";
+      const v2 = await publish(body, v1.id);
+      const page = await s.login("ops");
+      const path = `${origin}/#k/${v2.series}/revisions/`;
+      const landing = page.getByTestId("knowledge-landing");
+      const checkout = page.getByTestId("checkout");
+      const dialog = page.getByRole("dialog");
+      const checkOutCurrent = async () => {
+        await landing.getByRole("button", { name: /按当前任务核验取用/ }).click();
+        await checkout.getByText(body, { exact: true }).waitFor();
+        eq(page.url(), path + "2");
+      };
+      const noCheckout = async () => {
+        eq(await checkout.count(), 0);
+        eq(await page.getByRole("button", { name: /登记引用|关联交付物/ }).count(), 0);
+        ok(!(await page.locator("body").innerText()).includes(body));
+      };
+      await page.goto(path + "2");
+      await checkOutCurrent();
+
+      // Leave the history request pending, then navigate back before it finishes.
+      let release!: () => void;
+      const paused = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const request = page.waitForRequest("**/api/inspect_knowledge");
+      await page.route(
+        "**/api/inspect_knowledge",
+        async (route) => {
+          await paused;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      try {
+        await checkout.getByRole("button", { name: /第 1 版/ }).click();
+        eq((await request).postDataJSON().rev, 1);
+        eq(page.url(), path + "1");
+        await noCheckout();
+        await page.goBack();
+        await landing.getByText("第 2 版", { exact: true }).waitFor();
+      } finally {
+        release();
+      }
+      const late = await (await request).response();
+      ok(late && late.ok());
+      await late.finished();
+      await noCheckout();
+      await checkOutCurrent();
+      await checkout.getByRole("button", { name: "关联交付物" }).click();
+      await dialog.waitFor();
+      await page.goForward();
+      await page.getByTestId("history-top-warning").waitFor();
+      eq(page.url(), path + "1");
+      eq(await dialog.count(), 0);
+      await noCheckout();
+      await page.goBack();
+      await landing.getByText("第 2 版", { exact: true }).waitFor();
+      await noCheckout();
+      await checkOutCurrent();
+      await checkout.getByRole("button", { name: "收起" }).click();
+      await landing.waitFor();
+      await noCheckout();
+
+      await checkOutCurrent();
+      await page.getByRole("button", { name: "返回经验库" }).click();
+      await page.waitForURL("**/#knowledge");
+      await noCheckout();
+      await page.goBack();
+      await landing.waitFor();
+      await noCheckout();
+      await checkOutCurrent();
+      const task = page.getByLabel("当前任务");
+      await task.selectOption("ops-A-R8");
+      await landing.waitFor();
+      await noCheckout();
+      await task.selectOption("ops-A-R7");
+      await checkOutCurrent();
+      const issued = () =>
+        read((st) => values(st.issues).filter((r) => r.owner === "ops"));
+      ok((await issued()).every((r) => !r.cited && r.artifacts.length === 0));
+      await checkout.getByRole("button", { name: "登记引用" }).click();
+      await page.getByText("已登记引用", { exact: true }).waitFor();
+      await checkout.getByRole("button", { name: "关联交付物" }).click();
+      await dialog.getByLabel(/报告编号/).fill("REPORT-REV-2");
+      await dialog.getByRole("button", { name: "确认提交" }).click();
+      await page.waitForURL("**/#impact");
+      const cited = (await issued()).filter((r) => r.cited);
+      eq(cited.length, 1);
+      eq(cited[0].claim, v2.id);
+      eq(cited[0].task, "ops-A-R7");
+      eq(cited[0].artifacts[0].artifact, "REPORT-REV-2");
+      await page.close();
+    },
+  );
 } finally {
   await s.stop();
 }
