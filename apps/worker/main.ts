@@ -1,4 +1,4 @@
-import {sweepSuggestions} from "../../packages/domain/suggestions.ts";
+import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
 import {
   backlogged as backloggedLocal,
   mayRelay,
@@ -47,7 +47,11 @@ import { pathToFileURL } from "node:url";
 export const MAX_ATTEMPTS = 8;
 export async function tick(
   db: Store,
-  send?: (recipient: string, event: string, meta?: DirectRelayMeta) => Promise<void>,
+  send?: (
+    recipient: string,
+    event: string,
+    meta?: DirectRelayMeta,
+  ) => Promise<void>,
 ) {
   const metas: Record<string, DirectRelayMeta> = {};
   const now = Date.now();
@@ -57,7 +61,7 @@ export async function tick(
     (s) => {
       schedule(s, now);
       const full = !!(s as Obj).sweep;
-      if(full)sweepSuggestions(s,now);
+      if (full) sweepSuggestions(s, now);
       observe("effects_added", reconcile(s, now, full));
       if (full)
         for (const n of values(s.notices))
@@ -83,7 +87,8 @@ export async function tick(
         const admins = values(s.people).filter((p) => p.active && p.admin);
         for (const [product] of Object.entries(backlogMap)) {
           if (!backloggedLocal(s, product)) continue;
-          const event = "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
+          const event =
+            "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
           for (const a of admins)
             notice(s, a.id, event, "backlog_alert", product, now);
         }
@@ -129,7 +134,8 @@ export async function tick(
               commonsSpaceIdsForMember(s, person, { includeArchived: true }),
             ),
           } as any;
-          if (j.kind === "risk" || j.kind === "backlog_alert") return c.user.admin;
+          if (j.kind === "risk" || j.kind === "backlog_alert")
+            return c.user.admin;
           const product = j.topic
             ? s.topics[j.topic]?.product
             : j.kind === "correction"
@@ -332,13 +338,18 @@ export async function cycles(
     if (busy) return;
     busy = true;
     try {
-      if (refresh) await refreshDirectory(db, refresh);
+      if (refresh) {
+        try {
+          await refreshDirectory(db, refresh);
+        } catch {
+          observe("directory_error");
+          report("cycle_failure", { stage: "directory" });
+        }
+      }
       await tick(db, send);
     } catch {
       observe("cycle_error");
-      report("cycle_failure", {
-        stage: refresh ? "directory_or_worker" : "worker",
-      });
+      report("cycle_failure", { stage: "worker" });
     } finally {
       busy = false;
     }

@@ -1,8 +1,7 @@
-import {sweepSuggestions} from "../../packages/domain/suggestions.ts";
+import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
 import {
   env,
   authProvider,
-  refreshDirectory,
   sourceConnector,
 } from "../../packages/adapters/identity.ts";
 import { Store } from "../../packages/db/store.ts";
@@ -11,6 +10,7 @@ import { listener } from "./listener.ts";
 import { empty } from "../../ops/seed.ts";
 import { ensureDefaultCommonsSpaces } from "../../packages/domain/commons.ts";
 import { cycles, feishu } from "../worker/main.ts";
+import { initializeDirectory } from "./directory.ts";
 const { origin, host, port, allowLanHttp } = listener(
   env("WB_PUBLIC_URL"),
   process.env,
@@ -30,9 +30,9 @@ await db.migrate();
 if (!(await db.ready())) await db.init(empty());
 await db.tx("seed_commons", (s) => {
   ensureDefaultCommonsSpaces(s);
-  sweepSuggestions(s,Date.now());
+  sweepSuggestions(s, Date.now());
 });
-await refreshDirectory(db, source.pull);
+await initializeDirectory(db, source.pull);
 const stop = await cycles(db, source.pull, feishu());
 const app = await application({
   db,
