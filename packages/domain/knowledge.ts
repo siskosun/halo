@@ -57,90 +57,48 @@ export const matches = (r: Item, f: Obj) =>
   (!f.subtopic || r.subtopic === f.subtopic || r.capsule?.subtopic === f.subtopic);
 
 export type BlindChecker = (x: Item | undefined) => boolean;
-export function createBlindChecker(s: State, c: Ctx): BlindChecker {
-  if (!c.uid) return () => false;
-  const uid = c.uid;
-  const importantPending: Item[] = [];
-  const answeredTopics = new Set<string>();
+export function blindExclusions(s: State, c: Ctx) {
+  const ids = new Set<string>(), series = new Set<string>(), topics = new Set<string>();
+  const baseTopics = new Set<string>();
+  const excluded = { ids, series, topics, baseTopics };
+  if (!c.uid) return excluded;
+  const important = new Set<string>(), answered = new Set<string>();
   for (const inv of values(s.invites)) {
-    if (inv.answered) answeredTopics.add(inv.topic);
-    else if (inv.owner === uid && s.topics[inv.topic]?.important)
-      importantPending.push(inv);
+    if (inv.answered) answered.add(inv.topic);
+    else if (inv.owner === c.uid && s.topics[inv.topic]?.important) important.add(inv.topic);
   }
-  const leaseIdsOrBase = new Set<string>();
-  const leaseSeries = new Set<string>();
-  const leaseTopics = new Set<string>();
-  let leaseCount = 0;
+  for (const topic of important) {
+    if (answered.has(topic)) continue;
+    topics.add(topic);
+    baseTopics.add(topic);
+  }
+  const block = (claim: Item) => {
+    ids.add(claim.id);
+    if (claim.base) ids.add(claim.base);
+    if (claim.series) series.add(claim.series);
+    if (claim.topic) topics.add(claim.topic);
+  };
+  if (important.size)
+    for (const cl of values(s.claims))
+      if (cl.state === "pending" && important.has(cl.topic)) block(cl);
   for (const lease of values(s.leases)) {
-    if (
-      lease.owner !== uid ||
-      lease.state !== "taken" ||
-      lease.until <= c.now ||
-      s.opinions[lease.id]
-    )
+    if (lease.owner !== c.uid || lease.state !== "taken" || lease.until <= c.now || s.opinions[lease.id])
       continue;
     const p = s.packets[lease.packet];
-    if (
-      !p ||
-      ["replaced", "closed", "disputed"].includes(p.state) ||
-      p.deadline <= c.now
-    )
+    if (!p || ["replaced", "closed", "disputed"].includes(p.state) || p.deadline <= c.now)
       continue;
     const pc = s.claims[p.claim];
-    if (!pc) continue;
-    leaseCount++;
-    leaseIdsOrBase.add(pc.id);
-    if (pc.base) leaseIdsOrBase.add(pc.base);
-    if (pc.series) leaseSeries.add(pc.series);
-    if (pc.topic) leaseTopics.add(pc.topic);
+    if (pc) block(pc);
   }
-  if (!importantPending.length && !leaseCount) return () => false;
-  const pendingByTopic = new Map<
-    string,
-    { idsOrBase: Set<string>; series: Set<string> }
-  >();
-  if (importantPending.length) {
-    const wanted = new Set(importantPending.map((inv) => inv.topic));
-    for (const topic of wanted)
-      pendingByTopic.set(topic, { idsOrBase: new Set(), series: new Set() });
-    for (const cl of values(s.claims)) {
-      if (cl.state !== "pending" || !wanted.has(cl.topic)) continue;
-      const b = pendingByTopic.get(cl.topic)!;
-      b.idsOrBase.add(cl.id);
-      if (cl.base) b.idsOrBase.add(cl.base);
-      if (cl.series) b.series.add(cl.series);
-    }
-  }
-  return (x: Item | undefined) => {
-    if (!x) return false;
-    if (importantPending.length) {
-      const topicIds = new Set<string>();
-      if (x.topic) topicIds.add(x.topic);
-      if (x.base && s.claims[x.base]?.topic)
-        topicIds.add(s.claims[x.base].topic);
-      for (const inv of importantPending) {
-        const b = pendingByTopic.get(inv.topic)!;
-        if (
-          b.idsOrBase.size > 0 &&
-          (b.idsOrBase.has(x.id) ||
-            (!!x.series && b.series.has(x.series)) ||
-            (!!x.topic && x.topic === inv.topic))
-        )
-          return true;
-        if (topicIds.has(inv.topic) && !answeredTopics.has(inv.topic))
-          return true;
-      }
-    }
-    if (leaseCount) {
-      if (
-        leaseIdsOrBase.has(x.id) ||
-        (!!x.series && leaseSeries.has(x.series)) ||
-        (!!x.topic && leaseTopics.has(x.topic))
-      )
-        return true;
-    }
-    return false;
-  };
+  return excluded;
+}
+export function createBlindChecker(s: State, c: Ctx): BlindChecker {
+  const { ids, series, topics, baseTopics } = blindExclusions(s, c);
+  if (!ids.size && !topics.size) return () => false;
+  return (x) => !!x && (
+    ids.has(x.id) || series.has(x.series) || topics.has(x.topic) ||
+    (!!x.base && baseTopics.has(s.claims[x.base]?.topic))
+  );
 }
 export function isBlindIsolated(
   s: State,

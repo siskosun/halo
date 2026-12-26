@@ -43,7 +43,7 @@ import { govern, issuePacket } from "./governance.ts";
 import { govOps } from "../contracts/governance.ts";
 import { assist, collaborative, control, insertTaskRecord } from "./assistance.ts";
 import { setupAgentProfile } from "./community-map.ts";
-import { acting, authorize, closure, shareKey } from "./access.ts";
+import { acting, authorize, closure, markUnreachable, shareKey } from "./access.ts";
 import { agentOps, schemas, reads } from "../contracts/actions.ts";
 import { type Store } from "../db/store.ts";
 import type { PoolClient } from "pg";
@@ -2018,8 +2018,14 @@ export class Service {
     const key = hash(
       [auth.uid, auth.client, auth.agent, op, b.request].join("|"),
     );
-    const scope = { auth, op, b, key };
-    const permitted = await authorize(this.db, scope);
+    const requestScope = { auth, op, b, key };
+    const permitted = await authorize(this.db, requestScope);
+    const scope = {
+      ...requestScope,
+      projectionNow: op === "list_spaces" || (op === "search_commons" && (b.mode === "browse" || b.cursor !== undefined))
+        ? this.db.flags.now?.() ?? Date.now() : undefined,
+      granted: permitted?.granted,
+    };
     if (!readTx) await this.enforceWriteBudget(auth, op);
     const wakeRead = ["review_offers", "open_needs", "work_board"].includes(op);
     let wakePending = false;
@@ -2046,30 +2052,8 @@ export class Service {
           tenant: this.db.tenant,
           trust: this.db.flags.trustedReview,
         });
-        for (const e of values(s.evidence)) {
-          let source: Item | undefined = e;
-          const seen = new Set<string>();
-          while (source) {
-            if (
-              seen.has(source.id) ||
-              !readable(c, source) ||
-              (permitted &&
-                permitted.granted.get(source.id) !==
-                  JSON.stringify([source.source, source.revision]))
-            ) {
-              source = undefined;
-              break;
-            }
-            seen.add(source.id);
-            if (!source.origin) break;
-            source = s.evidence[source.origin];
-          }
-          if (!source)
-            Object.defineProperty(e, "unreachable", {
-              value: true,
-              enumerable: false,
-            });
-        }
+        if (scope.projectionNow !== undefined) c.now = scope.projectionNow;
+        markUnreachable(s, c, permitted?.granted);
         if (c.task && b.topic) need(canRead(s, c, s.topics[b.topic]));
         if (c.task && op === "challenge") {
           const x = get(s, "claims", b.id),

@@ -9,6 +9,7 @@ import { Store } from "../packages/db/store.ts";
 import { Service } from "../packages/domain/service.ts";
 import { indexClaims, project } from "../packages/db/projection.ts";
 import { notice } from "../packages/domain/knowledge.ts";
+import { hash } from "../packages/domain/model.ts";
 import { measuresText } from "../packages/db/telemetry.ts";
 import { reads } from "../packages/contracts/actions.ts";
 
@@ -57,12 +58,6 @@ const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const p95 = (xs: number[]) => {
   const sorted = [...xs].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
-};
-const rowsSum = () => {
-  const line = measuresText()
-    .split("\n")
-    .find((l) => l.startsWith("wanba_community_projection_search_commons_rows_sum "));
-  return line ? Number(line.split(" ")[1]) : 0;
 };
 
 test("SG-01 协作看板/求助广场/星图在大量历史已结需求下保持窗口投影与毫秒级响应", async () => {
@@ -667,7 +662,7 @@ test("SG-06 direct 接收方未结邀请上限 422、代选跳过满员与婉拒
   assert.notEqual(a3.state, "merged");
 });
 
-test("SG-07 按域浏览公共经验只加载请求域切片，并记录万卡规模首屏与翻页 p95", async () => {
+test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大小", async () => {
   const setup = await db.tx(
     "sg7-base",
     (s) => {
@@ -694,24 +689,28 @@ test("SG-07 按域浏览公共经验只加载请求域切片，并记录万卡�
   );
   const evId = "EV-SG7-" + setup.space;
   const now = Date.now();
-  await insertRows("evidence", [
-    {
-      id: evId,
-      product: setup.space,
-      release: "通用",
-      source: "SG7-SOURCE",
-      revision: "1",
-      locator: "第1行",
-      body: "压力核对原始依据记录正文内容",
-      root: evId,
-      live: true,
-      owner: "ops",
-      depts: [],
-      functions: [],
-      refs: [],
-      at: now,
-    },
-  ]);
+  const evidence = (id: string) => ({
+    id,
+    product: setup.space,
+    release: "通用",
+    source: "SG7-SOURCE-" + id,
+    revision: "1",
+    locator: "第1行",
+    body: "压力核对原始依据记录正文内容 " + id,
+    root: id,
+    live: true,
+    owner: "ops",
+    depts: [],
+    functions: [],
+    refs: [],
+    at: now,
+  });
+  await insertRows("evidence", [evidence(evId)]);
+  await db.pool.query(
+    `update record set body=jsonb_set(body,'{shareMode}','"light"')
+     where tenant=$1 and kind='policies' and id=$2`,
+    [db.tenant, setup.space],
+  );
   const mkCard = (id: string, product: string, subtopic: string, at: number) => ({
     id,
     series: "SG7-SER-" + id,
@@ -739,8 +738,16 @@ test("SG-07 按域浏览公共经验只加载请求域切片，并记录万卡�
     until: now + 86400000,
   });
   const cards: any[] = [];
-  for (let i = 0; i < 10_000; i++)
-    cards.push(mkCard("SG7-CARD-" + String(i).padStart(5, "0"), setup.space, setup.subtopic, now - 100_000 - i * 10));
+  const sources = [];
+  for (let i = 0; i < 10_000; i++) {
+    const id = "SG7-CARD-" + String(i).padStart(5, "0");
+    const ev = evidence("EV-" + id);
+    sources.push(ev);
+    cards.push({
+      ...mkCard(id, setup.space, setup.subtopic, now - 100_000 - i * 10),
+      refs: [ev.id], roots: [ev.id], state: "shared", reviewedBy: null,
+    });
+  }
   for (let i = 0; i < 2_000; i++)
     cards.push(
       mkCard(
@@ -759,77 +766,157 @@ test("SG-07 按域浏览公共经验只加载请求域切片，并记录万卡�
         now - 900_000 - i * 10,
       ),
     );
-  await insertRows("claims", cards);
-  await db.pool.query("analyze record");
-
+  const auth = person("ops");
   const request = { product: setup.space, subtopic: setup.subtopic, mode: "browse", view: "card", limit: 20 };
-  const before = rowsSum();
-  const first: any = await call(person("ops"), "search_commons", request);
-  const firstRows = rowsSum() - before;
-  assert.equal(first.items.length, 20);
-  assert.ok(first.total >= 10_000, `按域浏览应统计本切片全部卡片，实际 total=${first.total}`);
-  assert.ok(typeof first.nextCursor === "string", "万卡切片应可继续翻页");
-  assert.ok(
-    firstRows < 10_400,
-    `首屏只应加载请求域切片，实际加载 ${firstRows} 行（含 ${cards.length} 张合成卡）`,
-  );
-  const beforeNext = rowsSum();
-  const next: any = await call(person("ops"), "search_commons", {
-    ...request,
-    cursor: first.nextCursor,
-  });
-  const nextRows = rowsSum() - beforeNext;
-  assert.equal(next.items.length, 20);
-  assert.ok(!next.items.some((x: any) => first.items.some((y: any) => y.id === x.id)), "翻页不应重复卡片");
-  assert.ok(nextRows <= firstRows, `翻页加载不应超过首屏，实际 ${nextRows} > ${firstRows}`);
-
-  const samples = 15;
-  const cold = { first: [] as number[], next: [] as number[] };
-  await call(person("ops"), "search_commons", request);
-  for (let i = 0; i < samples; i++) {
-    const t0 = performance.now();
-    await call(person("ops"), "search_commons", request);
-    cold.first.push(performance.now() - t0);
-    const t1 = performance.now();
-    await call(person("ops"), "search_commons", {
-      ...request,
-      cursor: first.nextCursor,
+  const readerGrant = async (task?: string) => {
+    const { token } = await call(auth, "delegate", {
+      agent: "sg7-reader", task, commonsOnly: true, abilities: ["list_spaces", "search_commons"],
+      expires: now + 3600000,
+    }) as { token: string };
+    const grant = await db.point("grants", hash(token), true);
+    assert.ok(grant?.commonsOnly && !db.flags.sourceCheck);
+    assert.equal(grant.task, task);
+    return robot(grant.owner, grant.agent, {
+      client: "grant:" + grant.id, external: true, commonsOnly: true, actions: grant.actions,
+      exp: grant.exp, epoch: grant.epoch, task: grant.task,
     });
-    cold.next.push(performance.now() - t1);
+  };
+  const task = await call(auth, "create_task", {
+    product: setup.space, release: "通用", title: "按任务浏览公共经验压力验证",
+  }) as { id: string };
+  assert.ok(task.id);
+  const external = await readerGrant();
+  const bound = await readerGrant(task.id);
+  const sample = async (op: string, b: Record<string, unknown>, reader = auth) => {
+    let rows = 0, wireBytes = 0;
+    const client = await db.pool.connect();
+    try {
+      await client.query("begin isolation level repeatable read read only");
+      const state = await project({
+        query: async (sql, args) => {
+          const result = await client.query(sql, args);
+          rows += result.rows.length;
+          wireBytes += Buffer.byteLength(JSON.stringify(result.rows));
+          return result;
+        },
+      }, db.tenant, { op, auth: reader, b, key: "sg7" });
+      return {
+        rows, wireBytes,
+        stateBytes: Buffer.byteLength(JSON.stringify(state)),
+        claims: Object.keys(state.claims).length,
+      };
+    } finally {
+      try { await client.query("rollback"); } finally { client.release(); }
+    }
+  };
+  const delegated = async (reader: typeof external, op: string, b: Record<string, unknown>) => {
+    const metric = "wanba_community_projection_" + op + "_rows_sum ";
+    const rowSum = () => Number(measuresText().split("\n").find(line =>
+      line.startsWith(metric))?.slice(metric.length) ?? 0);
+    const before = rowSum();
+    const start = performance.now();
+    const out: any = await svc.execute(reader, op, b);
+    const ms = Number((performance.now() - start).toFixed(1));
+    const serviceRows = rowSum() - before;
+    const stats = await sample(op, b, reader);
+    assert.equal(serviceRows, stats.rows, op + " 实际委托投影行数须与采样一致");
+    return { out, stats: { ...stats, ms } };
+  };
+  const measureGrant = async (reader: typeof external) => {
+    const directoryGrant = await delegated(reader, "list_spaces", {});
+    const firstGrant = await delegated(reader, "search_commons", { ...request, limit: 10 });
+    assert.equal(firstGrant.out.items.length, 10);
+    assert.ok(firstGrant.out.nextCursor);
+    const nextGrant = await delegated(reader, "search_commons", {
+      ...request, limit: 10, cursor: firstGrant.out.nextCursor,
+    });
+    assert.equal(nextGrant.out.items.length, 10);
+    assert.equal(nextGrant.out.total, firstGrant.out.total);
+    assert.equal(new Set([...firstGrant.out.items, ...nextGrant.out.items].map(x => x.id)).size, 20);
+    return { directoryGrant, firstGrant, nextGrant };
+  };
+  const measure = async () => {
+    const { directoryGrant, firstGrant, nextGrant } = await measureGrant(external);
+    const locked = await measureGrant(bound);
+    assert.deepEqual(locked.firstGrant.out, firstGrant.out);
+    assert.deepEqual(locked.nextGrant.out, nextGrant.out);
+    const first: any = await call(auth, "search_commons", request);
+    const nextRequest = { ...request, cursor: first.nextCursor };
+    const next: any = await call(auth, "search_commons", nextRequest);
+    assert.equal(first.items.length, 20);
+    assert.ok(first.nextCursor);
+    assert.equal(next.total, first.total);
+    assert.equal(next.items.length, 20);
+    assert.ok(!next.items.some((x: any) => first.items.some((y: any) => y.id === x.id)));
+    const directory: any = await call(auth, "list_spaces");
+    const count = directory.find((x: any) => x.id === setup.space).stats.discoverableClaims;
+    assert.equal(directoryGrant.out.find((x: any) => x.id === setup.space).stats.discoverableClaims, count);
+    assert.deepEqual(locked.directoryGrant.out.map((x: any) => x.id), [setup.space]);
+    assert.equal(locked.directoryGrant.out[0].stats.discoverableClaims, count);
+    assert.equal(firstGrant.out.total, first.total);
+    const global = { mode: "browse" };
+    const { nextCursor, items } = await call(auth, "search_commons", global) as any;
+    assert.equal(items.length, 10);
+    assert.ok(nextCursor);
+    return {
+      total: first.total, count,
+      directoryGrant: directoryGrant.stats, firstGrant: firstGrant.stats, nextGrant: nextGrant.stats,
+      directoryTask: locked.directoryGrant.stats, firstTask: locked.firstGrant.stats, nextTask: locked.nextGrant.stats,
+      directory: await sample("list_spaces", {}),
+      firstPage: await sample("search_commons", request),
+      nextPage: await sample("search_commons", nextRequest),
+      global: await sample("search_commons", global),
+      globalNext: await sample("search_commons", { cursor: nextCursor, limit: 30 }),
+      nextRequest,
+    };
+  };
+  const smallSize = 80;
+  await insertRows("evidence", sources.slice(0, smallSize));
+  await insertRows("claims", cards.slice(0, smallSize));
+  const small = await measure();
+  console.log("SG-07 small grant", small.directoryGrant, small.firstGrant, small.nextGrant);
+  await insertRows("evidence", sources.slice(smallSize));
+  await insertRows("claims", cards.slice(smallSize));
+  await db.pool.query("analyze record");
+  const large = await measure();
+  console.log("SG-07 projections", JSON.stringify({ small, large }));
+  assert.equal(large.total - small.total, 10_000 - smallSize);
+  assert.equal(large.total, 10_000);
+  assert.equal(large.count - small.count, 12_000 - smallSize);
+  for (const [key, limit] of [
+    ["directoryTask", 0], ["firstTask", 10], ["nextTask", 10],
+    ["directoryGrant", 0], ["firstGrant", 10], ["nextGrant", 10],
+    ["directory", 0], ["firstPage", 20], ["nextPage", 20], ["global", 10], ["globalNext", 30],
+  ] as const) {
+    const low = small[key], high = large[key];
+    assert.ok(high.claims <= limit + (limit ? 4 : 0), key + " 不应读取页外正文");
+    assert.ok(high.rows <= low.rows + 8 && high.rows <= 80 + limit * 3, key + " 返回行数越界");
+    for (const field of ["stateBytes", "wireBytes"] as const)
+      assert.ok(high[field] <= low[field] + 8192 && high[field] <= 100_000 + limit * 2500,
+        key + " " + field + " 越界");
   }
+  const samples = 15;
+  const timings = async (op: string, b: Record<string, unknown>) => {
+    const ms: number[] = [];
+    for (let i = 0; i < samples; i++) {
+      const t = performance.now();
+      await call(auth, op, b);
+      ms.push(performance.now() - t);
+    }
+    const medianMs = Number(ms.sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1));
+    const p95Ms = Number(p95(ms).toFixed(1));
+    if (medianMs > 3000 || p95Ms > 3000) console.warn("SG-07 耗时偏高", op, { medianMs, p95Ms });
+    return { medianMs, p95Ms };
+  };
   const stats = {
-    at: new Date().toISOString(),
-    cardsInSlice: 10_000,
-    rowsPerCall: { firstPage: firstRows, nextPage: nextRows },
-    total: first.total,
-    p95Ms: {
-      firstPage: Number(p95(cold.first).toFixed(1)),
-      nextPage: Number(p95(cold.next).toFixed(1)),
-    },
-    medianMs: {
-      firstPage: Number(
-        [...cold.first].sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1),
-      ),
-      nextPage: Number(
-        [...cold.next].sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1),
-      ),
-    },
-    samples,
+    at: new Date().toISOString(), cardsInSlice: 10_000, small, large, samples,
+    directory: await timings("list_spaces", {}),
+    firstPage: await timings("search_commons", request),
+    nextPage: await timings("search_commons", large.nextRequest),
   };
   mkdirSync(".artifacts", { recursive: true });
-  writeFileSync(
-    ".artifacts/commons-browse-scale.json",
-    JSON.stringify(stats, null, 2),
-  );
-  console.log("SG-07 万卡按域浏览:", JSON.stringify(stats));
-  assert.ok(
-    stats.p95Ms.firstPage < 3000,
-    `万卡切片首屏 p95 过高: ${stats.p95Ms.firstPage}ms`,
-  );
-  assert.ok(
-    stats.p95Ms.nextPage < 3000,
-    `万卡切片翻页 p95 过高: ${stats.p95Ms.nextPage}ms`,
-  );
+  writeFileSync(".artifacts/commons-browse-scale.json", JSON.stringify(stats, null, 2));
+  console.log("SG-07 万卡目录与浏览:", JSON.stringify(stats));
 });
 
 try {

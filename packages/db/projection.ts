@@ -1,5 +1,6 @@
 import { observe } from "./telemetry.ts";
 import { projectCards, cardOperations } from "./card-projection.ts";
+import { loadDiscoveryLinks, projectDiscovery } from "./discovery-projection.ts";
 import { loadTraffic, sends } from "../domain/traffic.ts";
 import { collaborative } from "../domain/assistance.ts";
 import { govOps } from "../contracts/governance.ts";
@@ -17,7 +18,12 @@ import {
 import { dictionaryVersion, prepare, clean } from "../domain/chinese.ts";
 import { isLightShare } from "../domain/share-mode.ts";
 import { SAFE_COMMONS_KINDS } from "../domain/commons.ts";
-export type Scope = { op: string; auth: Auth; b: Obj; key: string };
+export type Scope = {
+  op: string; auth: Auth; b: Obj; key: string;
+  projectionNow?: number;
+  collectSources?: boolean;
+  granted?: Map<string, string>;
+};
 export async function indexClaims(
   c: PoolClient,
   tenant: string,
@@ -227,6 +233,16 @@ async function loadProjection(
     });
   }
   const loadBlindContext = async () => {
+    const blindClaims = async (where: string, args: unknown[]) => {
+      if (op !== "list_spaces") return read("kind='claims' and " + where, args);
+      // The directory needs only blind-review keys, never the card text.
+      const { rows } = await query(
+        `select id,body->>'topic' topic,body->>'base' base,body->>'series' series,body->>'state' state
+         from record where tenant=$1 and kind='claims' and ${where}`,
+        [tenant, ...args],
+      );
+      for (const row of rows) s.claims[row.id] = row as State["claims"][string];
+    };
     await read("kind in ('invites','leases') and body->>'owner'=$2", [
       auth.uid,
     ]);
@@ -238,8 +254,8 @@ async function loadProjection(
       await read("kind='invites' and body->>'topic'=any($2::text[])", [
         pendingInvTopics,
       ]);
-      await read(
-        "kind='claims' and body->>'state'='pending' and body->>'topic'=any($2::text[])",
+      await blindClaims(
+        "body->>'state'='pending' and body->>'topic'=any($2::text[])",
         [pendingInvTopics],
       );
     }
@@ -254,7 +270,10 @@ async function loadProjection(
       const packetClaims = leasePackets
         .map((pid) => s.packets[pid]?.claim)
         .filter(Boolean);
-      if (packetClaims.length) await getIds("claims", packetClaims);
+      if (packetClaims.length) {
+        if (op === "list_spaces") await blindClaims("id=any($2::text[])", [packetClaims]);
+        else await getIds("claims", packetClaims);
+      }
     }
   };
   const loadCollaboration = async () => {
@@ -782,6 +801,13 @@ async function loadProjection(
             : ` and body->>'topic'=${tp}`;
         }
       }
+      if (op === "list_spaces" || b.mode === "browse" || b.cursor !== undefined) {
+        if (!p.collectSources) await loadBlindContext();
+        const ids = await projectDiscovery(query, tenant, s, p, where, args);
+        if (op === "list_spaces") s.claims = Object.create(null);
+        else await getIds("claims", ids);
+        return;
+      }
       await read(where, args);
     };
     const rawQ = String(b.query || "").trim();
@@ -824,35 +850,9 @@ async function loadProjection(
       }
     }
     if (!prefetched) await readDiscoveryClaims();
-    for (
-      let depth = 0, front = values(s.claims);
-      front.length && depth < 64;
-      depth++
-    ) {
-      const next = new Set<string>();
-      for (const x of front) {
-        for (const k of [...(x.parents ?? []), ...(x.mentions ?? []), ...(x.rebuts ?? []), ...(x.base ? [x.base] : [])])
-          if (!s.claims[k]) next.add(k);
-      }
-      await getIds("claims", [...next]);
-      front = [...next].map((k) => s.claims[k]).filter(Boolean);
-    }
-    let evQueue = [...new Set(values(s.claims).flatMap((x) => x.refs ?? []))];
-    for (let depth = 0; evQueue.length && depth < 64; depth++) {
-      await getIds("evidence", evQueue);
-      evQueue = [
-        ...new Set(
-          evQueue
-            .map((k) => s.evidence[k]?.origin)
-            .filter((k): k is string => !!k && !s.evidence[k]),
-        ),
-      ];
-    }
-    const claimKeys = Object.keys(s.claims);
-    if (claimKeys.length)
-      await read("kind='disputes' and body->>'claim'=any($2::text[]) and coalesce(body->>'state','') not in ('dismiss','uphold')", [claimKeys]);
-    await byClaim("aliases", claimKeys);
-    await loadBlindContext();
+    if (op === "list_spaces" || (s as Obj).discoveryRefs) return;
+    await loadDiscoveryLinks(query, tenant, s);
+    if (!(s as Obj).browsePage) await loadBlindContext();
   };
   if(op==="search_commons" || op==="search_open_questions"){
     await read("kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
