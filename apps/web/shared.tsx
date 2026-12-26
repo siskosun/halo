@@ -155,19 +155,39 @@ export function SkeletonList({ rows = 4 }: { rows?: number }) {
   );
 }
 
+// 页码是展示位置。顺序翻页按各页起点续读，旧接口和深链可按页码定位。
+export class PageStarts {
+  private starts: (string | undefined)[] = [];
+  request(page: number) {
+    const cursor = this.starts[page - 1];
+    return cursor ? { cursor } : { offset: (page - 1) * 20 };
+  }
+  remember(page: number, next?: string | null) {
+    this.starts.length = page;
+    if (next) this.starts.push(next);
+  }
+}
+
 export function Pagination({
   total,
   page,
   pageSize = 20,
+  nextCursor,
+  loading,
   onPage,
 }: {
   total: number;
   page: number;
   pageSize?: number;
+  nextCursor?: string | null;
+  loading?: boolean;
   onPage: (next: number) => void;
 }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (total <= pageSize) return null;
+  const estimate = Math.max(1, Math.ceil(total / pageSize));
+  const pages = nextCursor === undefined
+    ? estimate
+    : nextCursor ? Math.max(page + 1, estimate) : page;
+  if (pages <= 1) return null;
   const cur = Math.min(Math.max(1, page), pages);
   return (
     <nav className="pagination" aria-label="分页导航">
@@ -177,14 +197,14 @@ export function Pagination({
       <div className="line">
         <button
           type="button"
-          disabled={cur <= 1}
+          disabled={loading || cur <= 1}
           onClick={() => onPage(cur - 1)}
         >
           上一页
         </button>
         <button
           type="button"
-          disabled={cur >= pages}
+          disabled={loading || cur >= pages}
           onClick={() => onPage(cur + 1)}
         >
           下一页

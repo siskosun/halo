@@ -31,6 +31,7 @@ import {
   disputeIndex,
 } from "./knowledge.ts";
 import { assertProfileNickname } from "./names.ts";
+import { rankedPage, plazaRank, type PlazaRank } from "./ranked-page.ts";
 import { canRead, preview } from "./community.ts";
 import { readableNeed } from "./board.ts";
 import {
@@ -1680,7 +1681,7 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     for (const fn of q.functions || []) bump(`${q.product}|${fn}`);
 
   const items: HelpPlazaGap[] = [];
-  const itemScores = new Map<string, number>();
+  const ranks = new Map<HelpPlazaGap, PlazaRank>();
   const needTopics = new Set(needs.map((n) => n.topic).filter(Boolean));
   const rawQuery = String(b.query || "").trim();
   const query = rawQuery.toLowerCase();
@@ -1689,16 +1690,12 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     item: HelpPlazaGap,
     fields: string[],
   ): void => {
-    if (!query) {
-      items.push(item);
-      return;
-    }
-    const literal = fields.join(" ").toLowerCase().includes(query);
+    const literal = !!query && fields.join(" ").toLowerCase().includes(query);
     const score = queryMatcher ? queryMatcher(fields).score : 0;
-    if (literal || score > 0) {
-      items.push(item);
-      itemScores.set(`${item.sourceType}:${item.id}`, literal ? 100 + score : score);
-    }
+    if (query && !literal && score <= 0) return;
+    items.push(item);
+    const { stalled, at, sourceType, id } = item;
+    ranks.set(item, { score: literal ? 100 + score : score, stalled, at, sourceType, id });
   };
 
   for (const n of needs) {
@@ -1834,15 +1831,14 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     ]);
   }
 
-  items.sort(
-    (a, b) =>
-      (rawQuery
-        ? (itemScores.get(`${b.sourceType}:${b.id}`) || 0) -
-          (itemScores.get(`${a.sourceType}:${a.id}`) || 0)
-        : 0) ||
-      Number(b.stalled) - Number(a.stalled) ||
-      b.at - a.at,
-  );
+  const rank = (item: HelpPlazaGap) => ranks.get(item)!;
+  const compare = (a: PlazaRank, b: PlazaRank) =>
+    b.score - a.score ||
+    Number(b.stalled) - Number(a.stalled) ||
+    b.at - a.at ||
+    a.sourceType.localeCompare(b.sourceType) ||
+    a.id.localeCompare(b.id);
+  items.sort((a, b) => compare(rank(a), rank(b)));
 
   const sourceType = String(b.sourceType || "all");
   const typedItems =
@@ -1918,15 +1914,9 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     } as HelpPlazaFocus;
   })();
   if (b.paged === true) {
-    const limit = Math.min(100, Math.max(1, Number(b.limit || 20)));
-    const offset = Math.max(0, Number(b.offset || 0));
-    const pageItems = bucketItems.slice(offset, offset + limit);
-    const next = offset + pageItems.length;
     return {
       counts,
-      items: pageItems,
-      total: bucketItems.length,
-      nextOffset: next < bucketItems.length ? next : null,
+      ...rankedPage(bucketItems, b, rank, compare, plazaRank),
       ...(focus ? { focus } : {}),
     };
   }

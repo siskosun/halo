@@ -113,7 +113,9 @@ export function suggestions(s: State, c: Ctx, op: string, b: Obj) {
           },
         ];
       })
-      .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt);
+      .sort((a, b) =>
+        b.count - a.count || b.lastAt - a.lastAt || a.id.localeCompare(b.id),
+      );
     return {
       serverVersion,
       skillVersion: version,

@@ -539,6 +539,7 @@ export type HelpPlazaView = {
   items: HelpPlazaGap[];
   total?: number;
   nextOffset?: number | null;
+  nextCursor?: string | null;
   focus?: HelpPlazaFocus;
 };
 export type CommunityMapView = {
@@ -795,7 +796,12 @@ export type Responses = {
   >;
   home: Home;
   list_spaces: SpaceSummary[];
-  list_topics: Topic[];
+  list_topics: Topic[] | {
+    items: Topic[];
+    total: number;
+    nextOffset: number | null;
+    nextCursor?: string | null;
+  };
   read_thread: Thread;
   search_knowledge: Candidate[] | SearchMetaPage<Candidate>;
   search_commons: SearchCommonsResult;

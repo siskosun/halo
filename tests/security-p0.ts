@@ -22,7 +22,9 @@ import {
 import { Service } from "../packages/domain/service.ts";
 import { Store } from "../packages/db/store.ts";
 import { person, robot } from "../ops/seed.ts";
-import { hash, id, put, values } from "../packages/domain/model.ts";
+import { context, hash, id, put, values } from "../packages/domain/model.ts";
+import { list } from "../packages/domain/community.ts";
+import { buildHelpPlaza } from "../packages/domain/community-map.ts";
 import { validateCheckGuideStep } from "../packages/domain/commons.ts";
 import { tick } from "../apps/worker/main.ts";
 
@@ -1000,6 +1002,19 @@ try {
     assert.ok(hp.total >= 7);
     assert.ok(hp.items.every((x: any) => x.sourceType === "need"));
 
+    for (const [op, first] of [["list_topics", page1], ["help_plaza", hp]] as const) {
+      const filters = op === "help_plaza" ? { sourceType: "need", bucket: "open" } : {};
+      const params = { ...filters, paged: true, limit: 7 };
+      const viaOffset = await api("ops", op, { ...params, offset: first.nextOffset });
+      const viaCursor = await api("ops", op, { ...params, cursor: first.nextCursor });
+      assert.deepEqual(viaCursor, viaOffset, op + " 支持从同一边界续读");
+      for (const cursor of ["!", "e30", first.nextCursor + "!", op === "help_plaza" ? page1.nextCursor : hp.nextCursor]) {
+        await assert.rejects(api("ops", op, { ...params, cursor }),
+          (e: any) => e.status === 400 && e.code === "invalid_cursor");
+      }
+      assert.equal(schemas[op].safeParse({ ...params, cursor: "x".repeat(4096) }).success, false);
+    }
+
     // Insert > 200 pending notices to verify accurate noticeTotal beyond preview window.
     await change((st) => {
       const cur = 900000;
@@ -1025,6 +1040,77 @@ try {
     assert.equal(h.noticeTotal, expectedPending);
     assert.ok(expectedPending >= 230);
     assert.ok(h.notices.length <= 200, "home.notices 预取限制在最新 200 条以内");
+  });
+
+  await test("SEC-11b 同分跨页前插与输入重排保留完整顺序，续读重新检查可见性", () => {
+    const st = structuredClone(s.base);
+    const now = Date.now();
+    const c = context(st, person("ops"), now);
+    const query = "星河探针";
+    st.topics = {};
+    st.needs = {};
+    function pair(id: string, at: number, text = query) {
+      const row = {
+        id, at, product: "A", release: "R7", owner: "ops", task: "ops-A-R7",
+        state: "open", visibility: "open", refs: [],
+      };
+      put(st, "topics", { ...row, title: text, depts: [], functions: [] });
+      put(st, "needs", { ...row, brief: text, conditions: [] });
+    }
+    pair("b", now - 200);
+    pair("a", now - 200);
+    pair("old", now - 86400001);
+    pair("partial", now, query + "匹配");
+    const params = { query, paged: true, limit: 1 } as const;
+    const first = list(st, c, params);
+    const plaza = buildHelpPlaza(st, c, params);
+    assert.equal(first.items[0].id, "a");
+    assert.equal(plaza.items[0].id, "old");
+    assert.equal(plaza.items[0].sourceType, "need");
+    assert.equal(plaza.counts.stalled, 2);
+    assert.equal(buildHelpPlaza(st, c, { query }).items.length, 8);
+    assert.equal(buildHelpPlaza(st, c, { ...params, sourceType: "need", need: "b" }).focus?.page, 3);
+
+    // 提前插入两组高优先级记录，反转输入模拟下一次请求的数据库返回顺序。
+    pair("ahead", now - 100);
+    pair("early", now - 86400000);
+    st.topics = Object.fromEntries(Object.entries(st.topics).reverse());
+    st.needs = Object.fromEntries(Object.entries(st.needs).reverse());
+    assert.equal(list(st, c, params).items[0].id, "ahead");
+    assert.equal(buildHelpPlaza(st, c, params).items[0].id, "early");
+    const topicIds = [first.items[0].id];
+    let topicPage = first;
+    while (topicPage.nextCursor && topicIds.length < 10) {
+      topicPage = list(st, c, { ...params, cursor: topicPage.nextCursor });
+      topicIds.push(topicPage.items[0].id);
+    }
+    assert.deepEqual(topicIds, ["a", "b", "early", "old", "partial"]);
+    assert.equal(topicPage.nextCursor, null);
+    assert.equal(topicPage.nextOffset, null);
+
+    const gapIds = [plaza.items[0].sourceType + ":" + plaza.items[0].id];
+    let gapPage = plaza;
+    while (gapPage.nextCursor && gapIds.length < 14) {
+      gapPage = buildHelpPlaza(st, c, { ...params, cursor: gapPage.nextCursor });
+      const item = gapPage.items[0];
+      gapIds.push(item.sourceType + ":" + item.id);
+    }
+    assert.deepEqual(gapIds, [
+      "need:old", "topic:old", "need:ahead", "topic:ahead",
+      "need:a", "need:b", "topic:a", "topic:b", "need:partial", "topic:partial",
+    ]);
+    assert.equal(gapPage.nextCursor, null);
+    assert.equal(gapPage.nextOffset, null);
+    assert.equal(gapPage.total, 12);
+
+    st.topics.b.privateTo = "qa";
+    st.needs.ahead.visibility = "direct";
+    const topicTail = list(st, c, { ...params, limit: 20, cursor: first.nextCursor });
+    const gapTail = buildHelpPlaza(st, c, { ...params, limit: 20, cursor: plaza.nextCursor });
+    assert.equal(topicTail.total, 5);
+    assert.ok(!topicTail.items.some((x) => x.id === "b"));
+    assert.equal(gapTail.total, 10);
+    assert.ok(!gapTail.items.some((x) => x.sourceType === "need" && x.id === "ahead"));
   });
 
   await test("SEC-12 checkGuideStep 拦截危险破坏性指令、保留中性核查步骤", () => {

@@ -29,6 +29,7 @@ export function TopicsPage({
   loading,
   topicTotal,
   topicPage,
+  topicNextCursor,
   changeTopicPage,
 }: Pick<
   Desk,
@@ -56,6 +57,7 @@ export function TopicsPage({
   | "loading"
   | "topicTotal"
   | "topicPage"
+  | "topicNextCursor"
   | "changeTopicPage"
 >) {
   const [sortBy, setSortBy] = useState<"recent" | "title">("recent");
@@ -116,6 +118,8 @@ export function TopicsPage({
           <Pagination
             total={topicTotal}
             page={topicPage}
+            nextCursor={topicNextCursor}
+            loading={loading}
             pageSize={pageSize}
             onPage={(n) => {
               changeTopicPage(n);

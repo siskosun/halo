@@ -62,7 +62,7 @@ import {
   type Result,
   type Session,
 } from "./client.ts";
-import { avatarTone, date, label, split, State } from "./shared.tsx";
+import { avatarTone, date, label, PageStarts, split, State } from "./shared.tsx";
 import { Details, type Detail } from "./Details.tsx";
 import type {
   Topic,
@@ -162,7 +162,8 @@ function useDesk() {
         return "light";
       }
     });
-  const topicPageRef = useRef(1);
+  const topicStarts = useRef(new PageStarts());
+  const topicQuery = useRef("");
   const webOnly = session.webOnly === true;
   const toastSeq = useRef(0);
   const toast = (text: string, tone: ToastTone = "info") => {
@@ -216,6 +217,7 @@ function useDesk() {
     [view, setView] = useState<Detail>(),
     [topicTotal, setTopicTotal] = useState(0),
     [topicPage, setTopicPage] = useState(1),
+    [topicNextCursor, setTopicNextCursor] = useState<string | null>(),
     [coopFocusNeed, setCoopFocusNeed] = useState(""),
     [drawer, show] = useState(false),
     [filters, filter] = useState<Filters>({}),
@@ -503,6 +505,7 @@ function useDesk() {
     filterValues = filters,
     force = false,
     refTarget?: ClaimRef,
+    requestedPage = topicPage,
   ) {
     const n = ++seq.current;
     wait(true);
@@ -648,16 +651,21 @@ function useDesk() {
             functions: cleanArr(filterValues.functions),
             status: statusVal,
           };
-          const res = (await read("list_topics", {
+          const pageNumber = topicQuery.current === query ? requestedPage : 1;
+          const res = await read("list_topics", {
             ...topicPayload,
             paged: true,
             limit: 20,
-            offset: (topicPageRef.current - 1) * 20,
-          })) as unknown as
-            | Topic[]
-            | { items: Topic[]; total: number; nextOffset: number | null };
-          apply(setRows)(Array.isArray(res) ? res : res.items);
-          apply(setTopicTotal)(Array.isArray(res) ? res.length : res.total);
+            ...topicStarts.current.request(pageNumber),
+          });
+          if (seq.current !== n) return;
+          const next = Array.isArray(res) ? undefined : res.nextCursor;
+          topicQuery.current = query;
+          topicStarts.current.remember(pageNumber, next);
+          setTopicPage(pageNumber);
+          setTopicNextCursor(next);
+          setRows(Array.isArray(res) ? res : res.items);
+          setTopicTotal(Array.isArray(res) ? res.length : res.total);
         }
       }
       if (target === "coop" && k) {
@@ -728,7 +736,8 @@ function useDesk() {
     if (p !== "coop") setCoopFocusNeed("");
     if (p === "verify" && newTask !== task) setReviewData(undefined);
     if (p === "topics") {
-      topicPageRef.current = 1;
+      topicStarts.current = new PageStarts();
+      setTopicNextCursor(undefined);
       setTopicPage(1);
     }
     setQ(query);
@@ -741,7 +750,7 @@ function useDesk() {
         navigateKnowledge(nextRef.series, nextRef.rev);
       else navigate(p, id, query, newFilters, panel, nextFocus, nextTab);
     }
-    await load(p, newTask, id, query, newFilters, false, p === "knowledge" ? nextRef : undefined);
+    await load(p, newTask, id, query, newFilters, false, p === "knowledge" ? nextRef : undefined, 1);
   }
   const navTo = (
     p: string,
@@ -750,9 +759,7 @@ function useDesk() {
     extras?: { focus?: string; tab?: string },
   ) => doIt(() => jump(p, id, query, task, {}, true, undefined, extras));
   const changeTopicPage = (n: number) => {
-    topicPageRef.current = n;
-    setTopicPage(n);
-    doIt(() => load("topics", task, undefined, q, filters));
+    doIt(() => load("topics", task, undefined, q, filters, false, undefined, n));
   };
   const openCoopNeed = (needId: string) =>
     doIt(async () => {
@@ -926,7 +933,7 @@ function useDesk() {
     };
     document.addEventListener("visibilitychange", tick);
     return () => document.removeEventListener("visibilitychange", tick);
-  }, [session.identity, page, task, topic?.id, q, filters, card, view, claimRef]);
+  }, [session.identity, page, task, topic?.id, topicPage, q, filters, card, view, claimRef]);
   useEffect(() => {
     if (!view || !("WB_TOKEN" in view)) return;
     const timer = setTimeout(
@@ -2754,6 +2761,7 @@ function useDesk() {
     loading,
     topicTotal,
     topicPage,
+    topicNextCursor,
     changeTopicPage,
     coopFocusNeed,
     openCoopNeed,

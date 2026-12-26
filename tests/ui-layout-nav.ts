@@ -169,10 +169,10 @@ try {
     }
   });
 
-  await run("UIN-03 社区议题服务端分页显示准确总数并可翻页", async () => {
+  await run("UIN-03 社区议题分页总数准确，切回标签页后按原游标继续阅读", async () => {
     await s.change((st) => {
       const baseT = structuredClone(st.topics[s.seedData.topic]);
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < 60; i++) {
         const tid = id("T");
         put(st, "topics", {
           ...structuredClone(baseT),
@@ -191,10 +191,12 @@ try {
     const meta = (await s.api(
       "ops",
       "list_topics",
-      { paged: true, limit: 1, offset: 0 },
+      { paged: true, limit: 60, offset: 0 },
       true,
     )) as any;
-    assert.ok(meta.total >= 26);
+    assert.ok(meta.total >= 60);
+    const ids = (items: { id: string }[]) => items.map((x) => x.id);
+    const original = ids(meta.items);
     const page = await s.login("ops");
     try {
       const nav = page.locator('nav[aria-label="主导航"]');
@@ -202,9 +204,45 @@ try {
       const pag = page.locator('nav[aria-label="分页导航"]');
       await pag.filter({ hasText: `共 ${meta.total} 条` }).waitFor({ timeout: 10000 });
       assert.ok((await pag.innerText()).includes("第 1 /"));
-      await pag.getByRole("button", { name: "下一页", exact: true }).click();
+      const next = pag.getByRole("button", { name: "下一页", exact: true });
+      const readPage = async (action: () => Promise<void>) => {
+        const [response] = await Promise.all([
+          page.waitForResponse("**/api/list_topics"),
+          action(),
+        ]);
+        assert.equal(response.status(), 200);
+        return {
+          cursor: response.request().postDataJSON().cursor,
+          ids: ids((await response.json()).items),
+        };
+      };
+      const second = await readPage(() => next.click());
       await pag.filter({ hasText: "第 2 /" }).waitFor({ timeout: 10000 });
       assert.equal(await pag.getByRole("button", { name: "上一页", exact: true }).isDisabled(), false);
+      assert.ok(second.cursor);
+      assert.deepEqual(second.ids, original.slice(20, 40));
+
+      const visibility = (hidden: boolean) => page.evaluate((value) => {
+        Object.defineProperty(document, "hidden", { configurable: true, value });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+      await visibility(true);
+      await s.change((st) => {
+        const newest = st.topics[original[0]];
+        put(st, "topics", {
+          ...newest,
+          id: id("T"),
+          title: "隐藏期间前插的公开议题",
+          at: newest.at + 1,
+        });
+      });
+      const resumed = await readPage(() => visibility(false));
+      assert.equal(resumed.cursor, second.cursor, "可见性重验须沿用第 2 页起点");
+      assert.deepEqual(resumed.ids, second.ids);
+      await pag.filter({ hasText: `共 ${meta.total + 1} 条 · 第 2 /` }).waitFor();
+      const third = await readPage(() => next.click());
+      await pag.filter({ hasText: "第 3 /" }).waitFor();
+      assert.deepEqual(third.ids, original.slice(40, 60));
     } finally {
       await page.close();
     }

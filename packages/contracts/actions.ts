@@ -228,6 +228,7 @@ const definitions: Record<string, z.ZodRawShape> = {
   request_status: { action: key, requestId: key },
   list_topics: {
     ...filter,
+    cursor: z.string().max(1024).optional(),
     limit: z.number().int().min(1).max(100).optional(),
     offset: z.number().int().min(0).max(1000000).optional(),
     paged: z.boolean().optional(),
@@ -634,6 +635,7 @@ const definitions: Record<string, z.ZodRawShape> = {
     sourceType: z.enum(["all", "need", "topic"]).optional(),
     bucket: z.enum(["open", "recurring", "partial", "stalled", "recentlySolved"]).optional(),
     need: opt,
+    cursor: z.string().max(1024).optional(),
     limit: z.number().int().min(1).max(100).optional(),
     offset: z.number().int().min(0).max(1000000).optional(),
     paged: z.boolean().optional(),
