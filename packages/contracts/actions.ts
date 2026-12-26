@@ -721,6 +721,55 @@ export const schemas = Object.fromEntries(
     }),
   ]),
 );
+
+// Fastify counts wire bytes. Zod limits UTF-16 code units, each of which
+// needs at most six bytes in JSON (\uXXXX). For compact JSON, include both
+// quotes, each field name, separator, array item and optional action field.
+// Refuse unsupported or unbounded fields instead of guessing a length.
+const utf8 = new TextEncoder();
+const jsonBytes = (value: unknown) => utf8.encode(JSON.stringify(value)).length;
+function maxJsonBytes(schema: z.core.JSONSchema.JSONSchema | boolean): number {
+  if (typeof schema !== "boolean") {
+    if (schema.const !== undefined) return jsonBytes(schema.const);
+    if (schema.enum) return Math.max(...schema.enum.map(jsonBytes));
+    switch (schema.type) {
+      case "object": {
+        if (schema.additionalProperties !== false || !schema.properties) break;
+        const fields = Object.entries(schema.properties);
+        return 2 + Math.max(0, fields.length - 1) + fields.reduce(
+          (sum, [name, field]) => sum + jsonBytes(name) + 1 + maxJsonBytes(field),
+          0,
+        );
+      }
+      case "array": {
+        const { maxItems, items } = schema;
+        if (maxItems === undefined || !items || Array.isArray(items)) break;
+        return 2 + Math.max(0, maxItems - 1) + maxItems * maxJsonBytes(items);
+      }
+      case "string":
+        if (schema.maxLength !== undefined) return 2 + schema.maxLength * 6;
+        if (schema.pattern === "^[a-f0-9]{64}$") return 2 + 64; // hex64
+        break;
+      case "integer":
+      case "number":
+        return jsonBytes(-Number.MAX_VALUE);
+      case "boolean":
+        return 5;
+    }
+  }
+  throw new Error("JSON body budget requires a bounded attachment action");
+}
+
+export const MAX_ATTACHMENT_CONTENT_CHARS = attachment.shape.content.maxLength!;
+export const MAX_ATTACHMENT_RAW_CONTENT_CHARS =
+  attachment.shape.rawContent.unwrap().maxLength!;
+// Includes (2000 + 12000) * 6 bytes for the two attachment texts, plus
+// e.g. all 16 vouchers. Allow another 64 KiB for envelopes and future fields.
+const attachmentBudgets = Object.values(schemas)
+  .filter((schema) => Object.hasOwn(schema.shape, "attachment"))
+  .map((schema) => maxJsonBytes(z.toJSONSchema(schema, { io: "input" })));
+export const JSON_BODY_LIMIT_BYTES = Math.max(...attachmentBudgets) + 64 * 1024;
+
 export const descriptions: Record<string, string> = {
   search_commons:"只读免任务查公共经验，默认返回原格式且不做已读过滤。view=card 只给结论与适用边界（不含 verify/can_cite/url），view=deep 配 series 批量取 verify/反例/核查清单等增量字段（不含 body/limits；严格域只回中性状态），mode=browse 或 cursor 游标分页（{items,nextCursor,total}）。传 topic 时只返回与该议题关联（直接 topic 字段或共享 refs 证据）的公共经验。不登记引用；shared 个人分享，verified 已复核。同样相关时已复核排在个人分享前面。withMeta=true 时返回 {items,truncated,hint}；truncated 为真表示结果被截断，应缩小关键词后再查，未返回不表示库里没有。",
   search_open_questions:"免任务发现获准的公开未解决问题与开放求助。只返回题面，不授予回帖或取用权限。",
