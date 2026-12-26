@@ -1,6 +1,7 @@
 import { syncDirectory } from "../packages/adapters/identity.ts";
 import { sandbox } from "./sandbox.ts";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import {
   id,
   values,
@@ -44,6 +45,84 @@ async function check(name: string, fn: () => Promise<void>) {
   console.log("OK", name);
 }
 try {
+  await check("分页排序末级键必须是稳定 ID，混合来源先按来源区分", async () => {
+    // 只检查实际分页函数和它使用的比较器，其他函数中的排序不能充当证据。
+    const inspect = (name: string, source: string) => {
+      const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
+      const failures: string[] = [];
+      function visit(node: ts.Node) {
+        const slice = ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === "slice" &&
+          /^(?:b\.)?offset$/.test(node.arguments[0]?.getText(file) || "");
+        const ranked = ts.isCallExpression(node) && node.expression.getText(file) === "rankedPage";
+        const next = ts.isPropertyAssignment(node) && node.name.getText(file) === "nextOffset";
+        if (slice || ranked || next) {
+          const fn = ts.findAncestor(node, ts.isFunctionLike);
+          const code = fn?.getText(file).replace(/\s+/g, "") || "";
+          function initializer(id: string) {
+            let scope = node.parent;
+            while (scope && scope !== fn) {
+              if (ts.isBlock(scope)) {
+                for (const stmt of scope.statements) {
+                  if (!ts.isVariableStatement(stmt)) continue;
+                  for (const def of stmt.declarationList.declarations)
+                    if (def.name.getText(file) === id) return def.initializer;
+                }
+              }
+              scope = scope.parent;
+            }
+          }
+          const label = name + ":" + (file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+          if (fn && ts.isFunctionDeclaration(fn) && name === "chinese.ts" && fn.name?.text === "units")
+            return; // 字符串分词
+          if (fn && ts.isFunctionDeclaration(fn) && name === "ranked-page.ts" && fn.name?.text === "rankedPage") {
+            // 共用切页器只消费已排序的行。比较器由下方每个调用点核对。
+            if (!code.includes("compare(rank(item),boundary)>0")) failures.push(label);
+          } else if (ranked) {
+            const [, , , comparator, schema] = node.arguments;
+            const mixed = schema?.getText(file) === "plazaRank";
+            const fnCompare = initializer(comparator?.getText(file));
+            const order = fnCompare && ts.isArrowFunction(fnCompare)
+              ? fnCompare.body.getText(file).replace(/\s+/g, "") : "";
+            const tail = (mixed ? "||a.sourceType.localeCompare(b.sourceType)" : "") +
+              "||a.id.localeCompare(b.id)";
+            const sorted = mixed
+              ? code.includes("items.sort((a,b)=>compare(rank(a),rank(b)))")
+              : initializer(node.arguments[0].getText(file))?.getText(file).replace(/\s+/g, "")
+                  .endsWith(".sort((a,b)=>compare(a.rank,b.rank))");
+            if (comparator?.getText(file) !== "compare" || !order.endsWith(tail) || !sorted)
+              failures.push(label);
+          } else {
+            // 直接 offset 切片要检查被切片数组本身的末级键。
+            const rows = slice ? node.expression.expression.getText(file) : "";
+            const assignment = initializer(rows)?.getText(file).replace(/\s+/g, "");
+            if (!rows || !assignment?.match(/\.sort\(\(a,b\)=>[^;]*\|\|a\.id\.localeCompare\(b\.id\),?\)$/))
+              failures.push(label);
+          }
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(file);
+      return failures;
+    };
+    for (const name of readdirSync("packages/domain").filter((f) => f.endsWith(".ts"))) {
+      const source = readFileSync("packages/domain/" + name, "utf8");
+      if (!/nextOffset|rankedPage|\.slice\s*\(\s*(?:b\.)?offset\b/.test(source)) continue;
+      assert.deepEqual(inspect(name, source), []);
+      if (["community.ts", "community-map.ts", "suggestions.ts"].includes(name)) {
+        for (const field of name === "community-map.ts" ? ["id", "sourceType"] : ["id"]) {
+          const broken = source.replaceAll(
+            "a." + field + ".localeCompare(b." + field + ")",
+            "0",
+          );
+          const decoy = "function unrelated(rows){rows.sort((a,b)=>a.id.localeCompare(b.id))}";
+          assert.ok(inspect(name, broken + decoy).length, name + " 移除 " + field + " 应被拒绝");
+        }
+      }
+    }
+  });
+
   await check(
     "所有网页写入均通过稳定请求号路径，禁止 doIt 内联 api 写入",
     async () => {

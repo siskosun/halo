@@ -22,6 +22,7 @@ import {
   type Obj,
   type Item,
 } from "./model.ts";
+import { rankedPage, topicRank, type TopicRank } from "./ranked-page.ts";
 import { matches, notice, readable, entityMatch } from "./knowledge.ts";
 import { compileQuery, queryFitsContext } from "./chinese.ts";
 import {
@@ -201,11 +202,13 @@ export function list(
   s: State,
   c: Ctx,
   b: Obj & { paged: true },
-): { items: Item[]; total: number; nextOffset: number | null };
+): { items: Item[]; total: number; nextOffset: number | null; nextCursor: string | null };
 export function list(s: State, c: Ctx, b?: Obj): Item[];
 export function list(s: State, c: Ctx, b: Obj = {}): any {
   const match = compileQuery(b.query);
-  const rows: Item[] = values(s.topics)
+  const compare = (a: TopicRank, b: TopicRank) =>
+    b.score - a.score || b.at - a.at || a.id.localeCompare(b.id);
+  const rows = values(s.topics)
     .filter(
       (q) =>
         !q.mergedInto &&
@@ -217,27 +220,19 @@ export function list(s: State, c: Ctx, b: Obj = {}): any {
         queryFitsContext(b.query, q.product, q.release, s.policies),
     )
     .map((q) => preview(s, c, q))
-    .map((x) => ({
-      x,
-      score: entityMatch(s, b.query, x)
+    .map((x) => {
+      const score = entityMatch(s, b.query, x)
         ? 110
-        : match([x.title, x.release, ...x.functions, ...x.depts]).score,
-    }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || b.x.at - a.x.at)
-    .map((item) => item.x);
+        : match([x.title, x.release, ...x.functions, ...x.depts]).score;
+      return { x, rank: { score, at: x.at, id: x.id } };
+    })
+    .filter((item) => item.rank.score > 0)
+    .sort((a, b) => compare(a.rank, b.rank));
   if (b.paged === true) {
-    const limit = Math.min(100, Math.max(1, Number(b.limit || 20)));
-    const offset = Math.max(0, Number(b.offset || 0));
-    const items = rows.slice(offset, offset + limit);
-    const next = offset + items.length;
-    return {
-      items,
-      total: rows.length,
-      nextOffset: next < rows.length ? next : null,
-    };
+    const page = rankedPage(rows, b, (row) => row.rank, compare, topicRank);
+    return { ...page, items: page.items.map((row) => row.x) };
   }
-  return rows;
+  return rows.map((row) => row.x);
 }
 
 export type TopicMergeGroup = {

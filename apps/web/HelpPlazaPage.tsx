@@ -13,7 +13,7 @@ import type {
   HelpPlazaGap,
   HelpPlazaView,
 } from "../../packages/contracts/responses.ts";
-import { date, Empty, Pagination } from "./shared.tsx";
+import { date, Empty, PageStarts, Pagination } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 import { StatCatalog } from "./StatCatalog.tsx";
 
@@ -66,7 +66,14 @@ export function HelpPlazaPage({
   );
   const [kw, setKw] = useState("");
   const [kwDebounced, setKwDebounced] = useState("");
-  const [pPage, setPPage] = useState(1);
+  const product = filters.products?.[0];
+  const [paging, setPaging] = useState(() => ({
+    product, page: 1, starts: new PageStarts(),
+  }));
+  const { page: pPage, starts: pageStarts } = paging;
+  const resetPage = (page = 1) => {
+    setPaging({ product, page, starts: new PageStarts() });
+  };
   const [serverView, setServerView] = useState<HelpPlazaView | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -78,9 +85,13 @@ export function HelpPlazaPage({
   const [focusBrief, setFocusBrief] = useState("");
 
   useEffect(() => {
-    const t = setTimeout(() => setKwDebounced(kw.trim()), 250);
+    const t = setTimeout(() => {
+      if (kw.trim() === kwDebounced) return;
+      resetPage();
+      setKwDebounced(kw.trim());
+    }, 250);
     return () => clearTimeout(t);
-  }, [kw]);
+  }, [kw, kwDebounced]);
   useEffect(() => {
     if (
       pageTab === "open" ||
@@ -90,7 +101,7 @@ export function HelpPlazaPage({
       pageTab === "recentlySolved"
     ) {
       setTab(pageTab);
-      setPPage(1);
+      resetPage();
     }
   }, [pageTab]);
 
@@ -120,7 +131,8 @@ export function HelpPlazaPage({
     setKwDebounced("");
     setSpaceFilter("all");
     read("help_plaza", {
-      sourceType: "all",
+      sourceType: "need",
+      ...(product ? { product } : {}),
       need: focusNeed,
       paged: true,
       limit: 20,
@@ -132,14 +144,14 @@ export function HelpPlazaPage({
         const status = focus?.status ?? "missing";
         setFocusStatus(status);
         setFocusBrief(focus?.brief || "");
+        if (product && status === "filtered") {
+          // 目标在当前产品筛选之外，清掉筛选后重新定位。
+          doIt(() => jump("plaza", undefined, "", task, {}));
+          return;
+        }
         if (!focus || (status !== "open" && status !== "solved")) return;
         setTab(focus.tab === "recentlySolved" ? "recentlySolved" : "open");
-        setPPage(Math.max(1, focus.page || 1));
-        const productFilter = filters.products?.[0];
-        if (productFilter && focus.product && focus.product !== productFilter) {
-          // 目标在当前产品筛选之外：清掉全局筛选，否则这一页仍看不到它。
-          doIt(() => jump("plaza", undefined, "", task, {}));
-        }
+        resetPage(Math.max(1, focus.page || 1));
       })
       .catch((e: unknown) => {
         if (!alive) return;
@@ -150,25 +162,30 @@ export function HelpPlazaPage({
     return () => {
       alive = false;
     };
-  }, [page, focusNeed]);
+  }, [page, focusNeed, product]);
 
   useEffect(() => {
     if (page !== "plaza") return;
+    if (paging.product !== product) {
+      resetPage();
+      return;
+    }
     let alive = true;
     setServerView(null);
     read("help_plaza", {
       sourceType: "need",
       ...(spaceFilter !== "all" ? { spaceKind: spaceFilter } : {}),
-      ...(filters.products?.[0] ? { product: filters.products[0] } : {}),
+      ...(product ? { product } : {}),
       bucket: tab,
       ...(kwDebounced ? { query: kwDebounced } : {}),
       paged: true,
       limit: 20,
-      offset: (pPage - 1) * 20,
+      ...pageStarts.request(pPage),
     })
       .then((res) => {
         if (!alive) return;
-        setServerView(res as HelpPlazaView);
+        pageStarts.remember(pPage, res.nextCursor);
+        setServerView(res);
         setLoadErr("");
       })
       .catch((e: unknown) => {
@@ -178,7 +195,7 @@ export function HelpPlazaPage({
     return () => {
       alive = false;
     };
-  }, [page, tab, spaceFilter, kwDebounced, pPage, reloadTick, plaza, filters.products]);
+  }, [page, tab, spaceFilter, kwDebounced, paging, reloadTick, plaza, product]);
 
   const focusLocating = focusStatus === "open" || focusStatus === "solved";
   const focusFound = !!(
@@ -410,10 +427,7 @@ export function HelpPlazaPage({
           <Search size={18} />
           <input
             value={kw}
-            onChange={(e) => {
-              setKw(e.target.value);
-              setPPage(1);
-            }}
+            onChange={(e) => setKw(e.target.value)}
             aria-label="筛选求助缺口"
             placeholder="按关键词或职能筛选求助…"
           />
@@ -432,7 +446,7 @@ export function HelpPlazaPage({
               className={spaceFilter === k ? "primary" : ""}
               onClick={() => {
                 setSpaceFilter(k);
-                setPPage(1);
+                resetPage();
               }}
             >
               {text}
@@ -484,7 +498,7 @@ export function HelpPlazaPage({
             aria-pressed={tab === k}
             onClick={() => {
               setTab(k);
-              setPPage(1);
+              resetPage();
             }}
           >
             {title}
@@ -501,14 +515,15 @@ export function HelpPlazaPage({
           </section>
         )}
       </section>
-      {total > 20 && (
+      {serverView && (total > 20 || pPage > 1 || serverView.nextCursor) && (
         <section className="sheet">
           <Pagination
             total={total}
             page={pPage}
+            nextCursor={serverView.nextCursor}
             pageSize={20}
             onPage={(n) => {
-              setPPage(n);
+              setPaging({ ...paging, page: n });
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           />
