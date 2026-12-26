@@ -128,8 +128,8 @@ async function loadProjection(
     await query("set local enable_indexscan=off", []);
     try {
       const r = await query(
-        `select id from search_doc where terms && $1::text[] limit ${innerCap} offset 0`,
-        [terms],
+        `select id from search_doc where tenant=$2 and terms && $1::text[] limit ${innerCap} offset 0`,
+        [terms, tenant],
       );
       candIds = r.rows.map((x) => String(x.id));
     } finally {

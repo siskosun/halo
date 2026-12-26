@@ -7,7 +7,7 @@ import { cluster } from "../ops/postgres.ts";
 import { seed, person, robot } from "../ops/seed.ts";
 import { Store } from "../packages/db/store.ts";
 import { Service } from "../packages/domain/service.ts";
-import { indexClaims } from "../packages/db/projection.ts";
+import { indexClaims, project } from "../packages/db/projection.ts";
 import { notice } from "../packages/domain/knowledge.ts";
 import { measuresText } from "../packages/db/telemetry.ts";
 import { reads } from "../packages/contracts/actions.ts";
@@ -237,6 +237,109 @@ test("SG-02 search_knowledge 候选池同分优先保送已复核卡并给出截
   } finally {
     if (prevLimit === undefined) delete process.env.WB_SEARCH_CANDIDATE_LIMIT;
     else process.env.WB_SEARCH_CANDIDATE_LIMIT = prevLimit;
+  }
+});
+
+test("SG-02T 共库其他组织的同词、同名文档不占检索候选窗", async () => {
+  const other = "sg2_other";
+  const auth = person("ops");
+  const b = { task: "ops-A-R7", query: "琥珀", withMeta: true };
+  const claim = await db.tx(
+    "sg2t-base",
+    (s) => Object.values(s.claims).find(
+      (x) => x.product === "A" && x.release === "R7" && x.state === "active",
+    ),
+    true,
+  );
+  assert.ok(claim);
+  const docs = Array.from({ length: 48 }, (_, i) => ({
+    ...claim,
+    id: "SG2T-" + i,
+    series: "SG2T-SER-" + i,
+    body: (i < 3 ? b.query : "无关") + " 检索隔离记录 " + i,
+  }));
+  const ids = docs.map((d) => d.id);
+  const hits = ids.slice(0, 3);
+
+  const sample = async (mixed: boolean) => {
+    const c = await db.pool.connect();
+    const candidates: string[] = [];
+    const scans: { index: string; condition: string }[] = [];
+    const visit = (node: Record<string, any>) => {
+      if (node["Index Cond"])
+        scans.push({ index: node["Index Name"], condition: node["Index Cond"] });
+      for (const child of node.Plans ?? []) visit(child);
+    };
+    try {
+      await c.query("begin isolation level repeatable read read only");
+      const measured = {
+        query: async (sql: string, args: unknown[]) => {
+          const result = await c.query(sql, args);
+          if (!/\bterms\s*&&/i.test(sql)) return result;
+          candidates.push(...result.rows.map((x) => x.id));
+          if (mixed) {
+            // 在投影回滚保存点前复用真实 SQL、参数和本地规划器设置。
+            const plan = await c.query("explain (analyze, buffers, format json) " + sql, args);
+            visit(plan.rows[0]["QUERY PLAN"][0].Plan);
+          }
+          return result;
+        },
+      };
+      await project(measured, db.tenant, { op: "search_knowledge", auth, b, key: "sg2t" });
+    } finally {
+      try {
+        await c.query("rollback");
+      } finally {
+        c.release();
+      }
+    }
+    const result = await call(auth, "search_knowledge", b) as {
+      items: { id: string }[];
+      truncated: boolean;
+    };
+    console.log("SG-02T", {
+      mixed, candidates: candidates.length, returned: result.items.length,
+      truncated: result.truncated, scans,
+    });
+    assert.equal(candidates.length, hits.length, "候选窗仅应统计本组织命中行");
+    assert.deepEqual(candidates.sort(), hits, "同名 ID 也不得重复占用候选窗");
+    if (mixed)
+      assert.ok(scans.some((x) => /\btenant\s*=/.test(x.condition)), "索引条件须包含组织");
+    return result;
+  };
+
+  const prevLimit = process.env.WB_SEARCH_CANDIDATE_LIMIT;
+  process.env.WB_SEARCH_CANDIDATE_LIMIT = "40";
+  try {
+    await insertRows("claims", docs);
+    await reindex(ids);
+    const baseline = await sample(false);
+    assert.deepEqual(baseline.items.map((x) => x.id).sort(), hits);
+    assert.equal(baseline.truncated, false);
+
+    // 另一组织沿用前 48 个 ID，全部命中，且总数超过内窗上限 2400。
+    const added = await db.pool.query(
+      `insert into search_doc(tenant,id,product,release,terms,normalized,conditions,rev)
+       select $2,'SG2T-'||n,product,release,terms,normalized,conditions,rev
+       from search_doc cross join generate_series(0,4999) n where tenant=$1 and id=$3`,
+      [db.tenant, other, hits[0]],
+    );
+    assert.equal(added.rowCount, 5000);
+    await db.pool.query("analyze search_doc");
+    const mixed = await sample(true);
+    assert.deepEqual(mixed.items, baseline.items);
+    assert.equal(mixed.truncated, baseline.truncated);
+  } finally {
+    if (prevLimit === undefined) delete process.env.WB_SEARCH_CANDIDATE_LIMIT;
+    else process.env.WB_SEARCH_CANDIDATE_LIMIT = prevLimit;
+    await db.pool.query(
+      "delete from search_doc where tenant=$1 or (tenant=$2 and id=any($3::text[]))",
+      [other, db.tenant, ids],
+    );
+    await db.pool.query(
+      "delete from record where tenant=$1 and kind='claims' and id=any($2::text[])",
+      [db.tenant, ids],
+    );
   }
 });
 
