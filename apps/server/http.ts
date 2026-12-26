@@ -5,7 +5,8 @@ import serveStatic from "@fastify/static";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import { observe, measuresText, report } from "../../packages/db/telemetry.ts";
+import { auditHookFailures, observe, measuresText, report } from "../../packages/db/telemetry.ts";
+import { z } from "zod";
 const equal = (a: unknown, b: string) =>
   typeof a === "string" &&
   Buffer.byteLength(a) === Buffer.byteLength(b) &&
@@ -347,7 +348,7 @@ export async function application({
     if (
       !demo &&
       db.flags.sourceCheck &&
-      ["/mcp", "/tools", "/api/"].some((p) => path.startsWith(p))
+      ["/mcp", "/tools", "/api/", "/admin/"].some((p) => path.startsWith(p))
     ) {
       const sync = (await db.point("policies", "system"))?.lastSync;
       need(sync > Date.now() - 60000, "目录状态不可核实", 503);
@@ -459,14 +460,25 @@ export async function application({
     need(user, "请登录", 401);
     return user;
   }
-  async function sessionUser(r: FastifyRequest, requireCsrf = false, reply?: FastifyReply) {
+  async function sessionUser(
+    r: FastifyRequest,
+    requireCsrf = false,
+    reply?: FastifyReply,
+    role?: "admin",
+  ) {
     const key = sessionKey(r);
     need(key, "请登录", 401);
     if (requireCsrf) need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
     touchSessionCookie(r, reply, user);
     need(user, "请登录", 401);
-    await db.profile(user);
+    const profile = await db.profile(user);
+    if (role === "admin")
+      need(
+        user.web && !user.agent && profile.admin && !r.headers.authorization,
+        "仅管理员本人可查看",
+        403,
+      );
     return user;
   }
   function oauthBody(r: FastifyRequest): Record<string, unknown> {
@@ -493,6 +505,21 @@ export async function application({
         equal(req.headers.authorization, "Bearer " + expected),
     );
     return reply.type("text/plain; version=0.0.4").send(measuresText());
+  });
+  const auditFilter = z.string().trim().min(1).max(128).regex(/^[^\u0000-\u001f]+$/);
+  const auditQuery = z.strictObject({
+    uid: auditFilter.optional(),
+    target: auditFilter.optional(),
+    cursor: z.string().regex(/^\d{1,15}:sa-[0-9a-f]{64}$/).optional(),
+  });
+  app.get("/admin/sensitive-audit", async (r, reply) => {
+    await sessionUser(r, false, reply, "admin");
+    const query = auditQuery.safeParse(r.query);
+    need(query.success, "操作轨迹筛选参数有误", 400);
+    return {
+      ...(await db.sensitiveActions(query.data)),
+      failures: auditHookFailures(db.tenant),
+    };
   });
   app.get("/auth/session", async (r, reply) => {
     const key = sessionKey(r),

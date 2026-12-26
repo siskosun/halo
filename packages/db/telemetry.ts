@@ -6,6 +6,17 @@ export function observe(name: string, n = 1) {
   m.max = Math.max(m.max, n);
   measures.set(name, m);
 }
+const hookFailures = new Map<string, { count: number; lastAt: number }>();
+export function auditHookFailures(tenant: string) {
+  return hookFailures.get(tenant) ?? { count: 0, lastAt: null };
+}
+export function recordAuditHookFailure(tenant: string) {
+  observe("audit_hook_failed");
+  hookFailures.set(tenant, {
+    count: auditHookFailures(tenant).count + 1,
+    lastAt: Date.now(),
+  });
+}
 export function measuresText() {
   return (
     [...measures]

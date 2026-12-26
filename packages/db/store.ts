@@ -1,4 +1,5 @@
 import type { PublicationScope } from "../domain/records.ts";
+import type { AdminAction } from "../domain/admin-audit.ts";
 import { Pool, type PoolClient } from "pg";
 import { readFile } from "node:fs/promises";
 import { project, indexClaims, type Scope } from "./projection.ts";
@@ -1000,6 +1001,32 @@ export class Store {
       u = await this.point("people", a.uid);
     if (u) s.people[u.id] = u;
     return context(s, a, Date.now()).user;
+  }
+  async sensitiveActions(filters: { uid?: string; target?: string; cursor?: string }) {
+    const [at, id] = filters.cursor?.split(":") ?? [];
+    const pageSize = 10;
+    // One statement keeps both sides of a concurrent archive move in one snapshot.
+    const { rows } = await this.pool.query<AdminAction>(
+      `select id, body->'at' as at, body->>'kind' as kind, body->>'op' as op,
+              body->>'uid' as uid, body->>'client' as client,
+              body->>'target' as target, body->>'action' as action, body->>'reason' as reason
+         from (
+           select id, body from journal where tenant=$1 and kind='audit'
+           union all
+           select id, body from journal_archive where tenant=$1 and kind='audit'
+         ) events
+        where body->>'kind'='sensitive_admin_action'
+          and ($2::text is null or body->>'uid'=$2)
+          and ($3::text is null or body->>'target'=$3)
+          and ($4::bigint is null or ((body->>'at')::bigint, id) < ($4, $5))
+        order by (body->>'at')::bigint desc, id desc limit $6`,
+      [this.tenant, filters.uid, filters.target, at, id, pageSize + 1],
+    );
+    const last = rows[pageSize - 1];
+    return {
+      items: rows.slice(0, pageSize),
+      next: rows.length > pageSize ? last.at + ":" + last.id : null,
+    };
   }
   async maintain(days: number, dryRun = true) {
     check(Number.isInteger(days) && days >= 30, "归档至少保留最近 30 天");

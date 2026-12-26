@@ -1,5 +1,6 @@
 import type { CapturedDraft, DraftRecord } from "./records.ts";
-import { observe } from "../db/telemetry.ts";
+import { observe, recordAuditHookFailure } from "../db/telemetry.ts";
+import { sensitiveAdminAction, type AdminAction } from "./admin-audit.ts";
 import { discover, publicCounts } from "./discovery.ts";
 import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
@@ -1887,16 +1888,6 @@ function inbox(s: State, c: Ctx, cursor: number) {
     })
     .sort((a, b) => b.cursor - a.cursor);
 }
-const SENSITIVE_ADMIN_OPS = new Set([
-  "traffic_decide",
-  "traffic_policy",
-  "withdraw_source",
-  "review",
-  "resolve",
-  "channels",
-  "configure_space",
-  "freeze",
-]);
 export const SENSITIVE_ADMIN_FRESHNESS_MS = 15 * 60000;
 export const SENSITIVE_ADMIN_FRESH_OPS = new Set([
   "traffic_decide",
@@ -1946,29 +1937,25 @@ export class Service {
         "草稿写入",
       );
   }
-  private auditSensitive(auth: Auth, op: string, b: Obj, out: any) {
-    if (!SENSITIVE_ADMIN_OPS.has(op) || out?.previewOnly) return;
-    const entry = {
-      at: new Date().toISOString(),
-      kind: "sensitive_admin_action",
-      op,
-      uid: auth.uid,
-      client: auth.client,
-      target: String(b.employee || b.id || b.product || b.task || ""),
-      action: String(b.level || b.decision || b.action || out?.state || ""),
-      reason: String(b.reason || "").slice(0, 120),
-    };
+  private async notifySensitive(row: AdminAction) {
+    const entry = { ...row, at: new Date(row.at).toISOString() };
     try {
-      this.db.flags.auditSink?.(entry);
+      void Promise.resolve(this.db.flags.auditSink?.({ ...entry })).catch(() => {});
     } catch {}
     const hook = process.env.WB_AUDIT_WEBHOOK_URL?.trim();
-    if (hook && /^https:\/\//i.test(hook)) {
-      void fetch(hook, {
+    if (!hook || !/^https:\/\//i.test(hook)) return;
+    try {
+      const response = await fetch(hook, {
         method: "POST",
+        redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(entry),
         signal: AbortSignal.timeout(3000),
-      }).catch(() => {});
+      });
+      void response.body?.cancel().catch(() => {});
+      if (!response.ok) recordAuditHookFailure(this.db.tenant);
+    } catch {
+      recordAuditHookFailure(this.db.tenant);
     }
   }
   async execute(
@@ -2022,7 +2009,7 @@ export class Service {
     const read = reads.includes(op);
     const readOnlyInit = op === "setup_agent_profile" && b.action === "init";
     const readTx = read || readOnlyInit;
-    let freshWrite = false;
+    let pendingAudit: AdminAction | undefined;
     if (!["ask", "reply", "propose", "evidence", "supplement"].includes(op))
       check(!sensitiveInput(b), "字段含受限内容");
     const key = hash(
@@ -2037,7 +2024,8 @@ export class Service {
     const handler = (s: State, _seq: number, undo: () => void) => {
       wakePending = false;
       profileToBind = undefined;
-      freshWrite = false;
+      // A retry can observe another transaction's receipt and return early.
+      pendingAudit = undefined;
       const c = acting(
         s,
         auth,
@@ -2192,7 +2180,6 @@ export class Service {
             b.domain ?? "general",
             "提交候选",
           );
-        if (!read && !readOnlyInit && !prev) freshWrite = true;
         if (!read && !readOnlyInit) {
           if (op === "reply" || op === "ask" || op === "supplement") {
             out.applied =
@@ -2279,6 +2266,10 @@ export class Service {
               task: b.task || c.task,
               at: c.now,
             });
+          if (!prev) {
+            pendingAudit = sensitiveAdminAction(c, op, b, out, key);
+            if (pendingAudit) put(s, "audit", pendingAudit);
+          }
           if (!out.previewOnly)
             put(s, "audit", {
               id: id("A"),
@@ -2354,10 +2345,9 @@ export class Service {
         if (Array.isArray(result) && result.length > 0) break;
       }
     }
+    if (pendingAudit) void this.notifySensitive(pendingAudit);
     if (this.db.flags.afterCommit?.(op))
       throw new Error("response interrupted");
-    if (!readTx && freshWrite)
-      this.auditSensitive(auth, op, b, result);
     return result;
   }
 }

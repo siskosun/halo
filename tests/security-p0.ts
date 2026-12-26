@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { sandbox } from "./sandbox.ts";
+import { sensitiveAudit } from "./sensitive-audit.ts";
 import { safeReturnTo, feishuProvider } from "../packages/adapters/identity.ts";
 import {
   hashReturnPath,
@@ -656,6 +657,12 @@ try {
       assert.ok(Number(preview.affectedCount) >= 25);
       assert.equal(await read((st) => st.evidence[massEvId].live), true);
       assert.equal(auditEvents.length, 0, "预览不产生撤回审计告警");
+      const withdrawalCount = () => read((st) =>
+        values(st.audit).filter((x) =>
+          x.kind === "sensitive_admin_action" && x.op === "withdraw_source" && x.target === massEvId,
+        ).length,
+      );
+      assert.equal(await withdrawalCount(), 0);
 
       const done = await api("dev", "withdraw_source", {
         id: massEvId,
@@ -689,6 +696,7 @@ try {
         request: confirmRequest,
       });
       assert.equal(doneReplay.live, false);
+      assert.equal(await withdrawalCount(), 1);
       assert.equal(
         auditEvents.length,
         hooksAfterDone,
@@ -790,6 +798,12 @@ try {
       const r503 = await readHome();
       assert.equal(r503.statusCode, 503, "配置外部 ACL 时目录离线仍保护 /api/");
       assert.equal(r503.json().message, "目录状态不可核实");
+      const staleAudit = await app.inject({
+        method: "GET",
+        url: "/admin/sensitive-audit",
+        headers: { host: "external-acl.example.com" },
+      });
+      assert.equal(staleAudit.statusCode, 503, "目录离线时审计视图同样拒绝访问");
       const point = db.point;
       try {
         db.point = async () => { throw new Error("模拟目录读失败"); };
@@ -1129,6 +1143,10 @@ try {
     }
   });
 
+  await test("SEC-15 敏感审计原子提交、外发观测、归档追溯与访问控制", async () => {
+    await s.reset();
+    await sensitiveAudit(s);
+  });
   console.log(`security-p0 passed ${results.length} suites`);
 } finally {
   await s.stop();

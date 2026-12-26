@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { sandbox } from "./sandbox.ts";
+import { recordAuditHookFailure } from "../packages/db/telemetry.ts";
 import { id, put } from "../packages/domain/model.ts";
 
 const s = await sandbox();
@@ -455,6 +456,67 @@ try {
     }
   });
 
+  await run("设置页仅管理员可查看敏感操作，支持查询、翻页与请求失败恢复", async () => {
+    for (let i = 0; i < 11; i++)
+      await s.api("lead", "freeze", { product: "A", enabled: i % 2 === 1 });
+    await s.api("lead", "traffic_decide", {
+      employee: "ops", level: "normal",
+      reason: "人工核实通过 wb_session=hidden-https; wb_lan_4397=hidden-lan",
+    });
+    const spaceIds = ["wb_design", "wb_product"];
+    for (const id of spaceIds)
+      await s.api("lead", "configure_space", {
+        id, name: "合成测试空间", description: "验证管理轨迹精确查询", subtopics: ["审计"],
+      });
+    recordAuditHookFailure(s.db.tenant);
+    const page = await s.login("lead");
+    try {
+      await page.getByTestId("nav-agent-connect").click();
+      const panel = page.getByRole("region", { name: "敏感操作轨迹" });
+      await panel.getByText(/外发失败 1 次，最近一次/).waitFor();
+      await panel.getByText("查看记录与筛选").click();
+      await panel.getByRole("button", { name: "下一页" }).click();
+      await panel.getByText("第 2 页").waitFor();
+      await panel.getByRole("button", { name: "上一页" }).click();
+      await panel.getByText("第 1 页").waitFor();
+      await panel.getByLabel("操作者 ID").fill("lead");
+      await panel.getByLabel("目标 ID").fill("ops");
+      await panel.getByRole("button", { name: "查询" }).click();
+      await panel.getByText("第 1 页").waitFor({ state: "hidden" });
+      await panel.getByText(/人工核实通过/).waitFor();
+      assert.equal(await panel.getByRole("article").count(), 1);
+      assert.doesNotMatch(await panel.innerText(), /hidden-https|hidden-lan/);
+      for (const width of [1400, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await panel.screenshot({ path: `.artifacts/admin-audit-${width}.png` });
+        assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
+      for (const id of spaceIds) {
+        await panel.getByLabel("目标 ID").fill(id);
+        await panel.getByRole("button", { name: "查询" }).click();
+        await panel.getByText("目标 " + id, { exact: true }).waitFor();
+        assert.equal(await panel.getByRole("article").count(), 1);
+      }
+      await panel.getByLabel("目标 ID").fill("no-such-target");
+      await panel.getByRole("button", { name: "查询" }).click();
+      await panel.getByText(/没有符合条件的敏感操作记录/).waitFor();
+      await page.route("**/admin/sensitive-audit*", route => route.abort(), { times: 1 });
+      await panel.getByRole("button", { name: "重置" }).click();
+      await panel.getByRole("alert").waitFor();
+      await panel.getByRole("button", { name: "刷新记录" }).click();
+      await panel.getByText("第 1 页").waitFor();
+    } finally {
+      await page.close();
+    }
+    const member = await s.login("ops");
+    try {
+      await member.getByTestId("nav-agent-connect").click();
+      await member.getByRole("heading", {name:"当前任务"}).waitFor();
+      assert.equal(await member.getByRole("region", { name: "敏感操作轨迹" }).count(), 0);
+    } finally {
+      await member.close();
+    }
+  });
   console.log(`ui-layout-nav checked ${results.length} passed`);
 } finally {
   await s.stop();
