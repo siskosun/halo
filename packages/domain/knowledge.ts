@@ -197,6 +197,21 @@ export function sourceLive(s: State, e: Item | undefined) {
   return false;
 }
 // 同一原件可以有多个定位。沿转载关系向下停止，不能反向误伤原件或兄弟转载。
+function liveWithdrawalIds(s: State, source: string, revision: string) {
+  const removed = new Set<string>();
+  const children = new Map<string, string[]>();
+  for (const e of values(s.evidence)) {
+    if (e.source === source && e.revision === revision) removed.add(e.id);
+    if (e.origin) {
+      if (!children.has(e.origin)) children.set(e.origin, []);
+      children.get(e.origin)!.push(e.id);
+    }
+  }
+  // Set 迭代会访问新增的后代并自动去重。先走完所有路径，再排除已下线节点。
+  for (const key of removed)
+    for (const child of children.get(key) ?? []) removed.add(child);
+  return Array.from(removed).filter((k) => s.evidence[k].live);
+}
 export function withdrawEvidence(
   s: State,
   now: number,
@@ -205,21 +220,7 @@ export function withdrawEvidence(
   reason: string,
 ) {
   (s.policies.system.tombstones ??= {})[hash(source + "@" + revision)] = now;
-  const all = values(s.evidence),
-    removed = new Set(
-      all
-        .filter((e) => e.source === source && e.revision === revision)
-        .map((e) => e.id),
-    );
-  const children = new Map<string, string[]>();
-  for (const e of all)
-    if (e.origin) {
-      if (!children.has(e.origin)) children.set(e.origin, []);
-      children.get(e.origin)!.push(e.id);
-    }
-  for (const key of removed)
-    for (const child of children.get(key) ?? []) removed.add(child);
-  const live = Array.from(removed).filter((k) => s.evidence[k].live);
+  const live = liveWithdrawalIds(s, source, revision);
   for (const key of live) {
     const r = s.evidence[key];
     r.live = false;
@@ -228,25 +229,12 @@ export function withdrawEvidence(
   if (live.length) invalidate(s, { now }, live[0], reason, live);
 }
 export function previewWithdraw(s: State, source: string, revision: string) {
-  const all = values(s.evidence),
-    removed = new Set(
-      all
-        .filter((e) => e.source === source && e.revision === revision)
-        .map((e) => e.id),
-    );
-  const children = new Map<string, string[]>();
-  for (const e of all)
-    if (e.origin) {
-      if (!children.has(e.origin)) children.set(e.origin, []);
-      children.get(e.origin)!.push(e.id);
-    }
-  for (const key of [...removed])
-    for (const child of children.get(key) ?? []) removed.add(child);
-  const ids = walk(s, [...removed]);
+  const live = liveWithdrawalIds(s, source, revision);
+  const ids = walk(s, live);
   let affectedClaims = 0;
   for (const x of values(s.claims))
     if (ids.has(x.id) && x.state === "active") affectedClaims++;
-  return { affectedEvidence: removed.size, affectedClaims };
+  return { affectedEvidence: live.length, affectedClaims };
 }
 export const scopeFields = [
   "product",

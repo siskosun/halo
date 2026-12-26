@@ -222,6 +222,15 @@ try {
       live: true,
       owner: "dev",
     });
+    let lastCopy = massEvidenceId;
+    for (const source of ["COPY-1", "COPY-2"]) {
+      lastCopy = put(st, "evidence", {
+        ...st.evidence[massEvidenceId],
+        id: id("EV"),
+        source,
+        origin: lastCopy,
+      }).id;
+    }
     const baseClaim = st.claims[s.seedData.claim];
     for (let i = 0; i < 25; i++) {
       const claimId = id("CL");
@@ -231,7 +240,7 @@ try {
         series: "WB-K-MASS-" + claimId,
         version: 1,
         state: "active",
-        refs: [massEvidenceId],
+        refs: [i < 21 ? massEvidenceId : lastCopy],
         parents: [],
         roots: [],
         owner: "dev",
@@ -300,11 +309,16 @@ try {
     await evidenceRow.getByRole("button", { name: "撤回来源" }).click();
     const dialog = modalPage.locator("dialog[open]");
     await dialog.getByLabel(/处理依据/).fill("确认影响 25 条主张后撤回");
-    modalPage.once("dialog", (prompt) => void prompt.accept());
+    let confirmation = "";
+    modalPage.once("dialog", (prompt) => {
+      confirmation = prompt.message();
+      void prompt.accept();
+    });
     await dialog.getByRole("button", { name: "确认提交" }).click();
 
     const banner = dialog.locator(".err-banner");
     await banner.waitFor({ timeout: 15000 });
+    assert.match(confirmation, /25 条已生效经验（含转载与延伸引用）/);
     assert.equal(
       await banner.getByRole("button", { name: "核对是否已生效" }).count(),
       1,

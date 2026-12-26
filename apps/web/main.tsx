@@ -1201,7 +1201,7 @@ function useDesk() {
           (r as Record<string, unknown>).affectedCount || 0,
         );
         const goOn = window.confirm(
-          `撤回该来源版本将级联暂停 ${affected} 条已生效经验并通知相关同事。确认继续撤回吗？`,
+          `撤回该来源版本将级联暂停 ${affected} 条已生效经验（含转载与延伸引用），并通知相关同事。确认继续撤回吗？`,
         );
         if (!goOn) {
           toast("已取消撤回，未修改任何数据");

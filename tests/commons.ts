@@ -7,6 +7,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sandbox } from "./sandbox.ts";
 import {
+  previewWithdraw,
+  withdrawEvidence,
+} from "../packages/domain/knowledge.ts";
+import {
   pkceChallenge,
   randomKey,
   syncDirectory,
@@ -1869,6 +1873,64 @@ try {
       eq(oauthCheckout.body.can_cite, true);
     },
   );
+
+  for (const [label, depth, cycle, inactive] of [
+    ["1", 1, false, false],
+    ["2", 2, false, false],
+    ["3", 3, false, false],
+    ["4", 4, false, false],
+    ["环路", 3, true, false],
+    ["已下线中间节点", 3, false, true],
+  ] as const) {
+    await check("CMN-009-" + label, "撤回预览与实际影响一致", async () => {
+      const st = structuredClone(s.base);
+      for (let i = 1; i <= depth; i++) {
+        st.evidence["e" + i] = {
+          id: "e" + i,
+          source: "copy-" + i,
+          revision: "1",
+          origin: i > 1 ? "e" + (i - 1) : cycle ? "e" + depth : undefined,
+          live: !(inactive && i === 2),
+        };
+        st.claims["c" + i] = {
+          ...st.claims[bizClaim],
+          id: "c" + i,
+          state: "active",
+          refs: ["e" + i],
+          parents: [],
+        };
+      }
+      st.claims.derived = {
+        ...st.claims[bizClaim],
+        id: "derived",
+        state: "active",
+        refs: [],
+        parents: ["c" + depth],
+      };
+      const before = structuredClone(st);
+      const preview = previewWithdraw(st, "copy-1", "1");
+      assert.deepEqual(st, before, "预览不得改写状态");
+      withdrawEvidence(st, Date.now(), "copy-1", "1", reason);
+      const removed = values(st.evidence).filter(
+        (e) => before.evidence[e.id].live && !e.live,
+      );
+      const paused = values(st.claims).filter(
+        (c) => before.claims[c.id].state !== c.state,
+      );
+      eq(removed.length, depth - Number(inactive));
+      eq(paused.length, removed.length + 1);
+      ok(paused.every((c) => c.state === "paused"));
+      eq(st.claims.derived.state, "paused");
+      assert.deepEqual(preview, {
+        affectedEvidence: removed.length,
+        affectedClaims: paused.length,
+      });
+      assert.deepEqual(previewWithdraw(st, "copy-1", "1"), {
+        affectedEvidence: 0,
+        affectedClaims: 0,
+      });
+    });
+  }
 } finally {
   await s.stop();
 }
