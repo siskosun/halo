@@ -3,6 +3,7 @@ import { spaceName, grantTaskName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
 import { useEffect, useState } from "react";
 import { TrafficPanel } from "./TrafficPanel.tsx";
+import { AdminAuditPanel } from "./AdminAuditPanel.tsx";
 import { date } from "./shared.tsx";
 import { pick, yes, multi, f, memo, adv } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
@@ -788,7 +789,7 @@ export function SettingsPage({
           >
             <summary>
               <b>管理员后台设置</b>
-              <span>公共经验主题域、运营容量、指标口径与治理策略（点击展开或收起）</span>
+              <span>敏感操作轨迹、公共经验主题域、运营容量、指标口径与治理策略（点击展开或收起）</span>
             </summary>
             <div className="adminFoldBody">
         {home.directoryStatus && (
@@ -852,6 +853,7 @@ export function SettingsPage({
               )}
           </section>
         )}
+        <AdminAuditPanel key={home.user.id} directory={home.directory} />
         <SuggestionPanel read={read} doIt={doIt} doWrite={doWrite}/>
           <section
             className="sheet pad"

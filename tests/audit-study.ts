@@ -1,4 +1,5 @@
 import { hash, type Obj } from "../packages/domain/model.ts";
+import { sensitiveAdminAction } from "../packages/domain/admin-audit.ts";
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { quality, type Sample } from "../packages/domain/audit-quality.ts";
@@ -107,6 +108,42 @@ if (process.argv.includes("--seal")) {
 } else {
   for (const [k, x] of Object.entries({ inputs, keys, freeze }))
     assert.deepEqual(JSON.parse(readFileSync(root + k + ".json", "utf8")), x);
+  // Verify the administrative audit projection independently of the frozen study.
+  const ctx = { uid: "lead", web: true, now: 123 };
+  for (const [op, input, target, action] of [
+    ["traffic_policy", { limits: { burst: 2 } }, "traffic:config", "burst=2"],
+    ["withdraw_source", { id: "E-1" }, "E-1", "withdraw"],
+    ["review", { id: "K-1", decision: "approve" }, "K-1", "approve"],
+    ["resolve", { id: "D-1", decision: "dismiss" }, "D-1", "dismiss"],
+    ["freeze", { product: "A", enabled: false }, "A", "unfreeze"],
+  ] as const) {
+    const requestHash = hash(op);
+    const entry = sensitiveAdminAction(ctx, op, {
+      ...input, reason: "已核验 Bearer hidden-credential", body: "正文", token: "hidden-token",
+    }, { token: "hidden-output" }, requestHash);
+    assert.deepEqual(entry, {
+      id: "sa-" + requestHash, kind: "sensitive_admin_action", at: ctx.now, uid: ctx.uid,
+      client: "browser", op, target, action, reason: "已核验 Bearer [redacted]",
+    });
+  }
+  assert.equal(sensitiveAdminAction(ctx, "withdraw_source", {}, { previewOnly: true }, "key"), undefined);
+  assert.equal(sensitiveAdminAction(ctx, "create_task", {}, {}, "key"), undefined);
+  for (const target of ["wb_design", "wb_product"]) {
+    const entry = sensitiveAdminAction(ctx, "configure_space", { id: target, action: "upsert" }, {}, "key");
+    assert.equal(entry?.target, target);
+  }
+  for (const prefix of ["wb_grant-", "wbo_at_", "wbo_rt_", "wbc_", "oar_"]) {
+    const entry = sensitiveAdminAction(ctx, "configure_space", {
+      id: prefix + "x".repeat(43), action: "upsert",
+    }, {}, "key");
+    assert.equal(entry?.target, "[redacted_token]");
+  }
+  for (const name of ["wb_session", "wb_lan_80"]) {
+    const entry = sensitiveAdminAction(ctx, "traffic_decide", {
+      employee: "ops", level: "normal", reason: "核对 " + name + "=hidden-value",
+    }, {}, "key");
+    assert.equal(entry?.reason, "核对 [redacted]");
+  }
   const groups: Record<string, any> = {};
   const records = process.argv
     .find((x) => x.startsWith("--answers="))
