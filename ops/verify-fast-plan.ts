@@ -30,6 +30,7 @@ export const suites = {
       "test:session-dedup",
       "test:retry-idempotency",
       "test:connection-reauth",
+      "test:usage-health",
     ],
     browser: true,
   },
@@ -86,6 +87,7 @@ export function areasFor(paths: readonly string[]): Area[] {
     )
       areas.add("session");
     if (path === "packages/domain/session.ts") areas.add("session");
+    if (/^(ops\/health\.ts|tests\/checkout-usage-health\.ts)$/.test(path)) areas.add("session");
     if (path === "packages/domain/model.ts") areas.add("session");
     if (path === "packages/domain/service.ts") areas.add("session");
     if (

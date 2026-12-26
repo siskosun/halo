@@ -497,6 +497,25 @@ export async function application({
     }
     return body;
   }
+  app.get("/healthz", async (_req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    let ready = false;
+    try {
+      ready = await db.ready();
+    } catch {
+      ready = false;
+    }
+    let writeOk = false;
+    if (ready) {
+      try {
+        writeOk = await db.writeProbe();
+      } catch {
+        writeOk = false;
+      }
+    }
+    const ok = ready && writeOk;
+    return reply.code(ok ? 200 : 503).send({ ok, ready, writeOk });
+  });
   app.get("/metrics", async (req, reply) => {
     const expected = process.env.WB_METRICS_TOKEN;
     need(

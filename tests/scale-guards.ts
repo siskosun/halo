@@ -508,7 +508,7 @@ test("SG-06 direct 接收方未结邀请上限 422、代选跳过满员与婉拒
       task: "ops-A-R7",
       brief: briefs[n - 1],
       decision: "判断是否影响本周发布节奏与排期",
-      missing: "尚缺跨环境对照实验数据",
+      missing: "尚缺跨环境对照实验数据（场景" + n + "）",
       conditions: ["给出可复现的最小对照实验步骤"],
       subject: "测试",
       kind: "single",

@@ -26,6 +26,7 @@ import {
   restrictedUse,
   usageProof,
   usageRequiredHint,
+  USAGE_VERSION,
   validUsage,
 } from "./answer-scope.ts";
 import { assess } from "./fit.ts";
@@ -1047,6 +1048,7 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
       ...stamp(c),
       key,
       claim: chosen.id,
+      usageVersion: USAGE_VERSION,
       task: t.id,
       product: t.product,
       release: t.release,

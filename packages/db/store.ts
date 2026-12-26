@@ -25,6 +25,7 @@ import {
   type Kind,
   type State,
 } from "../domain/model.ts";
+export const WRITER_VERSION = "11";
 type Delta = [Kind, string, Item | null][];
 function serialize(s: State) {
   return kinds.flatMap((k) =>
@@ -84,7 +85,7 @@ export class Store {
     try {
       await c.query("begin");
       await c.query("select pg_advisory_xact_lock(98231174)");
-      await c.query("set local wanba.writer_version='11'");
+      await c.query(`set local wanba.writer_version='${WRITER_VERSION}'`);
       for (const file of [
         "001_community.sql",
         "002_index.sql",
@@ -641,7 +642,7 @@ export class Store {
     return unpack(r.rows.map((x) => [x.kind, x.id, x.body]));
   }
   async write(c: PoolClient, d: Delta) {
-    await c.query("set local wanba.writer_version='11'");
+    await c.query(`set local wanba.writer_version='${WRITER_VERSION}'`);
     if (!d.length) return;
     const payload = JSON.stringify(d);
     const journal = d.filter(([k]) => k === "ops" || k === "audit");
@@ -919,6 +920,32 @@ export class Store {
         ])
       ).rows[0]?.ready,
     );
+  }
+  async writeProbe(
+    writerVersion: string | null = WRITER_VERSION,
+  ): Promise<boolean> {
+    const c = await this.pool.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "set local statement_timeout='5s'; set local lock_timeout='3s'",
+      );
+      if (writerVersion !== null)
+        await c.query("select set_config('wanba.writer_version', $1, true)", [
+          writerVersion,
+        ]);
+      const r = await c.query(
+        "update workspace set seq=seq where tenant=$1 returning ready",
+        [this.tenant],
+      );
+      await c.query("rollback");
+      return Boolean(r.rows[0]?.ready);
+    } catch (e) {
+      await c.query("rollback").catch(() => {});
+      throw e;
+    } finally {
+      c.release();
+    }
   }
   async backup() {
     return this.tx(

@@ -26,6 +26,7 @@ type Row = {
 
 // 表驱动：覆盖源码、测试文件本身、多模块合并去重与纯文档变更。
 const rows: Row[] = [
+  { name: "写入探针与存量凭证兼容映射到会话模块回归", paths: ["ops/health.ts", "tests/checkout-usage-health.ts"], areas: ["session"], includes: ["test:usage-health"] },
   { name:"XC 评估和用途约束接入专项回归", paths:["ops/xc-study.ts","packages/domain/answer-scope.ts"],
     areas:["xc"],includes:["build","test:xc"] },
   {

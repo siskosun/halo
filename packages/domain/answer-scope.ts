@@ -293,7 +293,9 @@ function currentValueQuestion(q?: string) {
 export function requiresCurrent(t: Item, purpose?: string) {
   return currentValueQuestion(t.purpose) || currentValueQuestion(purpose);
 }
+export const USAGE_VERSION = 1;
 export function validUsage(x: Item, t: Item, r: Item, now: number) {
+  if (!r.usage && !r.usageVersion) return !x.knowledgeUse;
   if (!restrictedUse(x) && !requiresCurrent(t, r.purpose) && !r.usage)
     return true;
   const u = r.usage;

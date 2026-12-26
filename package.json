@@ -80,7 +80,8 @@
     "test:security-p0": "tsx tests/security-p0.ts",
     "test:ui-layout": "tsx tests/ui-layout-nav.ts",
     "test:scale-guards": "tsx tests/scale-guards.ts",
-    "test:fast-plan": "tsx tests/verify-fast-plan.ts"
+    "test:fast-plan": "tsx tests/verify-fast-plan.ts",
+    "test:usage-health": "tsx tests/checkout-usage-health.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",

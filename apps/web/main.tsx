@@ -497,6 +497,7 @@ function useDesk() {
     updatePanel(v);
     navigate(page, topic?.id, q, filters, v, pageFocus, pageTab);
   }
+  const foundQuery = useRef("");
   async function load(
     target = page,
     chosen = task,
@@ -534,6 +535,18 @@ function useDesk() {
         (value: T) => {
           if (seq.current === n) setter(value);
         };
+      const applySearch = (value: Candidate[]) => {
+        if (seq.current === n) {
+          foundQuery.current = query || "";
+          results(value);
+        }
+      };
+      const applyBrowse = (value: Candidate[]) => {
+        if (seq.current === n) {
+          foundQuery.current = "";
+          results(value);
+        }
+      };
       if (target === "agents")
         apply(setAgents)(await read("agent_directory", {}));
       if (target === "plaza")
@@ -570,7 +583,7 @@ function useDesk() {
           commonsCursorRef.current =
             !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
           setCommonsNextCursor(commonsCursorRef.current);
-          apply(results)(
+          applyBrowse(
             mapCommonsToCandidates(
               (Array.isArray(res) ? res : res.items) as (
                 | CommonsCardItem
@@ -602,7 +615,7 @@ function useDesk() {
           if (seq.current !== n) return;
           commonsCursorRef.current =
             !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
-          results(mapCommonsToCandidates((Array.isArray(res) ? res : res.items) as (CommonsCardItem | CommonsSearchItem)[]));
+          applyBrowse(mapCommonsToCandidates((Array.isArray(res) ? res : res.items) as (CommonsCardItem | CommonsSearchItem)[]));
           apply(setSearchHint)(
             !Array.isArray(res) && "hint" in res ? String(res.hint || "") : "",
           );
@@ -628,14 +641,14 @@ function useDesk() {
             ...searchPayload,
             withMeta: true,
           });
-          apply(results)(Array.isArray(foundRes) ? foundRes : foundRes.items);
+          applySearch(Array.isArray(foundRes) ? foundRes : foundRes.items);
           apply(setSearchHint)(
             Array.isArray(foundRes) ? "" : String(foundRes.hint || ""),
           );
         } else {
           commonsCursorRef.current = null;
           setCommonsNextCursor(null);
-          apply(results)([]);
+          applyBrowse([]);
           apply(setSearchHint)("");
         }
       }
@@ -911,6 +924,7 @@ function useDesk() {
           setReview(undefined);
           setImpact(undefined);
           results([]);
+          foundQuery.current = "";
           setSearchHint("");
           setRows([]);
           dialog(undefined);
@@ -2219,7 +2233,7 @@ function useDesk() {
     const item = await api("checkout_knowledge", {
       task,
       id,
-      ...(hit && q.trim() ? {query:q.trim()} : {}),
+      ...(hit && foundQuery.current.trim() ? { query: foundQuery.current.trim() } : {}),
       ...(crossCommons ? { includeCommons: true } : {}),
     });
     if (turn !== seq.current) return;
