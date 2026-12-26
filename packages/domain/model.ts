@@ -259,10 +259,9 @@ export function redactSensitiveText(input: string) {
     .replace(new RegExp(`${key}\\s*[:=]\\s*${bare}`, "gi"), "[redacted]")
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
 }
-export const sensitive = (text: string) =>
-  /(?:wb_grant-[a-zA-Z0-9_-]{12,}|wbo_(?:at|rt)_[a-zA-Z0-9_-]{12,}|(?<![A-Za-z0-9_-])sk-[a-zA-Z0-9_-]{12,}|(?:api[_-]?key|secret|password|密码|密钥)\s*[=:：]\s*\S+|员工明细|用户明细|身份证号|(?<!\d)1[3-9]\d{9}(?!\d)|(?:保密金额|内部合同价|限制披露)\s*[:：]?\s*\d+)/iu.test(
-    text,
-  );
+export const sensitivePattern =
+  /(?:wb_grant-[a-zA-Z0-9_-]{12,}|wbo_(?:at|rt)_[a-zA-Z0-9_-]{12,}|(?<![A-Za-z0-9_-])sk-[a-zA-Z0-9_-]{12,}|(?:api[_-]?key|secret|password|密码|密钥)\s*[=:：]\s*\S+|员工明细|用户明细|身份证号|(?<!\d)1[3-9]\d{9}(?!\d)|(?:保密金额|内部合同价|限制披露)\s*[:：]?\s*\d+)/iu;
+export const sensitive = (text: string) => sensitivePattern.test(text);
 // 内部对象编号可能偶然包含 11 位数字。仅忽略标识字段中的完整结构，正文、附件、链接及备注仍逐字检查。
 const internalKeys = new Set([
   "id",

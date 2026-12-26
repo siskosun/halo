@@ -4,8 +4,11 @@ import { writeFileSync } from "node:fs";
 import { measuresText } from "../packages/db/telemetry.ts";
 import { skillRevision, version } from "../packages/domain/release.ts";
 import { sandbox } from "./sandbox.ts";
+import { person } from "../ops/seed.ts";
+import { acting, markUnreachable } from "../packages/domain/access.ts";
+import { discover, publicCounts } from "../packages/domain/discovery.ts";
 import { sweepSuggestions } from "../packages/domain/suggestions.ts";
-import type { Obj } from "../packages/domain/model.ts";
+import { hash, type Obj } from "../packages/domain/model.ts";
 
 const s = await sandbox({ shareMode: "light" });
 const { api: a, db, http } = s;
@@ -692,9 +695,9 @@ try {
       68,
       "同域其他子专题卡片在按域浏览时仍应全部计数",
     );
-    assert.ok(
-      afterSameDomainProductOnly.rows > rowsBeforeTopicsProductOnly,
-      "按域浏览同域新增卡片应计入当前域范围",
+    assert.equal(
+      afterSameDomainProductOnly.rows, rowsBeforeTopicsProductOnly,
+      "同域新增页外卡片只影响总数，不增加当页读取行数",
     );
     await db.tx("drop-noise-evidence", (st) => {
       for (const { space } of otherDomain)
@@ -889,6 +892,157 @@ try {
     } finally {
       await page.close();
     }
+
+    // Compare the SQL page/count against the unprojected domain on the same
+    // fixture. Include a parent outside the page, equal timestamps where C
+    // and localeCompare differ, and unusable rows ahead of the first page.
+    const tieIds = ["CMP-a", "CMP-A", "CMP_Z", "CMP-小", "CMP-东"];
+    const now = Date.now();
+    s.flags.now = () => now;
+    await s.change(st => {
+      st.policies.system.lastSync = now;
+      const add = (id: string, extra: Obj = {}) => {
+        st.claims[id] = {
+          ...structuredClone(master), id, series: id, state: "active", reviewedBy: "lead",
+          relatedSpaces: [rel1, rel1, rel2], at: now, body: "投影对照样本 " + id,
+          ...extra,
+        };
+      };
+      add("CMP-parent", { at: baseAt - 20 });
+      for (const id of tieIds) add(id);
+      st.claims[tieIds[0]].parents = ["CMP-parent"];
+      add("CMP-hold", { at: now + 1 });
+      (st.disputes as Obj)["CMP-dispute"] = { id: "CMP-dispute", claim: "CMP-hold", state: "hold" };
+      add("CMP-hidden", { privateTo: "qa", at: now + 1 });
+      add("CMP-expired", { until: now, at: now + 1 });
+      add("CMP-future", { from: now + 1, at: now + 1 });
+      add("CMP-broken", { parents: ["CMP-expired"], at: now + 1 });
+      add("CMP-mismatch", { voucherStatus: "mismatch", at: now + 1 });
+      (st.topics as Obj)["CMP-topic"] = {
+        id: "CMP-topic", product: primary, release: "通用", refs: [...master.refs],
+      };
+    });
+    const comparePage = async (input: Obj) => {
+      const expected = await s.read(st => discover(st,
+        acting(st, { ...person("ops"), commonsOnly: true }, now, "search_commons", false),
+        "search_commons", input));
+      const actual = await call(tok, "search_commons", input);
+      assert.deepEqual(actual, JSON.parse(JSON.stringify(expected)));
+      return actual;
+    };
+    const all = await comparePage({ mode: "browse", limit: 3 });
+    const more = await comparePage({ cursor: all.nextCursor, limit: 2 });
+    assert.deepEqual([...all.items, ...more.items].map(x => x.id), [...tieIds].sort((a,b) => a.localeCompare(b)));
+    await comparePage({ mode: "browse", product: rel1, query: "投影对照样本", topic: "CMP-topic", view: "deep" });
+    await comparePage({ mode: "browse", series: [tieIds[0]], view: "card" });
+    await comparePage({ cursor: Buffer.from(JSON.stringify({ at: 0, id: "end" })).toString("base64url") });
+    await call(tok, "search_commons", { cursor: "bad" }, 400);
+    const expectedCounts = await s.read(st => publicCounts(st,
+      acting(st, { ...person("ops"), commonsOnly: true }, now, "list_spaces", false)));
+    const spaces = await call(tok, "list_spaces", { spaceKind: "commons" });
+    for (const space of spaces)
+      assert.equal(space.stats.discoverableClaims, expectedCounts.get(space.id) ?? 0, space.id);
+
+    // A successful ACL lookup cannot cover a later revision. Both total and
+    // cursor must exclude it, even if the revision changes between snapshots.
+    const sourceId = master.refs[0];
+    let changed = false;
+    s.flags.sourceCheck = async (_auth, refs) => {
+      if (!changed && refs.some(r => r.id === sourceId)) {
+        changed = true;
+        await s.change(st => { st.evidence[sourceId].revision = "revision-after-check"; });
+      }
+      return Object.fromEntries(refs.map(r => [r.id, true]));
+    };
+    assert.deepEqual(await call(tok, "search_commons", { mode: "browse", product: primary }),
+      { items: [], nextCursor: null, total: 0 });
+    assert.equal(changed, true);
+    s.flags.sourceCheck = async () => { throw new Error("ACL offline"); };
+    const unavailable = await call(tok, "list_spaces", { spaceKind: "commons" });
+    assert.ok(unavailable.every((space: Obj) => space.stats.discoverableClaims === null));
+
+    // The external grant without sourceCheck uses the SQL path for direct
+    // evidence. Compare against readable/sourceLive, including Unicode cases
+    // where a database's default regex classes may disagree with JavaScript.
+    delete s.flags.sourceCheck;
+    const bodies = [
+      "正常分享", "Xsk-abcdefgh1234", "密码： \u3000", "前后数字 2138000000000",
+      "员工明细", "用户明细", "身份证号", "APi_Key\u00a0:\u3000x", "ſecret=x",
+      "保密金额： 123", "内部合同价\u2007：500", "限制披露9", "密钥\uFEFF=abc",
+      "电话 13800000000", "wb_grant-123456789abc", "wbo_RT_123456789abc",
+      "SK-abc123abc123", "PaSsWoRd\n:0", "访问受限", "已下线", "已撤回", "拒绝读取",
+    ];
+    const series = bodies.map((_, i) => "CMP-EV-" + i);
+    await s.change(st => {
+      const tpl = st.evidence[sourceId];
+      for (const [i, body] of bodies.entries()) {
+        const id = series[i], ev = "E-" + id;
+        st.evidence[ev] = {
+          ...structuredClone(tpl), id: ev, root: ev, source: ev, revision: "1", body,
+          restricted: body === "访问受限", live: body !== "已下线", access: body !== "拒绝读取",
+        };
+        if (body === "已撤回") (st.policies.system.tombstones ??= {})[hash(ev + "@1")] = now;
+        st.claims[id] = { ...structuredClone(master), id, series: id, refs: [ev], roots: [ev] };
+      }
+    });
+    const checkEvidence = async () => {
+      const page = await comparePage({ mode: "browse", series, view: "card" });
+      const counts = await s.read(st => publicCounts(st,
+        acting(st, { ...person("ops"), commonsOnly: true }, now, "list_spaces", false)));
+      const directory = await call(tok, "list_spaces", { spaceKind: "commons" });
+      assert.equal(directory.find((x: Obj) => x.id === primary).stats.discoverableClaims, counts.get(primary));
+      return page.items.map((x: Obj) => x.id).sort();
+    };
+    assert.deepEqual(await checkEvidence(), series.slice(0, 4));
+    await s.change(st => {
+      st.evidence["E-" + series[0]].body = "用户明细";
+      st.evidence["E-" + series[4]].body = "改为可读内容";
+    });
+    assert.deepEqual(await checkEvidence(), series.slice(1, 5));
+
+    // A task narrows both the card and its evidence. A generic card must
+    // not make a different release, product or origin visible to the grant.
+    const unity = await a("ops", "create_task", {
+      product: primary, release: "Unity", title: "公共任务来源范围验证",
+    });
+    const scoped = await a("ops", "delegate", {
+      agent: "scoped-reader", task: unity.id, commonsOnly: true,
+      abilities: ["list_spaces", "search_commons"], expires: now + 3600000,
+    });
+    await s.change(st => {
+      const ev = (i: number) => st.evidence["E-" + series[i]];
+      ev(1).release = "Unity";
+      ev(2).release = "Cocos";
+      ev(3).release = "*";
+      ev(4).release = "通用";
+      for (const i of [5, 6, 7]) {
+        ev(i).body = "公共任务证据";
+        ev(i).release = "Unity";
+      }
+      ev(5).origin = ev(2).id;
+      ev(6).product = rel1;
+      st.claims[series[7]].release = "Cocos";
+    });
+    const taskPage = async () => call(scoped.token, "search_commons", { mode: "browse", series });
+    const taskItems = await taskPage();
+    assert.equal(taskItems.total, 3);
+    assert.deepEqual(taskItems.items.map((x: Obj) => x.id).sort(), [series[1], series[3], series[4]]);
+    const fullCount = await s.read(st => {
+      const ctx = acting(st, { ...person("ops"), commonsOnly: true, task: unity.id }, now, "list_spaces", false);
+      markUnreachable(st, ctx);
+      return publicCounts(st, ctx).get(primary);
+    });
+    const taskSpaces = await call(scoped.token, "list_spaces");
+    assert.deepEqual(taskSpaces.map((x: Obj) => x.id), [primary]);
+    assert.equal(taskSpaces[0].stats.discoverableClaims, fullCount);
+    const unrestricted = await call(tok, "search_commons", { mode: "browse", series });
+    assert.ok(unrestricted.items.some((x: Obj) => x.id === series[2]));
+    s.flags.sourceCheck = async (_auth, refs) =>
+      Object.fromEntries(refs.map(r => [r.id, r.id !== "E-" + series[1]]));
+    const checkedPage = await taskPage();
+    assert.equal(checkedPage.total, 2);
+    assert.deepEqual(checkedPage.items.map((x: Obj) => x.id).sort(), [series[3], series[4]]);
+    console.log("OK SQL discovery parity, cursor ties, visibility, ACL revision and outage");
   } finally {
     await s.reset();
   }

@@ -21,7 +21,7 @@ import { active, available, rules } from "./routing.ts";
 import { canRead, blind } from "./community.ts";
 import { compileQuery } from "./chinese.ts";
 
-function publicScope(s: State, c: Ctx) {
+export function publicScope(s: State, c: Ctx) {
   const spaces = visibleSpacesFor(s, c, {
     includeBusiness: false,
     includeArchived: false,
@@ -38,7 +38,7 @@ function publicScope(s: State, c: Ctx) {
 
 // A cross-listed card can be found in several spaces, but only once in each.
 // Keep the visibility and cross-listing rules identical for counts and searches.
-function publicCards(s: State, c: Ctx, b: Obj) {
+export function publicCards(s: State, c: Ctx, b: Obj) {
   const { spaces, allowed } = publicScope(s, c);
   const shared = createSearchShared(s, c);
   const hits = spaces.flatMap((product) =>
@@ -155,7 +155,7 @@ function encodeCursor(x: Item): string {
   return Buffer.from(JSON.stringify({ at: Number(x.at || 0), id: x.id }), "utf8").toString("base64url");
 }
 
-function decodeCursor(raw: string): { at: number; id: string } {
+export function decodeCursor(raw: string): { at: number; id: string } {
   try {
     const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
     if (
@@ -174,6 +174,8 @@ function decodeCursor(raw: string): { at: number; id: string } {
 }
 
 export function publicCounts(s: State, c: Ctx) {
+  const projected = (s as Obj).spaceStats?.discoverableClaims as Map<string, number> | undefined;
+  if (projected) return projected;
   const counts = new Map<string, number>();
   for (const { products } of publicCards(s, c, {})) {
     for (const id of products) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -181,12 +183,17 @@ export function publicCounts(s: State, c: Ctx) {
   return counts;
 }
 
+export type BrowsePage = { ids: Set<string>; total: number; more: boolean };
+export const commonsLimit = (b: Obj): number =>
+  b.limit ?? (b.series?.length ? Math.min(30, b.series.length) : 10);
+export const browseOrder = (a: Item, b: Item) =>
+  Number(b.at || 0) - Number(a.at || 0) || a.id.localeCompare(b.id);
+
 // Discovery is a read-only public summary. It never creates a task, an invitation or a citation.
 export function discover(s: State, c: Ctx, op: string, b: Obj) {
   check(!hasLocalPathLeak(b), "公共查询请先移除本机路径和仓库地址");
   if (op === "search_commons") {
-    const limit: number =
-      b.limit ?? (b.series?.length ? Math.min(30, b.series.length) : 10);
+    const limit = commonsLimit(b);
     const view = b.view as CommonsView;
     const isBrowse = b.mode === "browse" || b.cursor !== undefined;
     const cursor = b.cursor !== undefined ? decodeCursor(String(b.cursor)) : undefined;
@@ -207,25 +214,23 @@ export function discover(s: State, c: Ctx, op: string, b: Obj) {
       ))
     );
     if (isBrowse) {
-      const sorted = [...pool].sort(
-        (a, b) => Number(b.x.at || 0) - Number(a.x.at || 0) || a.x.id.localeCompare(b.x.id),
-      );
+      const projected = (s as Obj).browsePage as BrowsePage | undefined;
+      const sorted = pool
+        .filter(({ x }) => !projected || projected.ids.has(x.id))
+        .sort((a, b) => browseOrder(a.x, b.x));
       const remaining = cursor
-        ? sorted.filter(({ x }) => {
-            const at = Number(x.at || 0);
-            return at < cursor.at || (at === cursor.at && x.id.localeCompare(cursor.id) > 0);
-          })
+        ? sorted.filter(({ x }) => browseOrder(x, cursor) > 0)
         : sorted;
       const windowRows = remaining.slice(0, limit + 1);
       const page = windowRows.slice(0, limit);
       const nextCursor =
-        windowRows.length > limit && page.length
+        (projected?.more ?? windowRows.length > limit) && page.length
           ? encodeCursor(page[page.length - 1].x)
           : null;
       return {
         items: page.map(({ x, hasDispute }) => project(x, hasDispute)),
         nextCursor,
-        total: sorted.length,
+        total: projected?.total ?? sorted.length,
       };
     }
     const verified = (x: Item) => Number(x.state === "active");

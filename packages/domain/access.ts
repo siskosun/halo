@@ -341,6 +341,33 @@ function select(s: State, c: Ctx, p: Scope) {
     .filter((e) => e && readable(c, e))
     .map(({ id, source, revision }) => ({ id, source, revision }));
 }
+export function markUnreachable(s: State, c: Ctx, granted?: Map<string, string>) {
+  for (const e of values(s.evidence)) {
+    let source: Item | undefined = e;
+    const seen = new Set<string>();
+    while (source) {
+      if (
+        seen.has(source.id) ||
+        !readable(c, source) ||
+        (granted &&
+          granted.get(source.id) !==
+            JSON.stringify([source.source, source.revision]))
+      ) {
+        source = undefined;
+        break;
+      }
+      seen.add(source.id);
+      if (!source.origin) break;
+      source = s.evidence[source.origin];
+    }
+    if (!source)
+      Object.defineProperty(e, "unreachable", {
+        value: true,
+        enumerable: false,
+      });
+  }
+}
+
 export async function authorize(db: Store, p: Scope) {
   const verify = db.flags.sourceCheck;
   if (!verify) return;
@@ -382,7 +409,7 @@ export async function authorize(db: Store, p: Scope) {
     "refs",
     (s) => {
       const c = acting(s, auth, db.flags.now?.() ?? Date.now(), op, true);
-      const refs = select(s, c, p);
+      const refs = (s as { discoveryRefs?: Item[] }).discoveryRefs ?? select(s, c, p);
       let promoteSource: { source: string; revision: string } | undefined;
       if (op === "promote_draft" || op === "share_experience") {
         const d = s.drafts[b.id];
@@ -503,7 +530,7 @@ export async function authorize(db: Store, p: Scope) {
     },
     true,
     false,
-    p,
+    { ...p, collectSources: true, projectionNow: db.flags.now?.() ?? Date.now() },
   );
   const needsPendingSource = registered || Boolean(promoteSource);
   if (registered)
