@@ -12,6 +12,12 @@ import {
 } from "../apps/web/client.ts";
 import { oauthBroker, OAuthError } from "../packages/adapters/oauth-broker.ts";
 import { application } from "../apps/server/http.ts";
+import {
+  schemas,
+  JSON_BODY_LIMIT_BYTES,
+  MAX_ATTACHMENT_CONTENT_CHARS,
+  MAX_ATTACHMENT_RAW_CONTENT_CHARS,
+} from "../packages/contracts/actions.ts";
 import { Service } from "../packages/domain/service.ts";
 import { Store } from "../packages/db/store.ts";
 import { person, robot } from "../ops/seed.ts";
@@ -771,7 +777,7 @@ try {
       await change((st) => {
         st.policies.system.lastSync = Date.now() - 180000;
       });
-      const r503 = await app.inject({
+      const readHome = () => app.inject({
         method: "POST",
         url: "/api/home",
         headers: {
@@ -781,7 +787,19 @@ try {
         },
         payload: {},
       });
+      const r503 = await readHome();
       assert.equal(r503.statusCode, 503, "配置外部 ACL 时目录离线仍保护 /api/");
+      assert.equal(r503.json().message, "目录状态不可核实");
+      const point = db.point;
+      try {
+        db.point = async () => { throw new Error("模拟目录读失败"); };
+        const unavailable = await readHome();
+        assert.equal(unavailable.statusCode, 503);
+        assert.equal(unavailable.json().error, "unavailable");
+        assert.equal(unavailable.json().message, "请求未完成，请核对状态后再试");
+      } finally {
+        db.point = point;
+      }
       const tok = await app.inject({
         method: "POST",
         url: "/oauth/token",
@@ -1007,6 +1025,107 @@ try {
     }
     for (const ok of ["核对反向代理空闲超时与重连幂等回执", "检查音频上下文状态"]) {
       assert.equal(validateCheckGuideStep(ok), ok);
+    }
+  });
+
+  await test("SEC-13 请求体解析失败准确返回 4xx，超限不写入或生成回执", async () => {
+    const request = id("req");
+    const payload = JSON.stringify({ request, body: "测试超限请求不会生成风险记录" });
+    const atLimit = payload + " ".repeat(JSON_BODY_LIMIT_BYTES - Buffer.byteLength(payload));
+    const post = (body: string, type = "application/json") =>
+      fetch(origin + "/api/risk", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer dev",
+          "content-type": type,
+          "x-request-id": request,
+        },
+        body,
+      });
+    const writeCounts = () =>
+      read((st) => [Object.keys(st.ops).length, Object.keys(st.feedback).length]);
+    const before = await writeCounts();
+    for (const [body, type, status, error, message] of [
+      [atLimit + " ", "application/json", 413, "body_too_large", `请求内容超过 ${JSON_BODY_LIMIT_BYTES} 字节，请精简正文或改用附件`],
+      [payload, "application/xml", 415, "unsupported_media_type", "不支持的请求内容类型，请检查 Content-Type"],
+      ["{", "application/json", 400, "bad_request", "请求格式有误，请检查请求内容"],
+    ] as const) {
+      const result = await post(body, type);
+      assert.equal(result.status, status);
+      assert.equal(result.headers.get("x-request-id"), request);
+      assert.deepEqual(await result.json(), { error, message, requestId: request });
+    }
+    assert.deepEqual(await writeCounts(), before);
+    const accepted = await post(atLimit);
+    assert.equal(accepted.status, 200, await accepted.text());
+  });
+
+  await test("SEC-14 全部附件操作支持中文上限和 JSON 转义", async () => {
+    assert.equal(MAX_ATTACHMENT_CONTENT_CHARS, 2000);
+    assert.equal(MAX_ATTACHMENT_RAW_CONTENT_CHARS, 12000);
+    const { task, topic, e1 } = seedData;
+    const text = (length: number) => "测".repeat(length);
+    const attachment = {
+      name: text(120),
+      content: text(MAX_ATTACHMENT_CONTENT_CHARS),
+      rawContent: text(MAX_ATTACHMENT_RAW_CONTENT_CHARS),
+      restricted: false,
+    };
+    const evidence = {
+      task, revision: text(110), locator: text(120), run: text(110),
+      rawBody: text(2000),
+      vouchers: Array(16).fill({
+        tier: "external_locator", target: "attachment", unit: "utf8_bytes",
+        evidenceId: text(110), start: 0, end: 3000, quote: text(1000),
+        prefix: text(120), suffix: text(120), snapshotHash: "a".repeat(64), quoteHash: "b".repeat(64),
+      }),
+    };
+    const refs = Array(30).fill(e1);
+    const examples: Record<string, object> = {
+      ask: {
+        task, title: text(120), brief: text(120), refs,
+        depts: Array(30).fill("平台技术"), functions: Array(30).fill("研发"),
+        invite: Array(30).fill("qa"),
+      },
+      reply: { topic, kind: "supplement", refs },
+      evidence: { ...evidence, source: "原" + text(109) },
+      supplement: { ...evidence, topic, source: "补" + text(109), run: "补" + text(109) },
+    };
+    const ops = Object.keys(schemas).filter((op) => Object.hasOwn(schemas[op].shape, "attachment"));
+    assert.deepEqual(ops.sort(), Object.keys(examples).sort());
+    const app = await application({
+      db, origin, demo: true, tokens: new Map([["writer", person("dev")]]),
+    });
+    try {
+      for (const op of ops) {
+        const input = { ...examples[op], attachment, request: id("req"), body: op.padEnd(2000, "测") };
+        const schema = schemas[op];
+        schema.parse(input);
+        for (const field of ["content", "rawContent"] as const) {
+          const over = { ...attachment, [field]: attachment[field] + "测" };
+          assert.equal(schema.safeParse({ ...input, attachment: over }).success, false);
+        }
+        const json = JSON.stringify(input);
+        const escaped = json.replaceAll("测", "\\u6d4b");
+        const bytes = Buffer.byteLength(escaped);
+        assert.ok(Buffer.byteLength(json) <= JSON_BODY_LIMIT_BYTES, op);
+        assert.ok(bytes > 65536 && bytes <= JSON_BODY_LIMIT_BYTES, op + " bytes=" + bytes);
+        for (const payload of [json, escaped]) {
+          const result = await app.inject({
+            method: "POST", url: "/api/" + op,
+            headers: {
+              host: new URL(origin).host, authorization: "Bearer writer", "content-type": "application/json",
+            },
+            payload,
+          });
+          assert.equal(result.statusCode, 200, op + " " + result.body);
+          assert.ok(result.json().id, op);
+          assert.notEqual(result.json().state, "draft", op);
+        }
+        console.log(op, Buffer.byteLength(json), bytes, "limit", JSON_BODY_LIMIT_BYTES);
+      }
+    } finally {
+      await app.close();
     }
   });
 

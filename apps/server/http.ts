@@ -22,7 +22,7 @@ import {
   get,
   check,
 } from "../../packages/domain/model.ts";
-import { agentOps } from "../../packages/contracts/actions.ts";
+import { agentOps, JSON_BODY_LIMIT_BYTES } from "../../packages/contracts/actions.ts";
 import { Service } from "../../packages/domain/service.ts";
 import { Store } from "../../packages/db/store.ts";
 import {
@@ -120,7 +120,7 @@ export async function application({
   const app = Fastify({
     trustProxy: proxies.length ? proxies : false,
     logger: false,
-    bodyLimit: 65536,
+    bodyLimit: JSON_BODY_LIMIT_BYTES,
     requestTimeout: 15000,
   });
   const service = new Service(db);
@@ -381,7 +381,25 @@ export async function application({
           (req.url.split("?")[0] === "/mcp" ? "/mcp" : "/api") +
           '"',
       );
-    return reply.code(p ? e.status : e.statusCode === 400 ? 400 : 503).send({
+    if (!p && e.statusCode === 413)
+      return reply.code(413).send({
+        error: "body_too_large",
+        message: `请求内容超过 ${JSON_BODY_LIMIT_BYTES} 字节，请精简正文或改用附件`,
+        requestId,
+      });
+    if (!p && e.statusCode === 415)
+      return reply.code(415).send({
+        error: "unsupported_media_type",
+        message: "不支持的请求内容类型，请检查 Content-Type",
+        requestId,
+      });
+    if (!p && e.statusCode === 400)
+      return reply.code(400).send({
+        error: "bad_request",
+        message: "请求格式有误，请检查请求内容",
+        requestId,
+      });
+    return reply.code(p ? e.status : 503).send({
       error: p ? e.code : "unavailable",
       message: p ? e.message : "请求未完成，请核对状态后再试",
       requestId,
