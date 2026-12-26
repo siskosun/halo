@@ -34,7 +34,9 @@ function saveChunked(
   };
   try {
     const prefix = JSON.stringify(header).slice(0, -1);
-    emit(prefix + (prefix.length > 1 ? "," : "") + JSON.stringify(listKey) + ":[");
+    emit(
+      prefix + (prefix.length > 1 ? "," : "") + JSON.stringify(listKey) + ":[",
+    );
     for (let i = 0; i < items.length; i++) {
       if (i > 0) emit(",");
       emit(JSON.stringify(items[i]));
@@ -53,12 +55,20 @@ async function fileHash(path: string) {
   return digest.digest("hex");
 }
 function open(path: string) {
-  return JSON.parse(readFileSync(resolve(path), "utf8"));
+  const file = JSON.parse(readFileSync(resolve(path), "utf8"));
+  if (!Object.hasOwn(file, "format")) return file; // legacy unversioned backup
+  check(file.format === 10, "无法识别的备份版本");
+  return { ...file, rows: file.records, entries: file.deltas };
 }
 try {
   if (mode === "snapshot") {
     const file = await db.backup();
-    saveChunked(first, { tenant: file.tenant, seq: file.seq }, "rows", file.rows);
+    saveChunked(
+      first,
+      { format: 10, tenant: file.tenant, seq: file.seq },
+      "records",
+      file.rows,
+    );
     console.log("快照位置", file.seq);
   } else if (mode === "tail") {
     const before = open(first);
@@ -69,8 +79,8 @@ try {
     const tail = await db.tail(before.seq);
     saveChunked(
       second,
-      { tenant: tail.tenant, high: tail.high },
-      "entries",
+      { format: 10, tenant: tail.tenant, high: tail.high },
+      "deltas",
       tail.entries,
     );
     console.log("请在独立介质记录高水位", tail.high);

@@ -1,3 +1,4 @@
+import {archiveConditions, fields} from "./conditions.ts";
 import {
   type Ctx,
   type State,
@@ -137,6 +138,7 @@ export function discoverable(s: State, n: Item, p: Item, at: number) {
 export const roundKey = (n: Item, owner: string) =>
   hash(canonical([n.id, n.round ?? 0, owner]));
 export function newRound(s: State, n: Item) {
+  archiveConditions(n);
   for (const h of values(s.helpers)) if (h.need === n.id) h.state = "ended";
   n.round = (n.round ?? 0) + 1;
   n.checks = [];
@@ -368,7 +370,7 @@ export function fanout(s: State, n: Item, at: number) {
   }
   n.next = at + cfg.delayMinutes * 60000;
 }
-export const fields = ["metric", "cohort", "channel", "window", "denominator"];
+export { fields };
 export function pair(s: State, n: Item, f: Item, at: number) {
   if (n?.visibility === "direct") {
     if (

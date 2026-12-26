@@ -1197,6 +1197,38 @@ function useDesk() {
       lastSignature = signature;
       dSaved = d;
       const payload = { ...args, ...transform(d) };
+      if (op === "register_need" && !primary.attempted) {
+        // A preview has its own stable request, never a receipt for submission.
+        const preview = await rawApi(
+          op,
+          { ...payload, checkOnly: true },
+          { request: reserve("need-preview", op).request },
+        ) as Result & {
+          difference?: {
+            need: string;
+            added: string[];
+            removed: string[];
+            equivalent: boolean;
+            purposeChanged: boolean;
+          };
+        };
+        const diff = preview.difference;
+        if (diff && !diff.equivalent)
+          throw Error(
+            [
+              "原单 " + diff.need + " 尚未变更",
+              diff.added.length ? "新增 " + diff.added.join("、") : "",
+              diff.removed.length
+                ? "未包含原条件 " + diff.removed.join("、")
+                : "",
+              diff.purposeChanged
+                ? "决策目的或场景有变化，请拆分"
+                : "请在协作页原单确认追加",
+            ]
+              .filter(Boolean)
+              .join("。"),
+          );
+      }
       primary.payload = payload;
       primary.attempted = true;
       let r: any = await rawApi(op, payload, {
@@ -1438,6 +1470,8 @@ function useDesk() {
       "create_task",
       [
         f("title", "任务名称"),
+        adv(f("purpose","任务用途",undefined,true)),
+        adv(f("stage","适用阶段（如原型、正式上线）",undefined,true)),
         pick(
           "product",
           "产品或公共经验主题域",
@@ -1937,7 +1971,44 @@ function useDesk() {
         f("trigger", "何时复查", base?.trigger),
         multi("refs", "原始依据", material, false, base?.refs),
         adv(memo("counter", "已知反例", base?.counter, true)),
-        adv(f("exceptions", "例外条件", base?.exceptions, true)),
+        adv(
+          pick(
+            "knowledgeUse",
+            "用途约束",
+            [
+              ["snapshot", "时点事实"],
+              ["method", "查询方法"],
+              ["rule", "判断规则"],
+            ],
+            base?.knowledgeUse,
+            true,
+          ),
+        ),
+        adv({
+          key: "observedAt",
+          type: "date",
+          label: "时点事实的观测时间（同时填写生效和失效时间）",
+          value: localDate(base?.observedAt),
+          optional: true,
+        }),
+        adv(
+          pick(
+            "scopeLevel",
+            "规则适用层级",
+            [
+              ["personal", "个人"],
+              ["task", "仅本任务"],
+              ["project", "项目"],
+              ["company", "公司制度"],
+            ],
+            base?.scopeLevel,
+            true,
+          ),
+        ),
+        adv(f("stage", "规则适用阶段（与任务阶段一致）", base?.stage, true)),
+        adv(
+          f("exceptions", "例外条件或无已知例外的依据", base?.exceptions, true),
+        ),
         adv(
           multi(
             "coauthors",
@@ -2148,6 +2219,7 @@ function useDesk() {
     const item = await api("checkout_knowledge", {
       task,
       id,
+      ...(hit && q.trim() ? {query:q.trim()} : {}),
       ...(crossCommons ? { includeCommons: true } : {}),
     });
     if (turn !== seq.current) return;

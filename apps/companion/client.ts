@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createInterface } from "node:readline";
 import {
   readFileSync,
@@ -126,8 +127,10 @@ function getEndpoint() {
       signal: AbortSignal.timeout(12000),
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (!resp.ok)
-      throw Object.assign(Error("unavailable"), { status: resp.status });
+    if (!resp.ok) {
+      const code = (await resp.json().catch(()=>null))?.error;
+      throw Object.assign(Error("unavailable"), { status: resp.status, op, code });
+    }
     return resp.json();
   };
   return { token, base, call };
@@ -367,7 +370,7 @@ async function run(input: string) {
     return { choice: "skip", reason: "unsafe" };
   const e = data.data,
     d = decide(e);
-  if (d.reason === "routine" || e.group === "A") return d;
+  if (d.choice === "silent" || e.group === "A") return d;
   const ep = getEndpoint();
   if (!ep) return { ...d, stored: "offline", live: false };
   const file = join(
@@ -386,6 +389,12 @@ async function run(input: string) {
       renameSync(file + ".new", file);
     };
 
+    // Old "missing" was ambiguous (including rejected checkouts). Only an
+    // explicit partial marker is safe to recheck after upgrading.
+    if (e.selected && state.banned && ["partial","soft_gap"].includes(state.banned[e.selected]?.reason)) {
+      delete state.banned[e.selected];
+      save();
+    }
     // Task-scoped circuit breaker: prevent repeated checkout loops on already-rejected/failed claims
     if (
       e.operation === "checkout_knowledge" &&
@@ -424,12 +433,14 @@ async function run(input: string) {
         save,
         ep.call,
         (await ep.call("tools")) as string[],
+        text=>createHmac("sha256",ep.token).update("wb-soft-v1\0"+text).digest("hex"),
       );
     } catch (err: any) {
       if (
         e.operation === "checkout_knowledge" &&
         e.selected &&
-        [403, 404, 409, 422].includes(err?.status)
+        ["review_fit","checkout_knowledge"].includes(err?.op) &&
+        (err.code === "stale" || (err.status === 404 && err.code === "unavailable"))
       ) {
         (state.banned ??= {})[e.selected] = {
           reason: "http_" + String(err.status),
@@ -455,7 +466,7 @@ async function run(input: string) {
         "deprecated",
       ]);
       const st = String(out.receipt?.state || "");
-      if (out.choice === "wait" || blockedStates.has(st)) {
+      if (!out.softGap && (out.choice === "wait" || blockedStates.has(st))) {
         (state.banned ??= {})[e.selected] = {
           reason: st || String(out.reason || "blocked"),
           at: Date.now(),

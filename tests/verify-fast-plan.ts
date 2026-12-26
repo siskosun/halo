@@ -26,6 +26,8 @@ type Row = {
 
 // 表驱动：覆盖源码、测试文件本身、多模块合并去重与纯文档变更。
 const rows: Row[] = [
+  { name:"XC 评估和用途约束接入专项回归", paths:["ops/xc-study.ts","packages/domain/answer-scope.ts"],
+    areas:["xc"],includes:["build","test:xc"] },
   {
     name: "导航配置源码选中 Web 构建与导航布局浏览器回归",
     paths: ["apps/web/navConfig.ts"],
@@ -85,6 +87,12 @@ const rows: Row[] = [
     paths: ["migrations/010_session_absolute_until.sql"],
     areas: ["cards", "session"],
     includes: ["test:cards", "test:session-dedup", "test:connection-reauth"],
+  },
+  {
+    name: "写入保护迁移同时选中协作专项、卡片投影与会话回归",
+    paths: ["migrations/011_usage_gate.sql"],
+    areas: ["xc", "cards", "session"],
+    includes: ["test:xc", "test:cards", "test:session-dedup", "test:retry-idempotency"],
   },
   {
     name: "连接重授权改动选中会话专项与 OAuth 回归",

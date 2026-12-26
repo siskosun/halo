@@ -1,4 +1,13 @@
 import {
+  appendConditions,
+  checkVersion,
+  conditionVersion,
+  differences,
+  needFamily,
+  needSignature,
+  sameAudience,
+} from "./conditions.ts";
+import {
   type State,
   type Ctx,
   type Item,
@@ -108,9 +117,9 @@ function findSimilarNeeds(
       (n) =>
         n.id !== excludeId &&
         !["solved", "cancelled"].includes(n.state) &&
-        (n.visibility === "direct"
-          ? directParticipant(c, n)
-          : n.owner === c.uid || n.visibility !== "private") &&
+        (["direct","private"].includes(n.visibility)
+          ? sameAudience(n,c,b,b.resolvedTargets ?? [])
+          : true) &&
         same(t, n) &&
         readableNeed(s, c, n) &&
         !hasCaseKeyConflict(queryText, [n.brief, n.missing].join(" ")),
@@ -451,6 +460,7 @@ export function insertTaskRecord(s: State, c: Ctx, b: Obj) {
     cohort: b.cohort,
     group: b.group,
     purpose: b.purpose || b.title,
+    ...(b.stage ? {stage:b.stage} : {}),
   });
 }
 
@@ -862,7 +872,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         x.reviewedBy &&
         (allowCrossCommons || same(t, x)),
     );
-    return assess(b.query, x, s);
+    return assess(b.query, x, s, c.now);
   }
   const targetNeedForGate = b.need
     ? s.needs[b.need]
@@ -1027,7 +1037,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         };
       directPlan = plan;
       check(
-        !hasLocalPathLeak(b.context || ""),
+        !hasLocalPathLeak(b),
         "定向求助背景包含本机路径或私有仓库地址，请先去项目化脱敏",
       );
     } else {
@@ -1043,54 +1053,61 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       !b.topic || s.topics[b.topic].state === "open",
       "关联议题已结束，请独立登记",
     );
+    const targets = directPlan?.ids ?? [];
+    const proposed = {
+      ...base,
+      ...b,
+      ...Object.fromEntries(fields.map((k) => [k, base[k]])),
+      targetAgentIds: targets,
+    };
+    const family = needFamily(proposed);
+    const other = values(s.needs).find(
+      (n) =>
+        !["solved", "cancelled"].includes(n.state) &&
+        sameAudience(n, c, b, targets) &&
+        readableNeed(s, c, n) &&
+        needFamily(n) === family,
+    );
+    const difference = other ? differences(other, proposed) : undefined;
     if (b.checkOnly) {
-      const similarNeeds = findSimilarNeeds(s, c, t, b);
+      const similarNeeds = findSimilarNeeds(s, c, t, {
+        ...b,
+        resolvedTargets: targets,
+      });
       const similarTopics = findSimilarPublicTopics(s, c, t, b);
       return {
         id: null,
         state: "preview",
+        previewOnly: true,
         applied: false,
+        ...(difference ? { difference } : {}),
         similarNeeds,
         similarTopics,
       };
     }
-    const signature = hash(
-      canonical(
-        directPlan
-          ? [
-              t.id,
-              "direct",
-              clean(b.missing),
-              clean(b.context || ""),
-              fields.map((k) => base[k]),
-              b.subject,
-              [...directPlan.ids].sort(),
-            ]
-          : [
-              t.id,
-              clean(b.missing),
-              fields.map((k) => base[k]),
-              b.subject,
-            ],
-      ),
-    );
-    const other = values(s.needs).find(
-      (n) =>
-        n.signature === signature && !["solved", "cancelled"].includes(n.state),
-    );
-    if (other)
+    if (other && difference) {
+      need(
+        difference.equivalent,
+        "条件或决策用途有变化，未应用。请预检差异，由发起人在原单确认追加，或另行拆分。",
+        409,
+        "conditions_not_applied",
+      );
       return {
         ...merged(other),
+        ...conditionVersion(other),
         ...(other.visibility === "direct" && other.topic
           ? { topic: other.topic }
           : {}),
       };
+    }
+    const signature = needSignature(proposed);
     const n = put(s, "needs", {
       ...base,
       spaceKind: spaceKindOf(s, t.product),
       ...(b.subtopic ? { subtopic: b.subtopic } : {}),
       id: id("N"),
       round: 1,
+      conditionRevision: 0,
       signature,
       decision: b.decision,
       missing: b.missing,
@@ -1191,7 +1208,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       }
       const directSimilarTopics = findSimilarPublicTopics(s, c, t, b);
       return {
-        ...receipt(n),
+        ...receipt(n), ...conditionVersion(n),
         topic: q.id,
         targetAgentIds: directPlan.ids,
         ...(directSimilarTopics.length ? { similarTopics: directSimilarTopics } : {}),
@@ -1214,7 +1231,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     const similarNeeds = findSimilarNeeds(s, c, t, b, n.id);
     const similarTopics = findSimilarPublicTopics(s, c, t, b);
     return {
-      ...receipt(n),
+      ...receipt(n), ...conditionVersion(n),
       ...(similarNeeds.length ? { similarNeeds } : {}),
       ...(similarTopics.length ? { similarTopics } : {}),
     };
@@ -1299,6 +1316,25 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         "需要员工处理",
         403,
       );
+    if (["close", "respond", "reopen"].includes(b.action)) {
+      human(c);
+      checkVersion(n, b);
+    }
+    if (b.action === "append_conditions") {
+      human(c);
+      need(readableNeed(s, c, n));
+      need(
+        ["open", "checking", "waiting"].includes(notifyState(s, n, c.now)),
+        "当前状态不能追加，已结束请先重开或另开",
+        409,
+        "conditions_changed",
+      );
+      if (n.visibility === "direct" || isCommons(s, t.product))
+        check(!hasLocalPathLeak(b), "请移除本机路径或私有仓库地址后再追加");
+      appendConditions(n, b);
+      change(n, c, n.state, b.reason);
+      return { ...receipt(n), ...conditionVersion(n) };
+    }
     if (b.action === "reopen") {
       human(c);
       check(
@@ -1331,7 +1367,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         createDirectOfferRows(s, n, c.now, directPlan.whys);
         syncDirectTopicState(s, n);
       } else fanout(s, n, c.now);
-      return receipt(n);
+      return {...receipt(n),...conditionVersion(n)};
     }
     check(!["cancelled", "solved"].includes(n.state), "需求已结束");
     if (b.action === "close") {
@@ -1716,6 +1752,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         (!m.later || m.later <= c.now) &&
         m.deliver <= c.now,
     );
+    checkVersion(n,b);
+    need(m.round === n.round,"该答复不属于当前轮次",409,"conditions_changed");
     const positive = b.grade === "verified";
     check(
       b.checks.every((i: number) => i < n.conditions.length) &&

@@ -106,6 +106,9 @@ function enqueue(s: State, x: Item, c: Ctx) {
       y.topic === x.topic &&
       y.body === x.body &&
       y.limits === x.limits &&
+      y.knowledgeUse === x.knowledgeUse && y.scopeLevel === x.scopeLevel &&
+      y.stage === x.stage && y.exceptions === x.exceptions &&
+      y.observedAt === x.observedAt && y.from === x.from && y.until === x.until &&
       y.base === x.base &&
       JSON.stringify([...y.roots].sort()) ===
         JSON.stringify([...x.roots].sort()) &&
@@ -233,6 +236,72 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
         .map((x) => x.version),
     );
   const promote = Boolean(b.promote || newScope);
+  // A revision must not silently erase the scope of its signed predecessor.
+  const knowledgeUse = b.knowledgeUse ?? base?.knowledgeUse;
+  if (promote && ["recommendation", "policy"].includes(b.kind))
+    check(knowledgeUse === "rule", "推广建议或制度前请明确规则边界");
+  check(
+    !base?.knowledgeUse || knowledgeUse === base.knowledgeUse,
+    "不可通过改名解除原用途约束，独立方法请以独立原件重新提交",
+  );
+  if (knowledgeUse === "snapshot") {
+    check(
+      Number.isSafeInteger(b.observedAt) &&
+        Number.isSafeInteger(b.from) &&
+        Number.isSafeInteger(b.until) &&
+        b.from <= b.observedAt &&
+        b.observedAt <= c.now &&
+        b.observedAt < b.until,
+      "请给出有效时间窗内已发生的观测时点",
+    );
+    check(!promote, "当期观测不能直接推广，请独立核验查法");
+  } else check(b.observedAt == null, "仅时点事实可填写观测时间");
+  const rule = knowledgeUse === "rule";
+  const scopeLevel = b.scopeLevel ?? base?.scopeLevel;
+  const stage = b.stage ?? base?.stage;
+  check(rule || (!scopeLevel && !stage), "适用层级与阶段仅用于判断规则");
+  if (rule) {
+    check(scopeLevel, "请明确规则适用层级");
+    const local = ["personal", "task"].includes(scopeLevel);
+    check(!local || !promote, "本次判断和个人偏好不能跨范围推广");
+    if (base?.scopeLevel === "personal" || base?.scopeLevel === "task")
+      check(
+        base.scopeLevel === scopeLevel &&
+          base.owner === c.uid &&
+          base.task === t.id,
+        "请保留原有任务和个人边界",
+      );
+    if (
+      base?.knowledgeUse === "rule" &&
+      (stage !== base.stage || scopeLevel !== base.scopeLevel)
+    )
+      check(promote, "改变原规则适用范围须申请推广");
+    if (!local) {
+      check(
+        stage &&
+          stage !== "未知" &&
+          stage === t.stage &&
+          t.purpose?.trim() &&
+          b.limits?.trim() &&
+          b.trigger?.trim() &&
+          b.exceptions?.trim() &&
+          !/^(?:无|无例外|没有|未知|待定|暂无|不详|不适用|无已知例外)[。！! ]*$|尚不明|未明确|待确认|例外未知|待核/.test(
+            b.exceptions.trim(),
+          ),
+        "请补齐适用阶段、限制、复核触发与明确例外，无已知例外须写明依据",
+      );
+    }
+    check(
+      scopeLevel !== "company" || b.kind === "policy",
+      "公司制度须走制度签认",
+    );
+    check(
+      !promote ||
+        scopeLevel === "company" ||
+        (t.product !== "*" && t.release !== "*"),
+      "项目规则不得泛化至全部项目或版本",
+    );
+  }
   const shareFrom = promote
     ? unique<string>(
         evidence.map((e) => {
@@ -332,6 +401,9 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
     trigger: b.trigger,
     exceptions: b.exceptions,
     counter: b.counter,
+    ...(knowledgeUse ? {knowledgeUse} : {}),
+    ...(knowledgeUse === "snapshot" ? {observedAt:b.observedAt} : {}),
+    ...(rule ? {scopeLevel,stage} : {}),
     from: b.from,
     until: b.until,
     promote,
@@ -382,6 +454,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
     ((c.web && !c.agent) || delegated) &&
     !promote &&
     !replacingActive &&
+    !knowledgeUse &&
     b.kind !== "policy" &&
     !limitedInputs.length &&
     voucherStatus !== "mismatch" &&
@@ -578,6 +651,8 @@ export function review(s: State, c: Ctx, b: Obj) {
         verify: x.verify,
         trigger: x.trigger,
         exceptions: x.exceptions ?? null,
+        ...(x.knowledgeUse ? { knowledgeUse:x.knowledgeUse, stage:x.stage, scopeLevel:x.scopeLevel,
+          observedAt:x.observedAt, from:x.from, until:x.until } : {}),
         counter: x.counter ?? null,
         subtopic: x.subtopic ?? null,
         capsule: x.capsule ?? null,

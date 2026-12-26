@@ -1,14 +1,16 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { check, unique } from "../packages/domain/model.ts";
-import { compare, measure, modelTrial } from "./metrics.ts";
+import { study } from "./xc-study.ts";
+import { shadow, repeatedWork } from "./xc-evidence.ts";
+import { measure, modelTrial } from "./metrics.ts";
 import { z } from "zod";
 import { Pool } from "pg";
 import { evaluate } from "./retrieval.ts";
 const [mode, path, out] = process.argv.slice(2);
 check(
   path && out,
-  "用法 npm run observe -- compare|measure|comprehension|reuse|retrieval|models|score 输入.json 输出.json",
+  "用法 npm run observe -- study|shadow|repeat|compare|measure|comprehension|reuse|retrieval|models|score 输入.json 输出.json",
 );
 const input = JSON.parse(readFileSync(resolve(path), "utf8"));
 const n = z.number().finite().nonnegative(),
@@ -17,35 +19,18 @@ const n = z.number().finite().nonnegative(),
 const distinct = (xs: string[]) =>
   check(new Set(xs).size === xs.length, "任务号重复");
 let result: unknown;
-if (mode === "compare") {
-  const records = z
-    .array(
-      z.object({
-        case: txt,
-        arm: z.enum(["A", "B", "C"]),
-        snapshot: txt,
-        passed: yes,
-        minutes: n,
-        calls: n,
-        delay: n,
-        misuse: yes,
-        overblock: yes,
-        evidence: z.array(txt),
-        participant: txt,
-        judge: txt,
-      }),
-    )
-    .min(3)
-    .parse(input);
-  for (const k of unique(records.map((r) => r.case))) {
-    const group = records.filter((x) => x.case === k);
-    distinct(group.map((x) => x.participant));
-    check(
-      group.every((x) => group.every((y) => x.judge !== y.participant)),
-      "盲评人须独立",
-    );
-  }
-  result = compare(records);
+if (mode === "study") result = study(input);
+else if (mode === "shadow") result = shadow(input);
+else if (mode === "repeat") result = repeatedWork(input);
+else if (mode === "compare" || mode === "reuse") {
+  // Keep legacy files inspectable; a letter or single author is not a study contract.
+  if (Array.isArray(input))
+    result = {
+      unidentified: input.length,
+      paired: 0,
+      reason: "study_manifest_required",
+    };
+  else result = study(input);
 } else if (mode === "measure") {
   const records = z
     .array(
@@ -87,52 +72,6 @@ if (mode === "compare") {
     passed: count,
     ratio: eligible.length ? count / eligible.length : null,
     excluded: xs.length - eligible.length,
-  };
-} else if (mode === "reuse") {
-  const xs = z
-    .array(
-      z.object({
-        task: txt,
-        employee: txt,
-        author: txt,
-        mature: yes,
-        revision: txt,
-        artifact: txt.optional(),
-        approved: yes,
-        adopted: yes,
-        minutes: n.nullable(),
-        cutoff: txt,
-      }),
-    )
-    .parse(input);
-  const eligible = xs.filter((x) => x.mature && x.employee !== x.author);
-  check(unique(xs.map((x) => x.cutoff)).length === 1, "须采用统一观察截止日");
-  for (const task of unique(xs.map((x) => x.task)))
-    check(
-      unique(
-        xs
-          .filter((x) => x.task === task)
-          .map((x) => JSON.stringify([x.mature, x.minutes, x.employee])),
-      ).length === 1,
-      "同一任务的成熟状态、使用人或总分钟不一致",
-    );
-  const tasks = unique(eligible.map((x) => x.task)),
-    minutes = tasks.map((k) => eligible.find((r) => r.task === k)!.minutes);
-  const distinctTasks = (rows: typeof eligible) =>
-    unique(rows.map((x) => x.task)).length;
-  result = {
-    cutoff: xs[0].cutoff,
-    tasks: tasks.length,
-    minutes:
-      minutes.length && minutes.every((x) => x !== null)
-        ? (minutes as number[]).reduce((a, b) => a + b, 0)
-        : null,
-    adopted: distinctTasks(eligible.filter((x) => x.adopted)),
-    bound: distinctTasks(eligible.filter((x) => x.adopted && x.artifact)),
-    reused: distinctTasks(
-      eligible.filter((x) => x.adopted && x.artifact && x.approved),
-    ),
-    unmatured: distinctTasks(xs.filter((x) => !x.mature)),
   };
 } else if (mode === "retrieval") {
   const cfg = z

@@ -388,6 +388,12 @@ export function ReviewPage({
                   <dd>{x.counter}</dd>
                 </>
               )}
+              {x.knowledgeUse && (<><dt>使用范围</dt><dd>
+                {{snapshot:"时点事实",method:"查询方法",rule:"判断规则"}[x.knowledgeUse]}
+                {x.scopeLevel && " · " + {personal:"个人",task:"仅本任务",project:"项目",company:"公司制度"}[x.scopeLevel]}
+                {x.stage && " · "+x.stage}
+                {x.observedAt != null && " · 观测于 "+new Date(x.observedAt).toLocaleString()}
+              </dd></>)}
               {x.exceptions && (
                 <>
                   <dt>例外条件</dt>

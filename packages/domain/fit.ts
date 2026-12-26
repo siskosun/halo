@@ -1,10 +1,8 @@
 import { type Item, type State } from "./model.ts";
 import { compileQuery, queryFitsContext } from "./chinese.ts";
+import { answerScope } from "./answer-scope.ts";
 import { unresolved } from "./knowledge.ts";
-import {
-  evaluateMetricContract,
-  type ContractCheckResult,
-} from "./metrics.ts";
+import { evaluateMetricContract, type ContractCheckResult } from "./metrics.ts";
 // A topic hit is insufficient when the question requests a particular measurement.
 // Inspect only authorized claim text. Titles, aliases and unrelated numbers cannot supply an answer.
 const requests: [RegExp, RegExp, string][] = [
@@ -20,11 +18,11 @@ const requests: [RegExp, RegExp, string][] = [
   ],
   [
     /时区|切天|按哪个时区|结算时区/,
-    /(UTC[+-]?\d{0,2}|GMT[+-]?\d{0,2}|东[一二三四五六七八九十\d]+区|西[一二三四五六七八九十\d]+区|北京时间|自然日|标准时间|太平洋时间|美东|时区)/i,
+    /((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|东[一二三四五六七八九十\d]+区|西[一二三四五六七八九十\d]+区|北京时间|太平洋时间|美东时间|Asia\/Shanghai|美国东部时间)/i,
     "时区",
   ],
   [
-    /去重键|去重字段|唯一键|按什么去重|如何去重/,
+    /去重键|去重字段|唯一键|按什么去重|如何去重|哪个键|哪个字段去重|去重用什么/,
     /(去重键|去重字段|唯一键|主键|按\s*[a-zA-Z0-9_.-]+\s*去重|按[^，。；]{1,12}去重|order_id|transaction_id|user_id|device_id|receipt_id|distinct)/i,
     "去重键",
   ],
@@ -82,16 +80,19 @@ function hasSubjectAnchor(query: string, fields: string[]): boolean {
   return hits.size >= 2;
 }
 export type Answerability = "inspect" | "partial" | "gap";
-export function assess(query: string, x: Item, s: State) {
-  const answer = [x.body, x.limits, x.exceptions, x.verify]
-    .filter(Boolean)
-    .join("。");
+export function assess(query: string, x: Item, s: State, now = Date.now()) {
+  const scope = answerScope(query, x, now);
   const covered: string[] = [];
-  const missing: string[] = [];
+  const missing = scope.missing;
   let requestedMatched = 0;
   for (const [q, a, label] of requests) {
-    if (!q.test(query)) continue;
-    if (a.test(answer)) {
+    if (
+      !q.test(query) &&
+      !(label === "去重键" && scope.asksPermission) &&
+      !(label === "具体比率" && scope.needsRatio)
+    )
+      continue;
+    if (scope.answer(label, a)) {
       covered.push(label);
       requestedMatched++;
     } else {
@@ -113,7 +114,10 @@ export function assess(query: string, x: Item, s: State) {
       ]
     : [];
   const fields = [
-    answer,
+    x.body,
+    x.limits || "",
+    x.exceptions || "",
+    x.verify || "",
     x.neutralTitle || "",
     x.scenario || "",
     x.subtopic || "",
@@ -145,6 +149,8 @@ export function assess(query: string, x: Item, s: State) {
 
   return {
     id: x.id,
+    version: x.version,
+    usageKind: scope.kind,
     fit: missing.length ? ("gap" as const) : ("inspect" as const),
     answerability,
     covered,

@@ -61,6 +61,20 @@ const policyNames: Record<string, string> = {
   delayMinutes: "扩展间隔（分钟）",
   leaseMinutes: "认领有效期（分钟）",
 };
+const observed = (x: {
+  subtotal: number | null;
+  measured: number;
+  denominator: number;
+  total: number | null;
+  missingTasks: number;
+}) =>
+  (x.subtotal ?? "—") +
+  "（已测 " +
+  x.measured +
+  "/" +
+  x.denominator +
+  (x.missingTasks ? "，" + x.missingTasks + " 项任务有缺报，合计未知" : "") +
+  "）";
 const rate = (x: { rate: number | null }) =>
   x.rate === null ? "—" : (100 * x.rate).toFixed(1) + "%";
 export function CooperationPage({
@@ -192,6 +206,10 @@ export function CooperationPage({
       "已核实的条件",
       items.map((x, i) => [String(i), x]),
     );
+  const revision = (id:string) => {
+    const n = b.needs.find(row=>row.id===id);
+    return n ? {round:n.round, conditionRevision:n.conditionRevision} : {};
+  };
   const manage = (
     id: string,
     action: string,
@@ -202,9 +220,10 @@ export function CooperationPage({
       title,
       "manage_need",
       [...more, reasons],
-      { task, id, action },
+      { task, id, action, ...revision(id) },
       (d) => ({
         ...d,
+        ...(action === "append_conditions" ? {conditions:lines(d.conditions)} : {}),
         ...(d.checks ? { checks: (d.checks as string[]).map(Number) } : {}),
       }),
     );
@@ -665,6 +684,12 @@ export function CooperationPage({
                 {!["solved", "cancelled"].includes(n.state) && (
                   <>
                     <button
+                      disabled={!["open","checking","waiting"].includes(n.state) || n.conditions.length>=8}
+                      onClick={() => manage(n.id,"append_conditions","确认追加验收条件",[
+                        memo("conditions", "仅填写新增条件，每行一项。原有核验与编号保留。"),
+                      ])}
+                    >追加条件</button>
+                    <button
                       onClick={() =>
                         manage(n.id, "respond", "核对已有依据", [
                           ...[cond(n.conditions)],
@@ -927,7 +952,7 @@ export function CooperationPage({
                         ),
                         reasons,
                       ],
-                      { task, id: m.id, need: m.need },
+                      { task, id: m.id, need: m.need, round:m.round, conditionRevision:m.conditionRevision },
                       (d) => ({
                         ...d,
                         checks: ((d.checks || []) as string[]).map(Number),
@@ -1113,7 +1138,8 @@ export function CooperationPage({
                   标注 {rate(x.coverage)}　应问 {rate(x.ask)}　应告知{" "}
                   {rate(x.tell)}　无效动作 {rate(x.waste)}　正确{" "}
                   {rate(x.correct)}　误用 {x.misuse}　打扰{" "}
-                  {x.interruptions.total ?? "—"}
+                  {observed(x.interruptions)}　人工分钟 {observed(x.minutes)}　审核分钟 {observed(x.reviewMinutes)}
+                 　等待秒 {observed(x.waitSeconds)}　费用 {observed(x.cost)}
                 </span>
               </div>
             ))}

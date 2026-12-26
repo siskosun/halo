@@ -1,3 +1,5 @@
+import { coverage } from "./coverage.ts";
+import {conditionVersion} from "./conditions.ts";
 import { wakeOnce, remaining } from "./traffic.ts";
 import {
   type Item,
@@ -54,6 +56,7 @@ export function publicNeed(n: Item, s: State, c: Ctx) {
   return {
     id: n.id,
     brief: n.brief,
+    ...conditionVersion(n),
     conditions: n.conditions as string[],
     kind: n.kind,
     subject: n.subject,
@@ -295,6 +298,7 @@ export function board(s: State, c: Ctx, t: Item) {
         id: m.id,
         need: n.id,
         question: n.brief,
+        ...conditionVersion(n),
         conditions: n.conditions as string[],
         signal: f.id,
         subject: f.brief,
@@ -574,12 +578,7 @@ export function metrics(s: State, c: Ctx, b: Obj) {
       (x) => x.due && x.due <= c.now && x.state !== "cancelled",
     ),
     visits = values(s.visits).filter(filter);
-  const sum = (rows: Item[], field: string) => ({
-    total: rows.some((x) => x[field] != null)
-      ? rows.reduce((v, r) => v + (r[field] ?? 0), 0)
-      : null,
-    measured: rows.filter((x) => x[field] != null).length,
-  });
+  const sum = coverage;
   const ratio = (hit: number, total: number) => ({
     hit,
     total,

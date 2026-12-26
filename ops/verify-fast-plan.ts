@@ -13,6 +13,7 @@ export const baseSteps = [
 
 export const suites = {
   unit: { scripts: [], browser: false },
+  xc: { scripts: ["test:xc"], browser: true },
   cards: { scripts: ["test:cards"], browser: false },
   web: {
     scripts: [
@@ -62,6 +63,8 @@ function isArea(value: string): value is Area {
 export function areasFor(paths: readonly string[]): Area[] {
   const areas = new Set<Area>();
   for (const path of paths) {
+    if (/^(?:tests\/xc-|ops\/(?:xc-|observe\.ts|metrics\.ts|backup\.ts)|packages\/domain\/(?:conditions|coverage|answer-scope|reuse|fit)\.ts|apps\/companion\/client\.ts|migrations\/\d+_usage_gate\.sql$)/.test(path))
+      areas.add("xc");
     if (
       /^apps\/web\/|^vite\.config\.|^tests\/(human-ui|grant-ui|human-touchpoints|ia-pref-nav|ui-layout-nav)\./.test(
         path,

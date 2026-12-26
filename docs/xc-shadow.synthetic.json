@@ -1,0 +1,42 @@
+{
+  "intent": "retest",
+  "source": "incomplete",
+  "required": [
+    "version",
+    "denominator"
+  ],
+  "verified": [
+    "version"
+  ],
+  "root": "r1",
+  "path": "log",
+  "candidates": [
+    {
+      "id": "a",
+      "visible": true,
+      "eligible": true,
+      "facts": [
+        {
+          "visibility": "public",
+          "authorized": true,
+          "root": "r1",
+          "path": "log",
+          "sourceOwner": true
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "visible": true,
+      "eligible": true,
+      "facts": [
+        {
+          "visibility": "public",
+          "authorized": true,
+          "root": "r2",
+          "path": "device"
+        }
+      ]
+    }
+  ]
+}

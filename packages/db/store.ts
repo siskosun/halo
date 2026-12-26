@@ -84,6 +84,7 @@ export class Store {
     try {
       await c.query("begin");
       await c.query("select pg_advisory_xact_lock(98231174)");
+      await c.query("set local wanba.writer_version='11'");
       for (const file of [
         "001_community.sql",
         "002_index.sql",
@@ -95,6 +96,7 @@ export class Store {
         "008_security_hardening.sql",
         "009_notice_cursor_seq.sql",
         "010_session_absolute_until.sql",
+        "011_usage_gate.sql",
       ])
         await c.query(
           await readFile(
@@ -639,6 +641,7 @@ export class Store {
     return unpack(r.rows.map((x) => [x.kind, x.id, x.body]));
   }
   async write(c: PoolClient, d: Delta) {
+    await c.query("set local wanba.writer_version='11'");
     if (!d.length) return;
     const payload = JSON.stringify(d);
     const journal = d.filter(([k]) => k === "ops" || k === "audit");

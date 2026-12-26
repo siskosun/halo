@@ -47,6 +47,8 @@ export type SpaceSummary = {
 };
 export type Address = { id: string; product: string; release: string };
 export type Task = Address & {
+  stage?:string;
+  purpose?:string;
   workState?: string | null;
   at?: number;
   title: string;
@@ -223,6 +225,10 @@ export type SearchCommonsResult =
   | CommonsBrowsePage
   | SearchMetaPage<CommonsSearchItem | CommonsCardItem | CommonsDeepItem>;
 export type Version = Address & {
+  knowledgeUse?: "rule"|"snapshot"|"method";
+  stage?: string;
+  scopeLevel?: "personal"|"task"|"project"|"company";
+  observedAt?: number;
   neutralTitle?: string;
   scenario?: string;
   spaceKind?: SpaceKind;

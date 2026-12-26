@@ -1,6 +1,8 @@
 import type { CapturedDraft, DraftRecord } from "./records.ts";
 import { observe, recordAuditHookFailure } from "../db/telemetry.ts";
 import { sensitiveAdminAction, type AdminAction } from "./admin-audit.ts";
+import { independentUse } from "./reuse.ts";
+import { requireUsage } from "./answer-scope.ts";
 import { discover, publicCounts } from "./discovery.ts";
 import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
@@ -826,6 +828,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         "资料已变更，请重新核验",
         409,
       );
+      requireUsage(x,t,r,c.now);
       // 重验与正式取用共用同一指标契约闸门，口径废弃后旧凭证不能继续提示可引用。
       // revalidate 走只读事务，告警只随返回值下发，不再写审计。
       const gate = metricGate(s, c, x, {
@@ -1498,7 +1501,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       );
       r.verified = b.ok;
       r.verifiedBy = c.uid;
-      r.independent = !x.authors.includes(r.owner) && x.task !== r.task;
+      r.independent = independentUse(x,r);
       r.resultReason = b.reason;
       return { id: r.id, verified: r.verified };
     }
@@ -1525,7 +1528,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           release: r.release,
           artifacts: r.artifacts,
           verified: r.verified,
-          independent: r.independent,
+          independent: r.independent && independentUse(s.claims[r.claim],r),
           outcome: r.outcome,
           status: reuseDecision(s, c, r),
           disputed: unresolved(s, r.claim),
@@ -2125,6 +2128,9 @@ export class Service {
           need(false, "授权已创建。请先撤销原授权再重新申请。", 409);
         if (
           prev &&
+          // Preview differences must be derived from the currently readable
+          // need, never stored in or reconstructed from a write receipt.
+          !(op === "register_need" && b.checkOnly) &&
           op !== "checkout_knowledge" &&
           op !== "bind_artifact" &&
           op !== "cite"
@@ -2199,6 +2205,7 @@ export class Service {
               "live",
               "action",
               "round",
+              "conditionRevision",
               "roots",
               "verified",
               "frozen",

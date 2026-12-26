@@ -105,6 +105,8 @@ export type State = {
       applied?: boolean;
     }
   >;
+  // Opaque task/revision/question/missing-set digest -> expiry. Never a ban.
+  softGaps?: Record<string, number>;
   done: string[];
   local: Record<string, string>;
 };
@@ -264,6 +266,7 @@ export async function processEvent(
   save: () => void,
   call: Call,
   abilities: string[],
+  digestGap?: (text:string)=>string,
 ) {
   const valid = eventSchema.safeParse(input);
   if (
@@ -395,8 +398,68 @@ export async function processEvent(
         id: e.selected,
         query: e.query,
       });
-      if (fit.fit !== "inspect")
-        return { ...work, choice: "wait", reason: "missing" };
+      if (fit.fit !== "inspect") {
+        const partial = fit.answerability === "partial";
+        if (!partial) return { ...work, choice: "wait", reason: "missing" };
+        const missing = (fit.missing ?? []) as string[];
+        const gap = digestGap?.(
+          canonical([
+            task,
+            e.selected,
+            fit.version ?? null,
+            e.query?.trim(),
+            [...missing].sort(),
+          ]),
+        );
+        const now = Date.now();
+        const seen = gap && (state.softGaps?.[gap] ?? 0) > now;
+        const reply = {
+          ...work,
+          choice: "wait",
+          reason: "missing",
+          answerability: "partial",
+          covered: fit.covered,
+          missing,
+          softGap: true,
+          repeated: Boolean(seen),
+        };
+        if (gap) {
+          const gaps = (state.softGaps ??= {});
+          for (const [k, until] of Object.entries(gaps))
+            if (until <= now) delete gaps[k];
+          gaps[gap] = now + 86400000;
+          save();
+        }
+        if (!can("record_check"))
+          return { ...reply, observation: "not_authorized" };
+        if (seen || state.receipts[hash(slot + "|record_check")])
+          return { ...reply, observation: "duplicate" };
+        try {
+          return {
+            ...reply,
+            audit: await transact(
+              "record_check",
+              {
+                task,
+                event: e.event,
+                group: e.group,
+                milestone: e.milestone,
+                choice: "wait",
+                reason: "missing",
+                rule: v,
+                ...e.metrics,
+              },
+              slot,
+              state,
+              save,
+              call,
+            ),
+          };
+        } catch (err: any) {
+          if (err?.op !== "record_check") throw err;
+          return { ...reply, observation: "blocked" };
+        }
+      }
       p.id = e.selected;
       p.query = e.query;
     }
@@ -408,7 +471,7 @@ export async function processEvent(
   if (
     can("record_check") &&
     !work.unconfirmed &&
-    work.receipt?.state !== "unknown"
+    work.receipt?.state !== "unknown" && !state.receipts[hash(slot+"|record_check")]
   )
     work.audit = await transact(
       "record_check",

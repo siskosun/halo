@@ -1,0 +1,525 @@
+{
+  "source": "synthetic",
+  "cutoff": 1800000000000,
+  "allocations": [
+    {
+      "studyId": "handoff",
+      "arm": "A",
+      "task": "handoff-0",
+      "participant": "worker-0",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": false,
+      "calls": 1,
+      "people": [
+        {
+          "employee": "worker-0",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700001080000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "studyId": "handoff",
+      "arm": "B",
+      "task": "handoff-1",
+      "participant": "worker-1",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": true,
+      "calls": 2,
+      "people": [
+        {
+          "employee": "worker-1",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700000480000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "studyId": "handoff",
+      "arm": "C",
+      "task": "handoff-2",
+      "participant": "worker-2",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0",
+        "r2"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": true,
+      "calls": 3,
+      "people": [
+        {
+          "employee": "worker-2",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700000900000
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "studyId": "fixed_evidence",
+      "arm": "independent",
+      "task": "fixed_evidence-0",
+      "participant": "worker-0",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": false,
+      "calls": 1,
+      "people": [
+        {
+          "employee": "worker-0",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700001080000
+            ]
+          ]
+        }
+      ],
+      "controls": {
+        "model": "model-01",
+        "tools": [
+          "readonly"
+        ],
+        "budget": 5000,
+        "rule": "rubric-01",
+        "contacts": [
+          "pool-01"
+        ],
+        "deadline": 1800000000000,
+        "materials": [
+          "r0",
+          "conflict",
+          "unrelated",
+          "unresolved"
+        ]
+      },
+      "extraMaterials": []
+    },
+    {
+      "studyId": "fixed_evidence",
+      "arm": "discussion",
+      "task": "fixed_evidence-1",
+      "participant": "worker-1",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": true,
+      "calls": 2,
+      "people": [
+        {
+          "employee": "worker-1",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700000480000
+            ]
+          ]
+        }
+      ],
+      "controls": {
+        "model": "model-01",
+        "tools": [
+          "readonly"
+        ],
+        "budget": 5000,
+        "rule": "rubric-01",
+        "contacts": [
+          "pool-01"
+        ],
+        "deadline": 1800000000000,
+        "materials": [
+          "r0",
+          "conflict",
+          "unrelated",
+          "unresolved"
+        ]
+      },
+      "extraMaterials": []
+    },
+    {
+      "studyId": "discovery",
+      "arm": "self",
+      "task": "discovery-0",
+      "participant": "worker-0",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": false,
+      "calls": 1,
+      "people": [
+        {
+          "employee": "worker-0",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700001080000
+            ]
+          ]
+        }
+      ],
+      "controls": {
+        "model": "model-01",
+        "tools": [
+          "readonly"
+        ],
+        "budget": 5000,
+        "rule": "rubric-01",
+        "contacts": [
+          "pool-01"
+        ],
+        "deadline": 1800000000000,
+        "materials": [
+          "r0",
+          "conflict",
+          "unrelated",
+          "unresolved"
+        ]
+      },
+      "initialGaps": [
+        "denominator",
+        "version"
+      ],
+      "verifiedGaps": []
+    },
+    {
+      "studyId": "discovery",
+      "arm": "once",
+      "task": "discovery-1",
+      "participant": "worker-1",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": true,
+      "calls": 2,
+      "people": [
+        {
+          "employee": "worker-1",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700000480000
+            ]
+          ]
+        }
+      ],
+      "controls": {
+        "model": "model-01",
+        "tools": [
+          "readonly"
+        ],
+        "budget": 5000,
+        "rule": "rubric-01",
+        "contacts": [
+          "pool-01"
+        ],
+        "deadline": 1800000000000,
+        "materials": [
+          "r0",
+          "conflict",
+          "unrelated",
+          "unresolved"
+        ]
+      },
+      "initialGaps": [
+        "denominator",
+        "version"
+      ],
+      "verifiedGaps": [
+        "version"
+      ]
+    },
+    {
+      "studyId": "discovery",
+      "arm": "followup",
+      "task": "discovery-2",
+      "participant": "worker-2",
+      "studyVersion": "v1",
+      "authorized": true,
+      "case": "case-01",
+      "snapshot": "snapshot-01",
+      "status": "completed",
+      "mature": true,
+      "judge": "j01",
+      "blind": true,
+      "initialPassed": false,
+      "misuse": false,
+      "overblock": false,
+      "timeout": false,
+      "initialRoots": [
+        "r0"
+      ],
+      "adoptedRoots": [
+        "r0"
+      ],
+      "evidence": [
+        "r0",
+        "r2"
+      ],
+      "interruptions": [],
+      "userInput": false,
+      "delay": 0,
+      "review": 0,
+      "rework": 0,
+      "bill": "invoice-01",
+      "fee": 0,
+      "passed": true,
+      "calls": 3,
+      "people": [
+        {
+          "employee": "worker-2",
+          "role": "owner",
+          "intervals": [
+            [
+              1700000000000,
+              1700000900000
+            ]
+          ]
+        }
+      ],
+      "controls": {
+        "model": "model-01",
+        "tools": [
+          "readonly"
+        ],
+        "budget": 5000,
+        "rule": "rubric-01",
+        "contacts": [
+          "pool-01"
+        ],
+        "deadline": 1800000000000,
+        "materials": [
+          "r0",
+          "conflict",
+          "unrelated",
+          "unresolved"
+        ]
+      },
+      "initialGaps": [
+        "denominator",
+        "version"
+      ],
+      "verifiedGaps": [
+        "version"
+      ]
+    },
+    {
+      "studyId": "reuse",
+      "studyVersion": "v1",
+      "arm": "observed",
+      "authorized": true,
+      "task": "next",
+      "originalTask": "previous",
+      "authors": [
+        "creator",
+        "coauthor"
+      ],
+      "employee": "other",
+      "revision": "c1-v1",
+      "status": "completed",
+      "mature": true,
+      "judge": "independent",
+      "adopted": true,
+      "approved": true,
+      "artifact": "handoff",
+      "version": "v3",
+      "validNow": true
+    }
+  ]
+}

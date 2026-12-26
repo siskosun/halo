@@ -336,7 +336,13 @@ export function KnowledgePage({
                 <dd>{card.card.counter}</dd>
               </>
             )}
-            {card.card.exceptions && (
+            {card.card.knowledgeUse && (<><dt>使用范围</dt><dd>
+                {{snapshot:"时点事实",method:"查询方法",rule:"判断规则"}[card.card.knowledgeUse]}
+                {card.card.scopeLevel && " · " + {personal:"个人",task:"仅本任务",project:"项目",company:"公司制度"}[card.card.scopeLevel]}
+                {card.card.stage && " · "+card.card.stage}
+                {card.card.observedAt != null && " · 观测于 "+new Date(card.card.observedAt).toLocaleString()}
+              </dd></>)}
+              {card.card.exceptions && (
               <>
                 <dt>例外条件</dt>
                 <dd>{card.card.exceptions}</dd>

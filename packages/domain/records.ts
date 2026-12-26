@@ -39,6 +39,7 @@ export type TaskRecord = Scope &
   Authorship & {
     title: string;
     purpose: string;
+    stage?: string;
     workState?: string | null;
   };
 type CardContent = {
@@ -84,6 +85,10 @@ export type CapturedDraft = DraftRecord & {
 export type ClaimRecord = Authorship &
   Scope &
   CardContent & {
+    knowledgeUse?: "snapshot" | "method" | "rule";
+    scopeLevel?: "personal" | "task" | "project" | "company";
+    stage?: string;
+    observedAt?: number;
     series: string;
     version: number;
     topic: string;

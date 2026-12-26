@@ -18,6 +18,16 @@ import {
   sensitive,
   reasonsOverlap,
 } from "./model.ts";
+import {independentUse} from "./reuse.ts";
+import {
+  liveObservation,
+  requiresCurrent,
+  requireUsage,
+  restrictedUse,
+  usageProof,
+  usageRequiredHint,
+  validUsage,
+} from "./answer-scope.ts";
 import { assess } from "./fit.ts";
 import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
 import {
@@ -298,6 +308,17 @@ export function decision(
     !isCommons(s, t.product) &&
     !x.restricted &&
     (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind);
+  if (x.knowledgeUse === "rule") {
+    if (x.scopeLevel === "personal" && t.owner !== x.owner) return "outside";
+    if (x.scopeLevel === "task" && t.id !== x.task) return "outside";
+    if (
+      ["project", "company"].includes(x.scopeLevel) &&
+      (!x.stage || !t.stage || t.stage === "未知")
+    )
+      return "missing";
+    if (x.stage && x.stage !== t.stage) return "outside";
+    if (x.scopeLevel !== "company" && x.product !== t.product) return "outside";
+  }
   const match = crossCommonsOk ? "ok" : fit(x, t, s);
   if (match !== "ok") return match;
   if (
@@ -344,6 +365,8 @@ export const unresolved = (s: State, claim: string) =>
 // 复用有效性：由原取用凭证的跨域标记判断公共经验能否在业务任务中按有效复用计入。
 // 引用与纠错看板与协作指标共用同一判据，双方各自保留原有的用户、产品和时间范围过滤。
 export function reuseDecision(s: State, c: Ctx, r: Item) {
+  const x = s.claims[r.claim], t = s.tasks[r.task];
+  if (!x || !t || !validUsage(x,t,r,c.now)) return "stopped";
   return decision(s, c, s.claims[r.claim], s.tasks[r.task], new Set(), {
     allowCommons: r.crossCommons === true,
   });
@@ -352,7 +375,7 @@ export function effectiveReuse(s: State, c: Ctx, r: Item) {
   return (
     !!r.verified &&
     r.outcome === "success" &&
-    !!r.independent &&
+    !!r.independent && independentUse(s.claims[r.claim],r) &&
     !unresolved(s, r.claim) &&
     reuseDecision(s, c, r) === "ok"
   );
@@ -738,7 +761,9 @@ export const detail = (x: Item) => ({
   refs: x.refs,
   reviewedAt: x.reviewedAt,
   reviewedBy: x.reviewedBy,
+  from: x.from,
   until: x.until,
+  knowledgeUse:x.knowledgeUse, scopeLevel:x.scopeLevel, stage:x.stage, observedAt:x.observedAt,
   ...(x.capsule ? { capsule: x.capsule } : {}),
   ...(x.voucherStatus ? { voucherStatus: x.voucherStatus } : {}),
   ...(x.contractCheck ? { contractCheck: x.contractCheck } : {}),
@@ -847,11 +872,13 @@ export function metricGate(
   };
 }
 export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
+  // A key identifies one request. Never attach a new assessment to the
+  // artifacts and outcomes of a historical issuance.
   const old = values(s.issues).find((r) => r.key === key);
   if (old)
     need(
       old.input === hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
-      "请求号已使用",
+      "请求号已使用，修改问题后请用新请求号（request）重新取用",
       409,
     );
   const allowCrossCommons =
@@ -898,18 +925,45 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
     allowCommons: isCrossCommons,
   });
 
+  const question = b.query?.trim();
+  const review =
+    d === "ok" &&
+    question &&
+    question !== chosen.id &&
+    question !== chosen.series
+      ? assess(question, chosen, s, c.now)
+      : undefined;
+  const restricted =
+    restrictedUse(chosen) ||
+    requiresCurrent(t, b.purpose) ||
+    requiresCurrent(t, question);
+  const invalidReplay = old && !validUsage(chosen, t, old, c.now);
   if (
     d === "ok" &&
-    b.query &&
-    b.query !== chosen.id &&
-    b.query !== chosen.series &&
-    assess(b.query, chosen, s).fit === "gap"
+    (invalidReplay ||
+      review?.fit === "gap" ||
+      (restricted &&
+        (!review ||
+          review.usageKind === "stable" ||
+          (review.usageKind === "current" && !liveObservation(chosen, c.now)) ||
+          (requiresCurrent(t, b.purpose) && review.usageKind !== "current"))))
   )
     return {
       decision: "needs_evidence",
       can_cite: false,
       issue_id: null,
-      next: "所问条件不充分，请补证或保留未决。",
+      next: invalidReplay
+        ? usageRequiredHint
+        : review?.fit === "gap"
+          ? review.reason
+          : "请带完整问题核对用途和时点。只查历史请使用 inspect_knowledge。",
+      ...(review
+        ? {
+            answerability: review.answerability,
+            covered: review.covered,
+            missing: review.missing,
+          }
+        : {}),
     };
   if (!target && d === "ok") {
     const fields = [
@@ -999,6 +1053,7 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
       ...(isCrossCommons ? { crossCommons: true } : {}),
       scope: { channel: t.channel, metric: t.metric, cohort: t.cohort },
       purpose: b.purpose ?? t.purpose,
+      ...(restricted && review ? { usage:usageProof(chosen,t,review.usageKind) } : {}),
       input: hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
       receipt: "unknown",
       outcome: "unknown",
@@ -1210,10 +1265,11 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
     pathAccess(s, c, x) &&
       (c.web || (r.client === c.client && r.agent === (c.agent ?? null))),
   );
-  if (
-    op !== "report_outcome" ||
-    !["unused", "counter", "failed"].includes(b.outcome)
-  ) {
+  // Success, pending and na still need a valid issuance. Only non-use and
+  // corrective reports can be recorded after that issuance stops being valid.
+  const correctiveReport =
+    op === "report_outcome" && ["unused", "counter", "failed"].includes(b.outcome);
+  if (!correctiveReport) {
     need(
       decision(s, c, x, t, new Set(), {
         allowCommons: r.crossCommons === true,
@@ -1222,6 +1278,7 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
       409,
       "stale",
     );
+    requireUsage(x, t, r, c.now);
   }
   if (op === "report_outcome") {
     if (b.outcome === "counter" || b.outcome === "failed") {
