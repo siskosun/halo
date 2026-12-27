@@ -15,6 +15,55 @@ check(
   ["snapshot", "tail", "restore"].includes(mode) && first,
   "用法 snapshot 文件、tail 快照 变更文件、restore 快照 变更文件",
 );
+function endpoint(raw: string) {
+  // pg re-encodes the entire URL on malformed escapes, changing the database.
+  check(!/%(?![0-9a-f]{2})/i.test(raw), "数据库连接地址含无效百分号编码");
+  try {
+    const url = new URL(raw);
+    // Match pg's decodeURI for database names. Disallow connection overrides.
+    const database = decodeURI(url.pathname.slice(1));
+    const port = Number(url.port || process.env.PGPORT || "5432");
+    const host = decodeURIComponent(url.hostname)
+      .toLowerCase()
+      .replace(/\.$/, "");
+    if (
+      ["postgres:", "postgresql:"].includes(url.protocol) &&
+      /^[a-z0-9._-]+$|^\[[0-9a-f:]+\]$/.test(host) &&
+      /^[0-9]+$/.test(url.port || process.env.PGPORT || "5432") &&
+      port > 0 &&
+      port <= 65535 &&
+      database &&
+      !/[\x00-\x1f/]/.test(database) &&
+      Buffer.byteLength(database) <= 63 &&
+      !url.hash &&
+      !/\s/.test(raw) &&
+      [...url.searchParams.keys()].every((k) =>
+        ["sslmode", "ssl", "application_name"].includes(k),
+      )
+    )
+      return { host, port, database };
+  } catch {
+    // URL parser exceptions can include credentials.
+  }
+  throw Error("还原要求明确的 PostgreSQL 主机、端口和库名，禁止连接参数覆盖");
+}
+if (mode === "restore") {
+  const target = endpoint(env("WB_RESTORE_URL"));
+  if (process.env.DATABASE_URL) {
+    const source = endpoint(process.env.DATABASE_URL);
+    check(
+      source.host !== target.host ||
+        source.port !== target.port ||
+        source.database !== target.database,
+      "还原目标不得与源库相同",
+    );
+  } else {
+    check(
+      process.env.WB_RESTORE_CONFIRM === target.database,
+      "请设置 WB_RESTORE_CONFIRM 精确确认目标库名",
+    );
+  }
+}
 const db = new Store(
   env(mode === "restore" ? "WB_RESTORE_URL" : "DATABASE_URL"),
   env("WB_TENANT"),
@@ -87,10 +136,7 @@ try {
   } else {
     const expected = Number(env("WB_RESTORE_HIGH"));
     check(
-      process.env.WB_RESTORE_URL !== process.env.DATABASE_URL &&
-        Number.isSafeInteger(expected) &&
-        expected > 0 &&
-        Boolean(second),
+      Number.isSafeInteger(expected) && expected > 0 && Boolean(second),
       "仅允许独立新库与明确高水位",
     );
     check(
@@ -98,9 +144,7 @@ try {
         (await fileHash(second)) === env("WB_TAIL_HASH"),
       "无法核对独立摘要",
     );
-    await db.migrate();
-    check(!(await db.ready()), "目标已初始化");
-    await db.restore(open(first), open(second), expected);
+    await db.restore(open(first), open(second), expected, true);
     console.log("已在隔离库还原。复核组织与原始来源、撤权和未决项后才可切换。");
   }
 } finally {
