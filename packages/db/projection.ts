@@ -2,6 +2,7 @@ import { observe } from "./telemetry.ts";
 import { projectCards, cardOperations } from "./card-projection.ts";
 import { loadDiscoveryLinks, projectDiscovery } from "./discovery-projection.ts";
 import { loadTraffic, sends } from "../domain/traffic.ts";
+import { backlogAlerts } from "../domain/knowledge.ts";
 import { collaborative } from "../domain/assistance.ts";
 import { govOps } from "../contracts/governance.ts";
 import type { PoolClient } from "pg";
@@ -383,6 +384,12 @@ async function loadProjection(
       }
     } else await getIds("outbox", [b.id]);
     await read("kind='people'");
+    if (op === "worker" && !(s as Obj).sweep) {
+      // 到期队列不含有效租约、已完成或人工记录，生成本小时告警前按 ID 补齐。
+      const ids = backlogAlerts(s, b.now).map((alert) => alert.id);
+      await getIds("notices", ids);
+      await getIds("outbox", ids);
+    }
     const jobs = values(s.outbox);
     await getIds(
       "effects",

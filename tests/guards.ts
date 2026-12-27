@@ -9,8 +9,10 @@ import {
   type Obj,
 } from "../packages/domain/model.ts";
 import { Service } from "../packages/domain/service.ts";
+import { notice } from "../packages/domain/knowledge.ts";
 import { application } from "../apps/server/http.ts";
 import { Store } from "../packages/db/store.ts";
+import { measuresText } from "../packages/db/telemetry.ts";
 import { tick, MAX_ATTEMPTS } from "../apps/worker/main.ts";
 import { robot, person } from "../ops/seed.ts";
 import { writeFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -761,6 +763,294 @@ try {
   const relay = (sent: string[]) => async (_: string, key: string) => {
     sent.push(key);
   };
+  // 只保留同一带来源议题的两条邀请，排除补发的逾期跟进干扰计数。
+  const invitations = async () => {
+    await tick(db);
+    const ids = ["qa", "ops"].map(
+      (owner) =>
+        values(base.outbox).find(
+          (j) => j.owner === owner && j.topic === s.seedData.topic,
+        )!.id,
+    );
+    await change((st) => {
+      st.policies.system.lastSync = Date.now();
+      for (const j of values(st.outbox))
+        if (!ids.includes(j.id)) j.state = "done";
+    });
+    return ids;
+  };
+  const enableBacklog = async (limits = {}) => {
+    await a("lead", "traffic_policy", {
+      limits: { backlog: 1, ...limits },
+      reason: "核对审核积压期间的通知重试",
+    });
+    await a("dev", "propose", {
+      ...s.seedData.common,
+      refs: [s.seedData.e1],
+      body: "验证积压时已获准的同一条提醒可以继续重试。",
+    });
+  };
+  const backlogInvitations = async () => {
+    await enableBacklog();
+    // 排除发给管理员的独立积压告警，只观测收件人的提醒。
+    await change((st) => (st.people.lead.admin = false));
+    return invitations();
+  };
+  const deliveryCount = (reason: string) =>
+    Number(
+      measuresText()
+        .split("\n")
+        .find((line) =>
+          line.startsWith(`wanba_community_delivery_${reason}_count `),
+        )
+        ?.split(" ")[1] || 0,
+    );
+  await check(
+    "目录停更半小时不消耗投递次数或配额，恢复后按原编号各投递一次",
+    async () => {
+      const ids = await invitations();
+      const tries = [0, MAX_ATTEMPTS - 1];
+      await change((st) => {
+        ids.forEach((key, i) => {
+          const j = st.outbox[key];
+          j.tries = tries[i];
+          delete j.reservedAt;
+        });
+        Object.assign(st.outbox[ids[1]], {
+          state: "sending",
+          lease: "expired",
+        });
+      });
+      let checks = 0;
+      flags.sourceCheck = async (_, refs) => {
+        checks++;
+        return Object.fromEntries(refs.map((r) => [r.id, true]));
+      };
+      const sent: string[] = [];
+      const before = deliveryCount("directory_stale");
+      const realNow = Date.now;
+      const start = realNow();
+      const original = console.error;
+      const logs: Obj[] = [];
+      try {
+        console.error = (line) => logs.push(JSON.parse(line));
+        for (let minute = 1; minute <= 30; minute++) {
+          Date.now = () => start + minute * 60000;
+          await tick(db, relay(sent));
+          const jobs = await read((st) => ids.map((key) => st.outbox[key]));
+          assert.deepEqual(
+            jobs.map((j) => j.tries),
+            tries,
+          );
+          for (const j of jobs) {
+            eq(j.state, "retry");
+            eq(j.lease, undefined);
+            eq(j.reservedAt, undefined);
+            assert.ok(j.next > Date.now() && j.next <= Date.now() + 60000);
+          }
+        }
+        eq(checks, 0);
+        assert.deepEqual(sent, []);
+        eq(deliveryCount("directory_stale") - before, 60);
+        eq(logs.length, 60);
+        for (const log of logs) {
+          eq(log.event, "delivery_failure");
+          eq(log.stage, "access");
+          eq(log.reason, "directory_stale");
+          assert.ok(tries.includes(log.attempt));
+          assert.deepEqual(Object.keys(log).sort(), [
+            "at",
+            "attempt",
+            "event",
+            "reason",
+            "stage",
+          ]);
+        }
+        Date.now = () => start + 31 * 60000;
+        await change((st) => (st.policies.system.lastSync = Date.now()));
+        await tick(db, relay(sent));
+        await tick(db, relay(sent));
+        assert.deepEqual(sent.sort(), [...ids].sort());
+        eq(checks, 2);
+      } finally {
+        Date.now = realNow;
+        console.error = original;
+      }
+    },
+  );
+  await check(
+    "积压时领取后目录过期仅退还当前租约的计数，恢复后只投原事件",
+    async () => {
+      const [own, lost] = await backlogInvitations();
+      await change((st) => {
+        st.outbox[own].tries = MAX_ATTEMPTS - 1;
+      });
+      flags.sourceCheck = async (_, refs) => {
+        await change((st) => {
+          st.policies.system.lastSync = Date.now() - 60000;
+          st.outbox[lost].lease = "new-owner";
+        });
+        return Object.fromEntries(refs.map((r) => [r.id, true]));
+      };
+      const sent: string[] = [];
+      await tick(db, relay(sent));
+      const jobs = await read((st) => st.outbox);
+      eq(jobs[own].state, "retry");
+      eq(jobs[own].tries, MAX_ATTEMPTS - 1);
+      eq(jobs[own].lease, undefined);
+      eq(jobs[lost].state, "sending");
+      eq(jobs[lost].lease, "new-owner");
+      eq(jobs[lost].tries, 1);
+      assert.deepEqual(sent, []);
+      // 同一收件人的另一事件仍应合并，不能为恢复重试而清空共享窗口。
+      const later = id("later");
+      await change((st) => {
+        const now = Date.now();
+        st.policies.system.lastSync = now;
+        st.outbox[own].next = now;
+        const { owner, topic } = st.outbox[own];
+        notice(st, owner, later, "following", topic, now, topic);
+      });
+      flags.sourceCheck = async (_, refs) =>
+        Object.fromEntries(refs.map((r) => [r.id, true]));
+      await tick(db, relay(sent));
+      await tick(db, relay(sent));
+      assert.deepEqual(sent, [own]);
+      const settled = await read((st) => st.outbox);
+      eq(settled[own].state, "done");
+      eq(settled[own].tries, MAX_ATTEMPTS);
+      const other = values(settled).find((j) => j.event === later)!;
+      eq(other.state, "done");
+      eq(other.silent, true);
+      eq(other.tries, 0);
+      eq(settled[lost].lease, "new-owner");
+    },
+  );
+  await check("审核积压时收件人停用及来源拒绝均按指数退避，第八次转人工", async () => {
+    const ids = await backlogInvitations();
+    await change((st) => (st.people.qa.active = false));
+    const reasons = ["recipient_inactive", "access_denied"];
+    const before = reasons.map(deliveryCount);
+    const sent: string[] = [];
+    let denied = 0;
+    flags.sourceCheck = async () => {
+      denied++;
+      return {};
+    };
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const now = Date.now();
+      await change((st) => {
+        for (const key of ids) st.outbox[key].next = now;
+      });
+      await tick(db, relay(sent));
+      for (const j of await read((st) => ids.map((key) => st.outbox[key]))) {
+        eq(j.tries, attempt);
+        eq(j.state, attempt === MAX_ATTEMPTS ? "manual" : "retry");
+        assert.ok(j.next >= now + 5000 * 2 ** attempt);
+        eq(j.reconcile, undefined);
+        eq(j.lease, undefined);
+      }
+    }
+    assert.deepEqual(sent, []);
+    eq(denied, MAX_ATTEMPTS);
+    reasons.forEach((r, i) => eq(deliveryCount(r) - before[i], MAX_ATTEMPTS));
+  });
+  await check("增量巡检不重建同小时积压告警，保留重试次数和第八次待核对租约", async () => {
+    await enableBacklog({ recipient: 50 });
+    const realNow = Date.now;
+    let now = Math.ceil(realNow() / 3600000) * 3600000;
+    const sent: string[] = [];
+    const send = relay(sent);
+    try {
+      Date.now = () => now;
+      // 先全量生成本小时告警，随后仅通过到期记录唤起增量巡检。
+      await db.pool.query("update upkeep set dirty=true where tenant=$1", [db.tenant]);
+      await tick(db);
+      const alert = await read((st) =>
+        values(st.outbox).find((j) => j.kind === "backlog_alert" && j.owner === "lead")!,
+      );
+      const other = await seedJob();
+      const current = () => read((st) => st.outbox[alert.id]);
+      const wake = async () => {
+        await change((st) => {
+          st.policies.system.lastSync = now;
+          Object.assign(st.outbox[other.id], { state: "retry", next: now, silent: true });
+        });
+        await tick(db, send);
+      };
+      await change((st) => {
+        for (const j of values(st.outbox)) j.state = "done";
+        Object.assign(st.outbox[alert.id], { state: "retry", tries: MAX_ATTEMPTS - 1 });
+        st.policies.system.lastSync = now - 60000;
+      });
+      flags.sourceCheck = async () => ({});
+      await tick(db, send);
+      const deferred = await current();
+      eq(deferred.tries, MAX_ATTEMPTS - 1);
+      eq(deferred.state, "retry");
+      assert.deepEqual(sent, []);
+      now = deferred.next;
+      await change((st) => (st.policies.system.lastSync = now));
+      flags.fail = (op) => op === "delivery";
+      await assert.rejects(tick(db, send));
+      delete flags.fail;
+      const held = await current();
+      eq(held.state, "sending");
+      eq(held.tries, MAX_ATTEMPTS);
+      assert.ok(held.lease && held.next > now);
+      assert.deepEqual(sent, [alert.id]);
+      await wake();
+      eq((await current()).lease, held.lease);
+      now = held.next; // 租约和目录同时到期
+      await tick(db, send);
+      const manual = await current();
+      eq(manual.state, "manual");
+      eq(manual.tries, MAX_ATTEMPTS);
+      eq(manual.reconcile, true);
+      eq(manual.lease, undefined);
+      await wake();
+      assert.deepEqual(await current(), manual);
+      eq(await read((st) => st.notices[alert.id].cursor), alert.cursor);
+      assert.deepEqual(sent, [alert.id]);
+      now += 3600000;
+      await wake();
+      await wake();
+      eq(sent.length, 2);
+      assert.notEqual(sent[1], alert.id);
+      const next = await read((st) => st.outbox[sent[1]]);
+      eq(next.kind, "backlog_alert");
+      eq(next.owner, alert.owner);
+      eq(next.state, "done");
+    } finally {
+      Date.now = realNow;
+      delete flags.fail;
+    }
+  });
+  await check(
+    "未配置来源核对时目录缺失不阻断，收件人缺失和中继同名错误仍计次",
+    async () => {
+      const [missing, active] = await invitations();
+      await change((st) => {
+        delete st.policies.system.lastSync;
+        st.outbox[missing].owner = "missing-recipient";
+        st.outbox[active].tries = MAX_ATTEMPTS - 1;
+      });
+      const sent: string[] = [];
+      const before = deliveryCount("relay_error");
+      await tick(db, async (_, key) => {
+        sent.push(key);
+        throw Error("directory_stale");
+      });
+      const jobs = await read((st) => st.outbox);
+      assert.deepEqual(sent, [active]);
+      eq(jobs[missing].state, "retry");
+      eq(jobs[missing].tries, 1);
+      eq(jobs[active].state, "manual");
+      eq(jobs[active].tries, MAX_ATTEMPTS);
+      eq(jobs[active].lastError, "relay");
+      eq(deliveryCount("relay_error") - before, 1);
+    },
+  );
   await check(
     "发送前重启的提醒过期后转人工待核对，不自动重发，人工重试沿用原事件标识",
     async () => {
