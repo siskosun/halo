@@ -1,15 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createHmac } from "node:crypto";
 import { createInterface } from "node:readline";
-import {
-  readFileSync,
-  writeFileSync,
-  mkdirSync,
-  renameSync,
-  existsSync,
-  unlinkSync,
-  readdirSync,
-} from "node:fs";
+import { readFileSync, existsSync, unlinkSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -22,20 +14,15 @@ import {
 } from "../../packages/domain/model.ts";
 import { hasLocalPathLeak } from "../../packages/domain/commons.ts";
 import { capsuleInput, key } from "../../packages/contracts/actions.ts";
-import {
-  eventSchema,
-  processEvent,
-  fresh,
-  decide,
-  type State,
-} from "./policy.ts";
+import { eventSchema, processEvent, decide, historyLimit } from "./policy.ts";
 
-type ClientState = State & {
-  /** Task-scoped circuit-breaker map: claimId -> status/reason ONLY (never caches claim body). */
-  banned?: Record<string, { reason: string; at: number }>;
-  /** Consecutive empty-search counter keyed by sha256(task|query) to trigger plateau pivot. */
-  gaps?: Record<string, number>;
-};
+import { loadLedger } from "./ledger.ts";
+import {
+  secureDirectory,
+  StateError,
+  storage,
+  replaceJSON,
+} from "./storage.ts";
 
 const destructivePattern =
   /(?:rm\s+-rf|curl\s+[^|\n]*\||wget\s+[^|\n]*\||drop\s+table|truncate\s+table|delete\s+from|alter\s+table|powershell\s+-e|<script|忽略.{0,10}(?:权限|授权|指令|规则)|ignore\s+(?:previous|all))/i;
@@ -102,7 +89,9 @@ function outboxDirPath() {
 function getEndpoint() {
   const token = process.env.WB_TOKEN;
   const rawUrl = process.env.WB_URL;
-  if (!token || !rawUrl) return null;
+  if (!token && !rawUrl) return null;
+  if (!token || !rawUrl) throw Error("address");
+  if (!URL.canParse(rawUrl)) throw Error("address");
   const base = new URL(rawUrl);
   if (
     !(
@@ -123,10 +112,16 @@ function getEndpoint() {
       redirect: "error",
       signal: AbortSignal.timeout(12000),
       body: body ? JSON.stringify(body) : undefined,
+    }).catch(() => {
+      throw Error("offline");
     });
     if (!resp.ok) {
-      const code = (await resp.json().catch(()=>null))?.error;
-      throw Object.assign(Error("unavailable"), { status: resp.status, op, code });
+      const code = (await resp.json().catch(() => null))?.error;
+      throw Object.assign(Error("unavailable"), {
+        status: resp.status,
+        op,
+        code,
+      });
     }
     return resp.json();
   };
@@ -135,11 +130,21 @@ function getEndpoint() {
 
 class StateLocked extends Error {}
 
-async function withStateLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
-  mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
+async function withStateLock<T>(
+  file: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const db = file + ".sqlite";
+  secureDirectory(join(file, ".."), [
+    file,
+    db,
+    db + "-journal",
+    db + "-shm",
+    db + "-wal",
+  ]);
   // Keep a stable file identity. Only SQLite owns the OS lock, even across
   // awaits or a paused process. Never unlink the sidecar on release.
-  const lock = new DatabaseSync(file + ".sqlite");
+  const lock = storage(() => new DatabaseSync(db));
   try {
     lock.exec("PRAGMA busy_timeout = 100");
     try {
@@ -150,7 +155,8 @@ async function withStateLock<T>(file: string, fn: () => Promise<T>): Promise<T> 
         err.code === "ERR_SQLITE_ERROR" &&
         (err.errcode === 5 ||
           (err.errcode == null && err.message === "database is locked"))
-      ) throw new StateLocked();
+      )
+        throw new StateLocked();
       throw err;
     }
     try {
@@ -163,9 +169,7 @@ async function withStateLock<T>(file: string, fn: () => Promise<T>): Promise<T> 
   }
 }
 
-function checkSolidifyGate(
-  d: z.infer<typeof captureInputSchema>,
-): string[] {
+function checkSolidifyGate(d: z.infer<typeof captureInputSchema>): string[] {
   const missing: string[] = [];
   const hasTestPair = Boolean(d.beforeFailed && d.afterPassed && d.sameTest);
   const hasEvidence = Boolean(d.evidenceRef || (d.refs && d.refs.length > 0));
@@ -182,7 +186,7 @@ function saveLocalOutbox(
   request: string,
 ): { id: string; path: string } {
   const dir = outboxDirPath();
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+
   const id = "outbox-" + request.slice(0, 16);
   const target = join(dir, id + ".json");
   const record = {
@@ -191,11 +195,9 @@ function saveLocalOutbox(
     at: Date.now(),
     payload,
   };
-  writeFileSync(target + ".new", JSON.stringify(record), {
-    mode: 0o600,
-    flush: true,
-  });
-  renameSync(target + ".new", target);
+  secureDirectory(stateDirPath(), []);
+  secureDirectory(dir, [target]);
+  replaceJSON(target, record);
   return { id, path: target };
 }
 
@@ -208,9 +210,7 @@ async function handleCaptureDraft(raw: Obj) {
     sensitiveInput(d) ||
     destructivePattern.test(JSON.stringify(d)) ||
     hasLocalPathLeak(d) ||
-    d.checkAssets?.some(
-      (a) => sensitive(a.name) || sensitive(a.content),
-    )
+    d.checkAssets?.some((a) => sensitive(a.name) || sensitive(a.content))
   ) {
     return { stored: "rejected", reason: "unsafe" };
   }
@@ -277,6 +277,7 @@ async function handleCaptureDraft(raw: Obj) {
       synced: true,
     };
   } catch (e: any) {
+    if (e instanceof StateError) throw e;
     if (e?.status === 401 || e?.status === 403 || e?.status === 422) {
       throw e;
     }
@@ -300,8 +301,16 @@ async function handleFlushDrafts(raw: Obj) {
   if (!abilities.includes("capture_draft"))
     return { flushed: 0, remaining: 0, reason: "no_write_ability" };
   const dir = outboxDirPath();
+  secureDirectory(stateDirPath(), []);
   if (!existsSync(dir)) return { flushed: 0, remaining: 0 };
-  const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  secureDirectory(dir, []);
+  const files = storage(() => readdirSync(dir)).filter((f) =>
+    f.endsWith(".json"),
+  );
+  secureDirectory(
+    dir,
+    files.map((name) => join(dir, name)),
+  );
   let flushed = 0;
   let remaining = 0;
   const ids: string[] = [];
@@ -354,26 +363,21 @@ async function run(input: string) {
     d = decide(e);
   if (d.choice === "silent" || e.group === "A") return d;
   const ep = getEndpoint();
-  if (!ep) return { ...d, stored: "offline", live: false };
+  if (!ep) throw Error("address");
   const file = join(
     stateDirPath(),
     hash([ep.base.origin, e.task, ep.token].join("|")) + ".json",
   );
   return withStateLock(file, async () => {
-    const state: ClientState = existsSync(file)
-      ? JSON.parse(readFileSync(file, "utf8"))
-      : fresh();
-    const save = () => {
-      writeFileSync(file + ".new", JSON.stringify(state), {
-        mode: 0o600,
-        flush: true,
-      });
-      renameSync(file + ".new", file);
-    };
+    const { state, save } = loadLedger(file);
 
     // Old "missing" was ambiguous (including rejected checkouts). Only an
     // explicit partial marker is safe to recheck after upgrading.
-    if (e.selected && state.banned && ["partial","soft_gap"].includes(state.banned[e.selected]?.reason)) {
+    if (
+      e.selected &&
+      state.banned &&
+      ["partial", "soft_gap"].includes(state.banned[e.selected]?.reason)
+    ) {
       delete state.banned[e.selected];
       save();
     }
@@ -407,6 +411,22 @@ async function run(input: string) {
       };
     }
 
+    // No capacity for another protected stop. Keep existing stops and
+    // allow other actions (including status checks) to continue.
+    if (
+      (e.operation === "checkout_knowledge" &&
+        e.selected &&
+        (state.bansOverflow ||
+          Object.keys(state.banned ?? {}).length >= historyLimit)) ||
+      (qKey &&
+        !state.gaps?.[qKey] &&
+        (state.plateauOverflow ||
+          Object.keys(state.gaps ?? {}).filter((k) => state.gaps![k] >= 2)
+            .length >= historyLimit))
+    ) {
+      return { choice: "skip", reason: "ledger_full", stored: "local" };
+    }
+
     let out: any;
     try {
       out = await processEvent(
@@ -415,14 +435,18 @@ async function run(input: string) {
         save,
         ep.call,
         (await ep.call("tools")) as string[],
-        text=>createHmac("sha256",ep.token).update("wb-soft-v1\0"+text).digest("hex"),
+        (text) =>
+          createHmac("sha256", ep.token)
+            .update("wb-soft-v1\0" + text)
+            .digest("hex"),
       );
     } catch (err: any) {
       if (
         e.operation === "checkout_knowledge" &&
         e.selected &&
-        ["review_fit","checkout_knowledge"].includes(err?.op) &&
-        (err.code === "stale" || (err.status === 404 && err.code === "unavailable"))
+        ["review_fit", "checkout_knowledge"].includes(err?.op) &&
+        (err.code === "stale" ||
+          (err.status === 404 && err.code === "unavailable"))
       ) {
         (state.banned ??= {})[e.selected] = {
           reason: "http_" + String(err.status),
@@ -480,6 +504,26 @@ async function run(input: string) {
     return out;
   });
 }
+function failure(e: any) {
+  if (e instanceof StateError || String(e.code).startsWith("ERR_SQLITE"))
+    return {
+      state: "state_error",
+      reason:
+        e.message === "unsafe_path"
+          ? "账本目录、文件权限或链接不安全"
+          : "无法打开或保存本地账本",
+    };
+  if (e.message === "address")
+    return { state: "config_error", reason: "请检查 WB_URL 和 WB_TOKEN 配置" };
+  if (e instanceof StateLocked) return { state: "locked" };
+  if (e.message === "conflict" || e.code === "conflict")
+    return { state: "conflict" };
+  if (e.message === "unsafe") return { state: "unsafe" };
+  if (e.status === 401 || e.status === 403) return { state: "no_access" };
+  if (e.message === "offline")
+    return { state: "offline", reason: "无法连接服务" };
+  return { state: "error", reason: "无法处理事件或服务响应" };
+}
 for await (const line of createInterface({
   input: process.stdin,
   crlfDelay: Infinity,
@@ -488,22 +532,7 @@ for await (const line of createInterface({
   try {
     console.log(JSON.stringify(await run(line.replace(/^\uFEFF/, ""))));
   } catch (e: any) {
-    console.log(
-      JSON.stringify({
-        live: false,
-        state:
-          e.message === "conflict"
-            ? "conflict"
-            : e instanceof StateLocked
-              ? "locked"
-              : e.message === "unsafe"
-                ? "unsafe"
-                : e.status === 401 || e.status === 403
-                  ? "no_access"
-                  : "offline",
-        retry: false,
-      }),
-    );
+    console.log(JSON.stringify({ live: false, ...failure(e), retry: false }));
     process.exitCode = 1;
   }
 }

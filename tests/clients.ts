@@ -163,7 +163,8 @@ const token = (
 const env = {
   WB_TOKEN: token,
   WB_URL: s.origin,
-  WB_STATE_DIR: join(tmp, "events"),
+  // The checkout may grant inherited read access to other accounts.
+  WB_STATE_DIR: mkdtempSync(join(tmpdir(), "halo-events-")),
 };
 const run = (input: Obj) =>
   new Promise<any>((done, fail) => {
@@ -440,7 +441,10 @@ try {
       const id = list[0].id;
       const reason = "复查原件与记录";
       if (n === 0) {
-        await human.locator('nav[aria-label="主导航"]').getByRole("button", { name: "复验任务", exact: true }).click();
+        await human
+          .locator('nav[aria-label="主导航"]')
+          .getByRole("button", { name: "复验任务", exact: true })
+          .click();
         await human
           .getByText("同一检查的失败与修复复现", { exact: true })
           .first()
@@ -529,6 +533,7 @@ try {
       ".json",
     JSON.stringify(result, null, 2),
   );
+  rmSync(env.WB_STATE_DIR, { recursive: true, force: true, maxRetries: 3 });
   await s.stop();
 }
 // 已关闭测试浏览器、服务和独立数据库。SDK 可能仍持有超时计时器。

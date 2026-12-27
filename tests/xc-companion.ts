@@ -1,3 +1,4 @@
+import "./companion-ledger.ts";
 import assert from "node:assert/strict";
 import { hash } from "../packages/domain/model.ts";
 import { processEvent, fresh } from "../apps/companion/policy.ts";
