@@ -13,13 +13,22 @@ import { hash } from "../packages/domain/model.ts";
 import { measuresText } from "../packages/db/telemetry.ts";
 import { reads } from "../packages/contracts/actions.ts";
 
-const label = "test-sg" + Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "x");
+const label =
+  "test-sg" +
+  Math.random()
+    .toString(36)
+    .slice(2, 8)
+    .replace(/[^a-z0-9]/g, "x");
 const pg = await cluster(label);
 const url = await pg.database("wb_scale_guards");
 const db = new Store(url, "scale_guards");
 const svc = new Service(db);
 
-const call = (auth: ReturnType<typeof person>, op: string, params: Record<string, any> = {}) =>
+const call = (
+  auth: ReturnType<typeof person>,
+  op: string,
+  params: Record<string, any> = {},
+) =>
   svc.execute(
     auth,
     op,
@@ -122,9 +131,16 @@ test("SG-01 协作看板/求助广场/星图在大量历史已结需求下保持
       due: now + 7 * 86400000,
     });
   }
-  helpers.push(
-    { id: "H-SG-OPEN-0", need: openIds[0], owner: "qa", from: "ops", state: "working", round: 1, refs: [], at: now },
-  );
+  helpers.push({
+    id: "H-SG-OPEN-0",
+    need: openIds[0],
+    owner: "qa",
+    from: "ops",
+    state: "working",
+    round: 1,
+    refs: [],
+    at: now,
+  });
   await insertRows("needs", needs);
   await insertRows("helpers", helpers);
 
@@ -138,13 +154,24 @@ test("SG-01 协作看板/求助广场/星图在大量历史已结需求下保持
     }
     return avg(ts);
   };
-  const boardMs = await timeAvg(() => call(person("ops"), "work_board", { task: "ops-A-R7" }));
+  const boardMs = await timeAvg(() =>
+    call(person("ops"), "work_board", { task: "ops-A-R7" }),
+  );
   const plazaMs = await timeAvg(() =>
-    call(person("ops"), "help_plaza", { paged: true, limit: 100, sourceType: "need" }),
+    call(person("ops"), "help_plaza", {
+      paged: true,
+      limit: 100,
+      sourceType: "need",
+    }),
   );
   const mapMs = await timeAvg(() => call(person("ops"), "community_map", {}));
 
-  console.log("SG-01 raw timings ms:", boardMs.toFixed(0), plazaMs.toFixed(0), mapMs.toFixed(0));
+  console.log(
+    "SG-01 raw timings ms:",
+    boardMs.toFixed(0),
+    plazaMs.toFixed(0),
+    mapMs.toFixed(0),
+  );
   const plaza: any = await call(person("ops"), "help_plaza", {
     paged: true,
     limit: 100,
@@ -152,7 +179,13 @@ test("SG-01 协作看板/求助广场/星图在大量历史已结需求下保持
   });
   for (const id of openIds) {
     const item = plaza.items.find((x: any) => x.id === id);
-    assert.ok(item, `help_plaza 必须包含未结需求 ${id}, 实际 counts=${JSON.stringify(plaza.counts)} items=${plaza.items.length} 首5个id=${plaza.items.slice(0,5).map((x:any)=>x.id).join(",")}`);
+    assert.ok(
+      item,
+      `help_plaza 必须包含未结需求 ${id}, 实际 counts=${JSON.stringify(plaza.counts)} items=${plaza.items.length} 首5个id=${plaza.items
+        .slice(0, 5)
+        .map((x: any) => x.id)
+        .join(",")}`,
+    );
     assert.equal(item.bucket, "open");
   }
   assert.ok(
@@ -162,7 +195,9 @@ test("SG-01 协作看板/求助广场/星图在大量历史已结需求下保持
   assert.ok(boardMs < 2000, `work_board 平均耗时过高: ${boardMs.toFixed(1)}ms`);
   assert.ok(plazaMs < 2000, `help_plaza 平均耗时过高: ${plazaMs.toFixed(1)}ms`);
   assert.ok(mapMs < 2000, `community_map 平均耗时过高: ${mapMs.toFixed(1)}ms`);
-  console.log(`SG-01 metrics: work_board=${boardMs.toFixed(1)}ms help_plaza=${plazaMs.toFixed(1)}ms community_map=${mapMs.toFixed(1)}ms`);
+  console.log(
+    `SG-01 metrics: work_board=${boardMs.toFixed(1)}ms help_plaza=${plazaMs.toFixed(1)}ms community_map=${mapMs.toFixed(1)}ms`,
+  );
 });
 
 test("SG-02 search_knowledge 候选池同分优先保送已复核卡并给出截断提示", async () => {
@@ -171,8 +206,14 @@ test("SG-02 search_knowledge 候选池同分优先保送已复核卡并给出截
     "sg2-base",
     (s) => {
       const t = s.tasks["ops-A-R7"];
-      const c = Object.values(s.claims).find((x: any) => x.product === t.product && x.state === "active") as any;
-      return { task: t, claim: structuredClone(c), ev: structuredClone(s.evidence[c.refs[0]]) };
+      const c = Object.values(s.claims).find(
+        (x: any) => x.product === t.product && x.state === "active",
+      ) as any;
+      return {
+        task: t,
+        claim: structuredClone(c),
+        ev: structuredClone(s.evidence[c.refs[0]]),
+      };
     },
     true,
   );
@@ -222,13 +263,20 @@ test("SG-02 search_knowledge 候选池同分优先保送已复核卡并给出截
       withMeta: true,
     });
     const items = r.items;
-    assert.equal(items.filter((x: any) => x.state === "active").length, 20, "池为 160 时 20 张已复核卡应全部召回");
+    assert.equal(
+      items.filter((x: any) => x.state === "active").length,
+      20,
+      "池为 160 时 20 张已复核卡应全部召回",
+    );
     assert.ok(
       items.slice(0, 20).every((x: any) => x.state === "active"),
       "前 20 条应全部为已复核卡",
     );
     assert.equal(r.truncated, true);
-    assert.ok(typeof r.hint === "string" && r.hint.length > 0, "截断时应给出缩小 query 提示");
+    assert.ok(
+      typeof r.hint === "string" && r.hint.length > 0,
+      "截断时应给出缩小 query 提示",
+    );
   } finally {
     if (prevLimit === undefined) delete process.env.WB_SEARCH_CANDIDATE_LIMIT;
     else process.env.WB_SEARCH_CANDIDATE_LIMIT = prevLimit;
@@ -241,9 +289,10 @@ test("SG-02T 共库其他组织的同词、同名文档不占检索候选窗", a
   const b = { task: "ops-A-R7", query: "琥珀", withMeta: true };
   const claim = await db.tx(
     "sg2t-base",
-    (s) => Object.values(s.claims).find(
-      (x) => x.product === "A" && x.release === "R7" && x.state === "active",
-    ),
+    (s) =>
+      Object.values(s.claims).find(
+        (x) => x.product === "A" && x.release === "R7" && x.state === "active",
+      ),
     true,
   );
   assert.ok(claim);
@@ -262,7 +311,10 @@ test("SG-02T 共库其他组织的同词、同名文档不占检索候选窗", a
     const scans: { index: string; condition: string }[] = [];
     const visit = (node: Record<string, any>) => {
       if (node["Index Cond"])
-        scans.push({ index: node["Index Name"], condition: node["Index Cond"] });
+        scans.push({
+          index: node["Index Name"],
+          condition: node["Index Cond"],
+        });
       for (const child of node.Plans ?? []) visit(child);
     };
     try {
@@ -274,13 +326,21 @@ test("SG-02T 共库其他组织的同词、同名文档不占检索候选窗", a
           candidates.push(...result.rows.map((x) => x.id));
           if (mixed) {
             // 在投影回滚保存点前复用真实 SQL、参数和本地规划器设置。
-            const plan = await c.query("explain (analyze, buffers, format json) " + sql, args);
+            const plan = await c.query(
+              "explain (analyze, buffers, format json) " + sql,
+              args,
+            );
             visit(plan.rows[0]["QUERY PLAN"][0].Plan);
           }
           return result;
         },
       };
-      await project(measured, db.tenant, { op: "search_knowledge", auth, b, key: "sg2t" });
+      await project(measured, db.tenant, {
+        op: "search_knowledge",
+        auth,
+        b,
+        key: "sg2t",
+      });
     } finally {
       try {
         await c.query("rollback");
@@ -288,18 +348,24 @@ test("SG-02T 共库其他组织的同词、同名文档不占检索候选窗", a
         c.release();
       }
     }
-    const result = await call(auth, "search_knowledge", b) as {
+    const result = (await call(auth, "search_knowledge", b)) as {
       items: { id: string }[];
       truncated: boolean;
     };
     console.log("SG-02T", {
-      mixed, candidates: candidates.length, returned: result.items.length,
-      truncated: result.truncated, scans,
+      mixed,
+      candidates: candidates.length,
+      returned: result.items.length,
+      truncated: result.truncated,
+      scans,
     });
     assert.equal(candidates.length, hits.length, "候选窗仅应统计本组织命中行");
     assert.deepEqual(candidates.sort(), hits, "同名 ID 也不得重复占用候选窗");
     if (mixed)
-      assert.ok(scans.some((x) => /\btenant\s*=/.test(x.condition)), "索引条件须包含组织");
+      assert.ok(
+        scans.some((x) => /\btenant\s*=/.test(x.condition)),
+        "索引条件须包含组织",
+      );
     return result;
   };
 
@@ -342,9 +408,12 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
   const home = await db.tx(
     "sg3-base",
     (s) =>
-      (Object.values(s.policies).find(
-        (p: any) => p.spaceKind === "commons" && p.openToAll !== false && !p.frozen,
-      ) as any).id,
+      (
+        Object.values(s.policies).find(
+          (p: any) =>
+            p.spaceKind === "commons" && p.openToAll !== false && !p.frozen,
+        ) as any
+      ).id,
     true,
   );
   const evId = "EV-SG3-MAIN";
@@ -366,7 +435,11 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
       at: Date.now(),
     },
   ]);
-  const mkCard = (id: string, body: string, extra: Record<string, any> = {}) => ({
+  const mkCard = (
+    id: string,
+    body: string,
+    extra: Record<string, any> = {},
+  ) => ({
     id,
     series: "SG3-SER-" + id,
     version: 1,
@@ -391,18 +464,31 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
   const filler: any[] = [];
   for (let i = 0; i < 4000; i++) {
     filler.push(
-      mkCard("SG3-FILL-" + String(i).padStart(6, "0"), "公共普通背景填充场景说明 " + i, {
-        state: i % 3 === 0 ? "active" : "shared",
-        reviewedBy: i % 3 === 0 ? "lead" : null,
-        at: Date.now() - (10000 + i) * 1000,
-      }),
+      mkCard(
+        "SG3-FILL-" + String(i).padStart(6, "0"),
+        "公共普通背景填充场景说明 " + i,
+        {
+          state: i % 3 === 0 ? "active" : "shared",
+          reviewedBy: i % 3 === 0 ? "lead" : null,
+          at: Date.now() - (10000 + i) * 1000,
+        },
+      ),
     );
   }
   const parentId = "SG3-PARENT-NO-KEYWORD";
-  const parentClaim = mkCard(parentId, "完全不含目标检索词的通用上游约束条件说明", { at: Date.now() - 500000 });
-  const s1 = mkCard("SG3-RARE-CHILD", "云岫星链同步校验令牌 罕见排障方法说明", { parents: [parentId] });
+  const parentClaim = mkCard(
+    parentId,
+    "完全不含目标检索词的通用上游约束条件说明",
+    { at: Date.now() - 500000 },
+  );
+  const s1 = mkCard("SG3-RARE-CHILD", "云岫星链同步校验令牌 罕见排障方法说明", {
+    parents: [parentId],
+  });
   const s2 = mkCard("SG3-CAP-DETAILS", "普通公共背景经验条目", {
-    capsule: { subtopic: "通用校验", details: "碧落尘微胶囊暗号专属词只在详情字段出现" },
+    capsule: {
+      subtopic: "通用校验",
+      details: "碧落尘微胶囊暗号专属词只在详情字段出现",
+    },
     at: Date.now() - 1000,
   });
   await insertRows("claims", [...filler, parentClaim, s1, s2]);
@@ -411,7 +497,10 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
   const prevSwitch = process.env.WB_COMMONS_SQL_PREFILTER;
   try {
     for (const [labelQ, q] of [
-      ["rare-with-parent-closure", { query: "云岫星链同步校验令牌", limit: 10 }],
+      [
+        "rare-with-parent-closure",
+        { query: "云岫星链同步校验令牌", limit: 10 },
+      ],
       ["capsule-details-only", { query: "碧落尘微胶囊暗号专属词", limit: 10 }],
     ] as const) {
       process.env.WB_COMMONS_SQL_PREFILTER = "1";
@@ -423,8 +512,13 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
       const onIds = on.map((x: any) => x.id);
       const offIds = off.map((x: any) => x.id);
       assert.deepEqual(onIds, offIds, `${labelQ} 预筛前后结果必须一致`);
-      assert.ok(onMs < 1500, `${labelQ} 预筛查询耗时过高: ${onMs.toFixed(1)}ms`);
-      console.log(`SG-03 ${labelQ}: prefilter=${onMs.toFixed(1)}ms topId=${onIds[0]}`);
+      assert.ok(
+        onMs < 1500,
+        `${labelQ} 预筛查询耗时过高: ${onMs.toFixed(1)}ms`,
+      );
+      console.log(
+        `SG-03 ${labelQ}: prefilter=${onMs.toFixed(1)}ms topId=${onIds[0]}`,
+      );
     }
 
     process.env.WB_COMMONS_SQL_PREFILTER = "1";
@@ -433,18 +527,28 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
       limit: 5,
       withMeta: true,
     });
-    assert.equal(broadMeta.truncated, true, "超过候选池的大宽词查询 withMeta 应标明截断");
+    assert.equal(
+      broadMeta.truncated,
+      true,
+      "超过候选池的大宽词查询 withMeta 应标明截断",
+    );
 
     const rareCheck: any[] = await call(person("ops"), "search_commons", {
       query: "云岫星链同步校验令牌",
       limit: 10,
     });
-    assert.ok(rareCheck.some((x) => x.id === "SG3-RARE-CHILD"), "含未命中父卡依赖的稀有目标卡不能被预筛或 pathAccess 漏掉");
+    assert.ok(
+      rareCheck.some((x) => x.id === "SG3-RARE-CHILD"),
+      "含未命中父卡依赖的稀有目标卡不能被预筛或 pathAccess 漏掉",
+    );
     const capCheck: any[] = await call(person("ops"), "search_commons", {
       query: "碧落尘微胶囊暗号专属词",
       limit: 10,
     });
-    assert.ok(capCheck.some((x) => x.id === "SG3-CAP-DETAILS"), "仅命中 capsule.details 的卡必须被预筛召回");
+    assert.ok(
+      capCheck.some((x) => x.id === "SG3-CAP-DETAILS"),
+      "仅命中 capsule.details 的卡必须被预筛召回",
+    );
   } finally {
     if (prevSwitch === undefined) delete process.env.WB_COMMONS_SQL_PREFILTER;
     else process.env.WB_COMMONS_SQL_PREFILTER = prevSwitch;
@@ -452,9 +556,15 @@ test("SG-03 search_commons GIN 预筛保持稀有词/胶囊 details 召回一致
 });
 
 test("SG-04 通知游标由 SEQUENCE 在持锁提交阶段分配，不写 policies.system 且后提交游标更大不丢增量", async () => {
-  const { claimId } = await db.tx("sg4-base", (s) => ({
-    claimId: (Object.values(s.claims).find((c: any) => c.state === "active") as any).id,
-  }), true);
+  const { claimId } = await db.tx(
+    "sg4-base",
+    (s) => ({
+      claimId: (
+        Object.values(s.claims).find((c: any) => c.state === "active") as any
+      ).id,
+    }),
+    true,
+  );
   const polBefore = await db.pool.query(
     "select body from record where tenant=$1 and kind='policies' and id='system'",
     [db.tenant],
@@ -502,8 +612,13 @@ test("SG-04 通知游标由 SEQUENCE 在持锁提交阶段分配，不写 polici
       [db.tenant],
     );
     const cSlow = Number(slowRow.rows[0].c);
-    const inc: any = await svc.execute(person("qa"), "inbox", { cursor: cFast });
-    assert.ok(cSlow > cFast, `后提交事务游标必须更大: cFast=${cFast}, cSlow=${cSlow}`);
+    const inc: any = await svc.execute(person("qa"), "inbox", {
+      cursor: cFast,
+    });
+    assert.ok(
+      cSlow > cFast,
+      `后提交事务游标必须更大: cFast=${cFast}, cSlow=${cSlow}`,
+    );
     assert.ok(
       Array.isArray(inc) && inc.some((n: any) => n.id === slowRow.rows[0].id),
       "增量 inbox 必须返回后提交事务写入的通知",
@@ -522,7 +637,9 @@ test("SG-04 通知游标由 SEQUENCE 在持锁提交阶段分配，不写 polici
       [db.tenant],
     );
     assert.equal(Number(neg.rows[0].n), 0, "数据库中不应残留负数临时游标");
-    const ver = await db.pool.query("select version from version_log where version=9");
+    const ver = await db.pool.query(
+      "select version from version_log where version=9",
+    );
     assert.equal(ver.rowCount, 1, "迁移 009 应登记 version_log=9");
   } finally {
     releaseSlow();
@@ -550,10 +667,16 @@ test("SG-05 积压只拦新发起与提问，不阻断已有议题非提问补�
     limits: { backlog: 1 },
     reason: "SG05 验证积压只拦新发起不拦补证",
   });
-  const baseCl = await db.tx("sg5-base", (s) => {
-    const c = Object.values(s.claims).find((x: any) => x.product === "A") as any;
-    return structuredClone(c);
-  }, true);
+  const baseCl = await db.tx(
+    "sg5-base",
+    (s) => {
+      const c = Object.values(s.claims).find(
+        (x: any) => x.product === "A",
+      ) as any;
+      return structuredClone(c);
+    },
+    true,
+  );
   await insertRows("claims", [
     {
       ...baseCl,
@@ -574,14 +697,21 @@ test("SG-05 积压只拦新发起与提问，不阻断已有议题非提问补�
     depts: ["质量保障"],
   });
   assert.equal(newAsk.state, "stopped");
-  assert.ok(String(newAsk.stopReason).includes("产品审核积压"), `新发起应因积压被拦: ${newAsk.stopReason}`);
+  assert.ok(
+    String(newAsk.stopReason).includes("产品审核积压"),
+    `新发起应因积压被拦: ${newAsk.stopReason}`,
+  );
 
   const rep: any = await call(robot("ops", "bot1"), "reply", {
     topic: topicRes.id,
     kind: "answer",
     body: "积压期间已有议题下的正常答复补证内容，不应被新发起拦截误伤。",
   });
-  assert.notEqual(rep.state, "stopped", `已有议题非提问补证不应被积压拦截: ${rep.stopReason}`);
+  assert.notEqual(
+    rep.state,
+    "stopped",
+    `已有议题非提问补证不应被积压拦截: ${rep.stopReason}`,
+  );
 
   const qReply: any = await call(robot("ops", "bot1"), "reply", {
     topic: topicRes.id,
@@ -590,8 +720,15 @@ test("SG-05 积压只拦新发起与提问，不阻断已有议题非提问补�
     refs: [evRes.id],
     body: "积压期间附带全新证据根的追问问题内容。",
   });
-  assert.equal(qReply.state, "stopped", `带新证据的追问仍属于新提问，积压时应被拦: ${JSON.stringify(qReply)}`);
-  assert.ok(String(qReply.stopReason).includes("产品审核积压"), `提问拦截原因应为积压: ${qReply.stopReason}`);
+  assert.equal(
+    qReply.state,
+    "stopped",
+    `带新证据的追问仍属于新提问，积压时应被拦: ${JSON.stringify(qReply)}`,
+  );
+  assert.ok(
+    String(qReply.stopReason).includes("产品审核积压"),
+    `提问拦截原因应为积压: ${qReply.stopReason}`,
+  );
 });
 
 test("SG-06 direct 接收方未结邀请上限 422、代选跳过满员与婉拒释放额度；跨员工完全同题合并", async () => {
@@ -649,8 +786,14 @@ test("SG-06 direct 接收方未结邀请上限 422、代选跳过满员与婉拒
     functions: ["测试"],
     depts: ["质量保障"],
   };
-  const a1: any = await call(person("ops"), "ask", { task: "ops-A-R7", ...askBase });
-  const a2: any = await call(person("dev"), "ask", { task: tDev.id, ...askBase });
+  const a1: any = await call(person("ops"), "ask", {
+    task: "ops-A-R7",
+    ...askBase,
+  });
+  const a2: any = await call(person("dev"), "ask", {
+    task: tDev.id,
+    ...askBase,
+  });
   assert.equal(a2.state, "merged");
   assert.equal(a2.id, a1.id);
   const a3: any = await call(person("dev"), "ask", {
@@ -668,7 +811,10 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
     (s) => {
       const space = Object.values(s.policies).find(
         (p: any) =>
-          p.spaceKind === "commons" && p.openToAll !== false && !p.frozen && !p.archived,
+          p.spaceKind === "commons" &&
+          p.openToAll !== false &&
+          !p.frozen &&
+          !p.archived,
       ) as any;
       const other = Object.values(s.policies).find(
         (p: any) =>
@@ -711,7 +857,12 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
      where tenant=$1 and kind='policies' and id=$2`,
     [db.tenant, setup.space],
   );
-  const mkCard = (id: string, product: string, subtopic: string, at: number) => ({
+  const mkCard = (
+    id: string,
+    product: string,
+    subtopic: string,
+    at: number,
+  ) => ({
     id,
     series: "SG7-SER-" + id,
     version: 1,
@@ -745,7 +896,10 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
     sources.push(ev);
     cards.push({
       ...mkCard(id, setup.space, setup.subtopic, now - 100_000 - i * 10),
-      refs: [ev.id], roots: [ev.id], state: "shared", reviewedBy: null,
+      refs: [ev.id],
+      roots: [ev.id],
+      state: "shared",
+      reviewedBy: null,
     });
   }
   for (let i = 0; i < 2_000; i++)
@@ -767,52 +921,91 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
       ),
     );
   const auth = person("ops");
-  const request = { product: setup.space, subtopic: setup.subtopic, mode: "browse", view: "card", limit: 20 };
+  const request = {
+    product: setup.space,
+    subtopic: setup.subtopic,
+    mode: "browse",
+    view: "card",
+    limit: 20,
+  };
   const readerGrant = async (task?: string) => {
-    const { token } = await call(auth, "delegate", {
-      agent: "sg7-reader", task, commonsOnly: true, abilities: ["list_spaces", "search_commons"],
+    const { token } = (await call(auth, "delegate", {
+      agent: "sg7-reader",
+      task,
+      commonsOnly: true,
+      abilities: ["list_spaces", "search_commons"],
       expires: now + 3600000,
-    }) as { token: string };
+    })) as { token: string };
     const grant = await db.point("grants", hash(token), true);
     assert.ok(grant?.commonsOnly && !db.flags.sourceCheck);
     assert.equal(grant.task, task);
     return robot(grant.owner, grant.agent, {
-      client: "grant:" + grant.id, external: true, commonsOnly: true, actions: grant.actions,
-      exp: grant.exp, epoch: grant.epoch, task: grant.task,
+      client: "grant:" + grant.id,
+      external: true,
+      commonsOnly: true,
+      actions: grant.actions,
+      exp: grant.exp,
+      epoch: grant.epoch,
+      task: grant.task,
     });
   };
-  const task = await call(auth, "create_task", {
-    product: setup.space, release: "通用", title: "按任务浏览公共经验压力验证",
-  }) as { id: string };
+  const task = (await call(auth, "create_task", {
+    product: setup.space,
+    release: "通用",
+    title: "按任务浏览公共经验压力验证",
+  })) as { id: string };
   assert.ok(task.id);
   const external = await readerGrant();
   const bound = await readerGrant(task.id);
-  const sample = async (op: string, b: Record<string, unknown>, reader = auth) => {
-    let rows = 0, wireBytes = 0;
+  const sample = async (
+    op: string,
+    b: Record<string, unknown>,
+    reader = auth,
+  ) => {
+    let rows = 0,
+      wireBytes = 0;
     const client = await db.pool.connect();
     try {
       await client.query("begin isolation level repeatable read read only");
-      const state = await project({
-        query: async (sql, args) => {
-          const result = await client.query(sql, args);
-          rows += result.rows.length;
-          wireBytes += Buffer.byteLength(JSON.stringify(result.rows));
-          return result;
+      const state = await project(
+        {
+          query: async (sql, args) => {
+            const result = await client.query(sql, args);
+            rows += result.rows.length;
+            wireBytes += Buffer.byteLength(JSON.stringify(result.rows));
+            return result;
+          },
         },
-      }, db.tenant, { op, auth: reader, b, key: "sg7" });
+        db.tenant,
+        { op, auth: reader, b, key: "sg7" },
+      );
       return {
-        rows, wireBytes,
+        rows,
+        wireBytes,
         stateBytes: Buffer.byteLength(JSON.stringify(state)),
         claims: Object.keys(state.claims).length,
       };
     } finally {
-      try { await client.query("rollback"); } finally { client.release(); }
+      try {
+        await client.query("rollback");
+      } finally {
+        client.release();
+      }
     }
   };
-  const delegated = async (reader: typeof external, op: string, b: Record<string, unknown>) => {
+  const delegated = async (
+    reader: typeof external,
+    op: string,
+    b: Record<string, unknown>,
+  ) => {
     const metric = "wanba_community_projection_" + op + "_rows_sum ";
-    const rowSum = () => Number(measuresText().split("\n").find(line =>
-      line.startsWith(metric))?.slice(metric.length) ?? 0);
+    const rowSum = () =>
+      Number(
+        measuresText()
+          .split("\n")
+          .find((line) => line.startsWith(metric))
+          ?.slice(metric.length) ?? 0,
+      );
     const before = rowSum();
     const start = performance.now();
     const out: any = await svc.execute(reader, op, b);
@@ -824,19 +1017,30 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
   };
   const measureGrant = async (reader: typeof external) => {
     const directoryGrant = await delegated(reader, "list_spaces", {});
-    const firstGrant = await delegated(reader, "search_commons", { ...request, limit: 10 });
+    const firstGrant = await delegated(reader, "search_commons", {
+      ...request,
+      limit: 10,
+    });
     assert.equal(firstGrant.out.items.length, 10);
     assert.ok(firstGrant.out.nextCursor);
     const nextGrant = await delegated(reader, "search_commons", {
-      ...request, limit: 10, cursor: firstGrant.out.nextCursor,
+      ...request,
+      limit: 10,
+      cursor: firstGrant.out.nextCursor,
     });
     assert.equal(nextGrant.out.items.length, 10);
     assert.equal(nextGrant.out.total, firstGrant.out.total);
-    assert.equal(new Set([...firstGrant.out.items, ...nextGrant.out.items].map(x => x.id)).size, 20);
+    assert.equal(
+      new Set(
+        [...firstGrant.out.items, ...nextGrant.out.items].map((x) => x.id),
+      ).size,
+      20,
+    );
     return { directoryGrant, firstGrant, nextGrant };
   };
   const measure = async () => {
-    const { directoryGrant, firstGrant, nextGrant } = await measureGrant(external);
+    const { directoryGrant, firstGrant, nextGrant } =
+      await measureGrant(external);
     const locked = await measureGrant(bound);
     assert.deepEqual(locked.firstGrant.out, firstGrant.out);
     assert.deepEqual(locked.nextGrant.out, nextGrant.out);
@@ -847,26 +1051,48 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
     assert.ok(first.nextCursor);
     assert.equal(next.total, first.total);
     assert.equal(next.items.length, 20);
-    assert.ok(!next.items.some((x: any) => first.items.some((y: any) => y.id === x.id)));
+    assert.ok(
+      !next.items.some((x: any) => first.items.some((y: any) => y.id === x.id)),
+    );
     const directory: any = await call(auth, "list_spaces");
-    const count = directory.find((x: any) => x.id === setup.space).stats.discoverableClaims;
-    assert.equal(directoryGrant.out.find((x: any) => x.id === setup.space).stats.discoverableClaims, count);
-    assert.deepEqual(locked.directoryGrant.out.map((x: any) => x.id), [setup.space]);
+    const count = directory.find((x: any) => x.id === setup.space).stats
+      .discoverableClaims;
+    assert.equal(
+      directoryGrant.out.find((x: any) => x.id === setup.space).stats
+        .discoverableClaims,
+      count,
+    );
+    assert.deepEqual(
+      locked.directoryGrant.out.map((x: any) => x.id),
+      [setup.space],
+    );
     assert.equal(locked.directoryGrant.out[0].stats.discoverableClaims, count);
     assert.equal(firstGrant.out.total, first.total);
     const global = { mode: "browse" };
-    const { nextCursor, items } = await call(auth, "search_commons", global) as any;
+    const { nextCursor, items } = (await call(
+      auth,
+      "search_commons",
+      global,
+    )) as any;
     assert.equal(items.length, 10);
     assert.ok(nextCursor);
     return {
-      total: first.total, count,
-      directoryGrant: directoryGrant.stats, firstGrant: firstGrant.stats, nextGrant: nextGrant.stats,
-      directoryTask: locked.directoryGrant.stats, firstTask: locked.firstGrant.stats, nextTask: locked.nextGrant.stats,
+      total: first.total,
+      count,
+      directoryGrant: directoryGrant.stats,
+      firstGrant: firstGrant.stats,
+      nextGrant: nextGrant.stats,
+      directoryTask: locked.directoryGrant.stats,
+      firstTask: locked.firstGrant.stats,
+      nextTask: locked.nextGrant.stats,
       directory: await sample("list_spaces", {}),
       firstPage: await sample("search_commons", request),
       nextPage: await sample("search_commons", nextRequest),
       global: await sample("search_commons", global),
-      globalNext: await sample("search_commons", { cursor: nextCursor, limit: 30 }),
+      globalNext: await sample("search_commons", {
+        cursor: nextCursor,
+        limit: 30,
+      }),
       nextRequest,
     };
   };
@@ -874,7 +1100,12 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
   await insertRows("evidence", sources.slice(0, smallSize));
   await insertRows("claims", cards.slice(0, smallSize));
   const small = await measure();
-  console.log("SG-07 small grant", small.directoryGrant, small.firstGrant, small.nextGrant);
+  console.log(
+    "SG-07 small grant",
+    small.directoryGrant,
+    small.firstGrant,
+    small.nextGrant,
+  );
   await insertRows("evidence", sources.slice(smallSize));
   await insertRows("claims", cards.slice(smallSize));
   await db.pool.query("analyze record");
@@ -884,16 +1115,34 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
   assert.equal(large.total, 10_000);
   assert.equal(large.count - small.count, 12_000 - smallSize);
   for (const [key, limit] of [
-    ["directoryTask", 0], ["firstTask", 10], ["nextTask", 10],
-    ["directoryGrant", 0], ["firstGrant", 10], ["nextGrant", 10],
-    ["directory", 0], ["firstPage", 20], ["nextPage", 20], ["global", 10], ["globalNext", 30],
+    ["directoryTask", 0],
+    ["firstTask", 10],
+    ["nextTask", 10],
+    ["directoryGrant", 0],
+    ["firstGrant", 10],
+    ["nextGrant", 10],
+    ["directory", 0],
+    ["firstPage", 20],
+    ["nextPage", 20],
+    ["global", 10],
+    ["globalNext", 30],
   ] as const) {
-    const low = small[key], high = large[key];
-    assert.ok(high.claims <= limit + (limit ? 4 : 0), key + " 不应读取页外正文");
-    assert.ok(high.rows <= low.rows + 8 && high.rows <= 80 + limit * 3, key + " 返回行数越界");
+    const low = small[key],
+      high = large[key];
+    assert.ok(
+      high.claims <= limit + (limit ? 4 : 0),
+      key + " 不应读取页外正文",
+    );
+    assert.ok(
+      high.rows <= low.rows + 8 && high.rows <= 80 + limit * 3,
+      key + " 返回行数越界",
+    );
     for (const field of ["stateBytes", "wireBytes"] as const)
-      assert.ok(high[field] <= low[field] + 8192 && high[field] <= 100_000 + limit * 2500,
-        key + " " + field + " 越界");
+      assert.ok(
+        high[field] <= low[field] + 8192 &&
+          high[field] <= 100_000 + limit * 2500,
+        key + " " + field + " 越界",
+      );
   }
   const samples = 15;
   const timings = async (op: string, b: Record<string, unknown>) => {
@@ -903,20 +1152,140 @@ test("SG-07 万卡目录和浏览分页限制 SQL 行数、传输量和投影大
       await call(auth, op, b);
       ms.push(performance.now() - t);
     }
-    const medianMs = Number(ms.sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1));
+    const medianMs = Number(
+      ms.sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(1),
+    );
     const p95Ms = Number(p95(ms).toFixed(1));
-    if (medianMs > 3000 || p95Ms > 3000) console.warn("SG-07 耗时偏高", op, { medianMs, p95Ms });
+    if (medianMs > 3000 || p95Ms > 3000)
+      console.warn("SG-07 耗时偏高", op, { medianMs, p95Ms });
     return { medianMs, p95Ms };
   };
   const stats = {
-    at: new Date().toISOString(), cardsInSlice: 10_000, small, large, samples,
+    at: new Date().toISOString(),
+    cardsInSlice: 10_000,
+    small,
+    large,
+    samples,
     directory: await timings("list_spaces", {}),
     firstPage: await timings("search_commons", request),
     nextPage: await timings("search_commons", large.nextRequest),
   };
   mkdirSync(".artifacts", { recursive: true });
-  writeFileSync(".artifacts/commons-browse-scale.json", JSON.stringify(stats, null, 2));
+  writeFileSync(
+    ".artifacts/commons-browse-scale.json",
+    JSON.stringify(stats, null, 2),
+  );
   console.log("SG-07 万卡目录与浏览:", JSON.stringify(stats));
+});
+
+test("SG-08 历史版本与首页通知只读取目标系列和最新 200 条", async () => {
+  const series = "SG8-target";
+  const versions = ["shared", "paused", "active"].map((state, i) => ({
+    mentions: [],
+    rebuts: [],
+    id: "SG8-V" + i,
+    series,
+    version: i + 1,
+    state,
+    product: "A",
+    refs: [],
+    parents: [],
+    roots: [],
+  }));
+  const recent = Array.from({ length: 210 }, (_, i) => ({
+    id: "SG8-N" + i,
+    owner: "ops",
+    kind: "risk",
+    state: "pending",
+    cursor: 5_000_000_000 + i,
+  }));
+  await insertRows("claims", versions);
+  await insertRows("notices", [
+    ...recent,
+    { id: "SG8-legacy", owner: "ops", kind: "risk", state: "pending" },
+  ]);
+  const sample = async () => {
+    const pending = await db.pool.query(
+      "select count(*)::int as n from record where tenant=$1 and kind='notices' and body->>'owner'='ops' and body->>'state'='pending'",
+      [db.tenant],
+    );
+    const metrics: { op: string; rows: number; bytes: number }[] = [];
+    for (const op of ["inspect_knowledge", "home"]) {
+      const state = await project(
+        {
+          query: async (sql, args) => {
+            const result = await db.pool.query(sql, args);
+            const target =
+              op === "inspect_knowledge"
+                ? /'series'\s*=\s*\$2/.test(sql)
+                : /'notices'.*order by.*'cursor'/is.test(sql);
+            if (target) {
+              const ids = result.rows.map((r) => r.body.id);
+              if (op === "inspect_knowledge")
+                assert.deepEqual(
+                  ids.sort(),
+                  versions.map((v) => v.id),
+                );
+              else
+                assert.deepEqual(
+                  ids,
+                  recent
+                    .slice(-200)
+                    .reverse()
+                    .map((n) => n.id),
+                );
+              metrics.push({
+                op,
+                rows: ids.length,
+                bytes: Buffer.byteLength(JSON.stringify(result.rows)),
+              });
+            }
+            return result;
+          },
+        },
+        db.tenant,
+        {
+          op,
+          auth: person("ops"),
+          b: op === "home" ? {} : { series },
+          key: "sg8",
+        },
+      );
+      if (op === "home")
+        assert.equal(
+          Reflect.get(state, "noticePendingTotal"),
+          pending.rows[0].n,
+        );
+    }
+    assert.deepEqual(
+      metrics.map((m) => m.op),
+      ["inspect_knowledge", "home"],
+    );
+    return metrics;
+  };
+  const small = await sample();
+  const noise = Array.from({ length: 5000 }, (_, i) => i);
+  await insertRows(
+    "claims",
+    noise.map((i) => ({
+      ...versions[0],
+      id: "SG8-C" + i,
+      series: "SG8-other" + i,
+    })),
+  );
+  await insertRows(
+    "notices",
+    noise.map((i) => ({
+      ...recent[0],
+      id: "SG8-X" + i,
+      owner: i % 2 ? "dev" : "ops",
+      cursor: i % 2 ? 6_000_000_000 + i : i,
+    })),
+  );
+  await db.pool.query("analyze record");
+  const large = await sample();
+  assert.deepEqual(large, small);
+  console.log("SG-08", { small, large });
 });
 
 try {

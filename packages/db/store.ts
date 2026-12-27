@@ -109,6 +109,7 @@ export class Store {
       "010_session_absolute_until.sql",
       "011_usage_gate.sql",
       "012_write_budgets.sql",
+      "013_projection_indexes.sql",
     ])
       await c.query(
         await readFile(
@@ -270,9 +271,13 @@ export class Store {
   // positive wait. Sample time again after locking the conflicting row and
   // clamp to its newest grant so a backward clock cannot reorder the array.
   async reserveWriteBudget(
-    c: PoolClient, bucket: string, limit: number, windowMs: number,
+    c: PoolClient,
+    bucket: string,
+    limit: number,
+    windowMs: number,
   ): Promise<number> {
-    const clock = "coalesce($3::bigint, floor(extract(epoch from clock_timestamp()) * 1000)::bigint)";
+    const clock =
+      "coalesce($3::bigint, floor(extract(epoch from clock_timestamp()) * 1000)::bigint)";
     const { rows } = await c.query(
       `insert into write_budgets as w(tenant,bucket,events,expires_at)
        select $1,$2,array[t],t+$4::bigint from (select ${clock} as t) initial
@@ -291,7 +296,11 @@ export class Store {
     // Include this tentative grant when locating the event that must expire,
     // even if an operator lowered the limit below the current usage.
     if (events.length <= limit) return 0;
-    return Number(events[events.length - 1 - Math.floor(limit)]) + windowMs - Number(events.at(-1));
+    return (
+      Number(events[events.length - 1 - Math.floor(limit)]) +
+      windowMs -
+      Number(events.at(-1))
+    );
   }
 
   async checkRateLimit(bucket: string, limit: number, windowMs = 60000) {
@@ -308,10 +317,10 @@ export class Store {
     );
     if (Math.random() < 0.02) {
       await this.pool
-        .query(
-          "delete from rate_limits where tenant=$1 and window_start<$2",
-          [this.tenant, win - windowMs * 2],
-        )
+        .query("delete from rate_limits where tenant=$1 and window_start<$2", [
+          this.tenant,
+          win - windowMs * 2,
+        ])
         .catch(() => {});
     }
     return Number(res.rows[0]?.hits || 0) <= limit;
@@ -332,15 +341,16 @@ export class Store {
     );
   }
   async countPending(kind: string, source?: string) {
-    const res = source !== undefined
-      ? await this.pool.query(
-          "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and payload->>'_src'=$3 and until_at>now()",
-          [this.tenant, kind, source],
-        )
-      : await this.pool.query(
-          "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and until_at>now()",
-          [this.tenant, kind],
-        );
+    const res =
+      source !== undefined
+        ? await this.pool.query(
+            "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and payload->>'_src'=$3 and until_at>now()",
+            [this.tenant, kind, source],
+          )
+        : await this.pool.query(
+            "select count(*)::int as n from oauth_pending where tenant=$1 and kind=$2 and until_at>now()",
+            [this.tenant, kind],
+          );
     return Number(res.rows[0]?.n || 0);
   }
   async peekPending<T = Record<string, unknown>>(id: string, kind: string) {
@@ -423,24 +433,26 @@ export class Store {
       ? { clientId: String(row.client_id), payload: row.payload as T }
       : undefined;
   }
-  async createOAuthToken(row: PublicationScope & {
-    id: string;
-    accessHash: string;
-    refreshHash: string;
-    clientId: string;
-    clientName: string;
-    uid: string;
-    epoch: number;
-    actions: string[];
-    task?: string;
-    autonomous: boolean;
-    external: boolean;
-    commonsOnly?: boolean;
-    includeCommons?: boolean;
-    agentProfileId?: string;
-    accessExp: number;
-    refreshExp: number;
-  }) {
+  async createOAuthToken(
+    row: PublicationScope & {
+      id: string;
+      accessHash: string;
+      refreshHash: string;
+      clientId: string;
+      clientName: string;
+      uid: string;
+      epoch: number;
+      actions: string[];
+      task?: string;
+      autonomous: boolean;
+      external: boolean;
+      commonsOnly?: boolean;
+      includeCommons?: boolean;
+      agentProfileId?: string;
+      accessExp: number;
+      refreshExp: number;
+    },
+  ) {
     await this.pool.query(
       `insert into oauth_tokens(tenant,id,access_hash,refresh_hash,client_id,client_name,uid,epoch,actions,task,autonomous,external,commons_only,include_commons,agent_profile_id,access_exp,refresh_exp,publish_spaces)
        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
@@ -462,7 +474,9 @@ export class Store {
         row.agentProfileId ?? null,
         new Date(row.accessExp),
         new Date(row.refreshExp),
-        row.publishSpaces===undefined?null:JSON.stringify(row.publishSpaces),
+        row.publishSpaces === undefined
+          ? null
+          : JSON.stringify(row.publishSpaces),
       ],
     );
     await this.pool.query(
@@ -491,7 +505,8 @@ export class Store {
       external: Boolean(r.external),
       commonsOnly: Boolean(r.commons_only),
       includeCommons: Boolean(r.include_commons),
-      publishSpaces: (r.publish_spaces ?? undefined) as PublicationScope["publishSpaces"],
+      publishSpaces: (r.publish_spaces ??
+        undefined) as PublicationScope["publishSpaces"],
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
@@ -524,14 +539,14 @@ export class Store {
         );
         await c.query("commit");
         return replayed.rowCount
-          ? ({
+          ? {
               status: "reused" as const,
               id: String(replayed.rows[0].id),
               uid: String(replayed.rows[0].uid),
               clientId: String(replayed.rows[0].client_id),
               clientName: String(replayed.rows[0].client_name),
-            })
-          : ({ status: "invalid" as const });
+            }
+          : { status: "invalid" as const };
       }
       const r = current.rows[0];
       const refreshExp = Math.round(Number(r.refresh_exp_ms));
@@ -612,7 +627,8 @@ export class Store {
       external: Boolean(r.external),
       commonsOnly: Boolean(r.commons_only),
       includeCommons: Boolean(r.include_commons),
-      publishSpaces: (r.publish_spaces ?? undefined) as PublicationScope["publishSpaces"],
+      publishSpaces: (r.publish_spaces ??
+        undefined) as PublicationScope["publishSpaces"],
       agentProfileId: r.agent_profile_id
         ? String(r.agent_profile_id)
         : undefined,
@@ -655,7 +671,9 @@ export class Store {
         patch.commonsOnly,
         patch.includeCommons,
         patch.agentProfileId ?? null,
-        patch.publishSpaces === undefined ? null : JSON.stringify(patch.publishSpaces),
+        patch.publishSpaces === undefined
+          ? null
+          : JSON.stringify(patch.publishSpaces),
       ],
     );
     return (res.rowCount ?? 0) > 0;
@@ -856,9 +874,10 @@ export class Store {
         // The read-committed fallback cannot detect a concurrent dirty trigger
         // via serialization failure. Lock in workspace -> upkeep order first.
         if (worker && !snapshot)
-          await c.query("select tenant from upkeep where tenant=$1 for update", [
-            this.tenant,
-          ]);
+          await c.query(
+            "select tenant from upkeep where tenant=$1 for update",
+            [this.tenant],
+          );
         await this.flags.afterLock?.(op);
         const s = scope
           ? await project(c, this.tenant, scope)
@@ -877,12 +896,13 @@ export class Store {
           Object.defineProperty(s, "__allocNoticeCursor", {
             value: (noticeId: string) => {
               pendingSeqNotices.push(noticeId);
-              return -(++seqCounter);
+              return -++seqCounter;
             },
             configurable: true,
           });
         }
-        const readSnapshotKeys = disjointSafe && prev ? new Set(prev.keys()) : null;
+        const readSnapshotKeys =
+          disjointSafe && prev ? new Set(prev.keys()) : null;
         const result = fn(s, Number(res.rows[0].seq), () => {
           // Restore the projected snapshot, then persist only the denial, summary and receipt.
           if (!prev) throw Error("read-only transaction");
@@ -985,8 +1005,7 @@ export class Store {
           );
         if (prev && pendingSeqNotices.length) {
           const ids = pendingSeqNotices.filter(
-            (nid) =>
-              s.notices[nid] && Number(s.notices[nid].cursor) < 0,
+            (nid) => s.notices[nid] && Number(s.notices[nid].cursor) < 0,
           );
           if (ids.length) {
             const seqRes = await c.query(
@@ -1153,7 +1172,11 @@ export class Store {
     if (u) s.people[u.id] = u;
     return context(s, a, Date.now()).user;
   }
-  async sensitiveActions(filters: { uid?: string; target?: string; cursor?: string }) {
+  async sensitiveActions(filters: {
+    uid?: string;
+    target?: string;
+    cursor?: string;
+  }) {
     const [at, id] = filters.cursor?.split(":") ?? [];
     const pageSize = 10;
     // One statement keeps both sides of a concurrent archive move in one snapshot.
@@ -1219,7 +1242,8 @@ export class Store {
          and expires_at <= coalesce($2::bigint, floor(extract(epoch from clock_timestamp()) * 1000)::bigint)`,
         [this.tenant, this.flags.now?.() ?? null],
       );
-      if (expiredBudgets.rowCount) counts.writeBudgets = expiredBudgets.rowCount;
+      if (expiredBudgets.rowCount)
+        counts.writeBudgets = expiredBudgets.rowCount;
       const staleRateLimits =
         (
           await c.query(
@@ -1265,8 +1289,12 @@ export class Store {
       counts.grants = expired.rows.length;
       if (stale.rows.length) counts.ephemeral = stale.rows.length;
       await this.write(c, [
-        ...expired.rows.map((x) => ["grants", x.id, null] as [Kind, string, null]),
-        ...stale.rows.map((x) => [x.kind as Kind, x.id, null] as [Kind, string, null]),
+        ...expired.rows.map(
+          (x) => ["grants", x.id, null] as [Kind, string, null],
+        ),
+        ...stale.rows.map(
+          (x) => [x.kind as Kind, x.id, null] as [Kind, string, null],
+        ),
       ]);
       await c.query(dryRun ? "rollback" : "commit");
       return counts;
