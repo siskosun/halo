@@ -85,38 +85,7 @@ export class Store {
     try {
       await c.query("begin");
       await c.query("select pg_advisory_xact_lock(98231174)");
-      await c.query(`set local wanba.writer_version='${WRITER_VERSION}'`);
-      for (const file of [
-        "001_community.sql",
-        "002_index.sql",
-        "003_oauth_broker.sql",
-        "004_agent_profiles.sql",
-        "005_commons_spaces.sql",
-        "006_rate_limits.sql",
-        "007_publish_spaces.sql",
-        "008_security_hardening.sql",
-        "009_notice_cursor_seq.sql",
-        "010_session_absolute_until.sql",
-        "011_usage_gate.sql",
-      ])
-        await c.query(
-          await readFile(
-            new URL("../../migrations/" + file, import.meta.url),
-            "utf8",
-          ),
-        );
-      await c.query(
-        "insert into workspace(tenant) values($1) on conflict do nothing",
-        [this.tenant],
-      );
-      await c.query(
-        "insert into upkeep(tenant) values($1) on conflict do nothing",
-        [this.tenant],
-      );
-      await c.query("select seq from workspace where tenant=$1 for update", [
-        this.tenant,
-      ]);
-      await indexClaims(c, this.tenant);
+      await this.migrateOn(c);
       await c.query("commit");
     } catch (e) {
       await c.query("rollback");
@@ -124,6 +93,94 @@ export class Store {
     } finally {
       c.release();
     }
+  }
+  private async migrateOn(c: PoolClient) {
+    await c.query(`set local wanba.writer_version='${WRITER_VERSION}'`);
+    for (const file of [
+      "001_community.sql",
+      "002_index.sql",
+      "003_oauth_broker.sql",
+      "004_agent_profiles.sql",
+      "005_commons_spaces.sql",
+      "006_rate_limits.sql",
+      "007_publish_spaces.sql",
+      "008_security_hardening.sql",
+      "009_notice_cursor_seq.sql",
+      "010_session_absolute_until.sql",
+      "011_usage_gate.sql",
+    ])
+      await c.query(
+        await readFile(
+          new URL("../../migrations/" + file, import.meta.url),
+          "utf8",
+        ),
+      );
+    await c.query(
+      "insert into workspace(tenant) values($1) on conflict do nothing",
+      [this.tenant],
+    );
+    await c.query(
+      "insert into upkeep(tenant) values($1) on conflict do nothing",
+      [this.tenant],
+    );
+    await c.query("select seq from workspace where tenant=$1 for update", [
+      this.tenant,
+    ]);
+    await indexClaims(c, this.tenant);
+  }
+  private async requireEmptyTarget(c: PoolClient, allowPlaceholder: boolean) {
+    // The migration advisory lock serializes creation of missing tables.
+    // Block DML on existing tables until the restore transaction commits.
+    const tables = [
+      "workspace",
+      "upkeep",
+      "record",
+      "changes",
+      "changes_archive",
+      "journal",
+      "journal_archive",
+      "search_doc",
+      "sessions",
+      "oauth_pending",
+      "oauth_clients",
+      "oauth_codes",
+      "oauth_tokens",
+      "rate_limits",
+    ];
+    const { rows } = await c.query(
+      `select relname, nspname from pg_catalog.pg_class
+       join pg_catalog.pg_namespace on relnamespace=pg_namespace.oid
+       where relname=any($1) and relkind in ('r','p','v','m','f')`,
+      [tables],
+    );
+    check(
+      rows.every((r) => r.nspname === "public"),
+      "还原目标存在其他 schema 的业务表",
+    );
+    const existing = tables.filter((t) => rows.some((r) => r.relname === t));
+    if (!existing.length) return;
+    await c.query(
+      "lock table " + existing.join(",") + " in share row exclusive mode",
+    );
+    const params: string[] = [];
+    const sources = existing.map((table) => {
+      const empty =
+        table === "workspace"
+          ? "seq=0 and not ready"
+          : table === "upkeep"
+            ? "last_sweep=0 and dirty"
+            : undefined;
+      const select = "select tenant from " + table;
+      if (!empty || !allowPlaceholder) return select;
+      params[0] = this.tenant;
+      return select + " where (tenant=$1 and " + empty + ") is not true";
+    });
+    const result = await c.query(
+      "select count(*) as n from (" + sources.join(" union ") + ") occupied",
+      params,
+    );
+    const n = Number(result.rows[0].n);
+    check(n === 0, `仅允许恢复到独立新库，目标库已承载 ${n} 个组织`);
   }
   async close() {
     await this.pool.end();
@@ -690,7 +747,7 @@ export class Store {
     op: string,
     fn: (s: State, seq: number, undo: () => void) => T,
     readOnly = false,
-    setup = false,
+    setup: boolean | "restore" | "restore-migrate" = false,
     scope?: Scope,
     // Writes outside the record projection (for example binding an OAuth
     // connection to an agent profile) that must commit or roll back together
@@ -706,6 +763,21 @@ export class Store {
             : "begin") +
             "; set local statement_timeout='15s'; set local lock_timeout='8s'",
         );
+        if (setup === "restore" || setup === "restore-migrate") {
+          // Take fresh snapshots after waiting for migrations or active writers.
+          await c.query("set transaction isolation level read committed");
+          await c.query("select pg_advisory_xact_lock(98231174)");
+          check(
+            (await c.query("select current_schema() as name")).rows[0].name ===
+              "public",
+            "仅允许还原至 public schema",
+          );
+          await c.query(
+            "set local search_path=public; set local row_security=off",
+          );
+          await this.requireEmptyTarget(c, setup === "restore");
+          if (setup === "restore-migrate") await this.migrateOn(c);
+        }
         await this.flags.beforeLock?.();
         const start = performance.now();
         const optimistic =
@@ -974,6 +1046,7 @@ export class Store {
     snapshot: Awaited<ReturnType<Store["backup"]>>,
     tail: Awaited<ReturnType<Store["tail"]>>,
     expected: number,
+    migrate = false,
   ) {
     check(
       snapshot.tenant === this.tenant &&
@@ -1002,7 +1075,7 @@ export class Store {
         Object.assign(s, state);
       },
       false,
-      true,
+      migrate ? "restore-migrate" : "restore",
     );
   }
   async workDue(now: number, relay: boolean) {
