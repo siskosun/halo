@@ -392,6 +392,7 @@ export function wakeOnce(
       return false;
     }
     acc.lastBacklogDigest = c.now;
+    delete acc.lastBacklogEvent; // 这轮由站内唤醒占用，不能沿用上一轮的外发事件。
     return reserve(s, c.uid, chainOf(n), source, key, c.now);
   }
   item.wakeChecked = c.now;
@@ -429,7 +430,10 @@ export function mayRelay(s: State, j: Item, now: number) {
   }
   if (q && backlogged(s, q.product)) {
     const acc = account(s, j.owner);
-    if (acc.lastBacklogDigest && now - acc.lastBacklogDigest < 30 * minute) {
+    // 同一投递事件重试仍要核对静默和当天配额，但不占用新的降频窗口。
+    const inWindow =
+      acc.lastBacklogDigest && now - acc.lastBacklogDigest < 30 * minute;
+    if (inWindow && acc.lastBacklogEvent !== j.id) {
       combine(acc, now, "审核积压，提醒已降频合并");
       return false;
     }
@@ -437,7 +441,10 @@ export function mayRelay(s: State, j: Item, now: number) {
       !reserve(s, j.owner, j.chain || j.topic || j.object, j.sender, j.id, now)
     )
       return false;
-    acc.lastBacklogDigest = now;
+    if (!inWindow) {
+      acc.lastBacklogDigest = now;
+      acc.lastBacklogEvent = j.id;
+    }
     j.reservedAt = now;
     return true;
   }

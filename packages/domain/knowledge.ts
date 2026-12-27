@@ -1040,7 +1040,26 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
     }),
   };
 }
-import { reserve, vital } from "./traffic.ts";
+import { backlogged, reserve, vital } from "./traffic.ts";
+const noticeId = (owner: string, event: string, kind: string, object: string) =>
+  hash([owner, event, kind, object].join("/"));
+
+// 增量投影和通知创建必须使用同一批候选及同一小时的事件编号。
+export function backlogAlerts(s: State, now: number) {
+  const admins = values(s.people).filter((p) => p.active && p.admin);
+  return Object.keys((s as Obj).backlog ?? {})
+    .filter((product) => backlogged(s, product))
+    .flatMap((product) => {
+      const event = "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
+      return admins.map(({ id: owner }) => ({
+        id: noticeId(owner, event, "backlog_alert", product),
+        owner,
+        event,
+        product,
+      }));
+    });
+}
+
 export function notice(
   s: State,
   owner: string,
@@ -1051,7 +1070,7 @@ export function notice(
   topic?: string,
   extra?: { recipientAgentProfileId?: string; need?: string; localOnly?: boolean },
 ) {
-  const k = hash([owner, event, kind, object].join("/"));
+  const k = noticeId(owner, event, kind, object);
   if (s.notices[k]) {
     if (
       !extra?.localOnly &&

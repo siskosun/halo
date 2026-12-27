@@ -1,10 +1,5 @@
 import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
-import {
-  backlogged as backloggedLocal,
-  mayRelay,
-  muted,
-  vital,
-} from "../../packages/domain/traffic.ts";
+import { mayRelay, muted, vital } from "../../packages/domain/traffic.ts";
 import { schedule } from "../../packages/domain/routing.ts";
 import { observe, report } from "../../packages/db/telemetry.ts";
 const scope = (op: string, b: Record<string, unknown>) => ({
@@ -19,18 +14,22 @@ import {
   memberCanReviewSpace,
 } from "../../packages/domain/commons.ts";
 import {
+  backlogAlerts,
   reconcile,
   pathAccess,
   notice,
 } from "../../packages/domain/knowledge.ts";
 import {
   check,
+  context,
   id,
   values,
   put,
   get,
   need,
+  type Item,
   type Obj,
+  type State,
 } from "../../packages/domain/model.ts";
 import { Store } from "../../packages/db/store.ts";
 import {
@@ -44,8 +43,92 @@ import {
   type DirectRelayMeta,
 } from "../../packages/adapters/feishu.ts";
 import { pathToFileURL } from "node:url";
-// 领取即计次，八次后不再自动重发。人工重试沿用原事件标识，由中继按事件编号去重。
+// 领取即计次，只有确定未发的目录过期才退还本次计数。人工重试沿用原事件标识。
 export const MAX_ATTEMPTS = 8;
+type AccessReason = "directory_stale" | "recipient_inactive" | "access_denied";
+type FailureReason = AccessReason | "relay_error";
+
+function retry(j: Item, reason: FailureReason, now: number) {
+  const stage = reason === "relay_error" ? "relay" : "access";
+  delete j.lease;
+  j.lastError = stage;
+  j.state = j.tries >= MAX_ATTEMPTS ? "manual" : "retry";
+  j.next =
+    now +
+    (reason === "directory_stale"
+      ? DIRECTORY_REFRESH_MS
+      : Math.min(3600000, 5000 * 2 ** j.tries));
+  return { stage, reason, attempt: j.tries };
+}
+
+// 事务可能重试，提交后再按最终结算结果计数。
+function reportFailure(failure: ReturnType<typeof retry>) {
+  if (failure.reason !== "directory_stale") observe("delivery_error");
+  observe("delivery_" + failure.reason);
+  report("delivery_failure", failure);
+}
+
+function paused(s: State, j: Item) {
+  if (j.kind === "risk" || j.kind === "backlog_alert") return false;
+  const product = j.topic
+    ? s.topics[j.topic]?.product
+    : j.kind === "correction"
+      ? s.effects[j.object]?.product
+      : s.claims[j.object]?.product;
+  return !product || s.policies[product]?.pauseRelay;
+}
+
+function localAccess(s: State, j: Item) {
+  if (j.kind === "risk" || j.kind === "backlog_alert")
+    return s.people[j.owner]?.admin;
+  const c = context(
+    s,
+    { web: true, uid: j.owner, client: "relay" },
+    Date.now(),
+  );
+  c.commonsSpaces = new Set(
+    commonsSpaceIdsForMember(s, c.user, { includeArchived: true }),
+  );
+  if (j.topic) return canRead(s, c, s.topics[j.topic]);
+  if (j.kind === "correction") {
+    const e = s.effects[j.object];
+    return (
+      e?.owner === j.owner &&
+      pathAccess(s, c, s.claims[s.issues[e.issue]?.claim])
+    );
+  }
+  return pathAccess(s, c, s.claims[j.object]);
+}
+
+function accessFailure(s: State, j: Item, db: Store): AccessReason | undefined {
+  const lastSync = s.policies.system?.lastSync;
+  if (
+    db.flags.sourceCheck &&
+    !(Number.isFinite(lastSync) && lastSync > Date.now() - 60000)
+  )
+    return "directory_stale";
+  if (!s.people[j.owner]?.active) return "recipient_inactive";
+  if (!localAccess(s, j)) return "access_denied";
+}
+
+// 只信任本轮本地检查产生的分类，不从中继或来源服务抛出的错误文本推断。
+class AccessFailure extends Error {
+  constructor(readonly reason: AccessReason) {
+    super(reason);
+  }
+}
+
+function checkDelivery(s: State, j: Item, db: Store) {
+  const current = s.outbox[j.id];
+  need(
+    current?.lease === j.lease && current.state === "sending",
+    "通知租约已变更",
+  );
+  need(!paused(s, j), "通知投递已暂停");
+  const reason = accessFailure(s, j, db);
+  if (reason) throw new AccessFailure(reason);
+}
+
 export async function tick(
   db: Store,
   send?: (
@@ -57,7 +140,7 @@ export async function tick(
   const metas: Record<string, DirectRelayMeta> = {};
   const now = Date.now();
   if (!(await db.workDue(now, !!send))) return;
-  const jobs = await db.tx(
+  const { jobs, blocked } = await db.tx(
     "reconcile",
     (s) => {
       schedule(s, now);
@@ -83,17 +166,8 @@ export async function tick(
           if (bad(x.id, []))
             notice(s, x.owner, "broken-" + x.id, "repair", x.id, now);
         }
-      const backlogMap = (s as Obj).backlog as Record<string, Obj> | undefined;
-      if (backlogMap) {
-        const admins = values(s.people).filter((p) => p.active && p.admin);
-        for (const [product] of Object.entries(backlogMap)) {
-          if (!backloggedLocal(s, product)) continue;
-          const event =
-            "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
-          for (const a of admins)
-            notice(s, a.id, event, "backlog_alert", product, now);
-        }
-      }
+      for (const { id, owner, event, product } of backlogAlerts(s, now))
+        if (!s.outbox[id]) notice(s, owner, event, "backlog_alert", product, now);
       for (const a of values(s.invites))
         if (!a.answered && !a.escalated && a.at < now - 86400000) {
           a.escalated = true;
@@ -107,7 +181,9 @@ export async function tick(
             ))
               notice(s, p.id, "late-" + q.id, "followup", q.id, now, q.id);
         }
-      if (!send) return [];
+      const jobs: Item[] = [];
+      const blocked: ReturnType<typeof retry>[] = [];
+      if (!send) return { jobs, blocked };
       // 领取后未写结算结果就中断（发送前重启，或外部已收但结算提交失败）的记录，
       // 只有租约过期才回收：外部可能已经收到，不自动重发，转为人工并标明结果待核对。
       for (const j of values(s.outbox))
@@ -117,50 +193,27 @@ export async function tick(
           j.reconcile = true;
           observe("delivery_unsettled");
         }
-      const jobs = values(s.outbox)
-        .filter(
-          (j) =>
-            j.next <= now &&
-            !["done", "manual"].includes(j.state) &&
-            j.tries < MAX_ATTEMPTS &&
-            s.people[j.owner]?.active,
+      for (const j of values(s.outbox)) {
+        if (jobs.length + blocked.length >= 20) break;
+        if (
+          !(j.next <= now && j.tries < MAX_ATTEMPTS) ||
+          ["done", "manual"].includes(j.state) ||
+          paused(s, j)
         )
-        .filter((j) => {
-          const person = s.people[j.owner];
-          const c = {
-            web: true,
-            user: person,
-            uid: j.owner,
-            commonsSpaces: new Set(
-              commonsSpaceIdsForMember(s, person, { includeArchived: true }),
-            ),
-          } as any;
-          if (j.kind === "risk" || j.kind === "backlog_alert")
-            return c.user.admin;
-          const product = j.topic
-            ? s.topics[j.topic]?.product
-            : j.kind === "correction"
-              ? s.effects[j.object]?.product
-              : s.claims[j.object]?.product;
-          if (!product || s.policies[product]?.pauseRelay) return false;
-          if (j.topic) return canRead(s, c, s.topics[j.topic]);
-          if (j.kind === "correction") {
-            const e = s.effects[j.object];
-            return (
-              e?.owner === j.owner &&
-              pathAccess(s, c, s.claims[s.issues[e.issue]?.claim])
-            );
-          }
-          return pathAccess(s, c, s.claims[j.object]);
-        })
-        .filter((j) => {
-          if (mayRelay(s, j, now)) return true;
+          continue;
+        // 目录不可核实时不能信任 active，也不能让 mayRelay 消耗接收配额。
+        const reason = accessFailure(s, j, db);
+        if (reason) {
+          if (reason !== "directory_stale") j.tries++;
+          blocked.push(retry(j, reason, Date.now()));
+          continue;
+        }
+        if (!mayRelay(s, j, now)) {
           j.state = "done";
           j.silent = true;
-          return false;
-        })
-        .slice(0, 20);
-      for (const j of jobs) {
+          continue;
+        }
+        jobs.push(j);
         j.lease = id("job");
         j.next = now + 60000;
         j.state = "sending";
@@ -183,14 +236,15 @@ export async function tick(
           metas[j.id] = { kind: j.kind };
         }
       }
-      return jobs;
+      return { jobs, blocked };
     },
     false,
     false,
     scope("worker", { now, send: !!send }),
   );
+  blocked.forEach(reportFailure);
   if (!jobs.length) return;
-  const outcomes = new Map<string, string>();
+  const failures = new Map<string, FailureReason>();
   for (let offset = 0; offset < jobs.length; offset += 5)
     await Promise.all(
       jobs.slice(offset, offset + 5).map(async (j) => {
@@ -200,11 +254,7 @@ export async function tick(
             const refs = await db.tx(
               "notification_acl",
               (s) => {
-                need(
-                  s.policies.system.lastSync > Date.now() - 60000 &&
-                    s.people[j.owner]?.active &&
-                    s.outbox[j.id]?.lease === j.lease,
-                );
+                checkDelivery(s, j, db);
                 const x =
                   s.claims[
                     j.kind === "correction"
@@ -244,53 +294,63 @@ export async function tick(
               need(refs.every((r) => allowed[r.id]));
             }
           }
-          if (!vital(j.kind)) {
-            await db.tx(
-              "notification_acl",
-              (s) =>
-                need(
-                  s.outbox[j.id]?.lease === j.lease &&
-                    !muted(s, j.chain || j.topic, j.sender, Date.now()),
-                ),
-              true,
-              false,
-              scope("relay", { id: j.id }),
-            );
-          }
+          // 外部来源核对可能跨过目录有效期，紧急提醒也要在外发前复查。
+          await db.tx(
+            "notification_acl",
+            (s) => {
+              checkDelivery(s, j, db);
+              if (!vital(j.kind))
+                need(!muted(s, j.chain || j.topic, j.sender, Date.now()));
+            },
+            true,
+            false,
+            scope("relay", { id: j.id }),
+          );
           stage = "relay";
           await send!(j.owner, j.id, metas[j.id]);
-          outcomes.set(j.id, "");
-        } catch {
-          observe("delivery_error");
-          outcomes.set(j.id, stage);
-          report("delivery_failure", { stage, attempt: j.tries });
+        } catch (error) {
+          failures.set(
+            j.id,
+            stage === "relay"
+              ? "relay_error"
+              : error instanceof AccessFailure
+                ? error.reason
+                : "access_denied",
+          );
         }
       }),
     );
-  await db.tx(
+  const failed = await db.tx(
     "delivery",
     (s) => {
+      const failed: ReturnType<typeof retry>[] = [];
       for (const j of jobs) {
         const x = s.outbox[j.id];
-        if (!x || x.lease !== j.lease || x.state === "done") continue;
-        x.lastError = outcomes.get(j.id) || null;
-        const ok = !x.lastError;
+        if (!x || x.lease !== j.lease || x.state !== "sending") continue;
+        const reason = failures.get(j.id);
+        if (reason) {
+          if (reason === "directory_stale") x.tries--;
+          failed.push(retry(x, reason, Date.now()));
+          continue;
+        }
+        x.lastError = null;
         delete x.lease;
-        x.state = ok ? "done" : x.tries >= MAX_ATTEMPTS ? "manual" : "retry";
+        x.state = "done";
         x.next = Date.now() + Math.min(3600000, 5000 * 2 ** x.tries);
         if (
-          ok &&
           x.kind === "correction" &&
           s.effects[x.object]?.owner === x.owner &&
           s.effects[x.object]?.delivery === "queued"
         )
           s.effects[x.object].delivery = "delivered";
       }
+      return failed;
     },
     false,
     false,
     scope("settle", { ids: jobs.map((j) => j.id) }),
   );
+  failed.forEach(reportFailure);
 }
 export function feishu() {
   const endpoint = process.env.WB_FEISHU_RELAY;
