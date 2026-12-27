@@ -1,10 +1,17 @@
 import { spawn, execFileSync } from "node:child_process";
+import { createServer, type ServerResponse } from "node:http";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import {
   writeFileSync,
   readFileSync,
   mkdtempSync,
+  mkdirSync,
   cpSync,
+  utimesSync,
+  rmSync,
   readdirSync,
 } from "node:fs";
 import { createInterface } from "node:readline";
@@ -14,7 +21,117 @@ import { defaults, govTools } from "../packages/contracts/governance.ts";
 import { controls } from "../packages/domain/routing.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { type Obj } from "../packages/domain/model.ts";
+import { hash, type Obj } from "../packages/domain/model.ts";
+async function eventLockRegression() {
+  const dir = mkdtempSync(join(tmpdir(), "halo-lock-"));
+  const pending: ServerResponse[] = [];
+  const server = createServer((_req, res) => pending.push(res));
+  const children = new Set<ReturnType<typeof spawn>>();
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = "http://127.0.0.1:" + address.port;
+    const task = "lock-test",
+      token = "synthetic";
+    const file = join(dir, hash([origin, task, token].join("|")) + ".json");
+    function start(milestone: string) {
+      // Launch the actual lock owner directly, without a CLI wrapper.
+      const child = spawn(
+        process.execPath,
+        ["--import", "tsx", "apps/companion/client.ts"],
+        {
+          env: {
+            ...process.env,
+            WB_STATE_DIR: dir,
+            WB_URL: origin,
+            WB_TOKEN: token,
+          },
+          windowsHide: true,
+          timeout: 15000,
+        },
+      );
+      children.add(child);
+      let output = "";
+      child.stdout.on("data", (chunk) => (output += chunk));
+      child.stderr.resume();
+      const closed = once(child, "close").then(() => {
+        children.delete(child);
+        return output;
+      });
+      child.stdin.end(JSON.stringify({ task, event: "gap", milestone }) + "\n");
+      return { child, closed };
+    }
+    async function entered() {
+      const deadline = Date.now() + 4000;
+      while (!pending.length && Date.now() < deadline) await delay(20);
+      assert.equal(
+        pending.length,
+        1,
+        "exactly one owner must reach /tools within 4s",
+      );
+      return pending.shift()!;
+    }
+
+    const crashed = start("crash");
+    await entered();
+    assert.ok(crashed.child.kill("SIGKILL"));
+    await crashed.closed;
+    const recovery = start("recovery");
+    (await entered()).end("[]");
+    assert.equal(JSON.parse(await recovery.closed).stored, "local");
+
+    // A legacy marker names a live, unrelated PID even though its owner died.
+    const old = new Date(Date.now() - 300000);
+    writeFileSync(
+      file + ".lock",
+      JSON.stringify({ pid: process.pid, at: +old }),
+    );
+    utimesSync(file + ".lock", old, old);
+    const contenders = [start("first"), start("second")];
+    const held = await entered();
+    const outputs = contenders.map((c) => c.closed);
+    assert.equal(JSON.parse(await Promise.race(outputs)).state, "locked");
+    await delay(6100);
+    assert.equal(JSON.parse(await start("late").closed).state, "locked");
+    assert.equal(pending.length, 0);
+    held.end("[]");
+    assert.deepEqual(
+      (await Promise.all(outputs))
+        .map((text) => {
+          const out = JSON.parse(text);
+          return out.state ?? out.stored;
+        })
+        .sort(),
+      ["local", "locked"],
+    );
+    const next = start("next");
+    (await entered()).end("[]");
+    assert.equal(JSON.parse(await next.closed).stored, "local");
+    assert.equal(
+      Object.keys(JSON.parse(readFileSync(file, "utf8")).local).length,
+      3,
+    );
+  } finally {
+    await Promise.all(
+      [...children].map((child) => {
+        const closed = once(child, "close");
+        child.kill("SIGKILL");
+        return closed;
+      }),
+    );
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+await eventLockRegression();
+console.log("Companion lock recovery and exclusion OK");
+if (process.argv.includes("--lock-only")) process.exit(0);
+
+mkdirSync(".artifacts", { recursive: true });
 const s = await sandbox(),
   a = s.api,
   task = "ops-A-R7",
@@ -227,7 +344,10 @@ try {
   assert.deepEqual(z.waiting, [x.receipt.id]);
   result.companion = true;
   const disk = readFileSync(
-    join(env.WB_STATE_DIR, readdirSync(env.WB_STATE_DIR)[0]),
+    join(
+      env.WB_STATE_DIR,
+      readdirSync(env.WB_STATE_DIR).find((f) => f.endsWith(".json"))!,
+    ),
     "utf8",
   );
   assert.ok(!disk.includes(token) && !disk.includes(payload.missing));

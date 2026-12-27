@@ -42,7 +42,9 @@ npm.cmd start
 - **远程 MCP 一键接入（推荐：Codex / WorkBuddy / Cursor / 豆包工作）**：在客户端远程 HTTP MCP 中填入 `<站点>/mcp`（演示模式为 `http://127.0.0.1:4397/mcp`），服务端内置 OAuth 2.1 Broker 会自动引导浏览器通过飞书/公司账号登录并确认权限预设；全部客户端默认按外部环境隔离受限内部资料，支持在「接入与设置」随时一键断开。
 - **本地 stdio MCP（无浏览器兜底）**：工作目录设为本项目，命令 `node`，参数 `["--import", "tsx", "apps/server/stdio.ts"]`，通过客户端环境变量注入 `WB_URL` 与 `WB_TOKEN`。
 - **受限 HTTP**：携带 `Authorization: Bearer <令牌>` 请求 `GET /tools` 获取可用工具，再调用 `POST /api/<操作名>`。写操作需传幂等 `request` 标识，超时后用同一 `request` 调 `request_status` 对账。
-- **本地伴随事件客户端**：`apps/companion/client.ts` 支持宿主里程碑事件静默判定、幂等落盘与异常进程陈旧文件锁自动恢复。
+- **本地伴随事件客户端**：`apps/companion/client.ts` 支持宿主里程碑事件静默判定、幂等落盘与进程异常退出后自动解锁。
+  - 请将 `WB_STATE_DIR` 放在支持 SQLite 文件锁的本地可写磁盘。每份 JSON 账本使用同名的 `.json.sqlite` 辅助文件持锁，进程退出后系统自动释放锁，辅助文件会保留。请求耗时或进程暂停时仍持锁，其他客户端短暂等待后返回 `locked`，可稍后重试。
+  - 升级前请先退出所有旧版伴随客户端，避免新旧版本同时写入。新版忽略旧的 `.json.lock`，确认所有客户端已退出后可清理这些旧文件。遇到持续占锁时先检查并正常退出卡住的客户端，切勿在运行中删除或替换辅助文件。
 
 常用调用示例（完整输入输出见 [packages/contracts/actions.ts](packages/contracts/actions.ts)）：
 
