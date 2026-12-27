@@ -1,10 +1,5 @@
-import {
-  closeSync,
-  createReadStream,
-  openSync,
-  readFileSync,
-  writeSync,
-} from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
+import { saveChunked } from "./backup-file.ts";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { Store } from "../packages/db/store.ts";
@@ -68,34 +63,6 @@ const db = new Store(
   env(mode === "restore" ? "WB_RESTORE_URL" : "DATABASE_URL"),
   env("WB_TENANT"),
 );
-function saveChunked(
-  path: string,
-  header: Record<string, unknown>,
-  listKey: string,
-  items: unknown[],
-) {
-  const full = resolve(path);
-  const fd = openSync(full, "wx", 0o600);
-  const digest = createHash("sha256");
-  const emit = (chunk: string) => {
-    digest.update(chunk, "utf8");
-    writeSync(fd, chunk, null, "utf8");
-  };
-  try {
-    const prefix = JSON.stringify(header).slice(0, -1);
-    emit(
-      prefix + (prefix.length > 1 ? "," : "") + JSON.stringify(listKey) + ":[",
-    );
-    for (let i = 0; i < items.length; i++) {
-      if (i > 0) emit(",");
-      emit(JSON.stringify(items[i]));
-    }
-    emit("]}");
-  } finally {
-    closeSync(fd);
-  }
-  console.log("已保存", full, "SHA256", digest.digest("hex"));
-}
 async function fileHash(path: string) {
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(resolve(path))) {
@@ -112,12 +79,13 @@ function open(path: string) {
 try {
   if (mode === "snapshot") {
     const file = await db.backup();
-    saveChunked(
+    const hash = saveChunked(
       first,
       { format: 10, tenant: file.tenant, seq: file.seq },
       "records",
       file.rows,
     );
+    console.log("已保存", resolve(first), "SHA256", hash);
     console.log("快照位置", file.seq);
   } else if (mode === "tail") {
     const before = open(first);
@@ -126,12 +94,13 @@ try {
       "需指定同一组织的快照和独立输出文件",
     );
     const tail = await db.tail(before.seq);
-    saveChunked(
+    const hash = saveChunked(
       second,
       { format: 10, tenant: tail.tenant, high: tail.high },
       "deltas",
       tail.entries,
     );
+    console.log("已保存", resolve(second), "SHA256", hash);
     console.log("请在独立介质记录高水位", tail.high);
   } else {
     const expected = Number(env("WB_RESTORE_HIGH"));

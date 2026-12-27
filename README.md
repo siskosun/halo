@@ -69,13 +69,13 @@ Companion 离线保存的私稿可用 `{"mode":"flush_drafts","task":"task-1"}` 
 |---|---|
 | `apps/web` | React 工作台、经验库、议题、协作广场、独立核验、复核台、传播流控与委托设置 |
 | `apps/server` | Fastify 会话认证、CSRF 防护、受限 HTTP API、远程 MCP 与本地 stdio 适配器 |
-| `apps/companion` | 宿主事件伴随客户端、离线幂等账本与进程锁自愈 |
+| `apps/companion` | 宿主事件伴随客户端、离线幂等账本与进程退出后自动释放的 SQLite 锁 |
 | `apps/worker` | 增量撤权对账、到期提醒编排与外部通知中继 |
 | `packages/domain` | 领域核心：知识检索与发放（`knowledge` / `chinese`）、社区讨论（`community`）、主动协作（`assistance` / `board` / `routing`）、独立核验与限定验证（`governance`）、员工级防滥用流控（`traffic`）、批量来源鉴权（`access`） |
 | `packages/db` 与 `migrations` | PostgreSQL 组织隔离、按操作定向投影（`projection.ts`）、只读唤醒快路径、冷热日志归档与增量变更流 |
 | `packages/adapters` | 企业 OIDC 身份、目录同步、来源实时 ACL 连接器与隔离执行回执验签网关（`review-gateway.ts`） |
 | `packages/contracts` | 全站 Zod 输入契约、协作/核验/流控参数定义与前端响应类型 |
-| `ops` 与 `tests` | 嵌入式 PostgreSQL 管理、分块流式备份恢复（`ops/backup.ts`）、BM25 基线与全链路自动化回归套件 |
+| `ops` 与 `tests` | 嵌入式 PostgreSQL 管理、分块写出备份与全量读取恢复（`ops/backup.ts`）、BM25 基线与全链路自动化回归套件 |
 
 ## 核心机制与专项文档
 
