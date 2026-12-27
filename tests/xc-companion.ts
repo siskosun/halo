@@ -102,7 +102,9 @@ try {
   assert.equal(short.receipt.state, "issued");
   assert.equal(full.receipt.state, "issued");
   assert.equal(again.calls.filter((k: string) => k === "review_fit").length, 2);
-  for (const path of readdirSync(stateDir)) {
+  const files = readdirSync(stateDir);
+  assert.ok(files.some((path) => /^[0-9a-f]{64}\.json$/.test(path)));
+  for (const path of files) {
     const bytes = readFileSync(join(stateDir, path));
     for (const word of [
       "苹果充值",
@@ -112,6 +114,7 @@ try {
       "正式订单",
     ])
       assert.ok(!bytes.includes(Buffer.from(word)));
+    if (/^[0-9a-f]{64}\.json\.sqlite$/.test(path)) continue;
     const local = JSON.parse(bytes.toString());
     assert.ok(
       Object.entries(local.softGaps).every(
@@ -190,7 +193,10 @@ try {
 } finally {
   for (const n of readdirSync(stateDir)) {
     const f = resolve(stateDir, n);
-    if (dirname(f) === resolve(stateDir) && /^[0-9a-f]+\.json$/.test(n))
+    if (
+      dirname(f) === resolve(stateDir) &&
+      /^[0-9a-f]{64}\.json(?:\.sqlite)?$/.test(n)
+    )
       unlinkSync(f);
   }
   if (!readdirSync(stateDir).length) rmdirSync(stateDir);

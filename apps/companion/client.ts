@@ -1,15 +1,12 @@
+import { DatabaseSync } from "node:sqlite";
 import { createHmac } from "node:crypto";
 import { createInterface } from "node:readline";
 import {
   readFileSync,
   writeFileSync,
-  writeSync,
-  statSync,
   mkdirSync,
   renameSync,
   existsSync,
-  openSync,
-  closeSync,
   unlinkSync,
   readdirSync,
 } from "node:fs";
@@ -136,49 +133,34 @@ function getEndpoint() {
   return { token, base, call };
 }
 
-function withStateLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
+class StateLocked extends Error {}
+
+async function withStateLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
   mkdirSync(join(file, ".."), { recursive: true, mode: 0o700 });
-  const lockPath = file + ".lock";
-  const acquireLock = () => {
-    const fd = openSync(lockPath, "wx", 0o600);
-    writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
-    return fd;
-  };
-  let lock: number;
+  // Keep a stable file identity. Only SQLite owns the OS lock, even across
+  // awaits or a paused process. Never unlink the sidecar on release.
+  const lock = new DatabaseSync(file + ".sqlite");
   try {
-    lock = acquireLock();
-  } catch (err: any) {
-    if (err?.code !== "EEXIST") throw err;
-    let stale = false;
+    lock.exec("PRAGMA busy_timeout = 100");
     try {
-      const age = Date.now() - statSync(lockPath).mtimeMs;
-      let ownerPid = 0;
-      try {
-        ownerPid =
-          Number(JSON.parse(readFileSync(lockPath, "utf8"))?.pid) || 0;
-      } catch {}
-      if (ownerPid > 0 && age > 5000) {
-        try {
-          process.kill(ownerPid, 0);
-        } catch (killErr: any) {
-          if (killErr?.code === "ESRCH") stale = true;
-        }
-      } else if (!ownerPid && age > 120000) {
-        stale = true;
-      }
-    } catch {}
-    if (!stale) throw err;
+      lock.exec("BEGIN IMMEDIATE");
+    } catch (err: any) {
+      // Older node:sqlite versions may omit the numeric SQLite result code.
+      if (
+        err.code === "ERR_SQLITE_ERROR" &&
+        (err.errcode === 5 ||
+          (err.errcode == null && err.message === "database is locked"))
+      ) throw new StateLocked();
+      throw err;
+    }
     try {
-      unlinkSync(lockPath);
-    } catch {}
-    lock = acquireLock();
+      return await fn();
+    } finally {
+      lock.exec("ROLLBACK");
+    }
+  } finally {
+    lock.close();
   }
-  return fn().finally(() => {
-    closeSync(lock);
-    try {
-      unlinkSync(lockPath);
-    } catch {}
-  });
 }
 
 function checkSolidifyGate(
@@ -512,7 +494,7 @@ for await (const line of createInterface({
         state:
           e.message === "conflict"
             ? "conflict"
-            : e.code === "EEXIST"
+            : e instanceof StateLocked
               ? "locked"
               : e.message === "unsafe"
                 ? "unsafe"
