@@ -275,6 +275,7 @@ try {
       assert.equal(await shape.inputValue(), "troubleshooting");
       await page.locator("dialog [name=deadEnds]").waitFor();
       await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "确认放弃" }).click();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.getByRole("button", { name: "展开菜单" }).click();
       await nav.focus();
@@ -293,18 +294,154 @@ try {
       await page.clock.install();
       const late = await pause();
       await page.clock.fastForward(21000);
-      await bar.getByRole("button", { name: "刷新页面" }).waitFor();
+      await bar.getByRole("button", { name: "重新核验" }).waitFor();
       const response = page.waitForResponse("**/api/home");
       late();
       await response;
       assert.ok(await bar.isVisible());
       assert.equal(await body.evaluate((e) => e.closest("dialog")?.inert), true);
+      await bar.getByRole("button", { name: "重新核验" }).click();
+      await bar.waitFor({ state: "hidden" });
+      assert.equal(await body.inputValue(), "失效前的证据");
+      assert.ok(await body.evaluate((e) => e === document.activeElement));
       await page.route("**/api/home", (r) => r.fulfill({ status: 401, json: {} }));
       await visibility(true);
       await visibility(false);
       await page.locator(".login").waitFor();
       assert.equal(await body.count(), 0);
       assert.deepEqual(writes, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await check("HT-54", "短回复断网重验、草稿隔离与恢复、配额失败仍可提交", async () => {
+    const task = await s.api("ops", "create_task", {
+      product: "ENG-COMMON", release: "通用", title: "短回复恢复",
+    }, true);
+    const titles = ["如何验证缓存清理效果？", "如何比较不同设备的构建时间？"];
+    for (const title of titles)
+      await s.api("ops", "ask", {
+        task: task.id, title, body: title + "请分享可复现的核对步骤和操作记录。",
+        depts: [s.base.people.ops.dept], functions: ["测试与调试"], subtopic: "测试与调试",
+      }, true);
+    const page = await loginWeb("ops");
+    page.setDefaultTimeout(6000);
+    const reply = page.getByRole("button", { name: "回复议题" });
+    const body = page.locator('dialog [name="body"]');
+    const submit = page.locator("dialog footer button.primary");
+    const bar = page.locator(".recheck-bar");
+    const retry = bar.getByRole("button", { name: "重新核验" });
+    const visit = async (title: string) => {
+      await page.locator('.rail [aria-label="社区议题"]').click();
+      await page.locator(".topic", { hasText: title }).first().click();
+      await reply.click();
+    };
+    const draft = "请先记录构建耗时并在清空缓存后再次对比。";
+    const writes: { request: string; body: string }[] = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/reply")) writes.push(r.postDataJSON());
+    });
+    try {
+      await page.locator('select[aria-label="当前任务"]').selectOption(task.id);
+      await visit(titles[0]);
+      await body.fill(draft);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.route("**/api/read_thread", (r) => width === 390
+          ? r.abort("internetdisconnected") : r.fulfill({ status: 503, json: {} }), { times: 1 });
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await retry.waitFor();
+        assert.ok(await retry.evaluate((e) => e === document.activeElement));
+        assert.match(await bar.innerText(), /输入仍在/);
+        assert.equal(await body.evaluate((e) => e.closest("dialog")?.inert), true);
+        await page.screenshot({ path: ".artifacts/retry-" + width + ".png" });
+        await page.keyboard.press("Enter");
+        await bar.waitFor({ state: "hidden" });
+        assert.equal(await body.inputValue(), draft);
+        assert.ok(await body.evaluate((e) => e === document.activeElement));
+        assert.equal(writes.length, 0);
+      }
+      await page.setViewportSize({ width: 1280, height: 844 });
+      page.once("dialog", (d) => d.accept());
+      await page.reload();
+      await reply.waitFor();
+      await visit(titles[1]);
+      assert.equal(await body.inputValue(), "");
+      await page.keyboard.press("Escape");
+      await visit(titles[0]);
+      assert.equal(await body.inputValue(), draft);
+      const reconcile = page.getByRole("button", { name: "核对是否已生效" });
+      await page.route("**/api/reply", (r) => r.abort("internetdisconnected"), { times: 1 });
+      await submit.click();
+      await reconcile.waitFor();
+      await body.focus();
+      await page.keyboard.press("End");
+      await page.keyboard.insertText("新补充段落");
+      assert.equal(await body.inputValue(), draft);
+      await page.keyboard.press("Control+a");
+      assert.ok(await body.evaluate((e: HTMLTextAreaElement) =>
+        e.selectionStart === 0 && e.selectionEnd === e.value.length));
+      assert.ok(await page.locator("dialog select[name=kind]").isDisabled());
+      assert.ok(await page.getByRole("button", { name: "清空草稿" }).isDisabled());
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "返回核对" }).click();
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].body, draft);
+      assert.ok(writes[0].request);
+      const status = page.waitForRequest("**/api/request_status");
+      await reconcile.click();
+      assert.equal((await status).postDataJSON().requestId, writes[0].request);
+      await body.waitFor({ state: "detached" });
+      assert.equal(writes.length, 2);
+      assert.deepEqual(writes[1], writes[0]);
+      await reply.click();
+      assert.equal(await body.inputValue(), "");
+      await body.fill(draft + "保留");
+      page.once("dialog", (d) => d.accept());
+      await page.reload();
+      await reply.click();
+      assert.equal(await body.inputValue(), draft + "保留");
+      await page.route("**/api/reply", (r) => r.fulfill({ status: 400, json: {} }), { times: 1 });
+      await submit.click();
+      await page.locator("dialog .err-banner", { hasText: "复制" }).waitFor();
+      assert.equal(writes.length, 3);
+      const confirm = page.getByTestId("dirty-confirm");
+      await page.keyboard.press("Escape");
+      await confirm.waitFor();
+      await page.keyboard.press("Escape");
+      assert.ok(await confirm.isVisible());
+      await page.getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByRole("button", { name: "取消", exact: true }).click();
+      assert.ok(await confirm.isVisible());
+      await page.getByRole("button", { name: "继续编辑" }).click();
+      assert.equal(await body.inputValue(), draft + "保留");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "确认放弃" }).click();
+      await reply.click();
+      assert.equal(await body.inputValue(), "");
+      await page.evaluate(() => {
+        Storage.prototype.setItem = () => { throw new DOMException("quota", "QuotaExceededError"); };
+      });
+      await body.fill(draft);
+      await page.route("**/api/reply", (r) => r.fulfill({ status: 400, json: {} }), { times: 1 });
+      await submit.click();
+      await page.locator("dialog .err-banner", { hasText: "复制" }).waitFor();
+      assert.equal(await body.inputValue(), draft);
+      assert.equal(writes.length, 4);
+      await submit.click();
+      await body.waitFor({ state: "detached" });
+      assert.equal(writes.length, 5);
+      await reply.click();
+      await body.fill("撤权前的输入");
+      await page.route("**/api/read_thread", (r) => r.fulfill({ status: 403, json: {} }), { times: 1 });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await bar.getByRole("button", { name: "刷新页面" }).waitFor();
+      assert.equal(await body.count(), 0);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      assert.equal(await retry.count(), 0);
+      assert.ok(await bar.isVisible());
+      assert.equal(writes.length, 5);
     } finally {
       await page.close();
     }
@@ -332,7 +469,11 @@ try {
         await body.fill(value);
         page.once("dialog", (d) => d.accept());
         await page.reload();
-      } else await page.keyboard.press("Escape");
+      } else {
+        const restored = await page.locator("dialog .draft-restore").isVisible();
+        await page.keyboard.press("Escape");
+        if (restored) await page.getByRole("button", { name: "确认放弃" }).click();
+      }
     };
     try {
       await page.goto(s.origin + "/#settings");
@@ -595,6 +736,7 @@ try {
       await dlgAfter.getByText("已恢复上次未提交的本地草稿").waitFor();
 
       await dlgAfter.locator("footer").getByRole("button", { name: "取消" }).click();
+      await dlgAfter.getByRole("button", { name: "确认放弃" }).click();
       await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 10000 });
 
       await page.locator('select[aria-label="当前任务"]').selectOption(t2.id);

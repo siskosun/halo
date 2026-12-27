@@ -172,10 +172,10 @@ export function Modal({
   const dialog = useRef<HTMLDialogElement>(null),
     formRef = useRef<HTMLFormElement>(null),
     uid = useId();
-  const isLongForm = spec.fields.length >= 5;
+  const supportsDraft = spec.fields.length >= 5 || spec.fields.some((f) => f.type === "memo");
   const draftKey = "wb-form-draft:" + spec.draftScope;
   const [savedDraft, setSavedDraft] = useState<Record<string, unknown> | null>(
-    () => (isLongForm ? readFormDraft(draftKey) : null),
+    () => (supportsDraft ? readFormDraft(draftKey) : null),
   );
   const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false),
@@ -184,7 +184,7 @@ export function Modal({
     [lastWrite, setLastWrite] = useState<FormWrite>(),
     [lastData, setLastData] = useState<Data>(),
     [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}),
-    [dirty, setDirty] = useState(false),
+    [dirty, setDirty] = useState(Boolean(savedDraft)),
     [confirmDiscard, setConfirmDiscard] = useState(false),
     [product, setProduct] = useState(() =>
       String(
@@ -194,6 +194,7 @@ export function Modal({
       ),
     );
 
+  const editingLocked = busy || reconcileMode;
   const precheckField = spec.op === "register_need" ? "brief" : "title";
   const precheckEnabled =
     (spec.op === "ask" || spec.op === "register_need") && !!loadPrecheck;
@@ -287,7 +288,7 @@ export function Modal({
   }, [dirty]);
 
   function snapshotDraft() {
-    if (!isLongForm || !formRef.current) return;
+    if (!supportsDraft || !formRef.current) return;
     const fd = new FormData(formRef.current);
     const next: Record<string, unknown> = {};
     for (const a of fields) {
@@ -299,7 +300,18 @@ export function Modal({
         if (v) next[a.key] = v;
       }
     }
-    writeFormDraft(draftKey, next);
+    // 提交期间选项会被禁用，卸载时重新读取 FormData 会漏掉它们。
+    pendingSnapshot.current = () => writeFormDraft(draftKey, next);
+    pendingSnapshot.current();
+  }
+
+  // 权限失效等强制卸载时，趁表单仍挂载再尝试一次。主动放弃和成功提交不能重建草稿。
+  const pendingSnapshot = useRef<(() => void) | null>(null);
+  React.useLayoutEffect(() => () => { pendingSnapshot.current?.(); }, []);
+
+  function discardDraft() {
+    pendingSnapshot.current = null;
+    if (supportsDraft) clearFormDraft(draftKey);
   }
 
   function markDirty(fieldKey?: string) {
@@ -313,19 +325,34 @@ export function Modal({
         return next;
       });
     }
-    if (error) setError("");
+    if (error && !reconcileMode) setError("");
     snapshotDraft();
   }
 
   function requestClose() {
     if (busy || checking || document.hidden) return;
-    if (dirty && !confirmDiscard) {
+    if (dirty || reconcileMode) {
       setConfirmDiscard(true);
       return;
     }
-    if (isLongForm) clearFormDraft(draftKey);
+    discardDraft();
     close();
   }
+
+  // 原生 dialog 连按 Escape 时可能发出不可取消的 cancel。提交或确认按钮
+  // 失焦后键盘目标也可能是 body，因此在文档上接管本弹层的 Escape。
+  React.useLayoutEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented ||
+          checking || !dialog.current?.open) return;
+      if (event.target !== document.body && event.target instanceof Node &&
+          !dialog.current.contains(event.target)) return;
+      event.preventDefault();
+      requestClose();
+    };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  });
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -393,7 +420,7 @@ export function Modal({
       setLastData(out);
       await write.submit(out);
       if (!dialog.current) return;
-      if (isLongForm) clearFormDraft(draftKey);
+      discardDraft();
       close();
     } catch (e: any) {
       setReconcileMode(Boolean(e?.ambiguous));
@@ -405,19 +432,21 @@ export function Modal({
   async function reconcileSubmit() {
     if (!lastWrite || busy || checking || document.hidden) return;
     setBusy(true);
-    setError("");
+    let replaying = false;
     try {
       const outcome = await lastWrite.reconcile();
       if (outcome === "absent") {
         if (!dialog.current?.open || dialog.current.inert || document.hidden) return;
         if (!lastData) throw Error("表单内容已失效，请重新提交。");
+        replaying = true;
         await lastWrite.submit(lastData);
       }
       if (!dialog.current) return;
-      if (isLongForm) clearFormDraft(draftKey);
+      discardDraft();
       close();
     } catch (e: any) {
-      setReconcileMode(Boolean(e?.ambiguous));
+      // 核对请求本身失败时仍不能确定原提交结果。
+      setReconcileMode(!replaying || Boolean(e?.ambiguous));
       setError(e?.message || "提交失败，请重试");
     } finally {
       setBusy(false);
@@ -442,6 +471,7 @@ export function Modal({
         radioSel[a.key] ?? (typeof val === "string" ? val : "");
       return (
         <fieldset
+          disabled={editingLocked}
           key={id}
           id={id}
           className={"radioGroup" + (errText ? " field-invalid" : "")}
@@ -498,7 +528,7 @@ export function Modal({
         markDirty(a.key);
       };
       return (
-        <fieldset key={id} id={id} className={errText ? "field-invalid" : undefined}>
+        <fieldset disabled={editingLocked} key={id} id={id} className={errText ? "field-invalid" : undefined}>
           <legend>
             {a.label}
             {!a.optional && <span className="req-mark" aria-hidden="true"> *</span>}
@@ -564,6 +594,7 @@ export function Modal({
         <label key={id} className="check">
           <input
             type="checkbox"
+            disabled={editingLocked}
             name={a.key}
             defaultChecked={Boolean(val)}
             onChange={() => markDirty(a.key)}
@@ -583,6 +614,7 @@ export function Modal({
         </label>
         {a.versions ? (
           <select
+            disabled={editingLocked}
             {...params}
             key={product}
             onChange={() => markDirty(a.key)}
@@ -593,6 +625,7 @@ export function Modal({
           </select>
         ) : a.choices ? (
           <select
+            disabled={editingLocked}
             {...params}
             onChange={(e) => {
               if(a.key==="template")setShape(e.target.value as Template);
@@ -610,12 +643,14 @@ export function Modal({
         ) : a.type === "memo" ? (
           <textarea
             {...params}
+            readOnly={editingLocked}
             rows={2}
             onInput={() => markDirty(a.key)}
           />
         ) : (
           <input
             {...params}
+            readOnly={editingLocked}
             type={a.type === "date" ? "datetime-local" : a.type || "text"}
             onInput={() => markDirty(a.key)}
           />
@@ -633,6 +668,7 @@ export function Modal({
     <dialog
       ref={dialog}
       inert={checking}
+      closedby="none"
       onCancel={(e) => {
         e.preventDefault();
         requestClose();
@@ -672,12 +708,14 @@ export function Modal({
             <button
               type="button"
               className="link"
+              disabled={editingLocked}
               onClick={() => {
-                clearFormDraft(draftKey);
+                discardDraft();
                 setSavedDraft(null);
                 setShape(spec.fields.find((a) => a.key === "template")?.value as Template | undefined);
                 setProduct(String(spec.fields.find((a) => a.key === "product")?.value ?? ""));
                 setDirty(false);
+                setConfirmDiscard(false);
                 setFieldErrors({});
                 setError("");
                 setFormKey((k) => k + 1);
@@ -716,13 +754,14 @@ export function Modal({
             <span>表单有未保存的修改，确定放弃吗？</span>
             <div className="line">
               <button type="button" onClick={() => setConfirmDiscard(false)}>
-                继续编辑
+                {reconcileMode ? "返回核对" : "继续编辑"}
               </button>
               <button
                 type="button"
                 className="danger-btn"
+                disabled={busy}
                 onClick={() => {
-                  if (isLongForm) clearFormDraft(draftKey);
+                  discardDraft();
                   close();
                 }}
               >
@@ -734,10 +773,11 @@ export function Modal({
         {error && (
           <div className="err-banner" role="alert">
             {error}
+            {!reconcileMode && <small style={{ display: "block" }}>输入仍在，可先复制内容或修改后重试。</small>}
             {reconcileMode && (
               <>
                 <small style={{ display: "block", marginTop: 4 }}>
-                  本次提交可能已在服务端生效。请先按原请求号核对，确认未生效后再用同一请求号重放。
+                  本次提交可能已生效。内容暂时只读，可选择复制。核对后若确认未生效，将用原请求号重新提交原内容。
                 </small>
                 <button
                   type="button"
