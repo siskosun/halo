@@ -614,7 +614,8 @@ try {
   });
 
   await test("SEC-08 withdraw_source 超阈值先预览不改数据，确认后级联撤回并触发审计钩子；频控生效", async () => {
-    const massEvId = id("EV");
+    const massEvId = id("EV"), nextEvId = id("EV");
+    flags.rateLimitOverrides = { withdrawSourcePer10Min: 1 };
     const auditEvents: Record<string, unknown>[] = [];
     flags.auditSink = (e) => auditEvents.push(e);
     await change((st) => {
@@ -630,6 +631,7 @@ try {
         owner: "dev",
       };
       put(st, "evidence", evRow);
+      put(st, "evidence", { ...evRow, id: nextEvId, root: nextEvId, source: nextEvId });
       const baseClaim = st.claims[seedData.claim];
       for (let i = 0; i < 25; i++) {
         const cid = id("CL");
@@ -718,12 +720,11 @@ try {
         "幂等回放不得重复写入操作审计",
       );
 
-      flags.rateLimitOverrides = { withdrawSourcePer10Min: 2 };
       await assert.rejects(
-        api("dev", "withdraw_source", { id: "ev-not-exist", reason: "限频测试3" }),
+        api("dev", "withdraw_source", { id: nextEvId, reason: "限频测试3" }),
         (e: any) => e.status === 429 && e.code === "rate_limited",
       );
-      delete flags.rateLimitOverrides;
+      assert.equal(await read((st) => st.evidence[nextEvId].live), true);
     } finally {
       delete flags.rateLimitOverrides;
       delete flags.auditSink;

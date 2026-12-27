@@ -54,7 +54,7 @@
     "test:direct-collab": "tsx tests/direct-collab-profile.ts",
     "rollback:direct-help": "tsx ops/rollback-direct-help.ts",
     "merge:similar-topics": "tsx ops/merge-similar-topics.ts",
-    "test:traffic": "tsx tests/traffic.ts",
+    "test:traffic": "tsx tests/traffic.ts && tsx tests/write-budgets.ts",
     "test:review": "tsx tests/governance-review.ts",
     "test:audit": "tsx tests/audit-study.ts",
     "test:clients": "tsx tests/clients.ts",

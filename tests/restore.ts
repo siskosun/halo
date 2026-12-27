@@ -94,6 +94,14 @@ try {
   );
   await assert.rejects(orphan.restore(snap, tail, 1), /已承载 2 个组织/);
 
+  const budget = await store("wb_budget");
+  await budget.migrate();
+  await budget.pool.query(
+    "insert into write_budgets values ('b','test',array[1],60001)",
+  );
+  await budget.migrate();
+  await assert.rejects(budget.restore(snap, tail, 1), /已承载 1 个组织/);
+
   const fresh = await store("wb_fresh");
   cli(fresh, /WB_RESTORE_CONFIRM/, { WB_RESTORE_CONFIRM: undefined });
   cli(fresh, /WB_RESTORE_CONFIRM/, { WB_RESTORE_CONFIRM: "wrong" });
