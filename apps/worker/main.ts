@@ -1,3 +1,4 @@
+import { brokenClaims } from "./claim-health.ts";
 import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
 import { mayRelay, muted, vital } from "../../packages/domain/traffic.ts";
 import { schedule } from "../../packages/domain/routing.ts";
@@ -137,35 +138,25 @@ export async function tick(
     meta?: DirectRelayMeta,
   ) => Promise<void>,
 ) {
-  const metas: Record<string, DirectRelayMeta> = {};
   const now = Date.now();
   if (!(await db.workDue(now, !!send))) return;
-  const { jobs, blocked } = await db.tx(
+  const started = performance.now();
+  const { jobs, blocked, metas, effects, unsettled } = await db.tx(
     "reconcile",
     (s) => {
+      const metas: Record<string, DirectRelayMeta> = {};
+      let unsettled = 0;
       schedule(s, now);
       const full = !!(s as Obj).sweep;
       if (full) sweepSuggestions(s, now);
-      observe("effects_added", reconcile(s, now, full));
+      const effects = reconcile(s, now, full);
       if (full)
         for (const n of values(s.notices))
           if (!s.outbox[n.id] && n.state === "pending")
             put(s, "outbox", { ...n, tries: 0, next: now });
       if (full)
-        for (const x of values(s.claims).filter((x) => x.state === "active")) {
-          function bad(k: string, trail: string[]): boolean {
-            const y = s.claims[k];
-            return (
-              !y ||
-              trail.includes(k) ||
-              trail.length > 128 ||
-              y.refs.some((r: string) => !s.evidence[r]) ||
-              y.parents.some((p: string) => bad(p, [...trail, k]))
-            );
-          }
-          if (bad(x.id, []))
-            notice(s, x.owner, "broken-" + x.id, "repair", x.id, now);
-        }
+        for (const x of brokenClaims(s))
+          notice(s, x.owner, "broken-" + x.id, "repair", x.id, now);
       for (const { id, owner, event, product } of backlogAlerts(s, now))
         if (!s.outbox[id]) notice(s, owner, event, "backlog_alert", product, now);
       for (const a of values(s.invites))
@@ -183,7 +174,7 @@ export async function tick(
         }
       const jobs: Item[] = [];
       const blocked: ReturnType<typeof retry>[] = [];
-      if (!send) return { jobs, blocked };
+      if (!send) return { jobs, blocked, metas, effects, unsettled };
       // 领取后未写结算结果就中断（发送前重启，或外部已收但结算提交失败）的记录，
       // 只有租约过期才回收：外部可能已经收到，不自动重发，转为人工并标明结果待核对。
       for (const j of values(s.outbox))
@@ -191,7 +182,7 @@ export async function tick(
           delete j.lease;
           j.state = "manual";
           j.reconcile = true;
-          observe("delivery_unsettled");
+          unsettled++;
         }
       for (const j of values(s.outbox)) {
         if (jobs.length + blocked.length >= 20) break;
@@ -215,7 +206,7 @@ export async function tick(
         }
         jobs.push(j);
         j.lease = id("job");
-        j.next = now + 60000;
+        j.next = Date.now() + 60000;
         j.state = "sending";
         j.tries++;
         if (j.kind === "direct_invite") {
@@ -236,12 +227,14 @@ export async function tick(
           metas[j.id] = { kind: j.kind };
         }
       }
-      return { jobs, blocked };
+      return { jobs, blocked, metas, effects, unsettled };
     },
     false,
     false,
     scope("worker", { now, send: !!send }),
-  );
+  ).finally(() => observe("worker_claim_ms", performance.now() - started));
+  observe("effects_added", effects);
+  for (let i = 0; i < unsettled; i++) observe("delivery_unsettled");
   blocked.forEach(reportFailure);
   if (!jobs.length) return;
   const failures = new Map<string, FailureReason>();
