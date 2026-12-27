@@ -4616,3 +4616,14 @@ fieldset.field-invalid {
   width: 100%;
   text-align: left;
 }
+
+.field-count {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.field-count > :last-child {
+  margin-left: auto;
+}

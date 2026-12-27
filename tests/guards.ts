@@ -17,6 +17,52 @@ import { tick, MAX_ATTEMPTS } from "../apps/worker/main.ts";
 import { robot, person } from "../ops/seed.ts";
 import { writeFileSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 const eq: typeof assert.equal = assert.equal;
+// Check every free-text branch, including any future inputs with implicit type=text.
+function checkFormLimits(source: string) {
+  const file = ts.createSourceFile(
+    "forms.tsx",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const found = new Set<string>();
+  function visit(node: ts.Node) {
+    if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+      const tag = node.tagName.getText(file);
+      if (tag === "textarea" || tag === "input") {
+        const attr = (name: string) =>
+          node.attributes.properties
+            .find(
+              (a): a is ts.JsxAttribute =>
+                ts.isJsxAttribute(a) && a.name.getText(file) === name,
+            )
+            ?.initializer?.getText(file);
+        const type = attr("type");
+        if (tag === "textarea" || !type || type === '"text"') {
+          assert.equal(
+            attr("maxLength"),
+            "{rule.max}",
+            tag + " 必须绑定字段长度上限",
+          );
+          found.add(tag);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  assert.deepEqual(found, new Set(["input", "textarea"]));
+}
+const formSource = readFileSync("apps/web/forms.tsx", "utf8");
+checkFormLimits(formSource);
+for (const tag of ["input", "textarea"]) {
+  const withoutLimit = formSource.replace(
+    new RegExp("(<" + tag + "\\b[^>]*?)maxLength=\\{rule.max\\}"),
+    "$1",
+  );
+  assert.throws(() => checkFormLimits(withoutLimit), /必须绑定字段长度上限/);
+}
 mkdirSync(".artifacts", { recursive: true });
 const s = await sandbox(),
   { api: a, origin, db, base, read, change, flags } = s;
@@ -50,15 +96,25 @@ try {
   await check("分页排序末级键必须是稳定 ID，混合来源先按来源区分", async () => {
     // 只检查实际分页函数和它使用的比较器，其他函数中的排序不能充当证据。
     const inspect = (name: string, source: string) => {
-      const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
+      const file = ts.createSourceFile(
+        name,
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+      );
       const failures: string[] = [];
       function visit(node: ts.Node) {
-        const slice = ts.isCallExpression(node) &&
+        const slice =
+          ts.isCallExpression(node) &&
           ts.isPropertyAccessExpression(node.expression) &&
           node.expression.name.text === "slice" &&
           /^(?:b\.)?offset$/.test(node.arguments[0]?.getText(file) || "");
-        const ranked = ts.isCallExpression(node) && node.expression.getText(file) === "rankedPage";
-        const next = ts.isPropertyAssignment(node) && node.name.getText(file) === "nextOffset";
+        const ranked =
+          ts.isCallExpression(node) &&
+          node.expression.getText(file) === "rankedPage";
+        const next =
+          ts.isPropertyAssignment(node) &&
+          node.name.getText(file) === "nextOffset";
         if (slice || ranked || next) {
           const fn = ts.findAncestor(node, ts.isFunctionLike);
           const code = fn?.getText(file).replace(/\s+/g, "") || "";
@@ -75,31 +131,61 @@ try {
               scope = scope.parent;
             }
           }
-          const label = name + ":" + (file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-          if (fn && ts.isFunctionDeclaration(fn) && name === "chinese.ts" && fn.name?.text === "units")
+          const label =
+            name +
+            ":" +
+            (file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+          if (
+            fn &&
+            ts.isFunctionDeclaration(fn) &&
+            name === "chinese.ts" &&
+            fn.name?.text === "units"
+          )
             return; // 字符串分词
-          if (fn && ts.isFunctionDeclaration(fn) && name === "ranked-page.ts" && fn.name?.text === "rankedPage") {
+          if (
+            fn &&
+            ts.isFunctionDeclaration(fn) &&
+            name === "ranked-page.ts" &&
+            fn.name?.text === "rankedPage"
+          ) {
             // 共用切页器只消费已排序的行。比较器由下方每个调用点核对。
-            if (!code.includes("compare(rank(item),boundary)>0")) failures.push(label);
+            if (!code.includes("compare(rank(item),boundary)>0"))
+              failures.push(label);
           } else if (ranked) {
             const [, , , comparator, schema] = node.arguments;
             const mixed = schema?.getText(file) === "plazaRank";
             const fnCompare = initializer(comparator?.getText(file));
-            const order = fnCompare && ts.isArrowFunction(fnCompare)
-              ? fnCompare.body.getText(file).replace(/\s+/g, "") : "";
-            const tail = (mixed ? "||a.sourceType.localeCompare(b.sourceType)" : "") +
+            const order =
+              fnCompare && ts.isArrowFunction(fnCompare)
+                ? fnCompare.body.getText(file).replace(/\s+/g, "")
+                : "";
+            const tail =
+              (mixed ? "||a.sourceType.localeCompare(b.sourceType)" : "") +
               "||a.id.localeCompare(b.id)";
             const sorted = mixed
               ? code.includes("items.sort((a,b)=>compare(rank(a),rank(b)))")
-              : initializer(node.arguments[0].getText(file))?.getText(file).replace(/\s+/g, "")
+              : initializer(node.arguments[0].getText(file))
+                  ?.getText(file)
+                  .replace(/\s+/g, "")
                   .endsWith(".sort((a,b)=>compare(a.rank,b.rank))");
-            if (comparator?.getText(file) !== "compare" || !order.endsWith(tail) || !sorted)
+            if (
+              comparator?.getText(file) !== "compare" ||
+              !order.endsWith(tail) ||
+              !sorted
+            )
               failures.push(label);
           } else {
             // 直接 offset 切片要检查被切片数组本身的末级键。
             const rows = slice ? node.expression.expression.getText(file) : "";
-            const assignment = initializer(rows)?.getText(file).replace(/\s+/g, "");
-            if (!rows || !assignment?.match(/\.sort\(\(a,b\)=>[^;]*\|\|a\.id\.localeCompare\(b\.id\),?\)$/))
+            const assignment = initializer(rows)
+              ?.getText(file)
+              .replace(/\s+/g, "");
+            if (
+              !rows ||
+              !assignment?.match(
+                /\.sort\(\(a,b\)=>[^;]*\|\|a\.id\.localeCompare\(b\.id\),?\)$/,
+              )
+            )
               failures.push(label);
           }
         }
@@ -108,18 +194,29 @@ try {
       visit(file);
       return failures;
     };
-    for (const name of readdirSync("packages/domain").filter((f) => f.endsWith(".ts"))) {
+    for (const name of readdirSync("packages/domain").filter((f) =>
+      f.endsWith(".ts"),
+    )) {
       const source = readFileSync("packages/domain/" + name, "utf8");
-      if (!/nextOffset|rankedPage|\.slice\s*\(\s*(?:b\.)?offset\b/.test(source)) continue;
+      if (!/nextOffset|rankedPage|\.slice\s*\(\s*(?:b\.)?offset\b/.test(source))
+        continue;
       assert.deepEqual(inspect(name, source), []);
-      if (["community.ts", "community-map.ts", "suggestions.ts"].includes(name)) {
-        for (const field of name === "community-map.ts" ? ["id", "sourceType"] : ["id"]) {
+      if (
+        ["community.ts", "community-map.ts", "suggestions.ts"].includes(name)
+      ) {
+        for (const field of name === "community-map.ts"
+          ? ["id", "sourceType"]
+          : ["id"]) {
           const broken = source.replaceAll(
             "a." + field + ".localeCompare(b." + field + ")",
             "0",
           );
-          const decoy = "function unrelated(rows){rows.sort((a,b)=>a.id.localeCompare(b.id))}";
-          assert.ok(inspect(name, broken + decoy).length, name + " 移除 " + field + " 应被拒绝");
+          const decoy =
+            "function unrelated(rows){rows.sort((a,b)=>a.id.localeCompare(b.id))}";
+          assert.ok(
+            inspect(name, broken + decoy).length,
+            name + " 移除 " + field + " 应被拒绝",
+          );
         }
       }
     }
@@ -129,8 +226,8 @@ try {
     "所有网页写入均通过稳定请求号路径，禁止 doIt 内联 api 写入",
     async () => {
       const root = "apps/web";
-      const files = readdirSync(root).filter((name) =>
-        /\.(?:ts|tsx)$/.test(name) && !name.endsWith(".d.ts"),
+      const files = readdirSync(root).filter(
+        (name) => /\.(?:ts|tsx)$/.test(name) && !name.endsWith(".d.ts"),
       );
       const writeWithoutStableId: string[] = [];
       const inlineWriteRetry: string[] = [];
@@ -926,106 +1023,123 @@ try {
       eq(settled[lost].lease, "new-owner");
     },
   );
-  await check("审核积压时收件人停用及来源拒绝均按指数退避，第八次转人工", async () => {
-    const ids = await backlogInvitations();
-    await change((st) => (st.people.qa.active = false));
-    const reasons = ["recipient_inactive", "access_denied"];
-    const before = reasons.map(deliveryCount);
-    const sent: string[] = [];
-    let denied = 0;
-    flags.sourceCheck = async () => {
-      denied++;
-      return {};
-    };
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const now = Date.now();
-      await change((st) => {
-        for (const key of ids) st.outbox[key].next = now;
-      });
-      await tick(db, relay(sent));
-      for (const j of await read((st) => ids.map((key) => st.outbox[key]))) {
-        eq(j.tries, attempt);
-        eq(j.state, attempt === MAX_ATTEMPTS ? "manual" : "retry");
-        assert.ok(j.next >= now + 5000 * 2 ** attempt);
-        eq(j.reconcile, undefined);
-        eq(j.lease, undefined);
-      }
-    }
-    assert.deepEqual(sent, []);
-    eq(denied, MAX_ATTEMPTS);
-    reasons.forEach((r, i) => eq(deliveryCount(r) - before[i], MAX_ATTEMPTS));
-  });
-  await check("增量巡检不重建同小时积压告警，保留重试次数和第八次待核对租约", async () => {
-    await enableBacklog({ recipient: 50 });
-    const realNow = Date.now;
-    let now = Math.ceil(realNow() / 3600000) * 3600000;
-    const sent: string[] = [];
-    const send = relay(sent);
-    try {
-      Date.now = () => now;
-      // 先全量生成本小时告警，随后仅通过到期记录唤起增量巡检。
-      await db.pool.query("update upkeep set dirty=true where tenant=$1", [db.tenant]);
-      await tick(db);
-      const alert = await read((st) =>
-        values(st.outbox).find((j) => j.kind === "backlog_alert" && j.owner === "lead")!,
-      );
-      const other = await seedJob();
-      const current = () => read((st) => st.outbox[alert.id]);
-      const wake = async () => {
-        await change((st) => {
-          st.policies.system.lastSync = now;
-          Object.assign(st.outbox[other.id], { state: "retry", next: now, silent: true });
-        });
-        await tick(db, send);
+  await check(
+    "审核积压时收件人停用及来源拒绝均按指数退避，第八次转人工",
+    async () => {
+      const ids = await backlogInvitations();
+      await change((st) => (st.people.qa.active = false));
+      const reasons = ["recipient_inactive", "access_denied"];
+      const before = reasons.map(deliveryCount);
+      const sent: string[] = [];
+      let denied = 0;
+      flags.sourceCheck = async () => {
+        denied++;
+        return {};
       };
-      await change((st) => {
-        for (const j of values(st.outbox)) j.state = "done";
-        Object.assign(st.outbox[alert.id], { state: "retry", tries: MAX_ATTEMPTS - 1 });
-        st.policies.system.lastSync = now - 60000;
-      });
-      flags.sourceCheck = async () => ({});
-      await tick(db, send);
-      const deferred = await current();
-      eq(deferred.tries, MAX_ATTEMPTS - 1);
-      eq(deferred.state, "retry");
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        const now = Date.now();
+        await change((st) => {
+          for (const key of ids) st.outbox[key].next = now;
+        });
+        await tick(db, relay(sent));
+        for (const j of await read((st) => ids.map((key) => st.outbox[key]))) {
+          eq(j.tries, attempt);
+          eq(j.state, attempt === MAX_ATTEMPTS ? "manual" : "retry");
+          assert.ok(j.next >= now + 5000 * 2 ** attempt);
+          eq(j.reconcile, undefined);
+          eq(j.lease, undefined);
+        }
+      }
       assert.deepEqual(sent, []);
-      now = deferred.next;
-      await change((st) => (st.policies.system.lastSync = now));
-      flags.fail = (op) => op === "delivery";
-      await assert.rejects(tick(db, send));
-      delete flags.fail;
-      const held = await current();
-      eq(held.state, "sending");
-      eq(held.tries, MAX_ATTEMPTS);
-      assert.ok(held.lease && held.next > now);
-      assert.deepEqual(sent, [alert.id]);
-      await wake();
-      eq((await current()).lease, held.lease);
-      now = held.next; // 租约和目录同时到期
-      await tick(db, send);
-      const manual = await current();
-      eq(manual.state, "manual");
-      eq(manual.tries, MAX_ATTEMPTS);
-      eq(manual.reconcile, true);
-      eq(manual.lease, undefined);
-      await wake();
-      assert.deepEqual(await current(), manual);
-      eq(await read((st) => st.notices[alert.id].cursor), alert.cursor);
-      assert.deepEqual(sent, [alert.id]);
-      now += 3600000;
-      await wake();
-      await wake();
-      eq(sent.length, 2);
-      assert.notEqual(sent[1], alert.id);
-      const next = await read((st) => st.outbox[sent[1]]);
-      eq(next.kind, "backlog_alert");
-      eq(next.owner, alert.owner);
-      eq(next.state, "done");
-    } finally {
-      Date.now = realNow;
-      delete flags.fail;
-    }
-  });
+      eq(denied, MAX_ATTEMPTS);
+      reasons.forEach((r, i) => eq(deliveryCount(r) - before[i], MAX_ATTEMPTS));
+    },
+  );
+  await check(
+    "增量巡检不重建同小时积压告警，保留重试次数和第八次待核对租约",
+    async () => {
+      await enableBacklog({ recipient: 50 });
+      const realNow = Date.now;
+      let now = Math.ceil(realNow() / 3600000) * 3600000;
+      const sent: string[] = [];
+      const send = relay(sent);
+      try {
+        Date.now = () => now;
+        // 先全量生成本小时告警，随后仅通过到期记录唤起增量巡检。
+        await db.pool.query("update upkeep set dirty=true where tenant=$1", [
+          db.tenant,
+        ]);
+        await tick(db);
+        const alert = await read((st) =>
+          values(st.outbox).find(
+            (j) => j.kind === "backlog_alert" && j.owner === "lead",
+          )!,
+        );
+        const other = await seedJob();
+        const current = () => read((st) => st.outbox[alert.id]);
+        const wake = async () => {
+          await change((st) => {
+            st.policies.system.lastSync = now;
+            Object.assign(st.outbox[other.id], {
+              state: "retry",
+              next: now,
+              silent: true,
+            });
+          });
+          await tick(db, send);
+        };
+        await change((st) => {
+          for (const j of values(st.outbox)) j.state = "done";
+          Object.assign(st.outbox[alert.id], {
+            state: "retry",
+            tries: MAX_ATTEMPTS - 1,
+          });
+          st.policies.system.lastSync = now - 60000;
+        });
+        flags.sourceCheck = async () => ({});
+        await tick(db, send);
+        const deferred = await current();
+        eq(deferred.tries, MAX_ATTEMPTS - 1);
+        eq(deferred.state, "retry");
+        assert.deepEqual(sent, []);
+        now = deferred.next;
+        await change((st) => (st.policies.system.lastSync = now));
+        flags.fail = (op) => op === "delivery";
+        await assert.rejects(tick(db, send));
+        delete flags.fail;
+        const held = await current();
+        eq(held.state, "sending");
+        eq(held.tries, MAX_ATTEMPTS);
+        assert.ok(held.lease && held.next > now);
+        assert.deepEqual(sent, [alert.id]);
+        await wake();
+        eq((await current()).lease, held.lease);
+        now = held.next; // 租约和目录同时到期
+        await tick(db, send);
+        const manual = await current();
+        eq(manual.state, "manual");
+        eq(manual.tries, MAX_ATTEMPTS);
+        eq(manual.reconcile, true);
+        eq(manual.lease, undefined);
+        await wake();
+        assert.deepEqual(await current(), manual);
+        eq(await read((st) => st.notices[alert.id].cursor), alert.cursor);
+        assert.deepEqual(sent, [alert.id]);
+        now += 3600000;
+        await wake();
+        await wake();
+        eq(sent.length, 2);
+        assert.notEqual(sent[1], alert.id);
+        const next = await read((st) => st.outbox[sent[1]]);
+        eq(next.kind, "backlog_alert");
+        eq(next.owner, alert.owner);
+        eq(next.state, "done");
+      } finally {
+        Date.now = realNow;
+        delete flags.fail;
+      }
+    },
+  );
   await check(
     "未配置来源核对时目录缺失不阻断，收件人缺失和中继同名错误仍计次",
     async () => {
