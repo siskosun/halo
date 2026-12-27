@@ -36,6 +36,8 @@ npm.cmd start
 
 新连接默认仅查阅。日常协作可以讨论和管理草稿，已有连接的授权保持不变。需委托直发时，重新授权，选「公共经验分享」，单独勾选委托发布和撤回。未绑定任务的该项授权覆盖本人可写的轻量「游戏开发工坊」和「通用工程实践」，可锁定一个任务缩小范围。客户端在授权期内具备发布能力，服务端看不到具体对话；笔谈要求用户点名才调用。默认不允许自主公开。撤销连接或暂停空间自动发布可停止后续发布。
 
+Companion 离线保存的私稿可用 `{"mode":"flush_drafts","task":"task-1"}` 补推。单条捕获和批量补推共用状态目录锁，遇到 `locked` 等当前操作结束后再试。例：`{"flushed":1,"ids":["draft-1"],"remaining":1,"pending":["check_receipt"],"unreadable":0,"invalid":["http_422"],"uncleaned":1}` 表示新确认一条、待核对一条、拒绝一条，另有一项终态记录清理失败（可能与成功或拒绝项重叠）。`remaining` 仅统计待发、待核对或待读取记录。发送遇到 `no_access` 且已存入 `local_outbox` 时草稿仍保留在本机，请用原服务和原令牌恢复写权限后补推。未决请求沿用原服务和令牌并授予 `request_status` 后重试核对，未确认前不要另建请求。详见[草稿恢复说明](docs/主动协作操作手册.md#离线草稿与恢复)。
+
 每条先查重，capture_draft 只创建私稿。body 为单句，步骤填 capsule.details，普通方法选 methodLevel=practice，实测填 tested 与 beforeAfter。修订使用 update_draft，携带读取到的 revision。share_experience 仅接受同委托、同任务、独立且无外链或附件的私稿，成功返回 shared 和 /k/ 链接。核对请求用 request_status。withdraw_experience 只撤回同一委托发布的未复核个人分享，旧委托草稿由本人在网页处理。旧协议字段 capsule 保持兼容。
 
 
