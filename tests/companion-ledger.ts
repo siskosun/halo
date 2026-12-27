@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { hash } from "../packages/domain/model.ts";
 import {
   fresh,
+  reconcile,
   historyLimit,
   transact,
   processEvent,
@@ -24,8 +25,22 @@ const dir = join(root, ".local", "state", "wanba-teahouse");
 const url = "http://127.0.0.1:1",
   token = "test-only";
 const file = join(dir, hash(url + "|t|" + token) + ".json");
-function run(count = 1, base = url, offline = false, extra = {}, home = root) {
-  const stub = offline ? 'throw Error("network")' : "return Response.json([])";
+function run(
+  count = 1,
+  base = url,
+  offline = false,
+  extra = {},
+  home = root,
+  manual = false,
+) {
+  const stub = manual
+    ? `if(url.pathname==="/tools")return Response.json(["request_status","acknowledge"]);
+    const args=JSON.parse(opts.body);
+    if(url.pathname!=="/api/request_status" ||args.action!=="acknowledge" || args.requestId!=="${hash("legacy|acknowledge")}")throw Error("unexpected");
+    return Response.json({state:"failed"})`
+    : offline
+      ? 'throw Error("network")'
+      : "return Response.json([])";
   const child = spawnSync(
     process.execPath,
     [
@@ -33,7 +48,7 @@ function run(count = 1, base = url, offline = false, extra = {}, home = root) {
       "tsx",
       "--input-type=module",
       "--eval",
-      'import {homedir} from "node:os";if(homedir()!==process.env.HOME) throw Error("test home");globalThis.fetch=async()=>{' +
+      'import {homedir} from "node:os";if(homedir()!==process.env.HOME) throw Error("test home");globalThis.fetch=async(url,opts)=>{' +
         stub +
         '};await import("./apps/companion/client.ts")',
     ],
@@ -49,8 +64,9 @@ function run(count = 1, base = url, offline = false, extra = {}, home = root) {
       input: (
         JSON.stringify({
           task: "t",
-          milestone: "check",
-          event: "gap",
+          ...(manual
+            ? { mode: "reconcile" }
+            : { milestone: "check", event: "gap" }),
           ...extra,
         }) + "\n"
       ).repeat(count),
@@ -174,7 +190,7 @@ try {
   const now = Date.now(),
     state = fresh();
   state.doneAt = {};
-  state.receipts.prior = { ...prior, at: 1 };
+  state.receipts.prior = { ...prior, at: now };
   for (let i = 0; i < historyLimit + 2; i++) {
     const id = "id" + i,
       at = now - historyLimit + i;
@@ -188,15 +204,17 @@ try {
   assert.equal(state.done.length, historyLimit);
   assert.equal(state.done[0], "id2");
   prune(state, now + 31 * 86400000);
-  assert.deepEqual(Object.keys(state.receipts), ["prior"]);
+  assert.deepEqual(Object.keys(state.receipts), []);
   assert.deepEqual(state.done, []);
   assert.deepEqual(state.doneAt, {});
-  for (let i = 1; i < historyLimit; i++) state.receipts["u" + i] = { ...prior };
+  const capacity = fresh();
+  for (let i = 0; i < historyLimit; i++)
+    capacity.receipts["u" + i] = { ...prior, at: now };
   const full = await transact(
     "acknowledge",
     payload,
     "slot",
-    state,
+    capacity,
     () => assert.fail(),
     async () => assert.fail(),
   );
@@ -204,7 +222,7 @@ try {
   await assert.rejects(
     processEvent(
       { task: "t", milestone: "check", event: "gap" },
-      state,
+      capacity,
       () => {
         throw new Error("save failed");
       },
@@ -259,6 +277,140 @@ try {
       },
       abilities,
     );
+  fs.writeFileSync(file, JSON.stringify(fresh()));
+  const clock = mock.method(Date, "now", () => now);
+  try {
+    const tools = ["request_status", "acknowledge"];
+    const writeRows = (receipts: unknown) =>
+      fs.writeFileSync(file, JSON.stringify({ ...fresh(), receipts }));
+    writeRows({
+      [priorId]: prior,
+      [hash("future")]: { ...prior, at: now + 100 },
+    });
+    loadLedger(file);
+    clock.mock.mockImplementation(() => now + 10);
+    for (const r of Object.values(loadLedger(file).state.receipts))
+      assert.equal(r.at, now);
+
+    const batch = Array.from({ length: 10 }, (_, i) => hash("batch" + i));
+    writeRows(Object.fromEntries(batch.map((id) => [id, prior])));
+    let saves = 0;
+    const round = async () => {
+      const { state, save } = loadLedger(file);
+      return reconcile(
+        state,
+        () => {
+          saves++;
+          save();
+        },
+        async (op, args) => {
+          assert.equal(op, "request_status");
+          if (args.requestId === batch[8]) return { state: "done" };
+          if (args.requestId === batch[9]) return { state: "failed" };
+          throw Error("private_error");
+        },
+        tools,
+        "manual",
+      );
+    };
+    const first = await round();
+    assert.equal(first.unconfirmed, 10);
+    assert.ok(first.warning);
+    assert.equal(first.diagnostics.length, 5);
+    assert.doesNotMatch(JSON.stringify(first), /private_error/);
+    assert.equal((await round()).unconfirmed, 8);
+    assert.equal(saves, 2);
+    const checked = loadLedger(file).state.receipts;
+    assert.equal(checked[batch[8]].state, "done");
+    assert.equal(checked[batch[9]].state, "failed");
+
+    clock.mock.mockImplementation(() => now);
+    writeRows({});
+
+    let writes = 0;
+    const submit = async (slot: string, body = payload) => {
+      const { state, save } = loadLedger(file);
+      return transact(
+        "acknowledge",
+        body,
+        slot,
+        state,
+        save,
+        async (op, args) => {
+          if (op !== "request_status") writes++;
+          else assert.equal(args.requestId, priorId);
+          return { state: "unknown" };
+        },
+      );
+    };
+    await submit("legacy");
+    clock.mock.mockImplementation(() => now + 86400000);
+    assert.equal((await submit("legacy")).state, "unknown");
+    await assert.rejects(
+      submit("legacy", { ...payload, id: "other" }),
+      /conflict/,
+    );
+    assert.equal(writes, 1);
+    assert.equal(loadLedger(file).state.receipts[priorId].state, "abandoned");
+    assert.equal(
+      run(1, url, false, { unexpected: true }, root, true).out.reason,
+      "unsafe",
+    );
+    assert.equal(run(1, url, false, {}, root, true).out.abandoned, 0);
+    assert.equal(loadLedger(file).state.receipts[priorId].state, "failed");
+
+    clock.mock.mockImplementation(() => now);
+    const oversized = Object.fromEntries(
+      Array.from({ length: historyLimit }, (_, i) => [
+        hash("full" + i),
+        { ...prior, at: now },
+      ]),
+    );
+    writeRows({ [priorId]: { ...prior, at: now - 1 }, ...oversized });
+    const over = loadLedger(file);
+    assert.equal(Object.keys(over.state.receipts).length, historyLimit);
+    assert.equal(over.state.overflowUntil, now - 1 + 86400000);
+    assert.equal(loadLedger(file).state.verifyFirst, true);
+    assert.ok(!over.state.receipts[priorId]);
+    await reconcile(
+      over.state,
+      over.save,
+      async () => ({ state: "done" }),
+      tools,
+      "automatic",
+    );
+    assert.equal(loadLedger(file).state.overflowUntil, now - 1 + 86400000);
+    clock.mock.mockImplementation(() => now + 86400000);
+    assert.equal(loadLedger(file).state.overflowUntil, undefined);
+    await submit("legacy");
+    await submit("legacy", { ...payload, id: "other" });
+    assert.equal(writes, 1);
+    clock.mock.mockImplementation(() => now);
+    writeRows({});
+    const gate = loadLedger(file);
+    gate.state.receipts[priorId] = { ...prior, at: now };
+    gate.save();
+    clock.mock.mockImplementation(() => now + 86400000 - 1);
+    const paused = await checkout("claimA", gate);
+    assert.equal(paused.stored, "local");
+    assert.equal(paused.resumeAt, now + 86400000);
+    assert.deepEqual(paused.diagnostics, [
+      {
+        requestId: priorId,
+        at: now,
+        resumeAt: now + 86400000,
+        reason: "缺少核对权限",
+      },
+    ]);
+    assert.deepEqual(calls, ["work_board"]);
+    clock.mock.mockImplementation(() => now + 86400000);
+    const recovered = await checkout("claimA", gate);
+    assert.equal(recovered.receipt?.id, "receiptA");
+    assert.equal(recovered.abandoned, 1);
+    assert.equal(loadLedger(file).state.receipts[priorId].state, "abandoned");
+  } finally {
+    clock.mock.restore();
+  }
   fs.writeFileSync(file, JSON.stringify(fresh()));
   const intact = loadLedger(file);
   assert.equal((await checkout("claimA", intact)).receipt.id, "receiptA");

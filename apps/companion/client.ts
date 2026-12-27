@@ -14,7 +14,13 @@ import {
 } from "../../packages/domain/model.ts";
 import { hasLocalPathLeak } from "../../packages/domain/commons.ts";
 import { capsuleInput, key } from "../../packages/contracts/actions.ts";
-import { eventSchema, processEvent, decide, historyLimit } from "./policy.ts";
+import {
+  reconcile,
+  eventSchema,
+  processEvent,
+  decide,
+  historyLimit,
+} from "./policy.ts";
 
 import { loadLedger } from "./ledger.ts";
 import {
@@ -356,12 +362,17 @@ async function run(input: string) {
   if (raw && typeof raw === "object" && raw.mode === "flush_drafts") {
     return handleFlushDrafts(raw);
   }
-  const data = eventSchema.safeParse(raw);
+  const data = z
+    .union([
+      eventSchema,
+      z.strictObject({ mode: z.literal("reconcile"), task: key }),
+    ])
+    .safeParse(raw);
   if (!data.success || sensitiveInput(data.data))
     return { choice: "skip", reason: "unsafe" };
-  const e = data.data,
-    d = decide(e);
-  if (d.choice === "silent" || e.group === "A") return d;
+  const e = data.data;
+  const d = "mode" in e ? undefined : decide(e);
+  if (d?.choice === "silent" || ("group" in e && e.group === "A")) return d;
   const ep = getEndpoint();
   if (!ep) throw Error("address");
   const file = join(
@@ -370,6 +381,8 @@ async function run(input: string) {
   );
   return withStateLock(file, async () => {
     const { state, save } = loadLedger(file);
+    if ("mode" in e)
+      return reconcile(state, save, ep.call, await ep.call("tools"), "manual");
 
     // Old "missing" was ambiguous (including rejected checkouts). Only an
     // explicit partial marker is safe to recheck after upgrading.
@@ -398,7 +411,7 @@ async function run(input: string) {
 
     // Plateau pivot: after 2 consecutive empty searches for the same task+query, stop searching blindly
     const qKey =
-      d.choice === "seek" && e.query
+      d?.choice === "seek" && e.query
         ? hash(e.task + "|" + e.query.trim())
         : undefined;
     if (qKey && (state.gaps?.[qKey] ?? 0) >= 2) {
