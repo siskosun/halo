@@ -92,6 +92,10 @@ Companion 离线保存的私稿可用 `{"mode":"flush_drafts","task":"task-1"}` 
 
 ## 日常检查与发布
 
+`verify:fast` 按路径选择日常检查，发布前运行 `verify:live`（含 UI、XC、light、commons、seven），离线回放、盲测与证据核对运行 `verify`，两条长链互非超集。
+
+生产分发预构建的 dist 与同版本源码，具体步骤见[部署与恢复](docs/部署与恢复.md)。
+
 | 命令 | 范围 |
 | --- | --- |
 | `npm run verify:fast -- --plan` | 预览当前变更对应的检查，不执行。包含暂存、未暂存和未跟踪文件，干净工作树按最近一次提交选择；设置 `WB_VERIFY_BASE` 时按该基准到当前提交的差异选择 |
@@ -104,7 +108,7 @@ Companion 离线保存的私稿可用 `{"mode":"flush_drafts","task":"task-1"}` 
 
 会话专项同时覆盖错误横幅写入重试与 `request_status` 对账回归，验证多步定向求助接受及单次写入在超时/503 后不重复建单或认领。
 
-拉取请求由 `.github/workflows/fast-verify.yml` 先运行 `npm run verify:fast -- --ci --plan` 展示计划，再运行 `npm run verify:fast -- --ci`。即使只改文档，CI 也会依次执行 `typecheck`、`build`、`check`（通用守卫、技能版本、安全守卫、路径和脚本覆盖检查）、`test:p0:unit`，再按路径追加专项。复现 CI 需要隔离 PostgreSQL、Chrome 或 Edge 和 OpenSSL。
+拉取请求由 `.github/workflows/fast-verify.yml` 先运行 `npm run verify:fast -- --ci --plan` 展示计划，再运行 `npm run verify:fast -- --ci`。即使只改文档，CI 也会依次执行 `typecheck`、`build`、`check`（Prettier 格式、React Hooks lint、生产配置测试、通用守卫、技能版本、安全守卫、路径和脚本覆盖检查）、`test:p0:unit`，再按路径追加专项。复现 CI 需要隔离 PostgreSQL、Chrome 或 Edge 和 OpenSSL。
 
 `apps/companion/**`、`tests/clients.ts`、companion 夹具和账本测试会触发 `clients`（默认不使用 `--native`）。客户端入口、账本、存储及夹具和账本测试还会触发 `xc`，策略文件另跑 `collab`。
 

@@ -1,3 +1,4 @@
+import { requireProductionConfig } from "../../packages/adapters/production-config.ts";
 import { brokenClaims } from "./claim-health.ts";
 import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
 import { mayRelay, muted, vital } from "../../packages/domain/traffic.ts";
@@ -141,98 +142,105 @@ export async function tick(
   const now = Date.now();
   if (!(await db.workDue(now, !!send))) return;
   const started = performance.now();
-  const { jobs, blocked, metas, effects, unsettled } = await db.tx(
-    "reconcile",
-    (s) => {
-      const metas: Record<string, DirectRelayMeta> = {};
-      let unsettled = 0;
-      schedule(s, now);
-      const full = !!(s as Obj).sweep;
-      if (full) sweepSuggestions(s, now);
-      const effects = reconcile(s, now, full);
-      if (full)
-        for (const n of values(s.notices))
-          if (!s.outbox[n.id] && n.state === "pending")
-            put(s, "outbox", { ...n, tries: 0, next: now });
-      if (full)
-        for (const x of brokenClaims(s))
-          notice(s, x.owner, "broken-" + x.id, "repair", x.id, now);
-      for (const { id, owner, event, product } of backlogAlerts(s, now))
-        if (!s.outbox[id]) notice(s, owner, event, "backlog_alert", product, now);
-      for (const a of values(s.invites))
-        if (!a.answered && !a.escalated && a.at < now - 86400000) {
-          a.escalated = true;
-          const q = s.topics[a.topic];
-          if (q?.state === "open" && !muted(s, q.id, q.owner, now))
-            for (const p of values(s.people).filter(
-              (p) =>
-                p.active &&
-                memberCanReviewSpace(s, p, q.product) &&
-                (!q.group || p.groups.includes(q.group)),
-            ))
-              notice(s, p.id, "late-" + q.id, "followup", q.id, now, q.id);
+  const { jobs, blocked, metas, effects, unsettled } = await db
+    .tx(
+      "reconcile",
+      (s) => {
+        const metas: Record<string, DirectRelayMeta> = {};
+        let unsettled = 0;
+        schedule(s, now);
+        const full = !!(s as Obj).sweep;
+        if (full) sweepSuggestions(s, now);
+        const effects = reconcile(s, now, full);
+        if (full)
+          for (const n of values(s.notices))
+            if (!s.outbox[n.id] && n.state === "pending")
+              put(s, "outbox", { ...n, tries: 0, next: now });
+        if (full)
+          for (const x of brokenClaims(s))
+            notice(s, x.owner, "broken-" + x.id, "repair", x.id, now);
+        for (const { id, owner, event, product } of backlogAlerts(s, now))
+          if (!s.outbox[id])
+            notice(s, owner, event, "backlog_alert", product, now);
+        for (const a of values(s.invites))
+          if (!a.answered && !a.escalated && a.at < now - 86400000) {
+            a.escalated = true;
+            const q = s.topics[a.topic];
+            if (q?.state === "open" && !muted(s, q.id, q.owner, now))
+              for (const p of values(s.people).filter(
+                (p) =>
+                  p.active &&
+                  memberCanReviewSpace(s, p, q.product) &&
+                  (!q.group || p.groups.includes(q.group)),
+              ))
+                notice(s, p.id, "late-" + q.id, "followup", q.id, now, q.id);
+          }
+        const jobs: Item[] = [];
+        const blocked: ReturnType<typeof retry>[] = [];
+        if (!send) return { jobs, blocked, metas, effects, unsettled };
+        // 领取后未写结算结果就中断（发送前重启，或外部已收但结算提交失败）的记录，
+        // 只有租约过期才回收：外部可能已经收到，不自动重发，转为人工并标明结果待核对。
+        for (const j of values(s.outbox))
+          if (
+            j.state === "sending" &&
+            j.next <= now &&
+            j.tries >= MAX_ATTEMPTS
+          ) {
+            delete j.lease;
+            j.state = "manual";
+            j.reconcile = true;
+            unsettled++;
+          }
+        for (const j of values(s.outbox)) {
+          if (jobs.length + blocked.length >= 20) break;
+          if (
+            !(j.next <= now && j.tries < MAX_ATTEMPTS) ||
+            ["done", "manual"].includes(j.state) ||
+            paused(s, j)
+          )
+            continue;
+          // 目录不可核实时不能信任 active，也不能让 mayRelay 消耗接收配额。
+          const reason = accessFailure(s, j, db);
+          if (reason) {
+            if (reason !== "directory_stale") j.tries++;
+            blocked.push(retry(j, reason, Date.now()));
+            continue;
+          }
+          if (!mayRelay(s, j, now)) {
+            j.state = "done";
+            j.silent = true;
+            continue;
+          }
+          jobs.push(j);
+          j.lease = id("job");
+          j.next = Date.now() + 60000;
+          j.state = "sending";
+          j.tries++;
+          if (j.kind === "direct_invite") {
+            const n = j.need ? s.needs[j.need] : undefined;
+            const ap = n?.agentProfileId
+              ? s.agentProfiles[n.agentProfileId]
+              : undefined;
+            const person = n?.owner ? s.people[n.owner] : undefined;
+            metas[j.id] = {
+              kind: j.kind,
+              senderName: person
+                ? `${person.name}${ap?.nickname ? `（${ap.nickname}）` : ""}`
+                : ap?.nickname,
+              brief: n?.brief,
+              domainMismatch: !!j.domainMismatch,
+            };
+          } else {
+            metas[j.id] = { kind: j.kind };
+          }
         }
-      const jobs: Item[] = [];
-      const blocked: ReturnType<typeof retry>[] = [];
-      if (!send) return { jobs, blocked, metas, effects, unsettled };
-      // 领取后未写结算结果就中断（发送前重启，或外部已收但结算提交失败）的记录，
-      // 只有租约过期才回收：外部可能已经收到，不自动重发，转为人工并标明结果待核对。
-      for (const j of values(s.outbox))
-        if (j.state === "sending" && j.next <= now && j.tries >= MAX_ATTEMPTS) {
-          delete j.lease;
-          j.state = "manual";
-          j.reconcile = true;
-          unsettled++;
-        }
-      for (const j of values(s.outbox)) {
-        if (jobs.length + blocked.length >= 20) break;
-        if (
-          !(j.next <= now && j.tries < MAX_ATTEMPTS) ||
-          ["done", "manual"].includes(j.state) ||
-          paused(s, j)
-        )
-          continue;
-        // 目录不可核实时不能信任 active，也不能让 mayRelay 消耗接收配额。
-        const reason = accessFailure(s, j, db);
-        if (reason) {
-          if (reason !== "directory_stale") j.tries++;
-          blocked.push(retry(j, reason, Date.now()));
-          continue;
-        }
-        if (!mayRelay(s, j, now)) {
-          j.state = "done";
-          j.silent = true;
-          continue;
-        }
-        jobs.push(j);
-        j.lease = id("job");
-        j.next = Date.now() + 60000;
-        j.state = "sending";
-        j.tries++;
-        if (j.kind === "direct_invite") {
-          const n = j.need ? s.needs[j.need] : undefined;
-          const ap = n?.agentProfileId
-            ? s.agentProfiles[n.agentProfileId]
-            : undefined;
-          const person = n?.owner ? s.people[n.owner] : undefined;
-          metas[j.id] = {
-            kind: j.kind,
-            senderName: person
-              ? `${person.name}${ap?.nickname ? `（${ap.nickname}）` : ""}`
-              : ap?.nickname,
-            brief: n?.brief,
-            domainMismatch: !!j.domainMismatch,
-          };
-        } else {
-          metas[j.id] = { kind: j.kind };
-        }
-      }
-      return { jobs, blocked, metas, effects, unsettled };
-    },
-    false,
-    false,
-    scope("worker", { now, send: !!send }),
-  ).finally(() => observe("worker_claim_ms", performance.now() - started));
+        return { jobs, blocked, metas, effects, unsettled };
+      },
+      false,
+      false,
+      scope("worker", { now, send: !!send }),
+    )
+    .finally(() => observe("worker_claim_ms", performance.now() - started));
   observe("effects_added", effects);
   for (let i = 0; i < unsettled; i++) observe("delivery_unsettled");
   blocked.forEach(reportFailure);
@@ -409,10 +417,7 @@ export async function cycles(
     }
   };
   await cycle();
-  const timer = setInterval(
-    cycle,
-    refresh ? DIRECTORY_REFRESH_MS : 3500,
-  );
+  const timer = setInterval(cycle, refresh ? DIRECTORY_REFRESH_MS : 3500);
   timer.unref();
   return () => clearInterval(timer);
 }
@@ -420,6 +425,7 @@ if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
+  requireProductionConfig("worker");
   const db = new Store(env("DATABASE_URL"), env("WB_TENANT"));
   await db.migrate();
   const connector = sourceConnector(db);
