@@ -2760,17 +2760,19 @@ input[type="checkbox"] {
 .skip-link:focus-visible {
   top: 12px;
 }
-.recheck-bar {
-  position: sticky;
-  top: 66px;
-  z-index: 3;
+dialog.recheck-bar {
+  width: fit-content;
+  max-width: 92vw;
   background: var(--hc-info-bg);
   color: var(--hc-info-ink);
   border-bottom: 1px solid var(--hc-hover-border);
-  padding: 6px 24px;
-  font-size: 12.5px;
+  padding: 14px 24px;
+  font-size: 14px;
   font-weight: 600;
   text-align: center;
+}
+dialog.recheck-bar::backdrop {
+  background: var(--hc-bg-canvas);
 }
 main.rechecking {
   opacity: 0.65;

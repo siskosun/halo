@@ -1,4 +1,5 @@
 import {templates,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
+import type { Draft } from "../../packages/contracts/responses.ts";
 import React, { useId, useEffect, useRef, useState } from "react";
 import { X, ArrowRight } from "lucide-react";
 import { loginEntryUrl, loginReturnPath } from "./client.ts";
@@ -37,7 +38,8 @@ export type Spec = {
   op?: string;
   product?: string;
   description?: string;
-  draftScope?: string;
+  draftScope: string;
+  sourceDraft?: Pick<Draft, "id" | "revision">;
   fields: Field[];
   submit?: string;
   advancedTitle?: string;
@@ -171,10 +173,7 @@ export function Modal({
     formRef = useRef<HTMLFormElement>(null),
     uid = useId();
   const isLongForm = spec.fields.length >= 5;
-  const draftKey =
-    "wb-form-draft:" +
-    (spec.draftScope ? spec.draftScope + ":" : "") +
-    spec.title;
+  const draftKey = "wb-form-draft:" + spec.draftScope;
   const [savedDraft, setSavedDraft] = useState<Record<string, unknown> | null>(
     () => (isLongForm ? readFormDraft(draftKey) : null),
   );
@@ -232,7 +231,11 @@ export function Modal({
     };
   }, [precheckText, precheckEnabled]);
 
-  const [shape,setShape]=useState(spec.fields.find(a=>a.key==="template")?.value as Template|undefined);
+  const [shape, setShape] = useState(() => {
+    const field = spec.fields.find((a) => a.key === "template");
+    const saved = savedDraft?.template;
+    return (field?.choices?.some(([value]) => value === saved) ? saved : field?.value) as Template | undefined;
+  });
   const fields=spec.fields.filter(a=>!shape || shape==="troubleshooting" || a.key!=="deadEnds").map(a=>{
     if(!shape)return a;
     const [,scene,steps,result]=templates[shape];
@@ -266,13 +269,13 @@ export function Modal({
   useEffect(()=>{if(isShare&&formRef.current)measure(formRef.current)},[formKey,spec,isShare,shape]);
   const [moreOpen, setMoreOpen] = useState(filledAdvanced > 0);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const d = dialog.current!;
-    if (!checking && !document.hidden && !d.open) d.showModal();
+    d.showModal();
     return () => {
       if (d.open) d.close();
     };
-  }, [checking]);
+  }, []);
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -315,7 +318,7 @@ export function Modal({
   }
 
   function requestClose() {
-    if (busy) return;
+    if (busy || checking || document.hidden) return;
     if (dirty && !confirmDiscard) {
       setConfirmDiscard(true);
       return;
@@ -326,7 +329,7 @@ export function Modal({
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || checking || document.hidden) return;
     if (reconcileMode) {
       await reconcileSubmit();
       return;
@@ -389,6 +392,7 @@ export function Modal({
       setLastWrite(write);
       setLastData(out);
       await write.submit(out);
+      if (!dialog.current) return;
       if (isLongForm) clearFormDraft(draftKey);
       close();
     } catch (e: any) {
@@ -399,15 +403,17 @@ export function Modal({
     }
   }
   async function reconcileSubmit() {
-    if (!lastWrite || busy) return;
+    if (!lastWrite || busy || checking || document.hidden) return;
     setBusy(true);
     setError("");
     try {
       const outcome = await lastWrite.reconcile();
       if (outcome === "absent") {
+        if (!dialog.current?.open || dialog.current.inert || document.hidden) return;
         if (!lastData) throw Error("表单内容已失效，请重新提交。");
         await lastWrite.submit(lastData);
       }
+      if (!dialog.current) return;
       if (isLongForm) clearFormDraft(draftKey);
       close();
     } catch (e: any) {
@@ -626,6 +632,7 @@ export function Modal({
   return (
     <dialog
       ref={dialog}
+      inert={checking}
       onCancel={(e) => {
         e.preventDefault();
         requestClose();
@@ -668,6 +675,8 @@ export function Modal({
               onClick={() => {
                 clearFormDraft(draftKey);
                 setSavedDraft(null);
+                setShape(spec.fields.find((a) => a.key === "template")?.value as Template | undefined);
+                setProduct(String(spec.fields.find((a) => a.key === "product")?.value ?? ""));
                 setDirty(false);
                 setFieldErrors({});
                 setError("");
@@ -732,7 +741,7 @@ export function Modal({
                 </small>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || checking}
                   style={{ marginLeft: 8 }}
                   onClick={() => void reconcileSubmit()}
                 >
@@ -810,7 +819,7 @@ export function Modal({
           </button>
           <button
             className={spec.danger ? "danger-btn" : "primary"}
-            disabled={busy || reconcileMode}
+            disabled={busy || checking || reconcileMode}
             aria-busy={busy}
           >
             {busy ? "正在提交…" : spec.submit || "确认提交"}
