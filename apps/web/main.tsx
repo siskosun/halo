@@ -236,7 +236,7 @@ function useDesk() {
     title: string;
   } | null>(null);
   const commonsCursorRef = useRef<string | null>(null);
-  const [recheck, setRecheck] = useState<"idle" | "checking" | "failed">("idle");
+  const [recheck, setRecheck] = useState<"idle" | "checking" | "failed" | "invalid">("idle");
   const checking = recheck !== "idle";
   const [loading, wait] = useState(false);
   const seq = useRef(0),
@@ -272,7 +272,8 @@ function useDesk() {
   }
   const csrfRef = useRef("");
   const recheckSeq = useRef(0);
-  const focusBeforeCheck = useRef<{ element: Element | null; target: string } | null>(null);
+  const retryCheck = useRef<() => void>(() => {});
+  const focusBeforeCheck = useRef<{ element: Element | null; target: string; issued?: string } | null>(null);
   const target = JSON.stringify([
     session.identity?.uid, home?.user.id, page, task, topic?.id, claimRef, modal?.draftScope, drawer,
   ]);
@@ -286,7 +287,7 @@ function useDesk() {
     lastAction.current = lastWrite.current = undefined;
     dialog(undefined);
     show(false);
-    setRecheck("failed");
+    setRecheck("invalid");
   }, [user, home]);
   React.useLayoutEffect(() => {
     const saved = focusBeforeCheck.current;
@@ -540,6 +541,7 @@ function useDesk() {
     force = false,
     refTarget?: ClaimRef,
     requestedPage = topicPage,
+    revalidating = false,
   ) {
     const n = ++seq.current;
     wait(true);
@@ -557,6 +559,16 @@ function useDesk() {
             ])
           : [needs ? await read("home") : home!, undefined];
       if (n !== seq.current) return;
+      // 先验证原编辑上下文，不能先切到默认任务再因后续请求失败而拿新任务重试。
+      if (revalidating) {
+        const draft = modal?.sourceDraft;
+        if (h.user.id !== session.identity?.uid ||
+            (chosen && !h.tasks.some((t) => t.id === chosen)) ||
+            (draft && !h.drafts.some((d) =>
+              d.id === draft.id && (d.revision ?? 1) === (draft.revision ?? 1)))) {
+          throw Object.assign(Error("身份、任务或草稿版本已变化"), { status: 409 });
+        }
+      }
       const k = h.tasks.some((t) => t.id === chosen)
         ? chosen
         : h.tasks.find((t) => !t.workState)?.id || h.tasks[0]?.id;
@@ -686,9 +698,12 @@ function useDesk() {
         }
       }
       if (target === "topics") {
-        if (topicKey)
-          apply(setTopic)(await read("read_thread", { topic: topicKey }));
-        else {
+        if (topicKey) {
+          const thread = await read("read_thread", { topic: topicKey });
+          if (revalidating && thread.id !== topicKey)
+            throw Object.assign(Error("议题已变化"), { status: 409 });
+          apply(setTopic)(thread);
+        } else {
           const topicPayload = {
             query: query || undefined,
             products: cleanArr(filterValues.products),
@@ -903,8 +918,13 @@ function useDesk() {
   }, [session.identity, home, page, topic?.title, pageView?.subject]);
   useEffect(() => {
     if (!session.identity) return;
+    if (recheck === "invalid") return;
     const tick = () => {
-      focusBeforeCheck.current ??= { element: document.activeElement, target };
+      // 详情可能已刷新为未核验状态，重试仍需核验原取用凭证。
+      focusBeforeCheck.current ??= {
+        element: document.activeElement, target, issued: card?.can_cite ? card.issue_id : undefined,
+      };
+      const { issued } = focusBeforeCheck.current;
       setRecheck("checking");
       if (document.hidden) {
         if (view && "manualCopy" in view) setView(undefined);
@@ -924,26 +944,15 @@ function useDesk() {
         setRecheck("failed");
       }, 20000);
       void (async () => {
-        const reload = load(page, task, topic?.id, q, filters, true, claimRef);
+        const reload = load(page, task, topic?.id, q, filters, true, claimRef, topicPage, true);
         const loadTurn = seq.current;
         const stale = () => turn !== recheckSeq.current || loadTurn !== seq.current;
         try {
-          const issued = card?.can_cite ? card.issue_id : undefined;
           const oneTime = view && "WB_TOKEN" in view ? view : undefined;
           if (oneTime && Date.now() - Number(oneTime.created) >= 90000)
             setView(undefined);
-          const refreshedHome = await reload;
+          await reload;
           if (stale()) return;
-          const draft = modal?.sourceDraft;
-          if (!refreshedHome || refreshedHome.user.id !== session.identity?.uid ||
-              (task && !refreshedHome.tasks.some((t) => t.id === task)) ||
-              (draft && !refreshedHome.drafts.some((d) =>
-                d.id === draft.id && (d.revision ?? 1) === (draft.revision ?? 1)))) {
-            dialog(undefined);
-            show(false);
-            setRecheck("failed");
-            return;
-          }
           if (issued) {
             // reload 已经把详情换成未核验落地页（不含受控正文），失效时只撤下成功卡，
             // 留在落地页说明原因，方便重新核对口径后再取用。
@@ -967,6 +976,12 @@ function useDesk() {
           if (!document.hidden) setRecheck("idle");
         } catch (e) {
           if (stale()) return;
+          const status = (e as { status?: number })?.status;
+          if (!status || ![401, 403, 404, 409, 410].includes(status)) {
+            setRecheck("failed");
+            return;
+          }
+          lastAction.current = lastWrite.current = undefined;
           setCheckout(undefined);
           setPageView(undefined);
           setView(undefined);
@@ -980,12 +995,12 @@ function useDesk() {
           dialog(undefined);
           show(false);
           focusBeforeCheck.current = null;
-          if ((e as { status?: number }).status === 401) {
+          if (status === 401) {
             setHome(undefined);
             setSession({ ...session, identity: undefined });
             setRecheck("idle");
-          } else setRecheck("failed");
-          fail("当前记录已失效或暂时无法核验，请刷新。");
+            fail("会话已过期，请重新登录。");
+          } else setRecheck("invalid");
         } finally {
           clearTimeout(timer);
           if (turn === recheckSeq.current && loadTurn !== seq.current)
@@ -993,9 +1008,10 @@ function useDesk() {
         }
       })();
     };
+    retryCheck.current = tick;
     document.addEventListener("visibilitychange", tick);
     return () => document.removeEventListener("visibilitychange", tick);
-  }, [session.identity, page, task, topic?.id, topicPage, q, filters, card, view, claimRef, target, modal]);
+  }, [session.identity, page, task, topic?.id, topicPage, q, filters, card, view, claimRef, target, modal, recheck]);
   useEffect(() => {
     if (!view || !("WB_TOKEN" in view)) return;
     const timer = setTimeout(
@@ -2898,7 +2914,8 @@ function useDesk() {
     agents,
     plaza,
     checking,
-    recheckFailed: recheck === "failed",
+    recheck,
+    retry: () => retryCheck.current(),
     loading,
     topicTotal,
     topicPage,
@@ -2911,13 +2928,18 @@ function useDesk() {
 }
 export type Desk = NonNullable<ReturnType<typeof useDesk>["desk"]>;
 // showModal 的顶层隔离也覆盖已打开的原生弹层（含手动授权），保留其 DOM 与输入。
-function RecheckBarrier({ failed }: { failed: boolean }) {
+function RecheckBarrier({ failed, invalid, editing, retry }: {
+  failed: boolean; invalid: boolean; editing: boolean; retry: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   React.useLayoutEffect(() => {
     const barrier = ref.current!;
     barrier.showModal();
     return () => barrier.close();
   }, []);
+  React.useLayoutEffect(() => {
+    ref.current?.querySelector("button")?.focus();
+  }, [failed, invalid]);
   return (
     <dialog ref={ref} className="recheck-bar" aria-label="核验权限" closedby="none"
       onCancel={(event) => event.preventDefault()}
@@ -2925,8 +2947,13 @@ function RecheckBarrier({ failed }: { failed: boolean }) {
         event.stopPropagation();
         if (event.key === "Escape") event.preventDefault();
       }}>
-      <span role="status">{failed ? "无法核验当前内容，请刷新页面。" : "正在重新核验权限与最新状态…"}</span>
-      {failed && <button onClick={() => location.reload()}>刷新页面</button>}
+      <span role="status" style={{ display: "block", marginBottom: failed || invalid ? 10 : 0 }}>
+        {invalid ? "身份、权限或记录已变化，已关闭原内容。"
+          : failed ? (editing ? "暂时无法核验。输入仍在，重新核验后可继续编辑或复制。" : "暂时无法核验，请重试。")
+          : "正在重新核验权限与最新状态…"}
+      </span>
+      {failed && <button onClick={retry}>重新核验</button>}
+      {invalid && <button onClick={() => location.reload()}>刷新页面</button>}
     </dialog>
   );
 }
@@ -2994,7 +3021,8 @@ function App() {
     toggleTheme,
     quickShare,
     checking,
-    recheckFailed,
+    recheck,
+    retry,
     loading,
   } = desk;
   const Page =
@@ -3423,7 +3451,8 @@ function App() {
           }
         />
       )}
-      {checking && <RecheckBarrier failed={recheckFailed} />}
+      {checking && <RecheckBarrier failed={recheck === "failed"} invalid={recheck === "invalid"}
+        editing={!!modal} retry={retry} />}
       <div inert={checking} className="toast-stack" role="status" aria-live="polite">
         {toasts.map((item) => (
           <div key={item.id} className={"toast toast-" + item.tone}>
