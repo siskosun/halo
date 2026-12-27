@@ -1,3 +1,4 @@
+import { requireProductionConfig } from "../../packages/adapters/production-config.ts";
 import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
 import {
   env,
@@ -11,6 +12,7 @@ import { empty } from "../../ops/seed.ts";
 import { ensureDefaultCommonsSpaces } from "../../packages/domain/commons.ts";
 import { cycles, feishu } from "../worker/main.ts";
 import { initializeDirectory } from "./directory.ts";
+requireProductionConfig("serve");
 const { origin, host, port, allowLanHttp } = listener(
   env("WB_PUBLIC_URL"),
   process.env,

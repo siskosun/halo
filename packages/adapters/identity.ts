@@ -1,3 +1,4 @@
+import { authMode, localAcl } from "./production-config.ts";
 import * as oidc from "openid-client";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { createHash, randomBytes } from "node:crypto";
@@ -71,8 +72,7 @@ const adminConfigSchema = z
   })
   .strict();
 let adminConfigCache:
-  | { path: string; mtimeMs: number; size: number; ids: string[] }
-  | undefined;
+  { path: string; mtimeMs: number; size: number; ids: string[] } | undefined;
 export function loadAdminIdsFromConfig(configPath?: string): string[] {
   const explicit =
     configPath !== undefined ? configPath : process.env.WB_ADMIN_CONFIG;
@@ -135,7 +135,10 @@ export type IdentityProvider = {
     returnTo?: string,
     meta?: { source?: string },
   ): Promise<{ url: string; state: string }>;
-  finish(current: URL, state: string): Promise<{
+  finish(
+    current: URL,
+    state: string,
+  ): Promise<{
     uid: string;
     exp: number;
     returnTo?: string;
@@ -231,7 +234,9 @@ function pendingStore(db?: Store) {
       if (db) return db.takePending<T>("login:" + state, "login");
       const entry = local.get(state);
       local.delete(state);
-      return entry && entry.until > Date.now() ? (entry.payload as T) : undefined;
+      return entry && entry.until > Date.now()
+        ? (entry.payload as T)
+        : undefined;
     },
   };
 }
@@ -371,15 +376,13 @@ export function feishuProvider(
     ? new URL(options.apiBase)
     : endpoint("FEISHU_API_BASE", "https://open.feishu.cn", allowLoopback);
   if (!allowLoopback) {
-    if (authBase.protocol !== "https:") throw Error("FEISHU_AUTH_BASE 需 HTTPS");
+    if (authBase.protocol !== "https:")
+      throw Error("FEISHU_AUTH_BASE 需 HTTPS");
     if (apiBase.protocol !== "https:") throw Error("FEISHU_API_BASE 需 HTTPS");
   }
   const explicitIdField = options.idField ?? process.env.FEISHU_ID_FIELD;
   const idField = explicitIdField as
-    | "user_id"
-    | "union_id"
-    | "open_id"
-    | undefined;
+    "user_id" | "union_id" | "open_id" | undefined;
   if (idField)
     check(
       ["user_id", "union_id", "open_id"].includes(idField),
@@ -498,10 +501,10 @@ export async function authProvider(
   publicUrl: string,
   db?: Store,
 ): Promise<IdentityProvider> {
-  const mode = (process.env.WB_AUTH_MODE || "").trim().toLowerCase();
-  if (mode === "feishu" || (!mode && process.env.FEISHU_APP_ID && !process.env.WB_ISSUER))
-    return feishuProvider(publicUrl, db);
-  if (mode && mode !== "oidc") throw Error("WB_AUTH_MODE 仅支持 feishu 或 oidc");
+  const mode = authMode(process.env);
+  if (mode === "feishu") return feishuProvider(publicUrl, db);
+  if (mode && mode !== "oidc")
+    throw Error("WB_AUTH_MODE 仅支持 feishu 或 oidc");
   return oidcProvider(publicUrl, db);
 }
 const keys = z.array(key);
@@ -602,10 +605,12 @@ export async function syncLoginIdentity(
         ? defaultProducts[0]
         : firstCommons?.id || defaultProducts[0];
       const starterRelease = isAdmin
-        ? (s.policies[starterProduct]?.releases?.[0] as string | undefined) || "R7"
+        ? (s.policies[starterProduct]?.releases?.[0] as string | undefined) ||
+          "R7"
         : firstCommons
           ? "通用"
-          : (s.policies[starterProduct]?.releases?.[0] as string | undefined) || "R7";
+          : (s.policies[starterProduct]?.releases?.[0] as string | undefined) ||
+            "R7";
       const initialName =
         normalizePersonName(identity.name, identity.uid) || "未知成员";
       put(s, "people", {
@@ -884,9 +889,7 @@ export async function syncDirectory(db: Store, input: unknown) {
           ...merged,
           ...(old?.feishuIds ? { feishuIds: old.feishuIds } : {}),
           epoch: (old?.epoch || 0) + (changed ? 1 : 0),
-          epochAt: changed
-            ? Date.now()
-            : (old as Item | undefined)?.epochAt,
+          epochAt: changed ? Date.now() : (old as Item | undefined)?.epochAt,
         });
       }
       for (const u of values(s.people)) {
@@ -991,11 +994,7 @@ export async function syncDirectory(db: Store, input: unknown) {
 function diagnosticValue(value: unknown) {
   if (typeof value === "string")
     return JSON.stringify(redactSensitiveText(value).slice(0, 160));
-  if (
-    typeof value === "number" ||
-    typeof value === "boolean" ||
-    value === null
-  )
+  if (typeof value === "number" || typeof value === "boolean" || value === null)
     return String(value);
   return Array.isArray(value) ? "数组" : "对象";
 }
@@ -1045,8 +1044,7 @@ export async function noteDirectoryFailure(
     (s) => {
       const meta = get(s, "policies", "system");
       const at = Date.now();
-      if (meta.directorySync && Number(meta.directorySync.at || 0) > at)
-        return;
+      if (meta.directorySync && Number(meta.directorySync.at || 0) > at) return;
       meta.directorySync = {
         at,
         state: "failed",
@@ -1086,9 +1084,7 @@ export function sourceConnector(db: Store) {
   const directory = directoryMode();
   const useJit = directory === "jit";
   const useFeishu = directory === "feishu";
-  const useLocalAcl =
-    (process.env.WB_SOURCE_ACL_MODE || "").trim().toLowerCase() === "local" ||
-    (useJit && !process.env.WB_SOURCE_ACL_URL);
+  const useLocalAcl = localAcl(process.env);
 
   async function read(url: URL, data?: unknown) {
     const headers = {
