@@ -17,6 +17,7 @@ import { hasLocalPathLeak } from "./commons.ts";
 import { allowProductFeedback } from "./traffic.ts";
 import { agentOps, schemas, reads } from "../contracts/actions.ts";
 import { version, serverVersion } from "./release.ts";
+import { daySlot, weekSlot } from "./quota-time.ts";
 
 const day = 86400000;
 const build = serverVersion + "/" + version;
@@ -179,11 +180,10 @@ export function suggestions(s: State, c: Ctx, op: string, b: Obj) {
   )
     return { id: x.id, state: x.state, duplicate: true };
   check(!mine.some((r) => r.session === session), "本会话已有反馈");
-  const date = (at: number) => Math.floor((at + 8 * 3600000) / day);
-  const today = date(c.now),
-    week = (d: number) => Math.floor((d + 3) / 7);
+  const today = daySlot(c.now),
+    week = weekSlot(c.now);
   need(
-    mine.filter((r) => date(r.at) === today).length < 3,
+    mine.filter((r) => daySlot(r.at) === today).length < 3,
     "今日补证额度已满",
     429,
   );
@@ -191,8 +191,8 @@ export function suggestions(s: State, c: Ctx, op: string, b: Obj) {
   if (fresh) {
     const created = mine.filter((r) => r.fresh);
     need(
-      !created.some((r) => date(r.at) === today) &&
-        created.filter((r) => week(date(r.at)) === week(today)).length < 3,
+      !created.some((r) => daySlot(r.at) === today) &&
+        created.filter((r) => weekSlot(r.at) === week).length < 3,
       "每人每天最多新增一条，每周最多三条",
       429,
     );

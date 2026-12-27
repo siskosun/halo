@@ -7,9 +7,42 @@ import { resolve } from "node:path";
 import { acceptReceipt } from "../packages/adapters/review-gateway.ts";
 import { quality, type Sample } from "../packages/domain/audit-quality.ts";
 import { defaults, govTools } from "../packages/contracts/governance.ts";
-import { values, type Obj } from "../packages/domain/model.ts";
+import { blank, values, type Obj } from "../packages/domain/model.ts";
 import { Store } from "../packages/db/store.ts";
 import { tick } from "../apps/worker/main.ts";
+import { budget } from "../packages/domain/review.ts";
+import { localDay } from "../packages/domain/routing.ts";
+
+{
+  const st = blank();
+  const monday = Date.parse("2026-12-28T00:00:00+08:00"),
+    eight = Date.parse("2026-12-28T08:00:00+08:00"),
+    tuesday = Date.parse("2026-12-29T00:00:00+08:00");
+  const cap = (at: number) => budget(st, "A", at);
+  const slot = 2974; // 旧版周一 08:00 之后的周编号
+  assert.equal(cap(monday - 1).slot, slot - 1);
+  assert.equal(cap(monday).slot, slot);
+  assert.equal(cap(eight - 1).slot, slot);
+  assert.equal(cap(eight).slot, slot);
+  assert.equal(localDay(tuesday), localDay(tuesday - 1) + 1);
+  assert.equal(cap(tuesday).slot, cap(tuesday - 1).slot);
+
+  const row = { product: "A", op: "review", slot };
+  st.audit = {
+    old: { ...row, id: "old", at: monday, slot: slot - 1, minutes: 2 },
+    current: { ...row, id: "current", at: monday + 1, minutes: 3 },
+    prior: { ...row, id: "prior", at: monday - 7 * 86400000, minutes: 31 },
+    missing: { ...row, id: "missing", minutes: 5 },
+    invalid: { ...row, id: "invalid", at: null, minutes: 7 },
+    other: { ...row, id: "other", at: monday, product: "B", minutes: 19 },
+    skip: { ...row, id: "skip", at: monday, op: "other", minutes: 23 },
+  };
+  assert.equal(cap(eight - 1).used, 17);
+  assert.equal(cap(eight).used, 17);
+  assert.equal(cap(eight).remaining, 600 - 30 - 17);
+  assert.equal(st.audit.old.slot, slot - 1);
+}
+
 const s = await sandbox(),
   {
     api: a,
@@ -657,7 +690,13 @@ try {
     eq(await read((st) => st.claims[c].state), "pending");
   });
   await test(30, "个人拒绝不扣额，公共作业排队且纠错独立", async () => {
-    const { p } = await setup("shadow", "repair", { daily: 0, slots: 2 });
+    const { p, c } = await setup("shadow", "repair", { daily: 0, slots: 2 });
+    await read((st) => {
+      const cap = budget(st, "A", Date.now());
+      eq(cap.waiting, 1);
+      eq(cap.queuedMinutes, st.claims[c].cost);
+      eq(cap.remaining, cap.minutes - cap.reserved - cap.used - cap.queuedMinutes);
+    });
     await prefs("analyst", { enabled: false });
     eq((await offers("analyst")).length, 0);
     await deny(take(p, "analyst"));
