@@ -24,7 +24,7 @@ const dir = join(root, ".local", "state", "wanba-teahouse");
 const url = "http://127.0.0.1:1",
   token = "test-only";
 const file = join(dir, hash(url + "|t|" + token) + ".json");
-function run(count = 1, base = url, offline = false, extra = {}) {
+function run(count = 1, base = url, offline = false, extra = {}, home = root) {
   const stub = offline ? 'throw Error("network")' : "return Response.json([])";
   const child = spawnSync(
     process.execPath,
@@ -43,8 +43,8 @@ function run(count = 1, base = url, offline = false, extra = {}) {
         WB_URL: base,
         WB_TOKEN: token,
         WB_STATE_DIR: "",
-        USERPROFILE: root,
-        HOME: root,
+        USERPROFILE: home,
+        HOME: home,
       },
       input: (
         JSON.stringify({
@@ -70,7 +70,38 @@ function run(count = 1, base = url, offline = false, extra = {}) {
 }
 try {
   assert.equal(run(1, "bad").out.state, "config_error");
-  assert.equal(run().out.stored, "local");
+  // Windows can supply a short profile component in TEMP. Exercise both
+  // names on the same fixture without changing ACLs or enabling 8.3 names.
+  if (process.platform === "win32") {
+    const short = spawnSync(
+      join(
+        process.env.SystemRoot!,
+        "System32",
+        "WindowsPowerShell",
+        "v1.0",
+        "powershell.exe",
+      ),
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:LEDGER_FIXTURE).ShortPath",
+      ],
+      {
+        env: { ...process.env, LEDGER_FIXTURE: root },
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 15000,
+      },
+    );
+    assert.equal(short.status, 0, short.stderr);
+    const alias = short.stdout.trim();
+    assert.equal(fs.realpathSync.native(alias), fs.realpathSync.native(root));
+    const { out } = run(1, url, false, {}, alias);
+    assert.equal(out.stored, "local", JSON.stringify(out));
+  }
+  const initial = run();
+  assert.equal(initial.out.stored, "local", JSON.stringify(initial.out));
   assert.ok(fs.existsSync(file));
   assert.equal(run(1, url, true).out.state, "offline");
   const priorId = hash("legacy|acknowledge");

@@ -11,7 +11,7 @@ import {
   renameSync,
   unlinkSync,
 } from "node:fs";
-import { dirname, join, parse, resolve } from "node:path";
+import { basename, dirname, join, parse, resolve } from "node:path";
 
 export class StateError extends Error {}
 function reject(): never {
@@ -114,13 +114,31 @@ export function secureDirectory(dir: string, files: string[]) {
       }
       if (!inspect(path, true, path === absolute)) reject();
     }
-    const canonical = realpathSync.native(absolute);
-    if (
-      win
-        ? canonical.toLowerCase() !== absolute.toLowerCase()
-        : canonical !== absolute
-    )
-      reject();
+    let canonical = realpathSync.native(absolute);
+    if (!win && canonical !== absolute) reject();
+    // Windows expands short (8.3) profile names in TEMP. Accept a spelling
+    // change only for the same directory at the same depth. Every original
+    // component must still pass the ACL and reparse-point checks below.
+    if (win && canonical.toLowerCase() !== absolute.toLowerCase()) {
+      for (const path of parts.toReversed()) {
+        if (
+          basename(path).toLowerCase() !== basename(canonical).toLowerCase()
+        ) {
+          if (!/~[0-9]+(?:\.[^.]+)?$/.test(basename(path))) reject();
+          const short = lstatSync(path, { bigint: true });
+          const long = lstatSync(canonical, { bigint: true });
+          if (
+            !long.isDirectory() ||
+            !short.ino ||
+            short.dev !== long.dev ||
+            short.ino !== long.ino
+          )
+            reject();
+        }
+        canonical = dirname(canonical);
+      }
+      if (canonical.toLowerCase() !== root.toLowerCase()) reject();
+    }
     for (const path of files) inspect(path, false, true);
     verifyWindows();
   });
