@@ -11,10 +11,10 @@ import {
   type Ctx,
 } from "./model.ts";
 import { defaults, type Limits } from "../contracts/traffic.ts";
+import { daySlot as today } from "./quota-time.ts";
 
 const minute = 60000,
   day = 1440 * minute;
-const today = (t: number) => Math.floor((t + 480 * minute) / day);
 const norm = (x: unknown) =>
   String(x ?? "")
     .normalize("NFKC")

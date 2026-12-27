@@ -29,8 +29,9 @@ import {
   isCommons,
   memberHasSpace,
 } from "./commons.ts";
-export const day = 86400000,
-  localDay = (ms: number) => Math.floor((ms + 8 * 3600000) / day);
+import { daySlot as localDay } from "./quota-time.ts";
+export { localDay };
+export const day = 86400000;
 export const v = "tea-2.0";
 export const controls = {
   matching: true,

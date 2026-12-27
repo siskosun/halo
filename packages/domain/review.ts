@@ -57,9 +57,11 @@ import {
   validateCommonsCapsule,
 } from "./commons.ts";
 import { isLightShare } from "./share-mode.ts";
+import { weekSlot } from "./quota-time.ts";
+
 export function budget(s: State, product: string, now: number) {
   const p = s.policies[product] || {};
-  const slot = Math.floor((now + 3 * 86400000) / (7 * 86400000));
+  const slot = weekSlot(now);
   const cost = p.cost ?? 15,
     minutes = p.minutes ?? 600,
     reserved = p.reserved ?? 30;
@@ -68,7 +70,11 @@ export function budget(s: State, product: string, now: number) {
     queue = xs.filter((x) => x.state === "pending");
   const used = values(s.audit)
     .filter(
-      (x) => x.op === "review" && x.product === product && x.slot === slot,
+      (x) =>
+        x.op === "review" &&
+        x.product === product &&
+        // 旧版周一凌晨仍写上周编号，只有时间戳不可用时才沿用存量编号。
+        (Number.isFinite(x.at) ? weekSlot(x.at) : x.slot) === slot,
     )
     .reduce((n, x) => n + x.minutes, 0);
   const queuedMinutes = queue.reduce((n, x) => n + Number(x.cost), 0);
@@ -726,7 +732,7 @@ export function review(s: State, c: Ctx, b: Obj) {
     reason: b.reason,
     ...stamp(c),
     minutes: prior === "pending" ? (b.minutes ?? x.cost) : 0,
-    slot: budget(s, x.product, c.now).slot,
+    slot: weekSlot(c.now),
   });
   notice(s, x.owner, id("decision"), "decision", x.id, c.now);
   return { id: x.id, state: x.state };
