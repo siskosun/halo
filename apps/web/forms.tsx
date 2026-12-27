@@ -1,4 +1,9 @@
-import {templates,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
+import { lengthError, textRule } from "./formLimits.ts";
+import {
+  templates,
+  needsResult,
+  type Template,
+} from "../../packages/contracts/commons-templates.ts";
 import type { Draft } from "../../packages/contracts/responses.ts";
 import React, { useId, useEffect, useRef, useState } from "react";
 import { X, ArrowRight } from "lucide-react";
@@ -44,10 +49,7 @@ export type Spec = {
   submit?: string;
   advancedTitle?: string;
   danger?: boolean;
-  handle: (
-    v: Data,
-    write: FormWrite,
-  ) => Promise<unknown>;
+  handle: (v: Data, write: FormWrite) => Promise<unknown>;
 };
 export type FormWrite = {
   reconcile: () => Promise<"written" | "absent">;
@@ -108,11 +110,7 @@ export const multi = (
   value?: string[],
   presets?: Preset[],
 ): Field => ({ key, label, choices, optional, type: "many", value, presets });
-export function Brand({
-  variant = "rail",
-}: {
-  variant?: "rail" | "lockup";
-}) {
+export function Brand({ variant = "rail" }: { variant?: "rail" | "lockup" }) {
   if (variant === "lockup") {
     return (
       <div className="brandLockup">
@@ -158,6 +156,95 @@ function clearFormDraft(key: string) {
   } catch {}
 }
 
+function TextControl({
+  id,
+  field,
+  rule,
+  initial,
+  locked,
+  onChange,
+  error,
+}: {
+  id: string;
+  field: Field;
+  rule: NonNullable<ReturnType<typeof textRule>>;
+  initial: string;
+  locked: boolean;
+  onChange: () => void;
+  error?: string;
+}) {
+  const memo = field.type === "memo";
+  const normalize = (text: string) =>
+    memo ? text.replace(/\r\n?/g, "\n") : text.replace(/[\r\n]/g, "");
+  const [value, setValue] = useState(() => normalize(initial));
+  const [pasteWarning, setPasteWarning] = useState("");
+  const problem = lengthError(rule, value);
+  const remaining = rule.max - value.length;
+  const props = {
+    id,
+    name: field.key,
+    required: !field.optional,
+    readOnly: locked,
+    defaultValue: normalize(initial),
+    "aria-invalid": error || problem ? true : undefined,
+    "aria-describedby": [
+      field.hint && id + "-hint",
+      id + "-count",
+      error && id + "-err",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    onInput: (
+      event: React.FormEvent<HTMLInputElement | HTMLTextAreaElement>,
+    ) => {
+      setValue(event.currentTarget.value);
+      setPasteWarning("");
+      onChange();
+    },
+    onPaste: (
+      event: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+    ) => {
+      if (locked) return;
+      const el = event.currentTarget;
+      const text = normalize(event.clipboardData.getData("text/plain"));
+      const next =
+        el.value.slice(0, el.selectionStart ?? 0) +
+        text +
+        el.value.slice(el.selectionEnd ?? 0);
+      const warning = lengthError(rule, next);
+      if (warning) event.preventDefault();
+      setPasteWarning(warning ? "未粘贴。" + warning : "");
+    },
+  };
+  return (
+    <>
+      {memo ? (
+        <textarea {...props} rows={2} maxLength={rule.max} />
+      ) : (
+        <input {...props} type="text" maxLength={rule.max} />
+      )}
+      <small id={id + "-count"} className="field-count">
+        <span
+          role="status"
+          className={
+            pasteWarning || (!error && problem) ? "field-error" : undefined
+          }
+        >
+          {pasteWarning || (!error && problem)}
+        </span>
+        <span>
+          {remaining >= 0 && remaining <= rule.max * 0.1
+            ? remaining
+              ? "即将达到上限 · "
+              : "已达上限 · "
+            : ""}
+          {value.length} / {rule.max}
+        </span>
+      </small>
+    </>
+  );
+}
+
 export function Modal({
   spec,
   close,
@@ -172,7 +259,8 @@ export function Modal({
   const dialog = useRef<HTMLDialogElement>(null),
     formRef = useRef<HTMLFormElement>(null),
     uid = useId();
-  const supportsDraft = spec.fields.length >= 5 || spec.fields.some((f) => f.type === "memo");
+  const supportsDraft =
+    spec.fields.length >= 5 || spec.fields.some((f) => f.type === "memo");
   const draftKey = "wb-form-draft:" + spec.draftScope;
   const [savedDraft, setSavedDraft] = useState<Record<string, unknown> | null>(
     () => (supportsDraft ? readFormDraft(draftKey) : null),
@@ -198,23 +286,24 @@ export function Modal({
   const precheckField = spec.op === "register_need" ? "brief" : "title";
   const precheckEnabled =
     (spec.op === "ask" || spec.op === "register_need") && !!loadPrecheck;
-  const [precheckText, setPrecheckText] = useState(() =>
-    String(
-      (savedDraft?.[precheckField] as string | undefined) ??
-        spec.fields.find((a) => a.key === precheckField)?.value ??
-        "",
-    ),
-  );
+  const [precheckText, setPrecheckText] = useState("");
+  function syncPrecheck() {
+    const form = formRef.current;
+    if (!precheckEnabled || !form) return;
+    const read = (key: string) =>
+      (form.elements.namedItem(key) as HTMLInputElement | null)?.value || "";
+    const text = read(precheckField) || read("body") || read("missing");
+    setPrecheckText(text.length > 120 ? "" : text.trim());
+  }
+  useEffect(syncPrecheck, [formKey, precheckEnabled, precheckField]);
   const [similarItems, setSimilarItems] = useState<PrecheckItem[]>([]);
   const precheckLoader = useRef(loadPrecheck);
   precheckLoader.current = loadPrecheck;
   useEffect(() => {
     if (!precheckEnabled) return;
-    const q = precheckText.trim();
-    if (q.length < 4) {
-      setSimilarItems([]);
-      return;
-    }
+    const q = precheckText;
+    setSimilarItems([]);
+    if (q.length < 4) return;
     let alive = true;
     const timer = setTimeout(() => {
       precheckLoader
@@ -235,21 +324,34 @@ export function Modal({
   const [shape, setShape] = useState(() => {
     const field = spec.fields.find((a) => a.key === "template");
     const saved = savedDraft?.template;
-    return (field?.choices?.some(([value]) => value === saved) ? saved : field?.value) as Template | undefined;
+    return (
+      field?.choices?.some(([value]) => value === saved) ? saved : field?.value
+    ) as Template | undefined;
   });
-  const fields=spec.fields.filter(a=>!shape || shape==="troubleshooting" || a.key!=="deadEnds").map(a=>{
-    if(!shape)return a;
-    const [,scene,steps,result]=templates[shape];
-    if(a.key==="symptom")return {...a,label:scene};
-    if(a.key==="details")return {...a,label:steps};
-    if(a.key==="beforeAfter")return {...a,label:result,optional:!needsResult(shape)};
-    if(a.key==="deadEnds")return {...a,optional:false,hint:"填写实际排除过的方向。"};
-    return a;
-  });
+  const fields = React.useMemo(
+    () =>
+      spec.fields
+        .filter(
+          (a) => !shape || shape === "troubleshooting" || a.key !== "deadEnds",
+        )
+        .map((a) => {
+          if (!shape) return a;
+          const [, scene, steps, result] = templates[shape];
+          if (a.key === "symptom") return { ...a, label: scene };
+          if (a.key === "details") return { ...a, label: steps };
+          if (a.key === "beforeAfter")
+            return { ...a, label: result, optional: !needsResult(shape) };
+          if (a.key === "deadEnds")
+            return { ...a, optional: false, hint: "填写实际排除过的方向。" };
+          return a;
+        }),
+    [shape, spec.fields],
+  );
   const primaryFields = fields.filter((a) => !a.advanced || !a.optional);
   const advancedFields = fields.filter((a) => a.advanced && a.optional);
   const initialFieldValue = (a: Field) => {
-    if (savedDraft && a.key in savedDraft) return savedDraft[a.key] as Field["value"];
+    if (savedDraft && a.key in savedDraft)
+      return savedDraft[a.key] as Field["value"];
     return a.value;
   };
   const filledAdvanced = advancedFields.filter((a) => {
@@ -260,14 +362,50 @@ export function Modal({
         ? v
         : v !== undefined && v !== "";
   }).length;
-  const isShare = fields.some(a=>a.key==="body") && fields.some(a=>a.key==="limits") && fields.some(a=>a.key==="verify");
-  function measure(form: HTMLFormElement) {
-    const data = new FormData(form);
-    const required = fields.filter(a=>!a.optional || a.key==="clean" || (a.key==="deadEnds" && data.get("kind")!=="method"));
-    setProgress({done:required.filter(a=>data.getAll(a.key).some(value=>String(value).trim())).length,total:required.length,needDirection:data.get("kind")!=="method"});
-  }
-  const [progress,setProgress]=useState({done:0,total:0,needDirection:false});
-  useEffect(()=>{if(isShare&&formRef.current)measure(formRef.current)},[formKey,spec,isShare,shape]);
+  const isShare =
+    fields.some((a) => a.key === "body") &&
+    fields.some((a) => a.key === "limits") &&
+    fields.some((a) => a.key === "verify");
+  const measure = React.useCallback(
+    (form: HTMLFormElement) => {
+      for (const field of fields) {
+        const rule = textRule(spec, field);
+        if (!rule) continue;
+        const value =
+          (form.elements.namedItem(field.key) as HTMLInputElement | null)
+            ?.value ?? "";
+        if (lengthError(rule, value)) {
+          setProgress({ done: 0, total: 0, needDirection: false });
+          return;
+        }
+      }
+      const data = new FormData(form);
+      const required = fields.filter(
+        (a) =>
+          !a.optional ||
+          a.key === "clean" ||
+          (a.key === "deadEnds" && data.get("kind") !== "method"),
+      );
+      setProgress({
+        done: required.filter((a) =>
+          data.getAll(a.key).some((value) => String(value).trim()),
+        ).length,
+        total: required.length,
+        needDirection: data.get("kind") !== "method",
+      });
+    },
+    [fields, spec],
+  );
+  const [progress, setProgress] = useState({
+    done: 0,
+    total: 0,
+    needDirection: false,
+  });
+  const measureTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (isShare && formRef.current) measure(formRef.current);
+    return () => window.clearTimeout(measureTimer.current);
+  }, [formKey, isShare, measure]);
   const [moreOpen, setMoreOpen] = useState(filledAdvanced > 0);
 
   React.useLayoutEffect(() => {
@@ -280,6 +418,7 @@ export function Modal({
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      flushDraft();
       e.preventDefault();
       e.returnValue = "";
     };
@@ -300,22 +439,38 @@ export function Modal({
         if (v) next[a.key] = v;
       }
     }
-    // 提交期间选项会被禁用，卸载时重新读取 FormData 会漏掉它们。
-    pendingSnapshot.current = () => writeFormDraft(draftKey, next);
-    pendingSnapshot.current();
+    writeFormDraft(draftKey, next);
   }
 
-  // 权限失效等强制卸载时，趁表单仍挂载再尝试一次。主动放弃和成功提交不能重建草稿。
+  // 保存前等待短暂停顿。禁用选项前同步保存，避免 FormData 丢失其值。
+  const draftTimer = useRef<number | undefined>(undefined);
   const pendingSnapshot = useRef<(() => void) | null>(null);
-  React.useLayoutEffect(() => () => { pendingSnapshot.current?.(); }, []);
+  function flushDraft() {
+    window.clearTimeout(draftTimer.current);
+    pendingSnapshot.current?.();
+    pendingSnapshot.current = null;
+  }
+  React.useLayoutEffect(() => {
+    window.addEventListener("pagehide", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      flushDraft();
+    };
+  }, []);
 
   function discardDraft() {
+    window.clearTimeout(draftTimer.current);
     pendingSnapshot.current = null;
     if (supportsDraft) clearFormDraft(draftKey);
   }
 
   function markDirty(fieldKey?: string) {
-    if(isShare&&formRef.current)measure(formRef.current);
+    if (isShare) {
+      window.clearTimeout(measureTimer.current);
+      measureTimer.current = window.setTimeout(() => {
+        if (formRef.current) measure(formRef.current);
+      }, 250);
+    }
     if (!dirty) setDirty(true);
     if (confirmDiscard) setConfirmDiscard(false);
     if (fieldKey && fieldErrors[fieldKey]) {
@@ -326,7 +481,11 @@ export function Modal({
       });
     }
     if (error && !reconcileMode) setError("");
-    snapshotDraft();
+    if (supportsDraft) {
+      window.clearTimeout(draftTimer.current);
+      pendingSnapshot.current = snapshotDraft;
+      draftTimer.current = window.setTimeout(flushDraft, 100);
+    }
   }
 
   function requestClose() {
@@ -343,10 +502,20 @@ export function Modal({
   // 失焦后键盘目标也可能是 body，因此在文档上接管本弹层的 Escape。
   React.useLayoutEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented ||
-          checking || !dialog.current?.open) return;
-      if (event.target !== document.body && event.target instanceof Node &&
-          !dialog.current.contains(event.target)) return;
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        checking ||
+        !dialog.current?.open
+      )
+        return;
+      if (
+        event.target !== document.body &&
+        event.target instanceof Node &&
+        !dialog.current.contains(event.target)
+      )
+        return;
       event.preventDefault();
       requestClose();
     };
@@ -366,7 +535,23 @@ export function Modal({
       errs: Record<string, string> = {};
     let firstInvalid: Field | undefined;
     for (const a of fields) {
-      const v = String(data.get(a.key) ?? "").trim();
+      const raw = String(data.get(a.key) ?? "");
+      const rule = textRule(spec, a);
+      const problem =
+        rule &&
+        lengthError(
+          rule,
+          raw,
+          spec.op === "submit_opinion" && a.key === "extra"
+            ? data.getAll("refs").length
+            : 0,
+        );
+      if (problem) {
+        errs[a.key] = problem;
+        firstInvalid ??= a;
+        continue;
+      }
+      const v = raw.trim();
       if (a.type === "bool") out[a.key] = data.has(a.key);
       else if (a.type === "many") {
         const rows = data.getAll(a.key).map(String);
@@ -399,15 +584,21 @@ export function Modal({
       const targetId = uid + "-" + firstInvalid.key;
       requestAnimationFrame(() => {
         const el =
-          formRef.current?.querySelector<HTMLElement>(`#${CSS.escape(targetId)}`) ||
+          formRef.current?.querySelector<HTMLElement>(
+            `#${CSS.escape(targetId)}`,
+          ) ||
           formRef.current?.querySelector<HTMLElement>(
             `[name="${CSS.escape(firstInvalid!.key)}"]`,
           );
-        el?.scrollIntoView({ behavior: "smooth", block: "center" });
-        el?.focus();
+        el?.focus({ preventScroll: true });
+        (el?.closest(".field") ?? el)?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
       });
       return;
     }
+    flushDraft();
     setBusy(true);
     setError("");
     setFieldErrors({});
@@ -436,7 +627,8 @@ export function Modal({
     try {
       const outcome = await lastWrite.reconcile();
       if (outcome === "absent") {
-        if (!dialog.current?.open || dialog.current.inert || document.hidden) return;
+        if (!dialog.current?.open || dialog.current.inert || document.hidden)
+          return;
         if (!lastData) throw Error("表单内容已失效，请重新提交。");
         replaying = true;
         await lastWrite.submit(lastData);
@@ -455,7 +647,13 @@ export function Modal({
 
   const [radioSel, setRadioSel] = useState<Record<string, string>>({});
   const renderField = (a: Field) => {
-    const id = uid + "-" + a.key + (["symptom","details","beforeAfter","clean"].includes(a.key)?shape??"":"") ,
+    const id =
+        uid +
+        "-" +
+        a.key +
+        (["symptom", "details", "beforeAfter", "clean"].includes(a.key)
+          ? (shape ?? "")
+          : ""),
       val = initialFieldValue(a),
       errText = fieldErrors[a.key],
       params = {
@@ -463,12 +661,15 @@ export function Modal({
         name: a.key,
         required: !a.optional,
         "aria-invalid": errText ? (true as const) : undefined,
-        "aria-describedby": errText ? id + "-err" : a.hint ? id + "-hint" : undefined,
+        "aria-describedby": errText
+          ? id + "-err"
+          : a.hint
+            ? id + "-hint"
+            : undefined,
         defaultValue: typeof val === "boolean" ? undefined : val,
       };
     if (a.type === "radio") {
-      const cur =
-        radioSel[a.key] ?? (typeof val === "string" ? val : "");
+      const cur = radioSel[a.key] ?? (typeof val === "string" ? val : "");
       return (
         <fieldset
           disabled={editingLocked}
@@ -478,7 +679,12 @@ export function Modal({
         >
           <legend>
             {a.label}
-            {!a.optional && <span className="req-mark" aria-hidden="true"> *</span>}
+            {!a.optional && (
+              <span className="req-mark" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            )}
           </legend>
           <div className="radioCards">
             {(a.choices || []).map(([v, title]) => (
@@ -528,45 +734,56 @@ export function Modal({
         markDirty(a.key);
       };
       return (
-        <fieldset disabled={editingLocked} key={id} id={id} className={errText ? "field-invalid" : undefined}>
+        <fieldset
+          disabled={editingLocked}
+          key={id}
+          id={id}
+          className={errText ? "field-invalid" : undefined}
+        >
           <legend>
             {a.label}
-            {!a.optional && <span className="req-mark" aria-hidden="true"> *</span>}
+            {!a.optional && (
+              <span className="req-mark" aria-hidden="true">
+                {" "}
+                *
+              </span>
+            )}
           </legend>
-          {!a.noBulk && (a.presets?.length || (a.choices?.length ?? 0) >= 8) && (
-            <div className="presets">
-              {a.presets?.map((p) => (
+          {!a.noBulk &&
+            (a.presets?.length || (a.choices?.length ?? 0) >= 8) && (
+              <div className="presets">
+                {a.presets?.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={(ev) =>
+                      toggleSet(
+                        ev.currentTarget.closest("fieldset"),
+                        new Set(p.values),
+                      )
+                    }
+                  >
+                    {p.label}
+                  </button>
+                ))}
                 <button
-                  key={p.label}
                   type="button"
                   onClick={(ev) =>
-                    toggleSet(
-                      ev.currentTarget.closest("fieldset"),
-                      new Set(p.values),
-                    )
+                    toggleSet(ev.currentTarget.closest("fieldset"), null)
                   }
                 >
-                  {p.label}
+                  全选
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={(ev) =>
-                  toggleSet(ev.currentTarget.closest("fieldset"), null)
-                }
-              >
-                全选
-              </button>
-              <button
-                type="button"
-                onClick={(ev) =>
-                  toggleSet(ev.currentTarget.closest("fieldset"), new Set())
-                }
-              >
-                清空
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={(ev) =>
+                    toggleSet(ev.currentTarget.closest("fieldset"), new Set())
+                  }
+                >
+                  清空
+                </button>
+              </div>
+            )}
           {a.choices?.map(([k, name]) => (
             <label key={k} className="check">
               <input
@@ -607,7 +824,10 @@ export function Modal({
         <label htmlFor={id}>
           {a.label}
           {!a.optional ? (
-            <span className="req-mark" aria-hidden="true"> *</span>
+            <span className="req-mark" aria-hidden="true">
+              {" "}
+              *
+            </span>
           ) : (
             <small> 选填</small>
           )}
@@ -628,7 +848,7 @@ export function Modal({
             disabled={editingLocked}
             {...params}
             onChange={(e) => {
-              if(a.key==="template")setShape(e.target.value as Template);
+              if (a.key === "template") setShape(e.target.value as Template);
               if (a.key === "product") setProduct(e.target.value);
               markDirty(a.key);
             }}
@@ -640,19 +860,22 @@ export function Modal({
               </option>
             ))}
           </select>
-        ) : a.type === "memo" ? (
-          <textarea
-            {...params}
-            readOnly={editingLocked}
-            rows={2}
-            onInput={() => markDirty(a.key)}
-          />
-        ) : (
+        ) : a.type === "number" || a.type === "date" ? (
           <input
             {...params}
             readOnly={editingLocked}
-            type={a.type === "date" ? "datetime-local" : a.type || "text"}
+            type={a.type === "date" ? "datetime-local" : "number"}
             onInput={() => markDirty(a.key)}
+          />
+        ) : (
+          <TextControl
+            id={id}
+            field={a}
+            rule={textRule(spec, a)!}
+            initial={String(val ?? "")}
+            locked={editingLocked}
+            onChange={() => markDirty(a.key)}
+            error={errText}
           />
         )}
         {a.hint && <small id={id + "-hint"}>{a.hint}</small>}
@@ -680,13 +903,7 @@ export function Modal({
         ref={formRef}
         onSubmit={submit}
         noValidate
-        onInput={() => {
-          if (!precheckEnabled || !formRef.current) return;
-          const fd = new FormData(formRef.current);
-          const primary = fd.get(precheckField);
-          const fallback = fd.get("body") || fd.get("missing") || "";
-          setPrecheckText(String(primary || fallback || ""));
-        }}
+        onInput={syncPrecheck}
       >
         <header>
           <h2 id={uid}>{spec.title}</h2>
@@ -712,8 +929,15 @@ export function Modal({
               onClick={() => {
                 discardDraft();
                 setSavedDraft(null);
-                setShape(spec.fields.find((a) => a.key === "template")?.value as Template | undefined);
-                setProduct(String(spec.fields.find((a) => a.key === "product")?.value ?? ""));
+                setShape(
+                  spec.fields.find((a) => a.key === "template")?.value as
+                    Template | undefined,
+                );
+                setProduct(
+                  String(
+                    spec.fields.find((a) => a.key === "product")?.value ?? "",
+                  ),
+                );
                 setDirty(false);
                 setConfirmDiscard(false);
                 setFieldErrors({});
@@ -725,11 +949,21 @@ export function Modal({
             </button>
           </div>
         )}
-        {isShare && progress.total>0 && <div className="requiredProgress" role="status">
-          必填项已填 {progress.done} / {progress.total}
-          <progress value={progress.done} max={progress.total} aria-label="必填项填写进度"/>
-        </div>}
-        {primaryFields.map(a=>isShare && a.key==="deadEnds" && progress.needDirection?renderField({...a,optional:false}):renderField(a))}
+        {isShare && progress.total > 0 && (
+          <div className="requiredProgress" role="status">
+            必填项已填 {progress.done} / {progress.total}
+            <progress
+              value={progress.done}
+              max={progress.total}
+              aria-label="必填项填写进度"
+            />
+          </div>
+        )}
+        {primaryFields.map((a) =>
+          isShare && a.key === "deadEnds" && progress.needDirection
+            ? renderField({ ...a, optional: false })
+            : renderField(a),
+        )}
         {advancedFields.length > 0 && (
           <details
             className="form-more"
@@ -750,7 +984,11 @@ export function Modal({
           </details>
         )}
         {confirmDiscard && (
-          <div className="warn discard-bar" role="alert" data-testid="dirty-confirm">
+          <div
+            className="warn discard-bar"
+            role="alert"
+            data-testid="dirty-confirm"
+          >
             <span>表单有未保存的修改，确定放弃吗？</span>
             <div className="line">
               <button type="button" onClick={() => setConfirmDiscard(false)}>
@@ -773,7 +1011,11 @@ export function Modal({
         {error && (
           <div className="err-banner" role="alert">
             {error}
-            {!reconcileMode && <small style={{ display: "block" }}>输入仍在，可先复制内容或修改后重试。</small>}
+            {!reconcileMode && (
+              <small style={{ display: "block" }}>
+                输入仍在，可先复制内容或修改后重试。
+              </small>
+            )}
             {reconcileMode && (
               <>
                 <small style={{ display: "block", marginTop: 4 }}>
