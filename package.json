@@ -26,7 +26,8 @@
     "format": "prettier --write apps packages ops tests/*.ts",
     "observe": "tsx ops/observe.ts",
     "backup": "tsx ops/backup.ts",
-    "check": "tsx tests/guards.ts && tsx tests/bitan-skill-version.ts && tsx tests/security-p0.ts && tsx tests/verify-fast-plan.ts",
+    "check": "tsx tests/guards.ts && tsx tests/bitan-skill-version.ts && tsx tests/security-p0.ts && tsx tests/verify-fast-plan.ts && npm run test:postgres",
+    "test:postgres": "tsx tests/postgres.ts",
     "test:skill-version": "tsx tests/bitan-skill-version.ts",
     "test:search": "tsx tests/search-guards.ts",
     "replay:first": "tsx tests/blind.ts --replay-first",
@@ -113,6 +114,9 @@
     "vite": "7.3.8"
   },
   "optionalDependencies": {
+    "@embedded-postgres/darwin-arm64": "18.7.0-beta.19",
+    "@embedded-postgres/darwin-x64": "18.7.0-beta.19",
+    "@embedded-postgres/linux-x64": "18.7.0-beta.19",
     "@embedded-postgres/windows-x64": "18.7.0-beta.19"
   }
 }

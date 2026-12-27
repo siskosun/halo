@@ -6,7 +6,9 @@
 
 多人使用请走企业入口 `npm run serve`。默认使用 HTTPS。仅需飞书网页登录且只能使用内网 IP 和端口时，参阅[内网 HTTP 直连](docs/部署与恢复.md#内网-http-直连)。该模式不提供远程 MCP 接入。以下 `npm start` 只用于本机演示。
 
-已在 Windows x64、Node.js 26.10.0、npm 12.0.2、PostgreSQL 18.7 和本机 Chrome/Edge 环境实测（Windows 使用 `npm.cmd`，其他平台使用 `npm`）：
+Node.js 声明下限为 22.13，Windows 和 Ubuntu 的 CI 均使用 Node.js 24，未覆盖下限。Windows x64 开发机实测版本为 Node.js 26.10.0、npm 12.0.2、PostgreSQL 18.7，浏览器为 Chrome 或 Edge。
+
+Windows x64、macOS（Apple 芯片或 Intel）和 Linux x64 默认安装对应的 PostgreSQL 可选包。请使用普通用户，保留 npm 可选依赖和安装脚本。macOS 和 Linux 将以下命令中的 `npm.cmd` 换成 `npm`。
 
 ```powershell
 npm.cmd ci
@@ -18,7 +20,7 @@ npm.cmd start
 
 - **停止与保留进度**：按 `Ctrl+C` 或在另一终端执行 `npm.cmd run stop:demo`，再次启动保留当前演示库状态。
 - **重置初始样例**：停止后执行 `npm.cmd run demo:fresh`，创建全新演示库并切换指针。
-- **隔离数据库说明**：演示与测试各自在 `.runtime` 启动独立 PostgreSQL 子进程，不使用系统服务。请勿将 `.runtime` 打包外发，也不要录入真实生产秘密。其他平台可通过 `WB_PG_BIN` 指定含 `initdb`、`pg_ctl`、`postgres` 的本地目录。
+- **隔离数据库说明**：演示与测试各自在 `.runtime` 启动独立 PostgreSQL 子进程，不使用系统服务。请勿将 `.runtime` 打包外发，也不要录入真实生产秘密。可用 `npm run test:postgres` 单独验证建库、查询和停库，无需浏览器。其他平台或缺少运行库时，请参阅[本机数据库准备](docs/部署与恢复.md#本机数据库准备)并设置 `WB_PG_BIN`。
 
 ## 五分钟体验路径
 

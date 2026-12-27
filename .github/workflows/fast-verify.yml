@@ -48,3 +48,16 @@ jobs:
           if ($code -ne 0) { exit $code }
       - name: 按计划执行构建、check 安全守卫和适用专项
         run: npm.cmd run verify:fast -- --ci
+
+  postgres-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run test:postgres

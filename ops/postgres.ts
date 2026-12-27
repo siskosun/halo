@@ -1,6 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { resolve, join } from "node:path";
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readSync,
+  unlinkSync,
+  accessSync,
+  constants,
+  statSync,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { Client } from "pg";
@@ -13,6 +25,94 @@ export async function port() {
   await new Promise<void>((ok) => srv.close(() => ok()));
   return n;
 }
+
+const packages = new Map([
+  ["win32/x64", "windows-x64"],
+  ["darwin/x64", "darwin-x64"],
+  ["darwin/arm64", "darwin-arm64"],
+  ["linux/x64", "linux-x64"],
+]);
+
+export function postgresBin(
+  platform: string,
+  arch: string,
+  override?: string,
+  cwd = process.cwd(),
+) {
+  const target = platform + "/" + arch;
+  const pkg = packages.get(target);
+  const hint =
+    "设置 WB_PG_BIN 指向 PostgreSQL 18 的 bin 目录（需含 initdb、pg_ctl、postgres）";
+  if (!override && !pkg)
+    throw Error(target + " 暂无内置 PostgreSQL，请" + hint);
+  const bin = override
+    ? resolve(cwd, override)
+    : resolve(cwd, "node_modules/@embedded-postgres/" + pkg + "/native/bin");
+  function executable(name: string) {
+    const file = join(bin, name + (platform === "win32" ? ".exe" : ""));
+    try {
+      if (!statSync(file).isFile()) throw Error();
+      accessSync(file, constants.X_OK);
+    } catch {
+      const fix = pkg
+        ? "可取消覆盖并用 npm ci 安装 @embedded-postgres/" + pkg + "，或"
+        : "";
+      throw Error(target + " 缺少或无法执行 " + file + "。" + fix + hint);
+    }
+    return file;
+  }
+  return {
+    initdb: executable("initdb"),
+    pg_ctl: executable("pg_ctl"),
+    postgres: executable("postgres"),
+  };
+}
+
+export function runPostgres(
+  name: "initdb" | "pg_ctl",
+  file: string,
+  args: string[],
+  log: string,
+) {
+  // Windows 后台 postgres 会继承 pg_ctl 的管道，等待 EOF 会卡住启动。
+  const path = log + "." + randomBytes(8).toString("hex") + ".stderr";
+  const fd = openSync(path, "wx+", 0o600);
+  try {
+    const ret = spawnSync(file, args, {
+      windowsHide: true,
+      timeout: 60000,
+      encoding: "utf8",
+      stdio: ["ignore", "ignore", fd],
+    });
+    if (ret.error || ret.status !== 0) {
+      const reason =
+        (ret.error as NodeJS.ErrnoException | undefined)?.code ??
+        ret.signal ??
+        "exit " + ret.status;
+      const buf = Buffer.alloc(4096);
+      const detail = buf
+        .toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0))
+        .replace(
+          /postgres(?:ql)?:\/\/\S+|(?:pg)?password\s*[:=].*|[a-f0-9]{56}/gi,
+          "[已隐藏]",
+        )
+        .trim()
+        .slice(0, 800);
+      throw Error(
+        [
+          name + " (" + process.platform + "/" + process.arch + ") " + reason,
+          detail,
+          "日志 " + log,
+          "请检查 PostgreSQL 18 运行库、权限与 WB_PG_BIN 配置",
+        ].join("\n"),
+      );
+    }
+  } finally {
+    closeSync(fd);
+    unlinkSync(path);
+  }
+}
+
 export async function cluster(label: string) {
   if (!/^(demo|test-[a-z0-9-]+)$/.test(label))
     throw Error("仅支持本项目本地库");
@@ -20,26 +120,14 @@ export async function cluster(label: string) {
     data = join(root, "db"),
     pw = join(root, "pw"),
     log = join(root, "postgres.log");
+  const bin = postgresBin(
+    process.platform,
+    process.arch,
+    process.env.WB_PG_BIN,
+  );
   mkdirSync(root, { recursive: true });
-  const exe = (name: string) =>
-    process.env.WB_PG_BIN
-      ? join(
-          process.env.WB_PG_BIN,
-          name + (process.platform === "win32" ? ".exe" : ""),
-        )
-      : resolve(
-          "node_modules/@embedded-postgres/windows-x64/native/bin",
-          name + ".exe",
-        );
-  function run(name: string, args: string[]) {
-    const ret = spawnSync(exe(name), args, {
-      windowsHide: true,
-      timeout: 60000,
-      encoding: "utf8",
-      stdio: name === "pg_ctl" ? "ignore" : ["ignore", "pipe", "pipe"],
-    });
-    if (ret.status !== 0)
-      throw Error([name, ret.error, ret.stderr, ret.stdout, log].join("\n"));
+  function run(name: "initdb" | "pg_ctl", args: string[]) {
+    runPostgres(name, bin[name], args, log);
   }
   if (!existsSync(join(data, "PG_VERSION"))) {
     if (!existsSync(pw))
@@ -70,6 +158,7 @@ export async function cluster(label: string) {
       "-o",
       "-h 127.0.0.1 -p " +
         n +
+        (process.platform === "win32" ? "" : " -c unix_socket_directories=") +
         " -c timezone=UTC -c jit=off -c log_min_error_statement=panic",
       "-w",
       "start",
