@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   areasFor,
   baseSteps,
+  ciSteps,
   planFor,
   suites,
   type Area,
@@ -26,6 +27,28 @@ type Row = {
 
 // 表驱动：覆盖源码、测试文件本身、多模块合并去重与纯文档变更。
 const rows: Row[] = [
+  ...["apps/companion/sub/file.ts", "tests/clients.ts"].map((path): Row => ({
+    name: path, paths: [path], areas: ["clients"], includes: ["build", "test:clients"],
+  })),
+  ...["apps/companion/client.ts", "apps/companion/ledger.ts", "apps/companion/storage.ts",
+      "tests/companion-fixture.ts", "tests/companion-ledger.ts"].map((path): Row => ({
+    name: path, paths: [path], areas: ["xc", "clients"], includes: ["build", "test:xc", "test:clients"],
+  })),
+  {
+    name: "策略保留协作专项", paths: ["apps/companion/policy.ts"],
+    areas: ["clients", "collab"], includes: ["test:clients", "test:direct-help"],
+  },
+  {
+    name: "混合路径只运行一次", paths: ["tests/clients.ts", "apps/companion/storage.ts", "packages/domain/access.ts"],
+    areas: ["xc", "clients", "cards"], includes: ["test:xc", "test:clients", "test:cards"],
+  },
+  {
+    name: "普通领域文件", paths: ["packages/domain/other.ts"], areas: [], includes: [],
+  },
+  {
+    name: "计划规则自身", paths: ["ops/verify-fast-plan.ts"],
+    areas: ["clients", "cards"], includes: ["test:clients", "test:cards"],
+  },
   { name: "写入探针与存量凭证兼容映射到会话模块回归", paths: ["ops/health.ts", "tests/checkout-usage-health.ts"], areas: ["session"], includes: ["test:usage-health"] },
   { name:"XC 评估和用途约束接入专项回归", paths:["ops/xc-study.ts","packages/domain/answer-scope.ts"],
     areas:["xc"],includes:["build","test:xc"] },
@@ -270,6 +293,14 @@ for (const row of rows) {
       );
     }
   }
+
+  // CI 预览和执行使用同一计划，check 内已有路径测试。
+  const ci = planFor(["--ci"], () => row.paths);
+  assert.deepEqual(ci.steps, [
+    "typecheck", "build", "check", "test:p0:unit",
+    ...row.areas.flatMap((area): readonly string[] => suites[area].scripts),
+  ], row.name);
+  assert.deepEqual(planFor(["--ci", "--plan"], () => row.paths), { ...ci, preview: true });
 }
 
 // --plan 只预览同一份步骤，不额外引入模块。
@@ -308,9 +339,55 @@ assert.throws(
 // 计划引用的每个 npm 脚本都必须真实存在。
 const scripts = new Set<string>([
   ...baseSteps,
+  ...ciSteps,
   ...Object.values(suites).flatMap((suite) => suite.scripts),
 ]);
 for (const script of scripts)
   assert.ok(packageJson.scripts[script], "package.json 缺少脚本: " + script);
+
+// package.json uses && chains. Follow npm invocations by exact name, and
+// count aliases only when the complete command (including flags) is run.
+const onDemand = new Set(["test:selection", "test:scale-guards"]);
+function orphanTests(commands: Record<string, string>, roots: string[]): string[] {
+  const visited = new Set<string>();
+  const executed = new Set<string>();
+  function visit(name: string) {
+    if (visited.has(name)) return;
+    visited.add(name);
+    assert.ok(Object.hasOwn(commands, name), "缺少 npm 脚本: " + name);
+    for (const part of commands[name].split("&&")) {
+      const command = part.trim();
+      executed.add(command);
+      if (command === "npm test") visit("test");
+      const run = /^npm run ([\w:.-]+)$/.exec(command);
+      if (run) visit(run[1]);
+    }
+  }
+  roots.forEach(visit);
+  return Object.keys(commands).filter((name) =>
+    name.startsWith("test") && !onDemand.has(name) &&
+    !visited.has(name) && !executed.has(commands[name].trim())
+  );
+}
+
+const fixture = {
+  verify: "npm test && npm run check",
+  test: "tsx tests/run.ts",
+  check: "npm run nested && tsx tests/version.ts",
+  nested: "npm run test:long && npm run check",
+  "test:long": "tsx tests/long.ts",
+  "test:alias": "tsx tests/version.ts",
+};
+for (const [extra, expected] of [
+  [{}, []],
+  [{ "test:new": "tsx tests/new.ts", "test:lo": "tsx tests/lo.ts" }, ["test:new", "test:lo"]],
+  [{ "test:flags": "tsx tests/version.ts --extra" }, ["test:flags"]],
+  [{ "test:selection": "python x", "test:scale-guards": "tsx y", "test:selection2": "tsx z" }, ["test:selection2"]],
+] as const) {
+  assert.deepEqual(orphanTests({ ...fixture, ...extra }, ["verify"]), expected);
+}
+
+const orphans = orphanTests(packageJson.scripts, ["verify", "verify:live", ...scripts]);
+assert.deepEqual(orphans, [], "未纳入验证链的测试脚本: " + orphans.join("、"));
 
 console.log("verify-fast 路径选择表驱动用例通过:", rows.length);

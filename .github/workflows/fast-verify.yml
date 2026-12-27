@@ -41,10 +41,10 @@ jobs:
       - name: 展示适用的检查计划
         shell: pwsh
         run: |
-          $plan = npm.cmd run verify:fast -- --plan
+          $plan = npm.cmd run verify:fast -- --ci --plan
           $code = $LASTEXITCODE
           $plan | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           $plan | Write-Output
           if ($code -ne 0) { exit $code }
-      - name: 执行适用的检查
-        run: npm.cmd run verify:fast
+      - name: 按计划执行构建、check 安全守卫和适用专项
+        run: npm.cmd run verify:fast -- --ci
