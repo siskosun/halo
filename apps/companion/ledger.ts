@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { key } from "../../packages/contracts/actions.ts";
-import { eventSchema, fresh, historyLimit, type State } from "./policy.ts";
+import {
+  cooldown,
+  indexReceipts,
+  expireReceipts,
+  eventSchema,
+  fresh,
+  historyLimit,
+  type State,
+} from "./policy.ts";
 import { replaceJSON, storage } from "./storage.ts";
 
 type ClientState = State & {
@@ -57,15 +65,38 @@ export function prune(state: ClientState, now = Date.now()) {
     if (counters[historyLimit][1] >= 2) state.plateauOverflow = true;
     state.gaps = Object.fromEntries(counters.slice(0, historyLimit));
   }
-  const settled = Object.entries(state.receipts)
-    .filter(([, r]) => {
-      r.at ??= now;
-      return r.state !== "unknown";
+  const { active, expired } = indexReceipts(state);
+  expireReceipts(state, now);
+  // Old versions protected every unknown, even beyond capacity. Keep
+  // the latest ones and fence the lost slots until their own deadlines.
+  const oldest = (a: string, b: string) =>
+    state.receipts[a].at! - state.receipts[b].at!;
+  if (active.size > historyLimit) {
+    for (const id of [...active]
+      .sort(oldest)
+      .slice(0, active.size - historyLimit)) {
+      state.overflowUntil = Math.max(
+        state.overflowUntil ?? 0,
+        state.receipts[id].at! + cooldown,
+      );
+      state.verifyFirst = true;
+      active.delete(id);
+      delete state.receipts[id];
+    }
+  }
+  const settled = Object.keys(state.receipts)
+    .filter((id) => {
+      const r = state.receipts[id];
+      if (r.at === undefined || r.at > now) r.at = now;
+      return !active.has(id);
     })
-    .sort((a, b) => a[1].at! - b[1].at!);
-  const excess = Object.keys(state.receipts).length - historyLimit;
-  settled.forEach(([id, r], i) => {
-    if (i < excess || r.at! <= now - ttl) delete state.receipts[id];
+    .sort(oldest);
+  const excess = settled.length + active.size - historyLimit;
+  settled.forEach((id, i) => {
+    if (i < excess || state.receipts[id].at! <= now - ttl) {
+      if (expired.delete(id)) state.verifyFirst = true;
+      delete state.receipts[id];
+    }
   });
   const seen = new Map<string, number>();
   for (const id of state.done) {
@@ -123,6 +154,17 @@ export function loadLedger(file: string) {
   // After loss, probe even on subsequent events and restarts. A status
   // lookup needs only the deterministic slot, never the original payload.
   if (repaired || raw.verifyFirst === true) state.verifyFirst = true;
+  if (timestamp.safeParse(raw.overflowUntil).success) {
+    state.overflowUntil = Math.min(
+      raw.overflowUntil as number,
+      Date.now() + cooldown,
+    );
+    state.verifyFirst = true;
+  }
+  for (const field of ["reconcileNext", "automaticNext"] as const) {
+    const cursor = digest.safeParse(raw[field]);
+    if (cursor.success) state[field] = cursor.data;
+  }
   state.local = map(raw.local, z.string());
   if (!Array.isArray(raw.done)) repaired = true;
   else

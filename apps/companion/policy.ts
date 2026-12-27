@@ -96,6 +96,9 @@ export type Call = (op: string, b: Obj) => Promise<any>;
 export const historyLimit = 1024;
 export type State = {
   verifyFirst?: boolean;
+  overflowUntil?: number;
+  reconcileNext?: string;
+  automaticNext?: string;
   doneAt?: Record<string, number>;
   receipts: Record<
     string,
@@ -199,6 +202,159 @@ const keep = (result: Obj) => ({
   applied: result.applied,
   message: result.message,
 });
+export const cooldown = 86400000;
+// Derived from validated rows only. Never persist or trust a second copy.
+type Pending = { active: Set<string>; expired: Set<string> };
+const indexes = new WeakMap<State, Pending>();
+export function indexReceipts(state: State) {
+  const index: Pending = { active: new Set(), expired: new Set() };
+  for (const [id, r] of Object.entries(state.receipts)) {
+    if (r.state === "unknown") index.active.add(id);
+    if (r.state === "abandoned") index.expired.add(id);
+  }
+  indexes.set(state, index);
+  return index;
+}
+function pending(state: State) {
+  return indexes.get(state) ?? indexReceipts(state);
+}
+export function expireReceipts(state: State, now: number) {
+  const { active, expired } = pending(state);
+  let dirty = false;
+  for (const id of active) {
+    const r = state.receipts[id];
+    if (r.at === undefined || r.at > now) {
+      r.at = now;
+      dirty = true;
+    }
+    if (r.at <= now - cooldown) {
+      r.state = "abandoned";
+      active.delete(id);
+      expired.add(id);
+      dirty = true;
+    }
+  }
+  if (state.overflowUntil !== undefined && state.overflowUntil <= now) {
+    delete state.overflowUntil;
+    dirty = true;
+  }
+  return dirty;
+}
+function settle(state: State, id: string, result: Obj) {
+  Object.assign(state.receipts[id], keep(result), { at: Date.now() });
+  const index = pending(state);
+  index.active.delete(id);
+  index.expired.delete(id);
+}
+async function probe(
+  call: Call,
+  action: string,
+  requestId: string,
+): Promise<{ result: Obj } | { reason: string }> {
+  try {
+    const r = await call("request_status", { action, requestId });
+    if (
+      typeof r?.state === "string" &&
+      key.safeParse(r.state).data === r.state &&
+      !["unknown", "abandoned"].includes(r.state) &&
+      (!r.action || r.action === action)
+    )
+      return { result: r };
+    return { reason: "服务尚未确认结果" };
+  } catch (err: any) {
+    return {
+      reason:
+        err?.status === 403 || err?.status === 401
+          ? "缺少核对权限"
+          : err?.status === 404
+            ? "暂未查到回执"
+            : "暂时无法连接服务",
+    };
+  }
+}
+
+const batchSize = 8;
+export async function reconcile(
+  state: State,
+  save: () => void,
+  call: Call,
+  abilities: string[],
+  mode: "manual" | "automatic",
+) {
+  let dirty = expireReceipts(state, Date.now());
+  const { active, expired } = pending(state);
+  // Cold slots never add network latency to unrelated events.
+  const manual = mode === "manual";
+  const cursor = manual ? "reconcileNext" : "automaticNext";
+  const ids = manual ? [...active, ...expired] : [...active];
+  const allowed = (id: string) =>
+    abilities.includes("request_status") &&
+    abilities.includes(state.receipts[id].action);
+  const queue = ids.filter(allowed);
+  const start = Math.max(0, queue.indexOf(state[cursor] ?? ""));
+  const reasons = new Map<string, string>();
+  for (let i = 0; i < Math.min(queue.length, batchSize); i++) {
+    const id = queue[(start + i) % queue.length];
+    const check = await probe(call, state.receipts[id].action, id);
+    if ("result" in check) {
+      settle(state, id, check.result);
+      dirty = true;
+    } else reasons.set(id, check.reason);
+  }
+  const next =
+    queue.length > batchSize
+      ? queue[(start + batchSize) % queue.length]
+      : undefined;
+  if (next !== state[cursor]) {
+    state[cursor] = next;
+    dirty = true;
+  }
+  if (expireReceipts(state, Date.now()) || dirty) save();
+  const current = pending(state);
+  const overflowUntil = state.overflowUntil;
+  const unconfirmed = current.active.size;
+  const abandoned = current.expired.size;
+  const blocked = !!(unconfirmed || overflowUntil);
+  const diagnostics = [...current.active, ...current.expired]
+    .slice(0, 5)
+    .map((requestId) => {
+      const at = state.receipts[requestId].at!;
+      return {
+        requestId,
+        at,
+        resumeAt: at + cooldown,
+        reason:
+          reasons.get(requestId) ??
+          (!allowed(requestId)
+            ? "缺少核对权限"
+            : !manual && current.expired.has(requestId)
+              ? "已超期，可主动核对"
+              : "等待分批核对"),
+      };
+    });
+  const resumeAt = Math.max(
+    overflowUntil ?? 0,
+    ...[...current.active].map((id) => state.receipts[id].at! + cooldown),
+  );
+  return {
+    unconfirmed,
+    abandoned,
+    blocked,
+    overflowUntil,
+    diagnostics,
+    resumeAt: blocked ? resumeAt : undefined,
+    notice: blocked
+      ? overflowUntil
+        ? "旧账本有未决请求超出容量，暂停自动写入"
+        : "有请求尚未确认，暂停自动写入"
+      : "",
+    warning:
+      unconfirmed >= batchSize || overflowUntil
+        ? "未决请求积压，请重新核对"
+        : undefined,
+  };
+}
+
 export async function transact(
   op: string,
   payload: Obj,
@@ -217,17 +373,14 @@ export async function transact(
     throw Error("unsafe");
   const digest = hash(canonical(args)),
     prior = state.receipts[request];
+  if (expireReceipts(state, Date.now())) save();
   const status = async (): Promise<Obj> => {
-    let r: Obj;
-    try {
-      r = await call("request_status", { requestId: request, action: op });
-    } catch {
-      return { state: "unknown" };
-    }
-    if (!r?.state || r.state === "unknown") return { state: "unknown" };
-    Object.assign(state.receipts[request], keep(r), { at: Date.now() });
+    const check = await probe(call, op, request);
+    if (!("result" in check)) return { state: "unknown" };
+    const { result } = check;
+    settle(state, request, result);
     save();
-    return keep(r);
+    return keep(result);
   };
   if (prior) {
     if (prior.hash !== digest) throw Error("conflict");
@@ -248,10 +401,7 @@ export async function transact(
       if (err.status !== 404 || err.code !== "unavailable") throw err;
     }
   }
-  if (
-    Object.values(state.receipts).filter((r) => r.state === "unknown").length >=
-    historyLimit
-  )
+  if (pending(state).active.size >= historyLimit)
     return { state: "unknown", reason: "ledger_full" };
   state.receipts[request] = {
     hash: digest,
@@ -259,6 +409,7 @@ export async function transact(
     action: op,
     at: Date.now(),
   };
+  pending(state).active.add(request);
   save();
   let result;
   try {
@@ -271,13 +422,14 @@ export async function transact(
       e.status === 401 ||
       e.status === 422
     ) {
-      state.receipts[request].state = "blocked";
+      settle(state, request, { state: "blocked" });
       save();
       throw e;
     }
     return status();
   }
-  Object.assign(state.receipts[request], keep(result), { at: Date.now() });
+  if (result?.state === "unknown") return status();
+  settle(state, request, result);
   save();
   return keep(result);
 }
@@ -372,26 +524,10 @@ export async function processEvent(
     work.offers = (await call("open_needs", { task }))
       .filter((n: Obj) => n.notify)
       .map((n: Obj) => n.id);
-  if (abilities.includes("request_status"))
-    for (const [k, r] of Object.entries(state.receipts))
-      if (r.state === "unknown" && abilities.includes(r.action)) {
-        let p;
-        try {
-          p = await call("request_status", {
-            action: r.action,
-            requestId: k,
-          });
-        } catch {
-          continue; // 本次不可核实，不重发。
-        }
-        if (p?.state && p.state !== "unknown") {
-          Object.assign(r, keep(p), { at: Date.now() });
-          save();
-        }
-      }
-  work.unconfirmed = Object.values(state.receipts).filter(
-    (x) => x.state === "unknown",
-  ).length;
+  Object.assign(
+    work,
+    await reconcile(state, save, call, abilities, "automatic"),
+  );
   if (d.choice === "seek" && e.query && abilities.includes("search_knowledge"))
     work.candidates = (
       await call("search_knowledge", { task, query: e.query })
@@ -403,7 +539,7 @@ export async function processEvent(
       op === "capture_draft" &&
       abilities.includes("capture_draft") &&
       abilities.includes("request_status");
-    if ((!privateCaptureOk && !can(op)) || work.unconfirmed) {
+    if ((!privateCaptureOk && !can(op)) || work.blocked) {
       Object.assign(work, local());
       return work;
     }
@@ -502,7 +638,7 @@ export async function processEvent(
     Object.assign(work, local());
   if (
     can("record_check") &&
-    !work.unconfirmed &&
+    !work.blocked &&
     work.receipt?.state !== "unknown" &&
     !state.receipts[hash(slot + "|record_check")]
   )
