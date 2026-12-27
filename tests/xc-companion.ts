@@ -1,18 +1,18 @@
+import "./companion-ledger.ts";
 import assert from "node:assert/strict";
 import { hash } from "../packages/domain/model.ts";
 import { processEvent, fresh } from "../apps/companion/policy.ts";
 import { writeFileSync } from "node:fs";
 import {
-  mkdtempSync,
   readdirSync,
   readFileSync,
   unlinkSync,
   rmdirSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { companionFixture } from "./companion-fixture.ts";
 import { join, resolve, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
-const stateDir = mkdtempSync(join(tmpdir(), "wb-tea-check-"));
+const stateDir = companionFixture("wb-tea-check-");
 const claim = {
   id: "cx",
   product: "A",

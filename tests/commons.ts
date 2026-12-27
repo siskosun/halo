@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { companionFixture } from "./companion-fixture.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { sandbox } from "./sandbox.ts";
@@ -1147,7 +1146,7 @@ try {
       ok(golden.possible.includes("capture_draft"));
 
       // 2) Real companion process: offline capsule capture -> local path rejection -> online flush_drafts
-      const stateDir = mkdtempSync(join(tmpdir(), "wb-cmn-companion-"));
+      const stateDir = companionFixture("wb-cmn-companion-");
       try {
         const gameTask = await a("dev", "create_task", {
           product: "GAME-DEV",

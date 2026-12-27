@@ -4,13 +4,12 @@ import { readFileSync as skillFile } from "node:fs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { companionFixture } from "./companion-fixture.ts";
 import { join, resolve } from "node:path";
 import { sandbox } from "./sandbox.ts";
 import { values, type Obj } from "../packages/domain/model.ts";
@@ -613,7 +612,7 @@ try {
           autonomous: true,
         })
       ).token as string;
-      const tmp = mkdtempSync(join(tmpdir(), "wb-comp-"));
+      const tmp = companionFixture("wb-comp-");
       try {
         const cEnv = {
           WB_TOKEN: grantToken,
@@ -716,7 +715,7 @@ try {
     "Companion 四问固化门控（solidify gate）+ 离线脱敏草稿信箱 + 上线幂等补推 flush_drafts",
     async () => {
       const task = "ops-A-R7";
-      const tmp = mkdtempSync(join(tmpdir(), "wb-outbox-"));
+      const tmp = companionFixture("wb-outbox-");
       try {
         // 1) Solidify gate rejects draft lacking repro/evidence or checkGuide
         const unmet = await runCompanion(

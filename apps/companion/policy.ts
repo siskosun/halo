@@ -93,10 +93,14 @@ export const eventSchema = z.strictObject({
 });
 export type Event = z.input<typeof eventSchema>;
 export type Call = (op: string, b: Obj) => Promise<any>;
+export const historyLimit = 1024;
 export type State = {
+  verifyFirst?: boolean;
+  doneAt?: Record<string, number>;
   receipts: Record<
     string,
     {
+      at?: number;
       hash: string;
       action: string;
       state: string;
@@ -221,7 +225,7 @@ export async function transact(
       return { state: "unknown" };
     }
     if (!r?.state || r.state === "unknown") return { state: "unknown" };
-    Object.assign(state.receipts[request], keep(r));
+    Object.assign(state.receipts[request], keep(r), { at: Date.now() });
     save();
     return keep(r);
   };
@@ -229,7 +233,32 @@ export async function transact(
     if (prior.hash !== digest) throw Error("conflict");
     return status();
   }
-  state.receipts[request] = { hash: digest, state: "unknown", action: op };
+  if (state.verifyFirst) {
+    try {
+      await call("request_status", {
+        requestId: request,
+        action: op,
+      });
+      // A status hit confirms the slot, not the signature of this payload.
+      // Never expose a different checkout's id or replay the write.
+      return { state: "unknown", reason: "unverified_payload" };
+    } catch (err: any) {
+      // Only a server-side miss permits the normal idempotent submission.
+      // The original request key still enforces payload conflicts remotely.
+      if (err.status !== 404 || err.code !== "unavailable") throw err;
+    }
+  }
+  if (
+    Object.values(state.receipts).filter((r) => r.state === "unknown").length >=
+    historyLimit
+  )
+    return { state: "unknown", reason: "ledger_full" };
+  state.receipts[request] = {
+    hash: digest,
+    state: "unknown",
+    action: op,
+    at: Date.now(),
+  };
   save();
   let result;
   try {
@@ -248,7 +277,7 @@ export async function transact(
     }
     return status();
   }
-  Object.assign(state.receipts[request], keep(result));
+  Object.assign(state.receipts[request], keep(result), { at: Date.now() });
   save();
   return keep(result);
 }
@@ -266,7 +295,7 @@ export async function processEvent(
   save: () => void,
   call: Call,
   abilities: string[],
-  digestGap?: (text:string)=>string,
+  digestGap?: (text: string) => string,
 ) {
   const valid = eventSchema.safeParse(input);
   if (
@@ -346,17 +375,18 @@ export async function processEvent(
   if (abilities.includes("request_status"))
     for (const [k, r] of Object.entries(state.receipts))
       if (r.state === "unknown" && abilities.includes(r.action)) {
+        let p;
         try {
-          const p = await call("request_status", {
+          p = await call("request_status", {
             action: r.action,
             requestId: k,
           });
-          if (p?.state) {
-            Object.assign(r, keep(p));
-            save();
-          }
         } catch {
-          /* 本次不可核实，不重发。 */
+          continue; // 本次不可核实，不重发。
+        }
+        if (p?.state && p.state !== "unknown") {
+          Object.assign(r, keep(p), { at: Date.now() });
+          save();
         }
       }
   work.unconfirmed = Object.values(state.receipts).filter(
@@ -427,6 +457,8 @@ export async function processEvent(
           const gaps = (state.softGaps ??= {});
           for (const [k, until] of Object.entries(gaps))
             if (until <= now) delete gaps[k];
+          if (!seen && Object.keys(gaps).length >= historyLimit)
+            return { ...reply, observation: "ledger_full" };
           gaps[gap] = now + 86400000;
           save();
         }
@@ -471,7 +503,8 @@ export async function processEvent(
   if (
     can("record_check") &&
     !work.unconfirmed &&
-    work.receipt?.state !== "unknown" && !state.receipts[hash(slot+"|record_check")]
+    work.receipt?.state !== "unknown" &&
+    !state.receipts[hash(slot + "|record_check")]
   )
     work.audit = await transact(
       "record_check",
