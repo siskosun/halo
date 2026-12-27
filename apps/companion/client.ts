@@ -508,6 +508,7 @@ function failure(e: any) {
   if (e instanceof StateError || String(e.code).startsWith("ERR_SQLITE"))
     return {
       state: "state_error",
+      diagnostic: e instanceof StateError ? e.diagnostic : "sqlite",
       reason:
         e.message === "unsafe_path"
           ? "账本目录、文件权限或链接不安全"

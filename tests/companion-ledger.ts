@@ -429,14 +429,22 @@ try {
     if (fs.existsSync(path)) fs.unlinkSync(path);
     if (process.platform === "win32") fs.linkSync(external, path);
     else fs.symlinkSync(external, path);
-    assert.equal(run().out.state, "state_error");
+    const { out } = run();
+    assert.equal(out.state, "state_error");
+    assert.equal(
+      out.diagnostic,
+      process.platform === "win32" ? "file_type_or_links" : "reparse_point",
+    );
+    assert.ok(!JSON.stringify(out).includes(root));
     assert.equal(fs.readFileSync(external, "utf8"), "unchanged");
     fs.unlinkSync(path);
   }
   if (process.platform === "win32") {
     try {
       fs.symlinkSync(external, file, "file");
-      assert.equal(run().out.state, "state_error");
+      const { out } = run();
+      assert.equal(out.state, "state_error");
+      assert.equal(out.diagnostic, "reparse_point");
       assert.equal(fs.readFileSync(external, "utf8"), "unchanged");
     } catch (e: any) {
       if (e.code !== "EPERM") throw e;
