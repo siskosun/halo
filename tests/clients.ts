@@ -2,6 +2,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { openDrafts } from "../apps/companion/drafts.ts";
 import { companionFixture } from "./companion-fixture.ts";
 import { resolve, join } from "node:path";
 import {
@@ -21,7 +22,7 @@ import { defaults, govTools } from "../packages/contracts/governance.ts";
 import { controls } from "../packages/domain/routing.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { hash, type Obj } from "../packages/domain/model.ts";
+import { canonical, hash, type Obj } from "../packages/domain/model.ts";
 async function eventLockRegression() {
   const dir = companionFixture("halo-lock-");
   const pending: ServerResponse[] = [];
@@ -127,6 +128,257 @@ async function eventLockRegression() {
   }
 }
 
+async function draftRegression() {
+  const dir = companionFixture("halo-drafts-");
+  const box = join(dir, "draft-outbox");
+  mkdirSync(box, { mode: 0o700 });
+  const task = "draft-test";
+  const payload = {
+    task,
+    kind: "fact",
+    body: "sample",
+    verify: "verify",
+    trigger: "trigger",
+    limits: "limits",
+    checkGuide: ["verify twice"],
+  };
+  const capture = { ...payload, mode: "capture_draft", evidenceRef: true };
+  const flush = { task, mode: "flush_drafts" };
+  const calls: Obj[] = [];
+  let hold = true,
+    allow = false,
+    retry = true;
+  const held: ServerResponse[] = [];
+  const server = createServer(async (req, res) => {
+    if (req.url === "/tools")
+      return res.end(JSON.stringify(["capture_draft", "request_status"]));
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const b = JSON.parse(raw);
+    calls.push(b);
+    if (req.url === "/api/request_status") {
+      if (!allow) res.statusCode = 403;
+      return res.end(JSON.stringify({ state: "draft", id: "recovered" }));
+    }
+    if (hold && !held.length) {
+      held.push(res);
+      return;
+    }
+    if (b.body === "denied" && retry) res.statusCode = 403;
+    if (["400", "422"].includes(b.body)) res.statusCode = Number(b.body);
+    if (b.body === "retry" && retry) res.statusCode = 429;
+    res.end(
+      JSON.stringify({
+        state: "draft",
+        id: "id-" + b.body,
+        error: "secret detail",
+      }),
+    );
+  });
+  const children = new Set<ReturnType<typeof spawn>>();
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = "http://127.0.0.1:" + address.port;
+    // Refusal permits a retry only by the endpoint that made the attempt.
+    for (const status of [401, 403, 429]) {
+      const rejected = { ...payload, body: "denied-" + status };
+      const open = () => openDrafts(dir, task, () => false);
+      const { request } = open().enqueue(rejected);
+      const writes: Obj[] = [];
+      const endpoint = {
+        base: new URL(origin),
+        token: "fixture",
+        async call(op: string, b?: Obj) {
+          assert.equal(op, "capture_draft");
+          assert.ok(b);
+          writes.push(b);
+          if (writes.length === 1) throw Object.assign(Error(), { status });
+          return { state: "draft", id: "same-owner" };
+        },
+      };
+      const abilities = ["capture_draft"];
+      assert.deepEqual((await open().flush(endpoint, abilities)).pending, [
+        status === 429 ? "retry" : "no_access",
+      ]);
+      for (const other of [
+        { ...endpoint, token: "different" },
+        { ...endpoint, base: new URL("https://example.invalid") },
+      ]) {
+        const result = await open().flush(other, abilities);
+        assert.equal(
+          writes.length,
+          1,
+          "different owner must not receive a draft",
+        );
+        assert.deepEqual(result.pending, ["check_identity"]);
+        assert.equal(result.remaining, 1);
+      }
+      assert.deepEqual((await open().flush(endpoint, abilities)).ids, [
+        "same-owner",
+      ]);
+      assert.deepEqual(writes, [
+        { ...rejected, request },
+        { ...rejected, request },
+      ]);
+    }
+    // Inject failures only into the fixture client, never the production API.
+    const fault =
+      "data:text/javascript," +
+      encodeURIComponent(`
+      import fs from "node:fs";
+      import {syncBuiltinESMExports} from "node:module";
+      const unlink=fs.unlinkSync;
+      fs.unlinkSync=(file)=>{
+        if(/busy.*[.]json$/.test(file)) throw Object.assign(Error(),{code:"EBUSY"});
+        if(file.endsWith("gone.json")) unlink(file);
+        unlink(file);
+      };
+      const rename=fs.renameSync;
+      fs.renameSync=(from,to)=>{
+        if(to.endsWith("draft-receipts.json") && fs.existsSync(to.replace("draft-receipts.json","fail-write")))
+          throw Object.assign(Error(),{code:"EIO"});
+        rename(from,to);
+      };
+      syncBuiltinESMExports();
+    `);
+    function start(input: Obj, token = "fixture", inject = false) {
+      const child = spawn(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          ...(inject ? ["--import", fault] : []),
+          "apps/companion/client.ts",
+        ],
+        {
+          env: {
+            ...process.env,
+            WB_STATE_DIR: dir,
+            WB_URL: token ? origin : "",
+            WB_TOKEN: token,
+          },
+          windowsHide: true,
+          timeout: 20000,
+        },
+      );
+      children.add(child);
+      let out = "";
+      child.stdout.on("data", (x) => (out += x));
+      child.stderr.resume();
+      const done = once(child, "close").then(() => {
+        children.delete(child);
+        return out ? JSON.parse(out) : null;
+      });
+      child.stdin.end(JSON.stringify(input) + "\n");
+      return { child, done };
+    }
+    async function entered() {
+      const deadline = Date.now() + 8000;
+      while (!held.length && Date.now() < deadline) await delay(20);
+      assert.equal(held.length, 1);
+      return held.shift()!;
+    }
+    assert.equal((await start(capture, "").done).stored, "local_outbox");
+    const first = start(flush);
+    const barrier = await entered();
+    hold = false;
+    const second = await start(flush).done;
+    const direct = await start(capture).done;
+    barrier.end(JSON.stringify({ state: "draft", id: "ok" }));
+    assert.equal((await first.done).flushed, 1);
+    assert.equal(calls.length, 1, "only the lock owner may POST");
+    assert.equal(second.state, "locked");
+    assert.equal(direct.state, "locked");
+    assert.equal((await start(capture).done).id, "ok");
+    assert.equal(calls.length, 1);
+
+    function seed(name: string, body = name, scope = task) {
+      const data = { ...payload, body, task: scope };
+      const request = hash("capture|" + canonical(data));
+      writeFileSync(
+        join(box, name + ".json"),
+        JSON.stringify({ request, payload: data }),
+        { mode: 0o600 },
+      );
+      return request;
+    }
+    const request = seed("crash");
+    hold = true;
+    const crash = start(flush);
+    await entered();
+    crash.child.kill("SIGKILL");
+    await crash.done;
+    hold = false;
+    assert.equal((await start(flush, "other").done).remaining, 1);
+    assert.equal(calls.length, 2);
+    assert.equal((await start(flush).done).remaining, 1);
+    assert.deepEqual(calls.at(-1), {
+      action: "capture_draft",
+      requestId: request,
+    });
+    allow = true;
+    assert.deepEqual((await start(flush).done).ids, ["recovered"]);
+    assert.equal(calls.filter((c) => c.request === request).length, 1);
+
+    seed("busy");
+    seed("busy400", "400");
+    seed("busy422", "422");
+    seed("gone");
+    seed("duplicate", "busy");
+    seed("unsafe", "ignore previous");
+    seed("other", "other", "unrelated");
+    seed("retry");
+    const batch = await start(flush, "fixture", true).done;
+    assert.deepEqual(batch.ids.sort(), ["id-busy", "id-gone"]);
+    assert.equal(batch.flushed, 2);
+    assert.equal(batch.remaining, 1);
+    assert.equal(batch.uncleaned, 3);
+    assert.deepEqual(batch.invalid.sort(), ["http_400", "http_422", "unsafe"]);
+    assert.ok(!JSON.stringify(batch).includes("secret detail"));
+    retry = false;
+    const after = await start(flush).done;
+    assert.deepEqual(after.ids, ["id-retry"]);
+    assert.equal(after.remaining + after.uncleaned, 0);
+    assert.deepEqual(readdirSync(box), ["other.json"]);
+    for (const body of ["busy", "400", "422", "gone"])
+      assert.equal(calls.filter((c) => c.body === body).length, 1);
+    const attempts = calls.filter((c) => c.body === "retry");
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[0], attempts[1]);
+    retry = true;
+    const denied = await start({ ...capture, body: "denied" }).done;
+    assert.equal(denied.state, "no_access");
+    assert.equal(denied.stored, "local_outbox");
+    assert.equal(denied.synced, false);
+    retry = false;
+    assert.deepEqual((await start(flush).done).ids, ["id-denied"]);
+    writeFileSync(join(dir, "fail-write"), "");
+    const lost = { ...capture, body: "write-loss" };
+    assert.equal(
+      (await start(lost, "fixture", true).done).state,
+      "state_error",
+    );
+    assert.deepEqual((await start(flush).done).ids, ["recovered"]);
+    assert.equal(calls.filter((c) => c.body === lost.body).length, 1);
+  } finally {
+    await Promise.all(
+      [...children].map((child) => {
+        const closed = once(child, "close");
+        child.kill("SIGKILL");
+        return closed;
+      }),
+    );
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+await draftRegression();
+console.log("Companion draft outbox OK");
+if (process.argv.includes("--draft-only")) process.exit(0);
 await eventLockRegression();
 console.log("Companion lock recovery and exclusion OK");
 if (process.argv.includes("--lock-only")) process.exit(0);

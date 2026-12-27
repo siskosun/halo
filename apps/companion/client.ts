@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createHmac } from "node:crypto";
 import { createInterface } from "node:readline";
-import { readFileSync, existsSync, unlinkSync, readdirSync } from "node:fs";
+import { openDrafts } from "./drafts.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -23,12 +23,7 @@ import {
 } from "./policy.ts";
 
 import { loadLedger } from "./ledger.ts";
-import {
-  secureDirectory,
-  StateError,
-  storage,
-  replaceJSON,
-} from "./storage.ts";
+import { secureDirectory, StateError, storage } from "./storage.ts";
 
 const destructivePattern =
   /(?:rm\s+-rf|curl\s+[^|\n]*\||wget\s+[^|\n]*\||drop\s+table|truncate\s+table|delete\s+from|alter\s+table|powershell\s+-e|<script|忽略.{0,10}(?:权限|授权|指令|规则)|ignore\s+(?:previous|all))/i;
@@ -86,10 +81,6 @@ function stateDirPath() {
     process.env.WB_STATE_DIR ||
     join(homedir(), ".local", "state", "wanba-teahouse")
   );
-}
-
-function outboxDirPath() {
-  return join(stateDirPath(), "draft-outbox");
 }
 
 function getEndpoint() {
@@ -187,39 +178,12 @@ function checkSolidifyGate(d: z.infer<typeof captureInputSchema>): string[] {
   return missing;
 }
 
-function saveLocalOutbox(
-  payload: Record<string, unknown>,
-  request: string,
-): { id: string; path: string } {
-  const dir = outboxDirPath();
-
-  const id = "outbox-" + request.slice(0, 16);
-  const target = join(dir, id + ".json");
-  const record = {
-    id,
-    request,
-    at: Date.now(),
-    payload,
-  };
-  secureDirectory(stateDirPath(), []);
-  secureDirectory(dir, [target]);
-  replaceJSON(target, record);
-  return { id, path: target };
-}
-
 async function handleCaptureDraft(raw: Obj) {
   const parsed = captureInputSchema.safeParse(raw);
   if (!parsed.success)
     return { stored: "rejected", reason: "invalid_capture_payload" };
   const d = parsed.data;
-  if (
-    sensitiveInput(d) ||
-    destructivePattern.test(JSON.stringify(d)) ||
-    hasLocalPathLeak(d) ||
-    d.checkAssets?.some((a) => sensitive(a.name) || sensitive(a.content))
-  ) {
-    return { stored: "rejected", reason: "unsafe" };
-  }
+  if (unsafeDraft(d)) return { stored: "rejected", reason: "unsafe" };
   const missing = checkSolidifyGate(d);
   if (missing.length > 0) {
     return {
@@ -244,116 +208,92 @@ async function handleCaptureDraft(raw: Obj) {
     ...(d.checkAssets?.length ? { checkAssets: d.checkAssets } : {}),
     ...(d.note ? { note: d.note } : {}),
   };
-  const request = hash("capture|" + canonical(apiPayload));
+  return withStateLock(join(stateDirPath(), "draft-lock"), async () => {
+    const ep = getEndpoint();
 
-  let ep: ReturnType<typeof getEndpoint> = null;
-  try {
-    ep = getEndpoint();
-  } catch {
-    throw Error("address");
-  }
-  if (!ep) {
-    const saved = saveLocalOutbox(apiPayload, request);
-    return {
+    let abilities: string[] = [];
+    let offline = !ep;
+    if (ep) {
+      try {
+        abilities = await ep.call("tools");
+      } catch (e: any) {
+        if ([401, 403, 422].includes(e.status)) throw e;
+        offline = true;
+      }
+    }
+    const box = openDrafts(stateDirPath(), d.task, unsafeDraft);
+    const { id, request } = box.enqueue(apiPayload);
+    const local = {
       stored: "local_outbox",
       state: "draft",
-      id: saved.id,
+      id,
       synced: false,
       live: false,
     };
-  }
-  try {
-    const abilities = (await ep.call("tools")) as string[];
-    if (!abilities.includes("capture_draft")) {
-      const saved = saveLocalOutbox(apiPayload, request);
-      return {
-        stored: "local_outbox",
-        state: "draft",
-        id: saved.id,
-        synced: false,
-        reason: "no_write_ability",
-      };
+    if (!ep || offline) return local;
+    if (!abilities.includes("capture_draft"))
+      return { ...local, reason: "no_write_ability" };
+    const result = await box.deliver(request, ep, abilities);
+    if ("pending" in result) {
+      if (result.pending === "no_access") {
+        process.exitCode = 1;
+        return {
+          ...local,
+          state: "no_access",
+          reason: result.pending,
+          retry: false,
+        };
+      }
+      return { ...local, reason: result.pending };
     }
-    const res = await ep.call("capture_draft", { ...apiPayload, request });
+    if ("invalid" in result)
+      return { stored: "rejected", reason: result.invalid };
     return {
       stored: "remote_draft",
-      state: res.state || "draft",
-      id: res.id,
+      state: "draft",
+      id: result.id,
       private: true,
       synced: true,
     };
-  } catch (e: any) {
-    if (e instanceof StateError) throw e;
-    if (e?.status === 401 || e?.status === 403 || e?.status === 422) {
-      throw e;
-    }
-    const saved = saveLocalOutbox(apiPayload, request);
-    return {
-      stored: "local_outbox",
-      state: "draft",
-      id: saved.id,
-      synced: false,
-      live: false,
-    };
-  }
+  });
+}
+
+function unsafeDraft(d: Obj) {
+  return (
+    !captureInputSchema.safeParse({ ...d, mode: "capture_draft" }).success ||
+    sensitiveInput(d) ||
+    destructivePattern.test(JSON.stringify(d)) ||
+    hasLocalPathLeak(d) ||
+    Boolean(
+      d.checkAssets?.some(
+        (a: Obj) => sensitive(a.name) || sensitive(a.content),
+      ),
+    )
+  );
 }
 
 async function handleFlushDrafts(raw: Obj) {
   const parsed = flushInputSchema.safeParse(raw);
-  if (!parsed.success) return { flushed: 0, remaining: 0, reason: "invalid" };
-  const ep = getEndpoint();
-  if (!ep) return { flushed: 0, remaining: 0, live: false };
-  const abilities = (await ep.call("tools")) as string[];
-  if (!abilities.includes("capture_draft"))
-    return { flushed: 0, remaining: 0, reason: "no_write_ability" };
-  const dir = outboxDirPath();
-  secureDirectory(stateDirPath(), []);
-  if (!existsSync(dir)) return { flushed: 0, remaining: 0 };
-  secureDirectory(dir, []);
-  const files = storage(() => readdirSync(dir)).filter((f) =>
-    f.endsWith(".json"),
-  );
-  secureDirectory(
-    dir,
-    files.map((name) => join(dir, name)),
-  );
-  let flushed = 0;
-  let remaining = 0;
-  const ids: string[] = [];
-  for (const name of files) {
-    const full = join(dir, name);
-    try {
-      const rec = JSON.parse(readFileSync(full, "utf8")) as {
-        request: string;
-        payload: Obj;
-      };
-      if (rec.payload?.task !== parsed.data.task) continue;
-      if (
-        sensitiveInput(rec.payload) ||
-        destructivePattern.test(JSON.stringify(rec.payload)) ||
-        hasLocalPathLeak(rec.payload)
-      ) {
-        unlinkSync(full);
-        continue;
-      }
-      const res = await ep.call("capture_draft", {
-        ...rec.payload,
-        request: rec.request,
-      });
-      unlinkSync(full);
-      flushed += 1;
-      if (res?.id) ids.push(res.id);
-    } catch (err: any) {
-      if (err?.status === 400 || err?.status === 422) {
-        unlinkSync(full);
-        continue;
-      }
-      remaining += 1;
-    }
-  }
-  return { flushed, remaining, ids };
+  const empty = {
+    flushed: 0,
+    remaining: 0,
+    uncleaned: 0,
+    invalid: [],
+    ids: [],
+  };
+  if (!parsed.success) return { ...empty, reason: "invalid" };
+  return withStateLock(join(stateDirPath(), "draft-lock"), async () => {
+    const ep = getEndpoint();
+    if (!ep) return { ...empty, live: false };
+    const abilities = await ep.call("tools");
+    if (!abilities.includes("capture_draft"))
+      return { ...empty, reason: "no_write_ability" };
+    return openDrafts(stateDirPath(), parsed.data.task, unsafeDraft).flush(
+      ep,
+      abilities,
+    );
+  });
 }
-
 async function run(input: string) {
   const raw = JSON.parse(input) as Obj;
   if (raw && typeof raw === "object" && raw.mode === "capture_draft") {
