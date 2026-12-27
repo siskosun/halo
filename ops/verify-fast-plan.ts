@@ -11,9 +11,13 @@ export const baseSteps = [
   "test:p0:unit",
 ] as const;
 
+// check includes test:fast-plan and starts the browser sandbox.
+export const ciSteps = ["typecheck", "build", "check", "test:p0:unit"] as const;
+
 export const suites = {
   unit: { scripts: [], browser: false },
   xc: { scripts: ["test:xc"], browser: true },
+  clients: { scripts: ["test:clients"], browser: true },
   cards: { scripts: ["test:cards"], browser: false },
   web: {
     scripts: [
@@ -64,7 +68,17 @@ function isArea(value: string): value is Area {
 export function areasFor(paths: readonly string[]): Area[] {
   const areas = new Set<Area>();
   for (const path of paths) {
-    if (/^(?:tests\/xc-|ops\/(?:xc-|observe\.ts|metrics\.ts|backup\.ts)|packages\/domain\/(?:conditions|coverage|answer-scope|reuse|fit)\.ts|apps\/companion\/client\.ts|migrations\/\d+_usage_gate\.sql$)/.test(path))
+    if (/^(?:ops\/verify-fast(?:-plan)?|tests\/verify-fast-plan)\.ts$/.test(path)) {
+      areas.add("clients");
+      areas.add("cards");
+    }
+    const companionTest = /^tests\/companion-(fixture|ledger)\.ts$/.test(path);
+    if (path.startsWith("apps/companion/") || path === "tests/clients.ts" || companionTest)
+      areas.add("clients");
+    // xc-companion imports the offline ledger regression.
+    if (companionTest || /^apps\/companion\/(client|ledger|storage)\.ts$/.test(path))
+      areas.add("xc");
+    if (/^(?:tests\/xc-|ops\/(?:xc-|observe\.ts|metrics\.ts|backup\.ts)|packages\/domain\/(?:conditions|coverage|answer-scope|reuse|fit)\.ts|migrations\/\d+_usage_gate\.sql$)/.test(path))
       areas.add("xc");
     if (
       /^apps\/web\/|^vite\.config\.|^tests\/(human-ui|grant-ui|human-touchpoints|ia-pref-nav|ui-layout-nav)\./.test(
@@ -127,14 +141,14 @@ export function areasFor(paths: readonly string[]): Area[] {
 }
 
 // 共用数据库与浏览器实例的回归按固定顺序串行执行；任何浏览器回归前先构建。
-export function stepsForAreas(areas: readonly string[]): string[] {
+export function stepsForAreas(areas: readonly string[], ci = false): string[] {
   const selected = new Set<Area>();
   for (const area of areas) {
     if (!isArea(area))
       throw new Error("可选模块 " + Object.keys(suites).join("、"));
     selected.add(area);
   }
-  const steps = new Set<string>(baseSteps);
+  const steps = new Set<string>(ci ? ciSteps : baseSteps);
   for (const area of selected)
     if (suites[area].browser) {
       steps.add("build");
@@ -158,7 +172,7 @@ export function planFor(
   changedPaths: () => readonly string[],
 ): Plan {
   const preview = args.includes("--plan");
-  const requested = args.filter((arg) => arg !== "--plan");
+  const requested = args.filter((arg) => arg !== "--plan" && arg !== "--ci");
   for (const area of requested) {
     if (!isArea(area))
       throw new Error("可选模块 " + Object.keys(suites).join("、"));
@@ -166,5 +180,5 @@ export function planFor(
   const areas = requested.length
     ? (Object.keys(suites) as Area[]).filter((area) => requested.includes(area))
     : areasFor(changedPaths());
-  return { preview, areas, steps: stepsForAreas(areas) };
+  return { preview, areas, steps: stepsForAreas(areas, args.includes("--ci")) };
 }

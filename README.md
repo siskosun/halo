@@ -96,7 +96,14 @@ npm.cmd start
 
 会话专项同时覆盖错误横幅写入重试与 `request_status` 对账回归，验证多步定向求助接受及单次写入在超时/503 后不重复建单或认领。
 
-拉取请求由 `.github/workflows/fast-verify.yml` 自动先展示 `--plan` 计划再执行适用检查；发布前仍按 `package.json` 中的 `verify:live` 执行完整回归。
+拉取请求由 `.github/workflows/fast-verify.yml` 先运行 `npm run verify:fast -- --ci --plan` 展示计划，再运行 `npm run verify:fast -- --ci`。即使只改文档，CI 也会依次执行 `typecheck`、`build`、`check`（通用守卫、技能版本、安全守卫、路径和脚本覆盖检查）、`test:p0:unit`，再按路径追加专项。复现 CI 需要隔离 PostgreSQL、Chrome 或 Edge 和 OpenSSL。
+
+`apps/companion/**`、`tests/clients.ts`、companion 夹具和账本测试会触发 `clients`（默认不使用 `--native`）。客户端入口、账本、存储及夹具和账本测试还会触发 `xc`，策略文件另跑 `collab`。
+
+新增 `test*` 脚本应接入快速检查、`verify` 或 `verify:live`。`check` 会列出遗漏项。以下两项按需单独运行。
+
+- `npm run test:scale-guards` 使用隔离 PostgreSQL，需为一万张合成卡片的写入、分页与性能采样预留内存、磁盘和运行时间。
+- `npm run test:selection` 需要 Python 3.12、numpy、onnxruntime、tokenizers 和预置在 `HF_HOME` 的 BAAI/bge-m3 ONNX 快照。先在隔离库运行 `npm run blind` 生成无标签题单，模型版本见[运行手册](docs/星环茶室升级与运行手册.md)。
 
 `npm run test:cards` 对比增加 11,000 条无关合成记录前后的数据加载情况，要求七个操作返回的行数和序列化状态大小不增长。结果在 `.artifacts/card-projection.json`，每个数组依次为 SQL 返回行数、状态 JSON 的 UTF-8 字节数和五次加载的中位毫秒数。耗时受环境影响，不设固定门槛。
 
