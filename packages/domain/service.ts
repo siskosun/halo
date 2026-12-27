@@ -251,7 +251,7 @@ function publishCardFromInput(
   return { prop, topicId, refs };
 }
 const WITHDRAW_CONFIRM_THRESHOLD = 20;
-function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
+function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () => void): any {
   const task = () => {
     const t = get(s, "tasks", b.task);
     need(allowedTask(c, t));
@@ -571,7 +571,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
       return configureSpace(s, c, b);
     case "create_task": {
       need(sees(c, b) && !c.task);
-      return insertTaskRecord(s, c, b);
+      const created = insertTaskRecord(s, c, b);
+      markWrite();
+      return created;
     }
     case "subscribe": {
       human(c);
@@ -1093,6 +1095,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
         d.body = f.body;
         d.revision = b.revision + 1;
         d.subtopic = f.capsule?.subtopic;
+        markWrite();
         return summary(d);
       }
       need(
@@ -1240,6 +1243,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           ...(b.checkAssets?.length ? { checkAssets: b.checkAssets } : {}),
         },
       });
+      markWrite();
       return {
         id: d.id,
         state: "draft",
@@ -1385,6 +1389,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string): any {
           previewOnly: true,
         };
       withdrawEvidence(s, c.now, e.source, e.revision, b.reason);
+      if (preview.affectedEvidence) markWrite();
       return { id: e.id, live: false, affectedCount: preview.affectedClaims };
     }
     case "search_knowledge": {
@@ -1900,7 +1905,8 @@ export const SENSITIVE_ADMIN_FRESH_OPS = new Set([
 ]);
 export class Service {
   constructor(public db: Store) {}
-  private async enforceWriteBudget(auth: Auth, op: string) {
+  private async enforceWriteBudget(c: PoolClient, auth: Auth, op: string) {
+    let wait = 0, action = "";
     const o = this.db.flags.rateLimitOverrides || {};
     const limitOne = async (
       bucket: string,
@@ -1909,8 +1915,8 @@ export class Service {
       label: string,
     ) => {
       if (limit <= 0) return;
-      const ok = await this.db.checkRateLimit(bucket, limit, windowMs);
-      need(ok, label + "过于频繁，请稍后再试", 429, "rate_limited");
+      action = label;
+      wait = Math.max(wait, await this.db.reserveWriteBudget(c, bucket, limit, windowMs));
     };
     if (op === "withdraw_source") {
       await limitOne(
@@ -1939,6 +1945,7 @@ export class Service {
         60000,
         "草稿写入",
       );
+    need(!wait, action + "过于频繁，请在 " + Math.ceil(wait / 1000) + " 秒后重试", 429, "rate_limited");
   }
   private async notifySensitive(row: AdminAction) {
     const entry = { ...row, at: new Date(row.at).toISOString() };
@@ -2026,11 +2033,12 @@ export class Service {
         ? this.db.flags.now?.() ?? Date.now() : undefined,
       granted: permitted?.granted,
     };
-    if (!readTx) await this.enforceWriteBudget(auth, op);
+    let chargeWrite = false;
     const wakeRead = ["review_offers", "open_needs", "work_board"].includes(op);
     let wakePending = false;
     let profileToBind: string | undefined;
     const handler = (s: State, _seq: number, undo: () => void) => {
+      chargeWrite = false;
       wakePending = false;
       profileToBind = undefined;
       // A retry can observe another transaction's receipt and return early.
@@ -2131,7 +2139,7 @@ export class Service {
           if (prev.claim) need(pathAccess(s, c, s.claims[prev.claim]));
           return prev.result;
         }
-        const rawResult = run(s, c, op, b, key);
+        const rawResult = run(s, c, op, b, key, () => { chargeWrite = true; });
         if ((c as Obj).bindProfileId)
           profileToBind = String((c as Obj).bindProfileId);
         if (op === "review_offers") {
@@ -2309,16 +2317,20 @@ export class Service {
         closed ? "connection_closed" : "conflict",
       );
     };
+    const beforeCommit = async (c: PoolClient) => {
+      await bindConnection(c);
+      if (chargeWrite) await this.enforceWriteBudget(c, auth, op);
+    };
     let result = await this.db.tx(
       op,
       handler,
       readTx,
       false,
       scope,
-      bindConnection,
+      beforeCommit,
     );
     if (wakeRead && wakePending)
-      result = await this.db.tx(op, handler, false, false, scope, bindConnection);
+      result = await this.db.tx(op, handler, false, false, scope, beforeCommit);
     if (inboxWaitMs > 0 && Array.isArray(result) && result.length === 0) {
       const deadline = Date.now() + inboxWaitMs;
       while (Date.now() < deadline) {
@@ -2331,7 +2343,7 @@ export class Service {
           readTx,
           false,
           scope,
-          bindConnection,
+          beforeCommit,
         );
         if (Array.isArray(result) && result.length > 0) break;
       }

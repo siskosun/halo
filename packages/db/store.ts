@@ -108,6 +108,7 @@ export class Store {
       "009_notice_cursor_seq.sql",
       "010_session_absolute_until.sql",
       "011_usage_gate.sql",
+      "012_write_budgets.sql",
     ])
       await c.query(
         await readFile(
@@ -146,6 +147,7 @@ export class Store {
       "oauth_codes",
       "oauth_tokens",
       "rate_limits",
+      "write_budgets",
     ];
     const { rows } = await c.query(
       `select relname, nspname from pg_catalog.pg_class
@@ -264,6 +266,34 @@ export class Store {
       [this.tenant, hash(key)],
     );
   }
+  // Reserve in the business transaction. The caller MUST roll back on a
+  // positive wait. Sample time again after locking the conflicting row and
+  // clamp to its newest grant so a backward clock cannot reorder the array.
+  async reserveWriteBudget(
+    c: PoolClient, bucket: string, limit: number, windowMs: number,
+  ): Promise<number> {
+    const clock = "coalesce($3::bigint, floor(extract(epoch from clock_timestamp()) * 1000)::bigint)";
+    const { rows } = await c.query(
+      `insert into write_budgets as w(tenant,bucket,events,expires_at)
+       select $1,$2,array[t],t+$4::bigint from (select ${clock} as t) initial
+       on conflict (tenant,bucket) do update set (events,expires_at) = (
+         with grant_time as materialized (
+           select greatest(${clock},w.events[cardinality(w.events)]) as t
+         )
+         select array(select e from unnest(w.events) e where e > t-$4::bigint order by e) || t,
+                t+$4::bigint
+         from grant_time
+       )
+       returning events`,
+      [this.tenant, hash(bucket), this.flags.now?.() ?? null, windowMs],
+    );
+    const events: string[] = rows[0].events;
+    // Include this tentative grant when locating the event that must expire,
+    // even if an operator lowered the limit below the current usage.
+    if (events.length <= limit) return 0;
+    return Number(events[events.length - 1 - Math.floor(limit)]) + windowMs - Number(events.at(-1));
+  }
+
   async checkRateLimit(bucket: string, limit: number, windowMs = 60000) {
     const now = Date.now();
     const win = Math.floor(now / windowMs) * windowMs;
@@ -1184,6 +1214,12 @@ export class Store {
             [this.tenant],
           )
         ).rowCount ?? 0;
+      const expiredBudgets = await c.query(
+        `delete from write_budgets where tenant=$1
+         and expires_at <= coalesce($2::bigint, floor(extract(epoch from clock_timestamp()) * 1000)::bigint)`,
+        [this.tenant, this.flags.now?.() ?? null],
+      );
+      if (expiredBudgets.rowCount) counts.writeBudgets = expiredBudgets.rowCount;
       const staleRateLimits =
         (
           await c.query(
