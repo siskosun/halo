@@ -157,6 +157,199 @@ async function check(id: string, name: string, fn: () => Promise<void>) {
 }
 
 try {
+  await check("HT-53A", "延迟重验锁住导航、抽屉和表单，按议题恢复草稿与焦点", async () => {
+    const task = await s.api("ops", "create_task", {
+      product: "ENG-COMMON", release: "通用", title: "切换议题回归",
+    }, true);
+    const titles = ["编译和构建脚本的输出摘要如何核验？", "排查设备加载差异需要哪些样本？"];
+    for (const title of titles)
+      await s.api("ops", "ask", {
+        task: task.id, title, body: title + "希望同事分享可以复现的核对步骤和操作记录。",
+        depts: [s.base.people.ops.dept], functions: ["测试与调试"], subtopic: "测试与调试",
+      }, true);
+    const page = await loginWeb("ops");
+    page.setDefaultTimeout(6000);
+    const bar = page.locator(".recheck-bar");
+    const nav = page.locator('.rail [aria-label="社区议题"]');
+    const share = page.locator(".topShareBtn");
+    const body = page.locator('dialog [name="body"]');
+    const shape = page.locator('dialog [name="template"]');
+    const visibility = (hidden: boolean) => page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+    const visit = async (title: string) => {
+      await nav.click();
+      await page.locator(".topic", { hasText: title }).first().click();
+      await page.getByRole("heading", { name: title }).waitFor();
+    };
+    const reload = async () => {
+      page.once("dialog", (d) => d.accept());
+      await page.reload();
+      await page.getByRole("heading", { name: titles[0] }).waitFor();
+    };
+    const writes: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/api/") && r.postDataJSON()?.request) writes.push(r.url());
+    });
+    // 在拦截器真正接管请求后才切换下一轮，避免连续注册的一次性路由拦错请求。
+    const gates: (() => Promise<void>)[] = [];
+    await page.route("**/api/home", async (route) => {
+      await gates.shift()?.();
+      await route.continue().catch(() => {});
+    });
+    const pause = async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const started = new Promise<void>((resolve) => {
+        gates.push(() => { resolve(); return gate; });
+      });
+      await visibility(true);
+      await visibility(false);
+      await Promise.race([started, page.waitForTimeout(6000).then(() => assert.fail("未触发核验请求"))]);
+      await bar.waitFor();
+      return release;
+    };
+    const clickAt = async (el: typeof nav) => {
+      const box = await el.boundingBox();
+      assert.ok(box);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    try {
+      await page.locator('select[aria-label="当前任务"]').selectOption(task.id);
+      await visit(titles[0]);
+      await share.click();
+      const defaultShape = await shape.inputValue();
+      await shape.selectOption("troubleshooting");
+      await body.fill("议题甲未提交内容");
+      await page.screenshot({ path: ".artifacts/recheck-form-before.png" });
+      const stale = await pause();
+      const resume = await pause();
+      stale();
+      await page.screenshot({ path: ".artifacts/recheck-form-during.png" });
+      await page.keyboard.press("Escape");
+      assert.ok(await bar.isVisible(), "Esc 不能关闭重验提示");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+      await clickAt(nav);
+      assert.ok(await bar.isVisible());
+      assert.equal(await page.locator(".shell").evaluate((e) => e.hasAttribute("inert")), true);
+      assert.equal(await page.locator('[data-testid="dirty-confirm"]').count(), 0);
+      assert.deepEqual(writes, []);
+      resume();
+      await bar.waitFor({ state: "hidden" });
+      assert.equal(await body.inputValue(), "议题甲未提交内容");
+      assert.equal(await shape.inputValue(), "troubleshooting");
+      assert.ok(await body.evaluate((e) => e === document.activeElement));
+      await page.screenshot({ path: ".artifacts/recheck-form-after.png" });
+      await reload();
+      await share.focus();
+      const unlock = await pause();
+      await clickAt(nav);
+      await clickAt(share);
+      await page.keyboard.press("Enter");
+      assert.equal(await body.count(), 0);
+      unlock();
+      await bar.waitFor({ state: "hidden" });
+      assert.ok(await share.evaluate((e) => e === document.activeElement));
+      const taskSelect = page.locator('select[aria-label="当前任务"]');
+      const product = page.locator('dialog [name="product"]');
+      await taskSelect.selectOption("new");
+      const alt = await product.locator('option:not([value="ENG-COMMON"])').first().getAttribute("value");
+      assert.ok(alt);
+      await product.selectOption(alt);
+      await reload();
+      await visit(titles[1]);
+      await taskSelect.selectOption("new");
+      assert.equal(await product.inputValue(), "ENG-COMMON");
+      await page.keyboard.press("Escape");
+      await share.click();
+      assert.equal(await body.inputValue(), "");
+      assert.equal(await shape.inputValue(), defaultShape);
+      await body.fill("议题乙未提交内容");
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "确认放弃" }).click();
+      await visit(titles[0]);
+      await share.click();
+      assert.equal(await body.inputValue(), "议题甲未提交内容");
+      assert.equal(await shape.inputValue(), "troubleshooting");
+      await page.locator("dialog [name=deadEnds]").waitFor();
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "展开菜单" }).click();
+      await nav.focus();
+      await page.screenshot({ path: ".artifacts/recheck-drawer-before.png" });
+      const restoreDrawer = await pause();
+      await page.screenshot({ path: ".artifacts/recheck-drawer-during.png" });
+      await clickAt(nav);
+      await page.keyboard.press("Escape");
+      restoreDrawer();
+      await bar.waitFor({ state: "hidden" });
+      assert.ok(await nav.evaluate((e) => e === document.activeElement));
+      await page.screenshot({ path: ".artifacts/recheck-drawer-after.png" });
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "补充证据" }).click();
+      await body.fill("失效前的证据");
+      await page.clock.install();
+      const late = await pause();
+      await page.clock.fastForward(21000);
+      await bar.getByRole("button", { name: "刷新页面" }).waitFor();
+      const response = page.waitForResponse("**/api/home");
+      late();
+      await response;
+      assert.ok(await bar.isVisible());
+      assert.equal(await body.evaluate((e) => e.closest("dialog")?.inert), true);
+      await page.route("**/api/home", (r) => r.fulfill({ status: 401, json: {} }));
+      await visibility(true);
+      await visibility(false);
+      await page.locator(".login").waitFor();
+      assert.equal(await body.count(), 0);
+      assert.deepEqual(writes, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  await check("HT-53B", "同任务私有草稿按记录和版本隔离本地副本", async () => {
+    const page = await loginWeb("ops");
+    page.setDefaultTimeout(6000);
+    let revision = 1;
+    await page.route("**/api/home", async (route) => {
+      const response = await route.fetch();
+      const home = await response.json();
+      home.drafts = ["甲", "乙"].map((body) => ({
+        id: "draft-" + body, revision, body, action: "ask", why: "继续处理",
+        fields: { task: home.tasks[0]?.id, body, title: "讨论", context: "背景", missing: "缺口", decision: "选择" },
+      }));
+      await route.fulfill({ response, json: home });
+    });
+    const edit = async (name: string, expected: string, value?: string) => {
+      await page.locator("section.sheet", { hasText: "私有草稿" }).filter({ hasText: name })
+        .getByRole("button", { name: "修改后发布" }).click();
+      const body = page.locator('dialog [name="body"]');
+      assert.equal(await body.inputValue(), expected);
+      if (value) {
+        await body.fill(value);
+        page.once("dialog", (d) => d.accept());
+        await page.reload();
+      } else await page.keyboard.press("Escape");
+    };
+    try {
+      await page.goto(s.origin + "/#settings");
+      await edit("甲", "甲", "甲本地");
+      await edit("乙", "乙", "乙本地");
+      await edit("甲", "甲本地");
+      revision++;
+      await page.reload();
+      await edit("乙", "乙");
+      revision--;
+      await page.reload();
+      await edit("乙", "乙本地");
+    } finally {
+      await page.close();
+    }
+  });
+
   await check("HT-01", "401 HTML 带登录回跳且不泄露存在性或正文，md/json 契约不变", async () => {
     const { series, shareBody } = await setupDraftAndShare("ops", "A");
     const htmlRes = await fetch(s.origin + "/k/" + series, {
