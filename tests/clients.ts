@@ -2,7 +2,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { createServer, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import { tmpdir } from "node:os";
+import { companionFixture } from "./companion-fixture.ts";
 import { resolve, join } from "node:path";
 import {
   writeFileSync,
@@ -23,7 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { hash, type Obj } from "../packages/domain/model.ts";
 async function eventLockRegression() {
-  const dir = mkdtempSync(join(tmpdir(), "halo-lock-"));
+  const dir = companionFixture("halo-lock-");
   const pending: ServerResponse[] = [];
   const server = createServer((_req, res) => pending.push(res));
   const children = new Set<ReturnType<typeof spawn>>();
@@ -164,7 +164,7 @@ const env = {
   WB_TOKEN: token,
   WB_URL: s.origin,
   // The checkout may grant inherited read access to other accounts.
-  WB_STATE_DIR: mkdtempSync(join(tmpdir(), "halo-events-")),
+  WB_STATE_DIR: companionFixture("halo-events-"),
 };
 const run = (input: Obj) =>
   new Promise<any>((done, fail) => {

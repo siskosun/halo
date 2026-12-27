@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
-import { tmpdir } from "node:os";
+import { companionFixture } from "./companion-fixture.ts";
 import { join } from "node:path";
 import { hash } from "../packages/domain/model.ts";
 import {
@@ -19,7 +19,7 @@ import {
   StateError,
 } from "../apps/companion/storage.ts";
 
-const root = fs.mkdtempSync(join(tmpdir(), "halo-ledger-"));
+const root = companionFixture("halo-ledger-");
 const dir = join(root, ".local", "state", "wanba-teahouse");
 const url = "http://127.0.0.1:1",
   token = "test-only";
