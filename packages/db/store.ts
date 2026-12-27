@@ -754,13 +754,17 @@ export class Store {
     // with the projected delta and the idempotency receipt.
     beforeCommit?: (c: PoolClient) => Promise<void>,
   ): Promise<T> {
+    const worker = op === "reconcile" && scope?.op === "worker" && !readOnly;
     for (let attempt = 0; ; attempt++) {
+      const snapshot = worker && attempt < 2;
       const c = await this.pool.connect();
       try {
         await c.query(
           (readOnly
             ? "begin isolation level repeatable read read only"
-            : "begin") +
+            : snapshot
+              ? "begin isolation level repeatable read"
+              : "begin") +
             "; set local statement_timeout='15s'; set local lock_timeout='8s'",
         );
         if (setup === "restore" || setup === "restore-migrate") {
@@ -782,7 +786,7 @@ export class Store {
         const start = performance.now();
         const optimistic =
           !!scope &&
-          scope.op !== "worker" &&
+          (scope.op !== "worker" || snapshot) &&
           !readOnly &&
           ![
             "checkout_knowledge",
@@ -819,6 +823,12 @@ export class Store {
         need(res.rowCount && (res.rows[0].ready || setup), "服务未就绪", 503);
         if (!readOnly && !optimistic)
           observe("lock_ms", performance.now() - start);
+        // The read-committed fallback cannot detect a concurrent dirty trigger
+        // via serialization failure. Lock in workspace -> upkeep order first.
+        if (worker && !snapshot)
+          await c.query("select tenant from upkeep where tenant=$1 for update", [
+            this.tenant,
+          ]);
         await this.flags.afterLock?.(op);
         const s = scope
           ? await project(c, this.tenant, scope)
@@ -936,6 +946,13 @@ export class Store {
             observe("disjoint_commit");
           }
         }
+        // A deletion can dirty upkeep without advancing seq. Under repeatable
+        // read a concurrent update here forces a retry of the entire projection.
+        if (worker && "sweep" in s && s.sweep)
+          await c.query(
+            "update upkeep set dirty=false,last_sweep=$2 where tenant=$1",
+            [this.tenant, scope.b.now],
+          );
         if (prev && pendingSeqNotices.length) {
           const ids = pendingSeqNotices.filter(
             (nid) =>
@@ -968,6 +985,7 @@ export class Store {
       } catch (e: any) {
         await c.query("rollback").catch(() => {});
         if (attempt >= 2 || !["40001", "40P01"].includes(e.code)) throw e;
+        if (snapshot) observe("write_retry");
       } finally {
         c.release();
       }

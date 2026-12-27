@@ -352,11 +352,6 @@ async function loadProjection(
         [tenant, b.now - 21600000],
       );
       const full = !!status.rows[0]?.sweep;
-      if (full)
-        await query(
-          "update upkeep set dirty=false,last_sweep=$2 where tenant=$1",
-          [tenant, b.now],
-        );
       Object.defineProperty(s, "sweep", { value: full });
       await read("kind='events' and ($2 or body->>'state'<>'done')", [full]);
       await read(
