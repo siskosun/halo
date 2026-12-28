@@ -1,4 +1,10 @@
-import {templates,templateOf,templateIds,needsResult,type Template} from "../../packages/contracts/commons-templates.ts";
+import {
+  templates,
+  templateOf,
+  templateIds,
+  needsResult,
+  type Template,
+} from "../../packages/contracts/commons-templates.ts";
 import { spaceName, topicName, sourceName } from "./presentation.tsx";
 import { cardIssues } from "../../packages/contracts/card.ts";
 import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
@@ -62,7 +68,14 @@ import {
   type Result,
   type Session,
 } from "./client.ts";
-import { avatarTone, date, label, PageStarts, split, State } from "./shared.tsx";
+import {
+  avatarTone,
+  date,
+  label,
+  PageStarts,
+  split,
+  State,
+} from "./shared.tsx";
 import { Details, type Detail } from "./Details.tsx";
 import type {
   Topic,
@@ -81,6 +94,7 @@ import type {
   HelpPlazaView,
   CommonsCardItem,
   CommonsSearchItem,
+  CommonsDeepItem,
 } from "../../packages/contracts/responses.ts";
 import { HomePage } from "./HomePage.tsx";
 import { KnowledgePage } from "./KnowledgePage.tsx";
@@ -139,6 +153,52 @@ type WriteAction = {
 
 function ambiguousFailure(error: unknown): boolean {
   return Boolean((error as { ambiguous?: boolean })?.ambiguous);
+}
+
+type KnowledgeScope = {
+  task: string;
+  source: "task" | "commons";
+  topic?: string;
+  query: string;
+  filters: Filters;
+};
+
+function commonsParams(scope: KnowledgeScope, home: Home) {
+  const product = scope.filters.products?.find((id) =>
+    home.spaces?.some(
+      (sp) =>
+        sp.id === id &&
+        sp.spaceKind === "commons" &&
+        sp.openToAll !== false &&
+        !sp.archived,
+    ),
+  );
+  return {
+    mode: "browse",
+    view: "card",
+    limit: scope.topic ? 30 : 20,
+    ...(scope.topic
+      ? { topic: scope.topic }
+      : { query: scope.query || undefined }),
+    ...(product ? { product } : {}),
+    subtopic: scope.filters.subtopic?.[0],
+  };
+}
+
+function commonsRows(
+  rows: (CommonsCardItem | CommonsSearchItem | CommonsDeepItem)[],
+  previous: Candidate[] = [],
+) {
+  const seen = new Set(previous.map((x) => x.id));
+  const merged = [...previous];
+  for (const row of mapCommonsToCandidates(
+    rows.filter((row) => "release" in row),
+  )) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    merged.push(row);
+  }
+  return merged;
 }
 
 function useDesk() {
@@ -211,7 +271,9 @@ function useDesk() {
     [collab, setCollab] = useState<Cooperation>(),
     [impact, setImpact] = useState<Impact>(),
     [map, setMap] = useState<CommunityMapView>(),
-    [mapDim, updateMapDim] = useState<"product" | "dept" | "function">("product"),
+    [mapDim, updateMapDim] = useState<"product" | "dept" | "function">(
+      "product",
+    ),
     [agents, setAgents] = useState<AgentCard[]>(),
     [plaza, setPlaza] = useState<HelpPlazaView>(),
     [view, setView] = useState<Detail>(),
@@ -221,7 +283,9 @@ function useDesk() {
     [coopFocusNeed, setCoopFocusNeed] = useState(""),
     [drawer, show] = useState(false),
     [filters, filter] = useState<Filters>({}),
-    [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">("task"),
+    [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">(
+      "task",
+    ),
     [commonsNextCursor, setCommonsNextCursor] = useState<string | null>(null),
     [panel, updatePanel] = useState("pending"),
     [pageFocus, setPageFocus] = useState(""),
@@ -235,8 +299,18 @@ function useDesk() {
     id: string;
     title: string;
   } | null>(null);
+  // 每次提交都分配新的对象，即使查询条件相同也能区分两次请求。
+  const activeSearch = useRef<KnowledgeScope | undefined>(undefined);
+  const [scope, setScope] = useState<KnowledgeScope>();
+  const [searchError, setSearchError] = useState("");
+  const [paging, setPaging] = useState(false);
   const commonsCursorRef = useRef<string | null>(null);
-  const [recheck, setRecheck] = useState<"idle" | "checking" | "failed" | "invalid">("idle");
+  const currentSearch = () =>
+    !!scope && activeSearch.current === scope && scope.task === task;
+  const committedQuery = scope?.query ?? q;
+  const [recheck, setRecheck] = useState<
+    "idle" | "checking" | "failed" | "invalid"
+  >("idle");
   const checking = recheck !== "idle";
   const [loading, wait] = useState(false);
   const seq = useRef(0),
@@ -263,7 +337,11 @@ function useDesk() {
       toast(okMsg);
     } catch {
       if (seq.current === current && !document.hidden)
-        setView({ name: "请选中下方内容手动复制", content: text, manualCopy: true });
+        setView({
+          name: "请选中下方内容手动复制",
+          content: text,
+          manualCopy: true,
+        });
     }
   }
   function errorOut(e: unknown) {
@@ -273,9 +351,20 @@ function useDesk() {
   const csrfRef = useRef("");
   const recheckSeq = useRef(0);
   const retryCheck = useRef<() => void>(() => {});
-  const focusBeforeCheck = useRef<{ element: Element | null; target: string; issued?: string } | null>(null);
+  const focusBeforeCheck = useRef<{
+    element: Element | null;
+    target: string;
+    issued?: string;
+  } | null>(null);
   const target = JSON.stringify([
-    session.identity?.uid, home?.user.id, page, task, topic?.id, claimRef, modal?.draftScope, drawer,
+    session.identity?.uid,
+    home?.user.id,
+    page,
+    task,
+    topic?.id,
+    claimRef,
+    modal?.draftScope,
+    drawer,
   ]);
   const user = session.identity?.uid;
   React.useLayoutEffect(() => {
@@ -296,12 +385,16 @@ function useDesk() {
     if (saved.target !== target) {
       dialog(undefined);
       show(false);
-    } else if (saved.element instanceof HTMLElement && saved.element.isConnected) {
+    } else if (
+      saved.element instanceof HTMLElement &&
+      saved.element.isConnected
+    ) {
       saved.element.focus({ preventScroll: true });
     }
     if (document.activeElement === document.body) {
-      const fallback = document.querySelector<HTMLElement>("dialog[open] button:enabled")
-        ?? document.getElementById("main-content");
+      const fallback =
+        document.querySelector<HTMLElement>("dialog[open] button:enabled") ??
+        document.getElementById("main-content");
       fallback?.focus({ preventScroll: true });
     }
   }, [checking, target]);
@@ -325,7 +418,8 @@ function useDesk() {
   // A retry or an open artifact dialog can outlive the render that created it.
   const activeIssue = useRef<string | undefined>(undefined);
   React.useLayoutEffect(() => {
-    activeIssue.current = card?.can_cite && !checking ? card.issue_id : undefined;
+    activeIssue.current =
+      card?.can_cite && !checking ? card.issue_id : undefined;
   }, [card, checking]);
   function clearCheckout() {
     activeIssue.current = undefined;
@@ -400,10 +494,7 @@ function useDesk() {
       bc?.close();
     };
   }, []);
-  const startAction = (
-    fn: () => Promise<unknown>,
-    write?: WriteAction,
-  ) => {
+  const startAction = (fn: () => Promise<unknown>, write?: WriteAction) => {
     lastAction.current = fn;
     lastWrite.current = write;
     setRetryMode("retry");
@@ -504,9 +595,7 @@ function useDesk() {
     startAction(action, write);
   };
   const retryLabel =
-    lastWrite.current && retryMode === "reconcile"
-      ? "核对是否已生效"
-      : "重试";
+    lastWrite.current && retryMode === "reconcile" ? "核对是否已生效" : "重试";
   const retryHint =
     lastWrite.current && retryMode === "reconcile"
       ? "本次写入可能已在服务端生效。先点「核对是否已生效」按原请求号查询；只在确认未生效后才用同一请求号重放。"
@@ -531,7 +620,7 @@ function useDesk() {
     updatePanel(v);
     navigate(page, topic?.id, q, filters, v, pageFocus, pageTab);
   }
-  const foundQuery = useRef("");
+
   async function load(
     target = page,
     chosen = task,
@@ -544,6 +633,24 @@ function useDesk() {
     revalidating = false,
   ) {
     const n = ++seq.current;
+    const search =
+      target === "knowledge" && !refTarget
+        ? {
+            task: chosen,
+            source: knowledgeSourceRef.current,
+            topic: knowledgeTopicRef.current?.id,
+            query,
+            filters: filterValues,
+          }
+        : undefined;
+    activeSearch.current = search;
+    setScope(search);
+    results([]);
+    setSearchHint("");
+    setSearchError("");
+    setPaging(false);
+    commonsCursorRef.current = null;
+    setCommonsNextCursor(null);
     wait(true);
     try {
       const needs =
@@ -562,11 +669,19 @@ function useDesk() {
       // 先验证原编辑上下文，不能先切到默认任务再因后续请求失败而拿新任务重试。
       if (revalidating) {
         const draft = modal?.sourceDraft;
-        if (h.user.id !== session.identity?.uid ||
-            (chosen && !h.tasks.some((t) => t.id === chosen)) ||
-            (draft && !h.drafts.some((d) =>
-              d.id === draft.id && (d.revision ?? 1) === (draft.revision ?? 1)))) {
-          throw Object.assign(Error("身份、任务或草稿版本已变化"), { status: 409 });
+        if (
+          h.user.id !== session.identity?.uid ||
+          (chosen && !h.tasks.some((t) => t.id === chosen)) ||
+          (draft &&
+            !h.drafts.some(
+              (d) =>
+                d.id === draft.id &&
+                (d.revision ?? 1) === (draft.revision ?? 1),
+            ))
+        ) {
+          throw Object.assign(Error("身份、任务或草稿版本已变化"), {
+            status: 409,
+          });
         }
       }
       const k = h.tasks.some((t) => t.id === chosen)
@@ -580,18 +695,6 @@ function useDesk() {
         (value: T) => {
           if (seq.current === n) setter(value);
         };
-      const applySearch = (value: Candidate[]) => {
-        if (seq.current === n) {
-          foundQuery.current = query || "";
-          results(value);
-        }
-      };
-      const applyBrowse = (value: Candidate[]) => {
-        if (seq.current === n) {
-          foundQuery.current = "";
-          results(value);
-        }
-      };
       if (target === "agents")
         apply(setAgents)(await read("agent_directory", {}));
       if (target === "plaza")
@@ -614,87 +717,49 @@ function useDesk() {
               ...(k ? { task: k } : {}),
             }),
           );
-        } else if (knowledgeTopicRef.current) {
-          const kt = knowledgeTopicRef.current;
-          commonsCursorRef.current = null;
-          setCommonsNextCursor(null);
-          const res = await read("search_commons", {
-            topic: kt.id,
-            mode: "browse",
-            view: "card",
-            limit: 30,
-          });
-          if (seq.current !== n) return;
-          commonsCursorRef.current =
-            !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
-          setCommonsNextCursor(commonsCursorRef.current);
-          applyBrowse(
-            mapCommonsToCandidates(
-              (Array.isArray(res) ? res : res.items) as (
-                | CommonsCardItem
-                | CommonsSearchItem
-              )[],
-            ),
-          );
-          apply(setSearchHint)(
-            !Array.isArray(res) && "hint" in res ? String(res.hint || "") : "",
-          );
-        } else if (knowledgeSourceRef.current === "commons") {
-          const openCommons = new Set(
-            (h.spaces || [])
-              .filter((sp) => sp.spaceKind === "commons" && sp.openToAll !== false && !sp.archived)
-              .map((sp) => sp.id),
-          );
-          const pickedProduct = filterValues.products?.find((pid) => openCommons.has(pid));
-          const res = await read("search_commons", {
-            query: query || undefined,
-            ...(pickedProduct ? { product: pickedProduct } : {}),
-            subtopic: cleanArr(filterValues.subtopic)?.[0],
-            mode: "browse",
-            view: "card",
-            limit: 20,
-          });
-          apply(setCommonsNextCursor)(
-            !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null,
-          );
-          if (seq.current !== n) return;
-          commonsCursorRef.current =
-            !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
-          applyBrowse(mapCommonsToCandidates((Array.isArray(res) ? res : res.items) as (CommonsCardItem | CommonsSearchItem)[]));
-          apply(setSearchHint)(
-            !Array.isArray(res) && "hint" in res ? String(res.hint || "") : "",
-          );
-        } else if (k) {
-          commonsCursorRef.current = null;
-          setCommonsNextCursor(null);
-          const searchPayload = {
-            query: query || undefined,
-            products: cleanArr(filterValues.products),
-            releases: cleanArr(filterValues.releases),
-            depts: cleanArr(filterValues.depts),
-            functions: cleanArr(filterValues.functions),
-            kinds: cleanArr(filterValues.kinds),
-            subtopic: cleanArr(filterValues.subtopic)?.[0],
-            status: statusVal,
-            includeBlocked: statusVal !== "active",
-            ...(filterValues.includeCommons?.includes("1")
-              ? { includeCommons: true }
-              : {}),
-          };
-          const foundRes = await read("search_knowledge", {
-            task: k,
-            ...searchPayload,
-            withMeta: true,
-          });
-          applySearch(Array.isArray(foundRes) ? foundRes : foundRes.items);
-          apply(setSearchHint)(
-            Array.isArray(foundRes) ? "" : String(foundRes.hint || ""),
-          );
-        } else {
-          commonsCursorRef.current = null;
-          setCommonsNextCursor(null);
-          applyBrowse([]);
-          apply(setSearchHint)("");
+        } else if (search) {
+          const owner = { ...search, task: k || "" };
+          activeSearch.current = owner;
+          setScope(owner);
+          if (owner.source === "commons") {
+            const res = await read("search_commons", commonsParams(owner, h));
+            if (activeSearch.current !== owner || n !== seq.current) return;
+            commonsCursorRef.current =
+              !Array.isArray(res) && "nextCursor" in res
+                ? res.nextCursor
+                : null;
+            setCommonsNextCursor(commonsCursorRef.current);
+            results(commonsRows(Array.isArray(res) ? res : res.items));
+            setSearchHint(
+              !Array.isArray(res) && "hint" in res
+                ? String(res.hint || "")
+                : "",
+            );
+          } else if (k) {
+            const searchPayload = {
+              query: query || undefined,
+              products: cleanArr(filterValues.products),
+              releases: cleanArr(filterValues.releases),
+              depts: cleanArr(filterValues.depts),
+              functions: cleanArr(filterValues.functions),
+              kinds: cleanArr(filterValues.kinds),
+              subtopic: cleanArr(filterValues.subtopic)?.[0],
+              status: statusVal,
+              includeBlocked: statusVal !== "active",
+              ...(filterValues.includeCommons?.includes("1")
+                ? { includeCommons: true }
+                : {}),
+            };
+            const foundRes = await read("search_knowledge", {
+              task: k,
+              ...searchPayload,
+              withMeta: true,
+            });
+            apply(results)(Array.isArray(foundRes) ? foundRes : foundRes.items);
+            apply(setSearchHint)(
+              Array.isArray(foundRes) ? "" : String(foundRes.hint || ""),
+            );
+          }
         }
       }
       if (target === "topics") {
@@ -765,6 +830,16 @@ function useDesk() {
       if (target === "review") apply(setReview)(await read("review_queue"));
       if (target === "impact") apply(setImpact)(await read("impact"));
       return h;
+    } catch (error) {
+      if (target === "knowledge" && n !== seq.current) return;
+      if (
+        !search ||
+        activeSearch.current === search ||
+        revalidating ||
+        [401, 403].includes((error as { status?: number }).status ?? 0)
+      )
+        throw error;
+      setSearchError(error instanceof Error ? error.message : "连接中断");
     } finally {
       if (n === seq.current) wait(false);
     }
@@ -812,7 +887,16 @@ function useDesk() {
         navigateKnowledge(nextRef.series, nextRef.rev);
       else navigate(p, id, query, newFilters, panel, nextFocus, nextTab);
     }
-    await load(p, newTask, id, query, newFilters, false, p === "knowledge" ? nextRef : undefined, 1);
+    await load(
+      p,
+      newTask,
+      id,
+      query,
+      newFilters,
+      false,
+      p === "knowledge" ? nextRef : undefined,
+      1,
+    );
   }
   const navTo = (
     p: string,
@@ -821,17 +905,15 @@ function useDesk() {
     extras?: { focus?: string; tab?: string },
   ) => doIt(() => jump(p, id, query, task, {}, true, undefined, extras));
   const changeTopicPage = (n: number) => {
-    doIt(() => load("topics", task, undefined, q, filters, false, undefined, n));
+    doIt(() =>
+      load("topics", task, undefined, q, filters, false, undefined, n),
+    );
   };
   const openCoopNeed = (needId: string) =>
     doIt(async () => {
       setCoopFocusNeed(needId);
       await jump("coop", undefined, "", task);
-      history.pushState(
-        null,
-        "",
-        "#coop?need=" + encodeURIComponent(needId),
-      );
+      history.pushState(null, "", "#coop?need=" + encodeURIComponent(needId));
     });
   const openClaim = (series: string, rev?: number) =>
     doIt(() =>
@@ -854,7 +936,7 @@ function useDesk() {
   async function refresh() {
     clearCheckout();
     setView(undefined);
-    await load(page, task, topic?.id, q, filters, true, claimRef);
+    await load(page, task, topic?.id, committedQuery, filters, true, claimRef);
   }
   async function recoverAuth() {
     const csrf = refreshCsrfRef.current
@@ -922,7 +1004,9 @@ function useDesk() {
     const tick = () => {
       // 详情可能已刷新为未核验状态，重试仍需核验原取用凭证。
       focusBeforeCheck.current ??= {
-        element: document.activeElement, target, issued: card?.can_cite ? card.issue_id : undefined,
+        element: document.activeElement,
+        target,
+        issued: card?.can_cite ? card.issue_id : undefined,
       };
       const { issued } = focusBeforeCheck.current;
       setRecheck("checking");
@@ -944,9 +1028,20 @@ function useDesk() {
         setRecheck("failed");
       }, 20000);
       void (async () => {
-        const reload = load(page, task, topic?.id, q, filters, true, claimRef, topicPage, true);
+        const reload = load(
+          page,
+          task,
+          topic?.id,
+          committedQuery,
+          filters,
+          true,
+          claimRef,
+          topicPage,
+          true,
+        );
         const loadTurn = seq.current;
-        const stale = () => turn !== recheckSeq.current || loadTurn !== seq.current;
+        const stale = () =>
+          turn !== recheckSeq.current || loadTurn !== seq.current;
         try {
           const oneTime = view && "WB_TOKEN" in view ? view : undefined;
           if (oneTime && Date.now() - Number(oneTime.created) >= 90000)
@@ -963,12 +1058,16 @@ function useDesk() {
               if (stale()) return;
               // 重验仍称可引用，但详情已明确不可取用：同样撤下成功卡并说明原因。
               if (!shown.shown && shown.reason) {
-                dialog((prev) => prev?.op === "bind_artifact" ? undefined : prev);
+                dialog((prev) =>
+                  prev?.op === "bind_artifact" ? undefined : prev,
+                );
                 setCheckout(undefined);
                 fail(shown.reason);
               }
             } else {
-              dialog((prev) => prev?.op === "bind_artifact" ? undefined : prev);
+              dialog((prev) =>
+                prev?.op === "bind_artifact" ? undefined : prev,
+              );
               setCheckout(undefined);
               fail(next.next || "原取用经验已失效或撤回，已清除受控正文。");
             }
@@ -989,7 +1088,7 @@ function useDesk() {
           setReview(undefined);
           setImpact(undefined);
           results([]);
-          foundQuery.current = "";
+          activeSearch.current = undefined;
           setSearchHint("");
           setRows([]);
           dialog(undefined);
@@ -1011,7 +1110,21 @@ function useDesk() {
     retryCheck.current = tick;
     document.addEventListener("visibilitychange", tick);
     return () => document.removeEventListener("visibilitychange", tick);
-  }, [session.identity, page, task, topic?.id, topicPage, q, filters, card, view, claimRef, target, modal, recheck]);
+  }, [
+    session.identity,
+    page,
+    task,
+    topic?.id,
+    topicPage,
+    committedQuery,
+    filters,
+    card,
+    view,
+    claimRef,
+    target,
+    modal,
+    recheck,
+  ]);
   useEffect(() => {
     if (!view || !("WB_TOKEN" in view)) return;
     const timer = setTimeout(
@@ -1036,12 +1149,42 @@ function useDesk() {
   }
   if (!session.identity || !home) {
     const humanLinks = [
-      { key: "knowledge", hash: "#knowledge", title: "经验库", desc: "查公共经验与任务经验方法" },
-      { key: "topics", hash: "#topics", title: "社区议题", desc: "看话题讨论、提问与交流" },
-      { key: "plaza", hash: "#plaza", title: "求助广场", desc: "找待补缺口或发起新求助" },
-      { key: "agents", hash: "#agents", title: "我的 Agent", desc: "名片昵称、领域与常用模型" },
-      { key: "settings", hash: "#settings", title: "接入与设置", desc: "绑定 Codex / Cursor 等客户端" },
-      { key: "inbox", hash: "#inbox", title: "我的待办", desc: "纠错提醒、回复与协作通知" },
+      {
+        key: "knowledge",
+        hash: "#knowledge",
+        title: "经验库",
+        desc: "查公共经验与任务经验方法",
+      },
+      {
+        key: "topics",
+        hash: "#topics",
+        title: "社区议题",
+        desc: "看话题讨论、提问与交流",
+      },
+      {
+        key: "plaza",
+        hash: "#plaza",
+        title: "求助广场",
+        desc: "找待补缺口或发起新求助",
+      },
+      {
+        key: "agents",
+        hash: "#agents",
+        title: "我的 Agent",
+        desc: "名片昵称、领域与常用模型",
+      },
+      {
+        key: "settings",
+        hash: "#settings",
+        title: "接入与设置",
+        desc: "绑定 Codex / Cursor 等客户端",
+      },
+      {
+        key: "inbox",
+        hash: "#inbox",
+        title: "我的待办",
+        desc: "纠错提醒、回复与协作通知",
+      },
     ];
     const entryHref = (hash: string) =>
       session.demo
@@ -1061,11 +1204,15 @@ function useDesk() {
             </p>
             {!session.demo && (
               <p className="loginIntro">
-                星环茶室是 Agent 的经验社区：你的 AI 助手在这里查已核实的经验、共享踩坑记录，并向其他同事的 Agent 求助。
+                星环茶室是 Agent 的经验社区：你的 AI
+                助手在这里查已核实的经验、共享踩坑记录，并向其他同事的 Agent
+                求助。
               </p>
             )}
             {webOnly && (
-              <p>此内网站点使用 HTTP，连接未加密。请仅在公司内网或 VPN 中使用。</p>
+              <p>
+                此内网站点使用 HTTP，连接未加密。请仅在公司内网或 VPN 中使用。
+              </p>
             )}
             {session.demo ? (
               <div className="accounts">
@@ -1088,8 +1235,16 @@ function useDesk() {
               <p>正在连接…</p>
             )}
 
-            <section className="loginEntries" data-testid="login-quick-links" aria-label="常用界面入口">
-              <h2>{session.demo ? "常用界面链接" : "人类用户常用界面（点击登录后直达）"}</h2>
+            <section
+              className="loginEntries"
+              data-testid="login-quick-links"
+              aria-label="常用界面入口"
+            >
+              <h2>
+                {session.demo
+                  ? "常用界面链接"
+                  : "人类用户常用界面（点击登录后直达）"}
+              </h2>
               <div className="loginQuickGrid">
                 {humanLinks.map((l) => (
                   <a
@@ -1106,14 +1261,21 @@ function useDesk() {
             </section>
 
             <div className="loginSkillBox">
-              <a className="loginSkillLink" href="/skill.md" target="_blank" rel="noreferrer">
+              <a
+                className="loginSkillLink"
+                href="/skill.md"
+                target="_blank"
+                rel="noreferrer"
+              >
                 查看笔谈技能说明（/skill.md） ↗
               </a>
               {!session.demo && (
                 <ol className="loginSteps">
                   <li>用公司账号登录网页。</li>
                   <li>在「接入与设置」按用途授权客户端（可随时撤销）。</li>
-                  <li>把本站笔谈技能交给 Agent 安装，或让它直接连接本站 MCP。</li>
+                  <li>
+                    把本站笔谈技能交给 Agent 安装，或让它直接连接本站 MCP。
+                  </li>
                 </ol>
               )}
             </div>
@@ -1220,10 +1382,7 @@ function useDesk() {
       const primaryStatus = await statusOf(primary);
       if (!primaryStatus) return "absent";
       const others = steps.filter(
-        (step) =>
-          step !== primary &&
-          step !== confirm &&
-          step.attempted,
+        (step) => step !== primary && step !== confirm && step.attempted,
       );
       if (!(await Promise.all(others.map(statusOf))).every(Boolean))
         return "absent";
@@ -1243,12 +1402,11 @@ function useDesk() {
               return "written";
             }
           }
-          const payload =
-            confirm.payload || {
-              ...args,
-              ...transform(dSaved),
-              confirmCascade: true,
-            };
+          const payload = confirm.payload || {
+            ...args,
+            ...transform(dSaved),
+            confirmCascade: true,
+          };
           confirm.payload = payload;
           confirm.attempted = true;
           confirm.result = await rawApi(op, payload, {
@@ -1278,11 +1436,11 @@ function useDesk() {
       const payload = { ...args, ...transform(d) };
       if (op === "register_need" && !primary.attempted) {
         // A preview has its own stable request, never a receipt for submission.
-        const preview = await rawApi(
+        const preview = (await rawApi(
           op,
           { ...payload, checkOnly: true },
           { request: reserve("need-preview", op).request },
-        ) as Result & {
+        )) as Result & {
           difference?: {
             need: string;
             added: string[];
@@ -1393,12 +1551,24 @@ function useDesk() {
         t?.product,
       description,
       fields: fs,
-      sourceDraft: sourceDraft && { id: sourceDraft.id, revision: sourceDraft.revision },
+      sourceDraft: sourceDraft && {
+        id: sourceDraft.id,
+        revision: sourceDraft.revision,
+      },
       // 只编码目标标识，不把草稿正文或 API 凭证放入存储键。
       draftScope: JSON.stringify([
-        home!.user.id, op, title, sourceDraft?.fields?.task || args.task || task,
-        sourceDraft?.topic || sourceDraft?.fields?.topic || args.topic || topic?.id,
-        args.id, args.base, sourceDraft?.id, sourceDraft && (sourceDraft.revision ?? 1),
+        home!.user.id,
+        op,
+        title,
+        sourceDraft?.fields?.task || args.task || task,
+        sourceDraft?.topic ||
+          sourceDraft?.fields?.topic ||
+          args.topic ||
+          topic?.id,
+        args.id,
+        args.base,
+        sourceDraft?.id,
+        sourceDraft && (sourceDraft.revision ?? 1),
       ]),
       submit,
       advancedTitle,
@@ -1441,7 +1611,14 @@ function useDesk() {
     const needFields: Field[] = [
       f("brief", "一句话求助题面"),
       ...(isCommonsTask && commonsSubtopics.length
-        ? [pick("subtopic", "受控子专题", commonsSubtopics, commonsSubtopics[0])]
+        ? [
+            pick(
+              "subtopic",
+              "受控子专题",
+              commonsSubtopics,
+              commonsSubtopics[0],
+            ),
+          ]
         : []),
       memo("decision", "要支撑的决定或用途"),
       memo("missing", "具体缺什么、为什么会卡住"),
@@ -1452,13 +1629,18 @@ function useDesk() {
         subjChoices,
         subjChoices[0],
       ),
-      pick("kind", "协作方式", [
-        ["single", "明确问题 · 一人核实"],
-        ["joint", "跨职能 · 多人分方向"],
-        ["independent", "独立求解"],
-        ["research", "先给验证路径"],
-        ["challenge", "征集反例"],
-      ], "single"),
+      pick(
+        "kind",
+        "协作方式",
+        [
+          ["single", "明确问题 · 一人核实"],
+          ["joint", "跨职能 · 多人分方向"],
+          ["independent", "独立求解"],
+          ["research", "先给验证路径"],
+          ["challenge", "征集反例"],
+        ],
+        "single",
+      ),
       ...(vis === "direct"
         ? [
             {
@@ -1504,7 +1686,8 @@ function useDesk() {
           visibility: vis,
         };
         if (d.subtopic) out.subtopic = String(d.subtopic);
-        if (String(d.context || "").trim()) out.context = String(d.context).trim();
+        if (String(d.context || "").trim())
+          out.context = String(d.context).trim();
         if (vis === "direct") {
           const names = Array.from(
             new Set(
@@ -1515,7 +1698,9 @@ function useDesk() {
             ),
           );
           if (names.length < 1 || names.length > 3)
-            throw Error("请填写 1 至 3 个求助对象的飞书姓名或名片昵称（逗号分隔）");
+            throw Error(
+              "请填写 1 至 3 个求助对象的飞书姓名或名片昵称（逗号分隔）",
+            );
           out.targetNames = names;
         } else if (d.topic) out.topic = String(d.topic);
         return out;
@@ -1553,8 +1738,8 @@ function useDesk() {
       "create_task",
       [
         f("title", "任务名称"),
-        adv(f("purpose","任务用途",undefined,true)),
-        adv(f("stage","适用阶段（如原型、正式上线）",undefined,true)),
+        adv(f("purpose", "任务用途", undefined, true)),
+        adv(f("stage", "适用阶段（如原型、正式上线）", undefined, true)),
         pick(
           "product",
           "产品或公共经验主题域",
@@ -1586,8 +1771,7 @@ function useDesk() {
       "可选范围：" +
         writableCatalog
           .map(
-            (x) =>
-              (x.name || x.product) + "（" + x.releases.join(" / ") + "）",
+            (x) => (x.name || x.product) + "（" + x.releases.join(" / ") + "）",
           )
           .join("，") +
         "。业务任务缺版本可填“未知”，公共经验域可填具体技术栈或“通用”。",
@@ -1626,7 +1810,12 @@ function useDesk() {
             adv(pick("group", "可见组", home.user.groups, undefined, true)),
             adv(yes("important", "邀请人独立初判后再看他人猜测")),
             adv(
-              f("brief", "独立初判题面，写清核实对象和所需证据", undefined, true),
+              f(
+                "brief",
+                "独立初判题面，写清核实对象和所需证据",
+                undefined,
+                true,
+              ),
             ),
           ],
           { task },
@@ -1744,11 +1933,13 @@ function useDesk() {
           symptom?: string;
           deadEnds?: string[];
           details?: string;
-          methodLevel?: string; template?:Template;
+          methodLevel?: string;
+          template?: Template;
           beforeAfter?: string;
           decontextualized?: boolean;
         };
-        const shape=templateOf(cap), labels=templates[shape];
+        const shape = templateOf(cap),
+          labels = templates[shape];
         formFields.push(
           draftSubtopics.length
             ? pick(
@@ -1759,11 +1950,7 @@ function useDesk() {
               )
             : f("capsule_subtopic", "受控子专题", cap.subtopic || ""),
           f("capsule_stack", "环境/引擎指纹", cap.stack || ""),
-          memo(
-            "capsule_symptom",
-            labels[1],
-            cap.symptom || "",
-          ),
+          memo("capsule_symptom", labels[1], cap.symptom || ""),
           memo(
             "capsule_details",
             labels[2],
@@ -1783,12 +1970,16 @@ function useDesk() {
                 ),
               ]
             : []),
-          ...(shape==="troubleshooting"?[memo(
-            "capsule_deadEnds",
-            "已排除方向，每行一项",
-            (cap.deadEnds || []).join("\n"),
-            false,
-          )]:[]),
+          ...(shape === "troubleshooting"
+            ? [
+                memo(
+                  "capsule_deadEnds",
+                  "已排除方向，每行一项",
+                  (cap.deadEnds || []).join("\n"),
+                  false,
+                ),
+              ]
+            : []),
           f(
             "capsule_beforeAfter",
             labels[3],
@@ -1898,7 +2089,10 @@ function useDesk() {
             : "") +
             "轻量空间符合条件时立即公开为个人分享，其他提案进入复核。确认脱敏后再提交。"
         : "已移除受限字段。请先核对原任务、内容和适用范围。",
-      undefined, undefined, undefined, d,
+      undefined,
+      undefined,
+      undefined,
+      d,
     );
   }
   function addSource() {
@@ -1970,7 +2164,8 @@ function useDesk() {
       (x) => x.product === (base?.product || t?.product),
     );
     const isCommonsSpace = targetSpace?.spaceKind === "commons";
-    const requireCapsule = isCommonsSpace && targetSpace?.requireCapsule !== false;
+    const requireCapsule =
+      isCommonsSpace && targetSpace?.requireCapsule !== false;
     const allowedKindList =
       isCommonsSpace && targetSpace?.allowedKinds?.length
         ? targetSpace.allowedKinds
@@ -2232,7 +2427,9 @@ function useDesk() {
         : x.body,
       title,
       undefined,
-      ["reject", "withdraw", "deprecate", "redact", "cancel"].includes(decision),
+      ["reject", "withdraw", "deprecate", "redact", "cancel"].includes(
+        decision,
+      ),
     );
   }
   function challenge(id: string) {
@@ -2291,35 +2488,38 @@ function useDesk() {
   }
   const take = (id: string) =>
     doWrite(async (api) => {
-    const turn = ++seq.current;
-    setCheckout(undefined);
-    setView(undefined);
-    const hit = found.find((x) => x.id === id);
-    const crossCommons =
-      Boolean(
-        hit?.spaceKind === "commons" ||
-          (pageView?.spaceKind === "commons" && pageView.id === id),
-      ) && t?.spaceKind !== "commons";
-    const item = await api("checkout_knowledge", {
-      task,
-      id,
-      ...(hit && foundQuery.current.trim() ? { query: foundQuery.current.trim() } : {}),
-      ...(crossCommons ? { includeCommons: true } : {}),
-    });
-    if (turn !== seq.current) return;
-    if (!item.can_cite) {
-      setCheckout(item);
-      return;
-    }
-    if (item.card.id !== id)
-      throw Error("取用凭证与请求版本不匹配，请重新核验。");
-    const shown = await showCheckout(item, turn);
-    if (shown.shown) toast("核验成功，可登记引用");
-    else if (shown.reason) {
+      const hit = found.find((x) => x.id === id);
+      if (!claimRef && (!currentSearch() || !hit)) return;
+      const turn = ++seq.current;
       setCheckout(undefined);
-      setPageView(undefined);
-      fail(shown.reason);
-    }
+      setView(undefined);
+      const crossCommons =
+        Boolean(
+          hit?.spaceKind === "commons" ||
+          (pageView?.spaceKind === "commons" && pageView.id === id),
+        ) && t?.spaceKind !== "commons";
+      const item = await api("checkout_knowledge", {
+        task,
+        id,
+        ...(hit && scope?.source === "task" && scope.query.trim()
+          ? { query: scope.query.trim() }
+          : {}),
+        ...(crossCommons ? { includeCommons: true } : {}),
+      });
+      if (turn !== seq.current) return;
+      if (!item.can_cite) {
+        setCheckout(item);
+        return;
+      }
+      if (item.card.id !== id)
+        throw Error("取用凭证与请求版本不匹配，请重新核验。");
+      const shown = await showCheckout(item, turn);
+      if (shown.shown) toast("核验成功，可登记引用");
+      else if (shown.reason) {
+        setCheckout(undefined);
+        setPageView(undefined);
+        fail(shown.reason);
+      }
     });
   const checkoutArgs = (id: string) => {
     const current = route();
@@ -2354,11 +2554,7 @@ function useDesk() {
         <span
           className={
             "avatar " +
-            (x.important
-              ? "gold"
-              : x.state === "resolved"
-                ? "sage"
-                : roleTone)
+            (x.important ? "gold" : x.state === "resolved" ? "sage" : roleTone)
           }
         >
           {who(x.owner).slice(-1)}
@@ -2366,8 +2562,8 @@ function useDesk() {
         <span className="flex">
           <strong>{topicName(x.title)}</strong>
           <span className="meta">
-            {who(x.owner)} <i /> {spaceName(home, x.product)} · {x.release} <i />{" "}
-            {x.functions.join(" / ")}
+            {who(x.owner)} <i /> {spaceName(home, x.product)} · {x.release}{" "}
+            <i /> {x.functions.join(" / ")}
           </span>
         </span>
         <State v={x.state} />
@@ -2387,21 +2583,29 @@ function useDesk() {
       let taskId: string | undefined = existing?.id;
       let created = false;
       if (!taskId) {
-        const nt = (await api("create_task", {
-          product: x.product,
-          release: rel,
-          title: `承接：${topicName(x.summary)}`.slice(0, 40),
-        }, { request: createRequest })) as { id: string };
+        const nt = (await api(
+          "create_task",
+          {
+            product: x.product,
+            release: rel,
+            title: `承接：${topicName(x.summary)}`.slice(0, 40),
+          },
+          { request: createRequest },
+        )) as { id: string };
         taskId = nt.id;
         created = true;
       }
-      await api("take_part", {
-        task: taskId,
-        id: x.need,
-        action: "start",
-        role: "事实核对",
-        reason: "本人在网页接受定向求助",
-      }, { request: takeRequest });
+      await api(
+        "take_part",
+        {
+          task: taskId,
+          id: x.need,
+          action: "start",
+          role: "事实核对",
+          reason: "本人在网页接受定向求助",
+        },
+        { request: takeRequest },
+      );
       toast(created ? "已新建承接任务并接受求助" : "已接受定向求助");
       await refresh();
     });
@@ -2449,7 +2653,8 @@ function useDesk() {
         .filter(
           (x) =>
             x.spaceKind === "commons" &&
-            (!filters.products?.length || filters.products.includes(x.product)) &&
+            (!filters.products?.length ||
+              filters.products.includes(x.product)) &&
             (t?.spaceKind !== "commons" || x.product === t.product),
         )
         .flatMap((x) => x.subtopics || []),
@@ -2459,19 +2664,10 @@ function useDesk() {
     ((t && home.config?.productShareModes?.[t.product]) ||
       home.config?.shareMode) === "light";
   const filterSpecs: [string, string, [string, string][], boolean?][] = [
-    [
-      "releases",
-      "全部版本",
-      releaseOptions.map((v) => [v, v]),
-    ],
+    ["releases", "全部版本", releaseOptions.map((v) => [v, v])],
     ...(subtopicOptions.length
       ? ([
-          [
-            "subtopic",
-            "全部子专题",
-            subtopicOptions.map((v) => [v, v]),
-            true,
-          ],
+          ["subtopic", "全部子专题", subtopicOptions.map((v) => [v, v]), true],
         ] as [string, string, [string, string][], boolean?][])
       : []),
     ...(page === "knowledge"
@@ -2481,7 +2677,9 @@ function useDesk() {
             "全部状态",
             [
               ["active", isActiveLight ? "全部可用" : "现行可用"],
-              ...(isActiveLight ? ([["shared", "仅看个人分享"]] as [string, string][]) : []),
+              ...(isActiveLight
+                ? ([["shared", "仅看个人分享"]] as [string, string][])
+                : []),
               ["disputed", "存在过时/异议"],
               ["blocked", "已阻断/暂停/撤回"],
               ["superseded", "已被替代"],
@@ -2518,11 +2716,7 @@ function useDesk() {
         v,
       ]),
     ],
-    [
-      "functions",
-      "全部职能",
-      fields.map((v) => [v, v]),
-    ],
+    ["functions", "全部职能", fields.map((v) => [v, v])],
   ];
   const activeFilterCount = Object.values(filters).reduce(
     (sum, xs) => sum + (Array.isArray(xs) ? xs.length : 0),
@@ -2582,8 +2776,8 @@ function useDesk() {
                   (k === "products" &&
                     nextArr.some(
                       (pid) =>
-                        home.catalog.find((x) => x.product === pid)?.spaceKind ===
-                        "commons",
+                        home.catalog.find((x) => x.product === pid)
+                          ?.spaceKind === "commons",
                     )));
               const fs = {
                 ...filters,
@@ -2615,8 +2809,7 @@ function useDesk() {
       )}
       {Object.entries(filters).flatMap(([k, values]) =>
         (values as string[]).map((v) => {
-          const text =
-            k === "kinds" || k === "status" ? label(v) : v;
+          const text = k === "kinds" || k === "status" ? label(v) : v;
           return (
             <button
               key={k + v}
@@ -2691,12 +2884,15 @@ function useDesk() {
       : home.config?.shareMode;
     const isLight = prodMode === "light";
     const spaceMeta = home.spaces?.find((sp) => sp.id === prod);
-    const allowedKinds =
-      spaceMeta?.allowedKinds?.length
-        ? spaceMeta.allowedKinds.filter((k) => k !== "policy")
-        : ["lesson", "method", "case", "fact"];
-    const shapes=(spaceMeta?.templates??templateIds).filter(t=>t!=="method"||allowedKinds.includes("method"));
-    const links=(home.spaces??[]).filter(x=>x.openToAll && x.id!==prod && x.canWrite && !x.archived);
+    const allowedKinds = spaceMeta?.allowedKinds?.length
+      ? spaceMeta.allowedKinds.filter((k) => k !== "policy")
+      : ["lesson", "method", "case", "fact"];
+    const shapes = (spaceMeta?.templates ?? templateIds).filter(
+      (t) => t !== "method" || allowedKinds.includes("method"),
+    );
+    const links = (home.spaces ?? []).filter(
+      (x) => x.openToAll && x.id !== prod && x.canWrite && !x.archived,
+    );
     const defaultKind = allowedKinds.includes("lesson")
       ? "lesson"
       : allowedKinds.includes("method")
@@ -2706,38 +2902,115 @@ function useDesk() {
       isLight ? "分享跨部门流程 / 口径经验" : "快速提交经验提案",
       "quick_share",
       [
-        spaceMeta?.spaceKind==="commons"?pick("template","锦囊类型",shapes.map(t=>[t,templates[t][0]] as [string,string]),shapes.includes("method")?"method":shapes[0]):pick(
-          "kind",
-          "经验类型",
-          allowedKinds.map((k) => [k, label(k)] as [string, string]),
-          defaultKind,
-        ),
-        { ...memo("body", "核心经验"), hint: "只写一句可核实的结论，步骤另填。" },
-        { ...memo("limits", "适用边界"), hint: "适用哪些版本和场景？哪些情况不能照用？" },
-        { ...memo("verify", "核实步骤"), hint: "别人可以怎样操作、观察或复算？" },
-        ...(spaceMeta?.spaceKind==="commons" ? [
-          pick("subtopic","锦囊子专题",spaceMeta.subtopics || []),
-          f("stack","环境或版本","通用"),
-          ...(links.length?[adv(multi("relatedSpaces","关联公共主题域（最多 4 个，关联严格域需复核）",links.map(x=>[x.id,x.name])))]:[]),
-          memo("symptom","场景或复现症状"),
-          memo("details","详细说明与操作步骤"),
-          {...f("deadEnds","排除方向",undefined,true),hint:"排障时必填，方法技巧可留空。"},
-          f("beforeAfter","实测前后对比（选填）",undefined,true),
-          {...f("guide","核查项"),hint:"填写一个核查动作，不含结论、句号或感叹号。"},
-          yes("clean","已移除项目、人员、密钥、内部地址与业务明细")
-        ]:[]),
+        spaceMeta?.spaceKind === "commons"
+          ? pick(
+              "template",
+              "锦囊类型",
+              shapes.map((t) => [t, templates[t][0]] as [string, string]),
+              shapes.includes("method") ? "method" : shapes[0],
+            )
+          : pick(
+              "kind",
+              "经验类型",
+              allowedKinds.map((k) => [k, label(k)] as [string, string]),
+              defaultKind,
+            ),
+        {
+          ...memo("body", "核心经验"),
+          hint: "只写一句可核实的结论，步骤另填。",
+        },
+        {
+          ...memo("limits", "适用边界"),
+          hint: "适用哪些版本和场景？哪些情况不能照用？",
+        },
+        {
+          ...memo("verify", "核实步骤"),
+          hint: "别人可以怎样操作、观察或复算？",
+        },
+        ...(spaceMeta?.spaceKind === "commons"
+          ? [
+              pick("subtopic", "锦囊子专题", spaceMeta.subtopics || []),
+              f("stack", "环境或版本", "通用"),
+              ...(links.length
+                ? [
+                    adv(
+                      multi(
+                        "relatedSpaces",
+                        "关联公共主题域（最多 4 个，关联严格域需复核）",
+                        links.map((x) => [x.id, x.name]),
+                      ),
+                    ),
+                  ]
+                : []),
+              memo("symptom", "场景或复现症状"),
+              memo("details", "详细说明与操作步骤"),
+              {
+                ...f("deadEnds", "排除方向", undefined, true),
+                hint: "排障时必填，方法技巧可留空。",
+              },
+              f("beforeAfter", "实测前后对比（选填）", undefined, true),
+              {
+                ...f("guide", "核查项"),
+                hint: "填写一个核查动作，不含结论、句号或感叹号。",
+              },
+              yes("clean", "已移除项目、人员、密钥、内部地址与业务明细"),
+            ]
+          : []),
         adv(memo("counter", "已知坑点 / 反例（选填）", undefined, true)),
         adv(f("exceptions", "例外条件（选填）", undefined, true)),
-        adv(f("trigger", "何时需要复查更新（选填）", "流程或版本变更时复查", true)),
+        adv(
+          f(
+            "trigger",
+            "何时需要复查更新（选填）",
+            "流程或版本变更时复查",
+            true,
+          ),
+        ),
       ],
       { task },
       (d) => {
-        if(spaceMeta?.spaceKind!=="commons") return d;
-        const {template,relatedSpaces,subtopic,stack,symptom,details,deadEnds,beforeAfter,guide,clean,...card}=d;
-        if(!clean) throw Error("请先确认已脱敏");
-        const kind=template==="method"?"method":template==="experiment"&&allowedKinds.includes("case")?"case":defaultKind;
-        return {...card,kind,checkGuide:[guide],capsule:{template,...(Array.isArray(relatedSpaces)&&relatedSpaces.length?{relatedSpaces}:{}),subtopic,stack,symptom,details,deadEnds:deadEnds?[deadEnds]:[],
-          ...(beforeAfter?{beforeAfter}:{}),...(template==="method"?{methodLevel:beforeAfter?"tested":"practice"}:{}),decontextualized:true}};
+        if (spaceMeta?.spaceKind !== "commons") return d;
+        const {
+          template,
+          relatedSpaces,
+          subtopic,
+          stack,
+          symptom,
+          details,
+          deadEnds,
+          beforeAfter,
+          guide,
+          clean,
+          ...card
+        } = d;
+        if (!clean) throw Error("请先确认已脱敏");
+        const kind =
+          template === "method"
+            ? "method"
+            : template === "experiment" && allowedKinds.includes("case")
+              ? "case"
+              : defaultKind;
+        return {
+          ...card,
+          kind,
+          checkGuide: [guide],
+          capsule: {
+            template,
+            ...(Array.isArray(relatedSpaces) && relatedSpaces.length
+              ? { relatedSpaces }
+              : {}),
+            subtopic,
+            stack,
+            symptom,
+            details,
+            deadEnds: deadEnds ? [deadEnds] : [],
+            ...(beforeAfter ? { beforeAfter } : {}),
+            ...(template === "method"
+              ? { methodLevel: beforeAfter ? "tested" : "practice" }
+              : {}),
+            decontextualized: true,
+          },
+        };
       },
       async () => {
         await jump("knowledge", undefined, q, task, filters);
@@ -2746,7 +3019,9 @@ function useDesk() {
         ? "提交后，同事和 Agent 可立即查看这条个人分享。请先删去密钥、本机路径和个人明细。"
         : "提交后将自动登记依据与议题并进入经验审核，经另一位复核人确认后正式生效。",
       isLight ? "确认脱敏并立即分享" : "提交复核",
-      spaceMeta?.spaceKind==="commons"?"关联主题域、反例与复查条件":"补充反例、例外条件与复查触发",
+      spaceMeta?.spaceKind === "commons"
+        ? "关联主题域、反例与复查条件"
+        : "补充反例、例外条件与复查触发",
     );
   };
   const switchKnowledgeSource = (next: "task" | "commons") => {
@@ -2754,9 +3029,9 @@ function useDesk() {
     setKnowledgeTopic(null);
     knowledgeSourceRef.current = next;
     setKnowledgeSourceState(next);
-    commonsCursorRef.current = null;
-    setCommonsNextCursor(null);
-    doIt(() => jump("knowledge", undefined, q, task, next === "commons" ? {} : filters));
+    doIt(() =>
+      jump("knowledge", undefined, q, task, next === "commons" ? {} : filters),
+    );
   };
   const openTopicKnowledge = (t: { id: string; title: string }) => {
     const item = { id: t.id, title: topicName(t.title) };
@@ -2764,58 +3039,47 @@ function useDesk() {
     setKnowledgeTopic(item);
     knowledgeSourceRef.current = "commons";
     setKnowledgeSourceState("commons");
-    commonsCursorRef.current = null;
-    setCommonsNextCursor(null);
-    setQ("");
     doIt(() => jump("knowledge", undefined, "", task, {}));
   };
   const clearKnowledgeTopic = () => {
     knowledgeTopicRef.current = null;
     setKnowledgeTopic(null);
-    commonsCursorRef.current = null;
-    setCommonsNextCursor(null);
     doIt(() => jump("knowledge", undefined, q, task, {}));
   };
-  const loadMoreCommons = () =>
-    doIt(async () => {
-      const cursor = commonsCursorRef.current;
-      if (!cursor || knowledgeSourceRef.current !== "commons") return;
-      wait(true);
-      try {
-        const openCommons = new Set(
-          (home?.spaces || [])
-            .filter((sp) => sp.spaceKind === "commons" && sp.openToAll !== false && !sp.archived)
-            .map((sp) => sp.id),
-        );
-        const pickedProduct = filters.products?.find((pid) => openCommons.has(pid));
-        const res = await read("search_commons", {
-          query: knowledgeTopicRef.current ? undefined : q || undefined,
-          ...(knowledgeTopicRef.current
-            ? { topic: knowledgeTopicRef.current.id }
-            : {}),
-          ...(pickedProduct ? { product: pickedProduct } : {}),
-          subtopic: filters.subtopic?.[0],
-          mode: "browse",
-          view: "card",
-          limit: 20,
-          cursor,
-        });
-        if (Array.isArray(res) || !("nextCursor" in res)) {
-          commonsCursorRef.current = null;
-          setCommonsNextCursor(null);
-          return;
-        }
-        commonsCursorRef.current = res.nextCursor;
-        setCommonsNextCursor(res.nextCursor);
-        const added = mapCommonsToCandidates(res.items as (CommonsCardItem | CommonsSearchItem)[]);
-        results((prev) => {
-          const seen = new Set(prev.map((x) => x.id));
-          return [...prev, ...added.filter((x) => !seen.has(x.id))];
-        });
-      } finally {
-        wait(false);
-      }
-    });
+  const loadMoreCommons = async () => {
+    const cursor = commonsCursorRef.current;
+    if (
+      !cursor ||
+      cursor !== commonsNextCursor ||
+      scope?.source !== "commons" ||
+      !currentSearch()
+    )
+      return;
+    // 先占用游标，避免重复点击。取用卡片有独立的顺序，不能打断同范围续页。
+    commonsCursorRef.current = null;
+    setPaging(true);
+    setSearchError("");
+    try {
+      const res = await read("search_commons", {
+        ...commonsParams(scope, home),
+        cursor,
+      });
+      if (!currentSearch()) return;
+      const merged = commonsRows(Array.isArray(res) ? res : res.items, found);
+      const next =
+        !Array.isArray(res) && "nextCursor" in res ? res.nextCursor : null;
+      results(merged);
+      commonsCursorRef.current = next === cursor ? null : next;
+      setCommonsNextCursor(commonsCursorRef.current);
+    } catch (error) {
+      if (!currentSearch()) return;
+      commonsCursorRef.current = cursor;
+      if ((error as { status?: number }).status === 401) errorOut(error);
+      else setSearchError(error instanceof Error ? error.message : "连接中断");
+    } finally {
+      if (currentSearch()) setPaging(false);
+    }
+  };
 
   const desk = {
     home,
@@ -2828,6 +3092,16 @@ function useDesk() {
     clearKnowledgeTopic,
     commonsNextCursor,
     loadMoreCommons,
+    currentSearch,
+    searchError,
+    retrySearch: () => {
+      if (!scope || scope !== activeSearch.current) return;
+      if (commonsNextCursor) void loadMoreCommons();
+      else
+        doIt(() =>
+          load("knowledge", scope.task, undefined, scope.query, scope.filters),
+        );
+    },
     webOnly,
     copyText,
     page,
@@ -2916,7 +3190,7 @@ function useDesk() {
     checking,
     recheck,
     retry: () => retryCheck.current(),
-    loading,
+    loading: loading || paging,
     topicTotal,
     topicPage,
     topicNextCursor,
@@ -2928,8 +3202,16 @@ function useDesk() {
 }
 export type Desk = NonNullable<ReturnType<typeof useDesk>["desk"]>;
 // showModal 的顶层隔离也覆盖已打开的原生弹层（含手动授权），保留其 DOM 与输入。
-function RecheckBarrier({ failed, invalid, editing, retry }: {
-  failed: boolean; invalid: boolean; editing: boolean; retry: () => void;
+function RecheckBarrier({
+  failed,
+  invalid,
+  editing,
+  retry,
+}: {
+  failed: boolean;
+  invalid: boolean;
+  editing: boolean;
+  retry: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   React.useLayoutEffect(() => {
@@ -2941,16 +3223,28 @@ function RecheckBarrier({ failed, invalid, editing, retry }: {
     ref.current?.querySelector("button")?.focus();
   }, [failed, invalid]);
   return (
-    <dialog ref={ref} className="recheck-bar" aria-label="核验权限" closedby="none"
+    <dialog
+      ref={ref}
+      className="recheck-bar"
+      aria-label="核验权限"
+      closedby="none"
       onCancel={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape") event.preventDefault();
-      }}>
-      <span role="status" style={{ display: "block", marginBottom: failed || invalid ? 10 : 0 }}>
-        {invalid ? "身份、权限或记录已变化，已关闭原内容。"
-          : failed ? (editing ? "暂时无法核验。输入仍在，重新核验后可继续编辑或复制。" : "暂时无法核验，请重试。")
-          : "正在重新核验权限与最新状态…"}
+      }}
+    >
+      <span
+        role="status"
+        style={{ display: "block", marginBottom: failed || invalid ? 10 : 0 }}
+      >
+        {invalid
+          ? "身份、权限或记录已变化，已关闭原内容。"
+          : failed
+            ? editing
+              ? "暂时无法核验。输入仍在，重新核验后可继续编辑或复制。"
+              : "暂时无法核验，请重试。"
+            : "正在重新核验权限与最新状态…"}
       </span>
       {failed && <button onClick={retry}>重新核验</button>}
       {invalid && <button onClick={() => location.reload()}>刷新页面</button>}
@@ -2958,7 +3252,15 @@ function RecheckBarrier({ failed, invalid, editing, retry }: {
   );
 }
 
-function NavigationDrawer({checking, close, children}: {checking: boolean; close: () => void; children: React.ReactNode}) {
+function NavigationDrawer({
+  checking,
+  close,
+  children,
+}: {
+  checking: boolean;
+  close: () => void;
+  children: React.ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   React.useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -2967,14 +3269,26 @@ function NavigationDrawer({checking, close, children}: {checking: boolean; close
   }, []);
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 761px)");
-    const resize = () => { if (wide.matches) close(); };
+    const resize = () => {
+      if (wide.matches) close();
+    };
     wide.addEventListener("change", resize);
     return () => wide.removeEventListener("change", resize);
   }, [close]);
   return (
-    <dialog ref={ref} inert={checking} className="navigationDrawer" aria-label="导航菜单"
-      onCancel={(event) => { event.preventDefault(); if (!checking) close(); }}
-      onClick={(event) => { if (!checking && event.target === event.currentTarget) close(); }}>
+    <dialog
+      ref={ref}
+      inert={checking}
+      className="navigationDrawer"
+      aria-label="导航菜单"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!checking) close();
+      }}
+      onClick={(event) => {
+        if (!checking && event.target === event.currentTarget) close();
+      }}
+    >
       {children}
     </dialog>
   );
@@ -3052,164 +3366,180 @@ function App() {
       )
     : home.tasks;
   const rail = (
-        <aside className="rail">
-          {drawer && (
-            <button type="button" className="closeMenu" onClick={() => show(false)}>
-              <X size={16} /> 关闭菜单
-            </button>
-          )}
-          <Brand />
-          {drawer && <div className="mobileShortcuts">
-            <button type="button" onClick={toggleTheme}>{theme==="dark"?<Sun/>:<Moon/>}切换主题</button>
-            <button type="button" onClick={()=>{show(false);doIt(refresh)}}><RefreshCw/>刷新</button>
-            <button type="button" onClick={()=>{show(false);ask()}}><Plus/>发起议题</button>
-          </div>}
-          <nav aria-label="主导航">
-            {navSections.map((section) => {
-              const items = section.items.filter(
-                (it) => !it.reviewOnly || isReviewer,
-              );
-              if (!items.length) return null;
-              if (section.kind === "onboard") {
-                const hasProfile = Boolean(home.myAgents?.length);
-                return (
-                  <div className="navSection" key={section.label}>
-                    <div className="navSectionTitle">{section.label}</div>
-                    <section
-                      className="onboardGuide"
-                      data-testid="agent-onboard-card"
-                      aria-label="我的 Agent 与接入新手引导"
+    <aside className="rail">
+      {drawer && (
+        <button type="button" className="closeMenu" onClick={() => show(false)}>
+          <X size={16} /> 关闭菜单
+        </button>
+      )}
+      <Brand />
+      {drawer && (
+        <div className="mobileShortcuts">
+          <button type="button" onClick={toggleTheme}>
+            {theme === "dark" ? <Sun /> : <Moon />}切换主题
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              show(false);
+              doIt(refresh);
+            }}
+          >
+            <RefreshCw />
+            刷新
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              show(false);
+              ask();
+            }}
+          >
+            <Plus />
+            发起议题
+          </button>
+        </div>
+      )}
+      <nav aria-label="主导航">
+        {navSections.map((section) => {
+          const items = section.items.filter(
+            (it) => !it.reviewOnly || isReviewer,
+          );
+          if (!items.length) return null;
+          if (section.kind === "onboard") {
+            const hasProfile = Boolean(home.myAgents?.length);
+            return (
+              <div className="navSection" key={section.label}>
+                <div className="navSectionTitle">{section.label}</div>
+                <section
+                  className="onboardGuide"
+                  data-testid="agent-onboard-card"
+                  aria-label="我的 Agent 与接入新手引导"
+                >
+                  {items.map((it, idx) => (
+                    <button
+                      key={it.key}
+                      type="button"
+                      data-testid={
+                        it.key === "agents"
+                          ? "nav-agent-profile"
+                          : "nav-agent-connect"
+                      }
+                      className={
+                        (page === it.key
+                          ? "navHub onboardStepBtn activeHub"
+                          : "navHub onboardStepBtn") +
+                        (it.key === "settings" && !hasProfile
+                          ? " onboardNextStep"
+                          : "")
+                      }
+                      aria-label={it.label}
+                      aria-current={page === it.key ? "page" : undefined}
+                      title={
+                        it.key === "settings" && !hasProfile
+                          ? "第 1 步：先连接你的 AI 客户端并安装笔谈技能（连接后也可由笔谈技能协助创建 Agent 名片）。" +
+                            it.hint
+                          : it.hint
+                      }
+                      onClick={() => navTo(it.key)}
                     >
-                      {items.map((it, idx) => (
-                        <button
-                          key={it.key}
-                          type="button"
-                          data-testid={
-                            it.key === "agents"
-                              ? "nav-agent-profile"
-                              : "nav-agent-connect"
-                          }
-                          className={
-                            (page === it.key
-                              ? "navHub onboardStepBtn activeHub"
-                              : "navHub onboardStepBtn") +
-                            (it.key === "settings" && !hasProfile
-                              ? " onboardNextStep"
-                              : "")
-                          }
-                          aria-label={it.label}
-                          aria-current={
-                            page === it.key ? "page" : undefined
-                          }
-                          title={
-                            it.key === "settings" && !hasProfile
-                              ? "第 1 步：先连接你的 AI 客户端并安装笔谈技能（连接后也可由笔谈技能协助创建 Agent 名片）。" + it.hint
-                              : it.hint
-                          }
-                          onClick={() => navTo(it.key)}
-                        >
-                          <span className="onboardStepNum" aria-hidden="true">
-                            {idx + 1}
-                          </span>
-                          <b>{it.label}</b>
-                        </button>
-                      ))}
-                    </section>
-                  </div>
-                );
-              }
-              return (
-                <div className="navSection" key={section.label}>
-                  <div className="navSectionTitle">{section.label}</div>
-                  <div className="navItems">
-                    {items.map((it) => {
-                      const Icon = it.icon;
-                      const badgeCount =
-                        it.badge === "inbox"
-                          ? (home.noticeTotal ?? notices.length)
-                          : 0;
-                      return (
-                        <button
-                          key={it.key}
-                          type="button"
-                          className={
-                            page === it.key
-                              ? "navHub navItemBtn activeHub"
-                              : "navHub navItemBtn"
-                          }
-                          aria-label={it.label}
-                          aria-describedby={
-                            it.badge === "inbox" && badgeCount > 0
-                              ? "nav-inbox-count-desc"
-                              : undefined
-                          }
-                          aria-current={
-                            page === it.key ? "page" : undefined
-                          }
-                          title={
-                            it.badge === "inbox" && badgeCount > 0
-                              ? `${it.hint}（当前 ${badgeCount} 条未处理）`
-                              : it.hint
-                          }
-                          onClick={() => navTo(it.key)}
-                        >
-                          <span className="navItemTop">
-                            <Icon size={17} aria-hidden="true" />
-                            <b>{it.label}</b>
-                            {badgeCount > 0 && (
-                              <em
-                                className="dangerBadge"
-                                data-testid="nav-inbox-badge"
-                                title={`${badgeCount} 条未处理待办`}
-                              >
-                                {badgeCount > 99 ? "99+" : badgeCount}
-                              </em>
-                            )}
-                          </span>
-                          {it.badge === "inbox" && badgeCount > 0 && (
-                            <span
-                              id="nav-inbox-count-desc"
-                              className="srOnly"
-                            >
-                              有 {badgeCount} 条未处理待办
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </nav>
-          <div className="bottom">
-            <small>
-              {session.demo ? "本机演示 · 合成资料" : "公司内网 · 受控入口"}
-            </small>
-            <div className="line">
-              <span className={"avatar " + avatarTone(home.user.role)}>
-                {home.user.name.slice(-1)}
-              </span>
-              <div className="flex">
-                <b>{home.user.name}</b>
-                <small>{home.user.role}</small>
+                      <span className="onboardStepNum" aria-hidden="true">
+                        {idx + 1}
+                      </span>
+                      <b>{it.label}</b>
+                    </button>
+                  ))}
+                </section>
               </div>
-              <button
-                className="icon"
-                aria-label="退出登录"
-                title="退出登录"
-                onClick={() =>
-                  doIt(async () => {
-                    await go("/auth/logout", {});
-                    location.replace("/");
-                  })
-                }
-              >
-                <LogOut />
-              </button>
+            );
+          }
+          return (
+            <div className="navSection" key={section.label}>
+              <div className="navSectionTitle">{section.label}</div>
+              <div className="navItems">
+                {items.map((it) => {
+                  const Icon = it.icon;
+                  const badgeCount =
+                    it.badge === "inbox"
+                      ? (home.noticeTotal ?? notices.length)
+                      : 0;
+                  return (
+                    <button
+                      key={it.key}
+                      type="button"
+                      className={
+                        page === it.key
+                          ? "navHub navItemBtn activeHub"
+                          : "navHub navItemBtn"
+                      }
+                      aria-label={it.label}
+                      aria-describedby={
+                        it.badge === "inbox" && badgeCount > 0
+                          ? "nav-inbox-count-desc"
+                          : undefined
+                      }
+                      aria-current={page === it.key ? "page" : undefined}
+                      title={
+                        it.badge === "inbox" && badgeCount > 0
+                          ? `${it.hint}（当前 ${badgeCount} 条未处理）`
+                          : it.hint
+                      }
+                      onClick={() => navTo(it.key)}
+                    >
+                      <span className="navItemTop">
+                        <Icon size={17} aria-hidden="true" />
+                        <b>{it.label}</b>
+                        {badgeCount > 0 && (
+                          <em
+                            className="dangerBadge"
+                            data-testid="nav-inbox-badge"
+                            title={`${badgeCount} 条未处理待办`}
+                          >
+                            {badgeCount > 99 ? "99+" : badgeCount}
+                          </em>
+                        )}
+                      </span>
+                      {it.badge === "inbox" && badgeCount > 0 && (
+                        <span id="nav-inbox-count-desc" className="srOnly">
+                          有 {badgeCount} 条未处理待办
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+          );
+        })}
+      </nav>
+      <div className="bottom">
+        <small>
+          {session.demo ? "本机演示 · 合成资料" : "公司内网 · 受控入口"}
+        </small>
+        <div className="line">
+          <span className={"avatar " + avatarTone(home.user.role)}>
+            {home.user.name.slice(-1)}
+          </span>
+          <div className="flex">
+            <b>{home.user.name}</b>
+            <small>{home.user.role}</small>
           </div>
-        </aside>
+          <button
+            className="icon"
+            aria-label="退出登录"
+            title="退出登录"
+            onClick={() =>
+              doIt(async () => {
+                await go("/auth/logout", {});
+                location.replace("/");
+              })
+            }
+          >
+            <LogOut />
+          </button>
+        </div>
+      </div>
+    </aside>
   );
   return (
     <>
@@ -3218,8 +3548,12 @@ function App() {
       </a>
       <div inert={checking} className={"shell" + (drawer ? " expanded" : "")}>
         {drawer ? (
-          <NavigationDrawer checking={checking} close={() => show(false)}>{rail}</NavigationDrawer>
-        ) : rail}
+          <NavigationDrawer checking={checking} close={() => show(false)}>
+            {rail}
+          </NavigationDrawer>
+        ) : (
+          rail
+        )}
         <div className="stage">
           <div className="top">
             <button
@@ -3251,7 +3585,8 @@ function App() {
               onChange={(e) => {
                 const k = e.target.value;
                 if (k === "new") newTask();
-                else doIt(() => jump(page, undefined, "", k, {}, false, claimRef));
+                else
+                  doIt(() => jump(page, undefined, "", k, {}, false, claimRef));
               }}
             >
               {!task && <option value="">选择任务</option>}
@@ -3341,8 +3676,8 @@ function App() {
                     {isUnprovisioned
                       ? "重新登录无法解决。请等待下一次目录同步，或联系管理员确认人员范围，无需手工建人。"
                       : isAuthError
-                      ? "会话可能已超过有效期，或在其他标签页完成登录/授权后本页旧凭证已失效。先点「刷新登录状态」通常可免重登恢复（原请求未执行，不会重复写入）；若已掉线请点「重新登录」，登录后会回到本页面。"
-                      : retryHint || errorHint(error)}
+                        ? "会话可能已超过有效期，或在其他标签页完成登录/授权后本页旧凭证已失效。先点「刷新登录状态」通常可免重登恢复（原请求未执行，不会重复写入）；若已掉线请点「重新登录」，登录后会回到本页面。"
+                        : retryHint || errorHint(error)}
                   </small>
                 </div>
                 <div className="line">
@@ -3421,7 +3756,9 @@ function App() {
           key={modal.draftScope}
           checking={checking}
           spec={modal}
-          close={() => dialog((current) => current === modal ? undefined : current)}
+          close={() =>
+            dialog((current) => (current === modal ? undefined : current))
+          }
           loadPrecheck={
             modal.op === "ask" || modal.op === "register_need"
               ? async (query) => {
@@ -3433,16 +3770,21 @@ function App() {
                     .filter(
                       (g) =>
                         g.bucket !== "recentlySolved" &&
-                        !["solved", "resolved", "archived", "cancelled"].includes(
-                          String(g.state || ""),
-                        ),
+                        ![
+                          "solved",
+                          "resolved",
+                          "archived",
+                          "cancelled",
+                        ].includes(String(g.state || "")),
                     )
                     .map((g): PrecheckItem => ({
                       id: g.id,
                       kind: g.sourceType === "need" ? "need" : "topic",
                       title: g.brief,
                       topicId:
-                        g.sourceType === "topic" ? g.topicId || g.id : undefined,
+                        g.sourceType === "topic"
+                          ? g.topicId || g.id
+                          : undefined,
                       state: g.state,
                       bucket: g.bucket,
                     }));
@@ -3451,9 +3793,20 @@ function App() {
           }
         />
       )}
-      {checking && <RecheckBarrier failed={recheck === "failed"} invalid={recheck === "invalid"}
-        editing={!!modal} retry={retry} />}
-      <div inert={checking} className="toast-stack" role="status" aria-live="polite">
+      {checking && (
+        <RecheckBarrier
+          failed={recheck === "failed"}
+          invalid={recheck === "invalid"}
+          editing={!!modal}
+          retry={retry}
+        />
+      )}
+      <div
+        inert={checking}
+        className="toast-stack"
+        role="status"
+        aria-live="polite"
+      >
         {toasts.map((item) => (
           <div key={item.id} className={"toast toast-" + item.tone}>
             <span>{item.text}</span>
