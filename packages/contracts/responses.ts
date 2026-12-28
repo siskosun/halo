@@ -832,6 +832,14 @@ export type Responses = {
     typeof import("../domain/board.ts").metrics
   >;
   home: Home;
+  inbox_page: {
+    items: Notice[];
+    pending: number;
+    total: number;
+    matched: number;
+    ceiling: number;
+    next: { cursor: number; id: string } | null;
+  };
   list_spaces: SpaceSummary[];
   list_topics:
     | Topic[]

@@ -1,6 +1,9 @@
 import { observe } from "./telemetry.ts";
 import { projectCards, cardOperations } from "./card-projection.ts";
-import { loadDiscoveryLinks, projectDiscovery } from "./discovery-projection.ts";
+import {
+  loadDiscoveryLinks,
+  projectDiscovery,
+} from "./discovery-projection.ts";
 import { loadTraffic, sends } from "../domain/traffic.ts";
 import { backlogAlerts } from "../domain/knowledge.ts";
 import { collaborative } from "../domain/assistance.ts";
@@ -20,7 +23,10 @@ import { dictionaryVersion, prepare, clean } from "../domain/chinese.ts";
 import { isLightShare } from "../domain/share-mode.ts";
 import { SAFE_COMMONS_KINDS } from "../domain/commons.ts";
 export type Scope = {
-  op: string; auth: Auth; b: Obj; key: string;
+  op: string;
+  auth: Auth;
+  b: Obj;
+  key: string;
   projectionNow?: number;
   collectSources?: boolean;
   granted?: Map<string, string>;
@@ -104,7 +110,10 @@ export async function project(c: ProjectionClient, tenant: string, p: Scope) {
     observe(metric + "_rows", returned);
     observe(metric + "_ms", performance.now() - start);
     // Process-wide samples, not bytes allocated by this request. GC can lower the second sample.
-    observe(metric + "_heap_growth_bytes", Math.max(0, process.memoryUsage().heapUsed - heap));
+    observe(
+      metric + "_heap_growth_bytes",
+      Math.max(0, process.memoryUsage().heapUsed - heap),
+    );
   }
 }
 
@@ -196,7 +205,12 @@ async function loadProjection(
     return s;
   }
   // Card operations load only the chain ledgers of referenced records.
-  if (loadTraffic(op)) await read(cardOperations.has(op) ? "kind='traffic' and id not like 'c-%'" : "kind='traffic'");
+  if (loadTraffic(op))
+    await read(
+      cardOperations.has(op)
+        ? "kind='traffic' and id not like 'c-%'"
+        : "kind='traffic'",
+    );
   else if (!auth.web) await getIds("traffic", ["u-" + hash(auth.uid)]);
   if (
     (sends.includes(op) && (!auth.web || !!auth.agent)) ||
@@ -272,7 +286,8 @@ async function loadProjection(
         .map((pid) => s.packets[pid]?.claim)
         .filter(Boolean);
       if (packetClaims.length) {
-        if (op === "list_spaces") await blindClaims("id=any($2::text[])", [packetClaims]);
+        if (op === "list_spaces")
+          await blindClaims("id=any($2::text[])", [packetClaims]);
         else await getIds("claims", packetClaims);
       }
     }
@@ -612,7 +627,12 @@ async function loadProjection(
           down.set(from, list);
         };
         for (const x of values(s.claims)) {
-          for (const p of [...(x.parents ?? []), ...(x.mentions ?? []), ...(x.rebuts ?? []), ...(x.refs ?? [])])
+          for (const p of [
+            ...(x.parents ?? []),
+            ...(x.mentions ?? []),
+            ...(x.rebuts ?? []),
+            ...(x.refs ?? []),
+          ])
             addEdge(p, x.id);
         }
         for (const e of values(s.evidence))
@@ -620,12 +640,21 @@ async function loadProjection(
         const reachableClaims = new Set<string>();
         const seen = new Set<string>([b.id]);
         const queue = [b.id];
-        for (let head = 0; head < queue.length && seen.size <= maxNodes * 2; head++) {
+        for (
+          let head = 0;
+          head < queue.length && seen.size <= maxNodes * 2;
+          head++
+        ) {
           const cur = queue[head];
           if (s.claims[cur]) reachableClaims.add(cur);
           const nexts: string[] = [...(down.get(cur) ?? [])];
           const cl = s.claims[cur];
-          if (cl) nexts.push(...(cl.parents ?? []), ...(cl.mentions ?? []), ...(cl.rebuts ?? []));
+          if (cl)
+            nexts.push(
+              ...(cl.parents ?? []),
+              ...(cl.mentions ?? []),
+              ...(cl.rebuts ?? []),
+            );
           for (const n of nexts) {
             if (!seen.has(n)) {
               seen.add(n);
@@ -714,7 +743,11 @@ async function loadProjection(
       ) {
         const next = [
           ...new Set<string>(
-            front.flatMap((x) => [...(x.parents ?? []), ...(x.mentions ?? []), ...(x.rebuts ?? [])]),
+            front.flatMap((x) => [
+              ...(x.parents ?? []),
+              ...(x.mentions ?? []),
+              ...(x.rebuts ?? []),
+            ]),
           ),
         ].filter((k) => !s.claims[k]);
         if (!next.length) break;
@@ -738,19 +771,45 @@ async function loadProjection(
     return s;
   }
   if (auth.task) await getIds("capabilities", [auth.task]);
-  if(["search_suggestions","submit_suggestion","manage_suggestion"].includes(op)){
-    await read("kind='suggestions' or kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
+  if (
+    ["search_suggestions", "submit_suggestion", "manage_suggestion"].includes(
+      op,
+    )
+  ) {
+    await read(
+      "kind='suggestions' or kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",
+      [auth.uid],
+    );
     return s;
   }
   // Both public search and the space directory need the same access and blind-review context.
   const loadDiscovery = async (questions: boolean) => {
-    const products=values(s.policies).filter(x=>x.spaceKind==="commons" && x.openToAll!==false && !x.archived && !x.frozen).map(x=>x.id);
+    const products = values(s.policies)
+      .filter(
+        (x) =>
+          x.spaceKind === "commons" &&
+          x.openToAll !== false &&
+          !x.archived &&
+          !x.frozen,
+      )
+      .map((x) => x.id);
     if (questions) {
-      await read("kind='topics' and body->>'product'=any($2::text[])",[products]);
-      await read("kind='needs' and body->>'visibility'='open' and body->>'product'=any($2::text[])",[products]);
-      await getIds("tasks",values(s.needs).map(n=>n.task));
-      await getIds("people",values(s.needs).map(n=>n.owner));
-      await read("kind='invites' and body->>'owner'=$2",[auth.uid]);
+      await read("kind='topics' and body->>'product'=any($2::text[])", [
+        products,
+      ]);
+      await read(
+        "kind='needs' and body->>'visibility'='open' and body->>'product'=any($2::text[])",
+        [products],
+      );
+      await getIds(
+        "tasks",
+        values(s.needs).map((n) => n.task),
+      );
+      await getIds(
+        "people",
+        values(s.needs).map((n) => n.owner),
+      );
+      await read("kind='invites' and body->>'owner'=$2", [auth.uid]);
       return;
     }
     // Candidate selection stays inside the requested domain slice. publicCards only
@@ -765,7 +824,9 @@ async function loadProjection(
       let where =
         "kind='claims' and body->>'product'=any($2::text[])" +
         " and body->>'state' in ('active','shared')" +
-        " and body->>'kind'=any(" + bind([...SAFE_COMMONS_KINDS]) + "::text[])" +
+        " and body->>'kind'=any(" +
+        bind([...SAFE_COMMONS_KINDS]) +
+        "::text[])" +
         " and coalesce(body->>'group','')='' and coalesce(body->>'privateTo','')=''" +
         " and coalesce(body->>'restricted','false')<>'true'" +
         " and (case when jsonb_typeof(body->'limitedInputs')='array'" +
@@ -779,7 +840,11 @@ async function loadProjection(
             " or (body->'relatedSpaces') ? " +
             bind(String(b.product)) +
             ")";
-        if (b.subtopic !== undefined && b.subtopic !== null && String(b.subtopic))
+        if (
+          b.subtopic !== undefined &&
+          b.subtopic !== null &&
+          String(b.subtopic)
+        )
           where +=
             " and (body->>'subtopic'=" +
             bind(String(b.subtopic)) +
@@ -803,7 +868,11 @@ async function loadProjection(
             : ` and body->>'topic'=${tp}`;
         }
       }
-      if (op === "list_spaces" || b.mode === "browse" || b.cursor !== undefined) {
+      if (
+        op === "list_spaces" ||
+        b.mode === "browse" ||
+        b.cursor !== undefined
+      ) {
         if (!p.collectSources) await loadBlindContext();
         const ids = await projectDiscovery(query, tenant, s, p, where, args);
         if (op === "list_spaces") s.claims = Object.create(null);
@@ -856,14 +925,25 @@ async function loadProjection(
     await loadDiscoveryLinks(query, tenant, s);
     if (!(s as Obj).browsePage) await loadBlindContext();
   };
-  if(op==="search_commons" || op==="search_open_questions"){
-    await read("kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",[auth.uid]);
+  if (op === "search_commons" || op === "search_open_questions") {
+    await read(
+      "kind='policies' or (kind='people' and id=$2) or (kind in ('grants','tasks','agentProfiles') and body->>'owner'=$2)",
+      [auth.uid],
+    );
     await loadDiscovery(op === "search_open_questions");
     if (b.topic) await getIds("topics", [b.topic]);
     return s;
   }
   if (cardOperations.has(op)) {
-    await projectCards(s, p, prev, { read, journal, getIds, byClaim, loadBlindContext, query, tenant });
+    await projectCards(s, p, prev, {
+      read,
+      journal,
+      getIds,
+      byClaim,
+      loadBlindContext,
+      query,
+      tenant,
+    });
     return s;
   }
   const basic = [
@@ -896,7 +976,7 @@ async function loadProjection(
     "moderate",
     "topic_state",
   ];
-  const personal = ["home", "inbox", "acknowledge", "impact"];
+  const personal = ["home", "inbox", "inbox_page", "acknowledge", "impact"];
   const fetch = [
     "checkout_knowledge",
     "search_knowledge",
@@ -993,8 +1073,7 @@ async function loadProjection(
         [auth.uid],
       );
     }
-  } else if (op === "manage_agent")
-    await read("kind='agentProfiles'");
+  } else if (op === "manage_agent") await read("kind='agentProfiles'");
   else {
     const grantAgentIds = values(s.grants)
       .map((g) => g.agentProfileId)
@@ -1004,9 +1083,10 @@ async function loadProjection(
     if (grantAgentIds.length) await getIds("agentProfiles", grantAgentIds);
   }
   if (op === "risk")
-    await read("kind='feedback' and body->>'kind'='risk' and body->>'owner'=$2", [
-      auth.uid,
-    ]);
+    await read(
+      "kind='feedback' and body->>'kind'='risk' and body->>'owner'=$2",
+      [auth.uid],
+    );
   const t = s.tasks[b.task];
   let claimIds: string[] = [prev?.claim],
     evidence: string[] = [prev?.evidence],
@@ -1116,23 +1196,34 @@ async function loadProjection(
     }
     if (op === "home") {
       const recent = await query(
-        "select body from record where tenant=$1 and kind='notices' and body->>'owner'=$2 order by coalesce((body->>'cursor')::bigint,0) desc limit 200",
+        "select body from record where tenant=$1 and kind='notices' and body->>'owner'=$2 order by coalesce((body->>'cursor')::bigint,0) desc, id collate \"C\" desc limit 200",
         [tenant, auth.uid],
       );
       for (const r of recent.rows) {
         const n = r.body as Obj & { id: string };
         s.notices[n.id] = n;
       }
-      const pendingCount = await query(
-        "select count(*)::int as n from record where tenant=$1 and kind='notices' and body->>'owner'=$2 and body->>'state'='pending'",
-        [tenant, auth.uid],
-      );
-      Object.defineProperty(s, "noticePendingTotal", {
-        value: Number(pendingCount.rows[0]?.n || 0),
-      });
+      // Older pending rows need only the fields used by the visibility checks.
+      if (auth.web && recent.rows.length === 200) {
+        const older = await query(
+          `select id, body->>'owner' as owner, body->>'kind' as kind,
+                  body->>'topic' as topic, body->>'object' as object,
+                  (body->>'cursor')::bigint as cursor
+           from record where tenant=$1 and kind='notices' and body->>'owner'=$2
+             and body->>'state'='pending' and not (id=any($3::text[]))`,
+          [tenant, auth.uid, Object.keys(s.notices)],
+        );
+        for (const row of older.rows)
+          s.notices[row.id] = {
+            ...row,
+            cursor: Number(row.cursor),
+            state: "pending",
+            countOnly: true,
+          };
+      }
     } else if (op !== "impact")
       await read("kind='notices' and body->>'owner'=$2", [auth.uid]);
-    if (op === "inbox" || op === "home")
+    if (op === "inbox" || op === "inbox_page" || op === "home")
       await read("kind='helpers' and body->>'owner'=$2", [auth.uid]);
     await read("kind='effects' and body->>'owner'=$2", [auth.uid]);
     if (op === "impact")
@@ -1243,7 +1334,10 @@ async function loadProjection(
             `kind='claims' and body->>'product'=$2 and body->>'state' in ${statesSql} and (body->>'release'=any($3::text[]) or body->>'release'='*' or body->>'release'='通用')`,
             [t.product, b.releases],
           );
-        } else if (isCommonsTask && (t.release === "通用" || t.release === "*")) {
+        } else if (
+          isCommonsTask &&
+          (t.release === "通用" || t.release === "*")
+        ) {
           await read(
             `kind='claims' and body->>'product'=$2 and body->>'state' in ${statesSql}`,
             [t.product],
@@ -1283,8 +1377,7 @@ async function loadProjection(
               terms,
             );
             claimIds.push(...found.ids, String(b.query));
-            if (found.truncated)
-              markSearchPool(s, poolLimit);
+            if (found.truncated) markSearchPool(s, poolLimit);
           } else {
             await read(
               lightProd
@@ -1305,8 +1398,7 @@ async function loadProjection(
               terms,
             );
             claimIds.push(...found.ids, String(b.query));
-            if (found.truncated)
-              markSearchPool(s, poolLimit);
+            if (found.truncated) markSearchPool(s, poolLimit);
           } else {
             await read(
               lightProd
@@ -1317,8 +1409,11 @@ async function loadProjection(
           }
         }
       }
-      if (op==="search_knowledge" && isCommonsTask && !auth.task) {
-        await read("kind='claims' and body->>'product'=any($2::text[]) and body->>'state' in ('active','shared') and (body->'relatedSpaces') ? $3::text", [commonsProds,t.product]);
+      if (op === "search_knowledge" && isCommonsTask && !auth.task) {
+        await read(
+          "kind='claims' and body->>'product'=any($2::text[]) and body->>'state' in ('active','shared') and (body->'relatedSpaces') ? $3::text",
+          [commonsProds, t.product],
+        );
       }
       if (b.includeCommons === true && !isCommonsTask && commonsProds.length) {
         if (op === "checkout_knowledge" || !b.query) {
