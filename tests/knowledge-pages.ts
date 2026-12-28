@@ -254,10 +254,7 @@ try {
         "ops",
         "text/html",
       );
-      const mdAuth = await fetchPage(
-        `${revPath}.md?issue=${issueId}`,
-        "ops",
-      );
+      const mdAuth = await fetchPage(`${revPath}.md?issue=${issueId}`, "ops");
       const apiAuth = await http("ops", "inspect_knowledge", {
         series,
         rev: 1,
@@ -524,7 +521,11 @@ try {
       const series = claim.series as string;
 
       // Unauthenticated HTML & Markdown -> 401
-      const unauthHtml = await fetchPage(`/k/${series}`, undefined, "text/html");
+      const unauthHtml = await fetchPage(
+        `/k/${series}`,
+        undefined,
+        "text/html",
+      );
       const unauthMd = await fetchPage(`/k/${series}.md`);
       eq(unauthHtml.status, 401);
       eq(unauthMd.status, 401);
@@ -570,7 +571,8 @@ try {
         refs: [ev.id],
         body: BODY,
         limits: "仅限 Windows 桌面端 GUI 触发 Hook 场景",
-        verify: "检查宿主启动环境后在桌面端实际触发一次 Hook，确认收到执行回执。",
+        verify:
+          "检查宿主启动环境后在桌面端实际触发一次 Hook，确认收到执行回执。",
         trigger: "宿主升级打包或更换启动脚本时复查",
         exceptions: "终端内直接手动跑脚本不受此限制",
       });
@@ -597,7 +599,7 @@ try {
       );
       await s.shot(page, "knowledge-landing");
 
-      await page.setViewportSize({width:390,height:844});
+      await page.setViewportSize({ width: 390, height: 844 });
       ok(!landingText.includes(v1.id));
       // Explicit checkout inside browser
       await page
@@ -607,22 +609,34 @@ try {
       const checkout = page.getByTestId("checkout");
       await checkout.waitFor({ timeout: 6000 });
       await checkout.getByText(EXCERPT).waitFor({ timeout: 6000 });
-      const title = checkout.getByRole("heading",{name:/本次可引用/});
-      ok(await title.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
-      ok(await checkout.getByRole("button",{name:"关联交付物"}).evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+      const title = checkout.getByRole("heading", { name: /本次可引用/ });
+      ok(
+        await title.evaluate(
+          (el) =>
+            el === document.activeElement &&
+            el.getBoundingClientRect().top >= 0 &&
+            el.getBoundingClientRect().bottom <= innerHeight,
+        ),
+      );
+      ok(
+        await checkout
+          .getByRole("button", { name: "关联交付物" })
+          .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+      );
       const outText = await checkout.innerText();
       ok(!outText.includes(v1.id));
       ok(outText.includes("暂无独立复验反馈"));
-      await s.shot(page,"knowledge-mobile-success");
-      await page.setViewportSize({width:1440,height:900});
+      await s.shot(page, "knowledge-mobile-success");
+      await page.setViewportSize({ width: 1440, height: 900 });
       ok(outText.includes("1. 结论与适用条件"));
       ok(outText.includes("2. 状态与核验日期"));
       ok(outText.includes("3. 操作与验收"));
       ok(outText.includes("4. 依据与变更"));
       ok(outText.includes(BODY));
       ok(
-        (await checkout.getByRole("button", { name: /复制同源 Markdown/ }).count()) ===
-          1,
+        (await checkout
+          .getByRole("button", { name: /复制同源 Markdown/ })
+          .count()) === 1,
       );
       await s.shot(page, "knowledge-checked-out");
 
@@ -673,13 +687,20 @@ try {
       const checkout = page.getByTestId("checkout");
       const dialog = page.getByRole("dialog");
       const checkOutCurrent = async () => {
-        await landing.getByRole("button", { name: /按当前任务核验取用/ }).click();
+        await landing
+          .getByRole("button", { name: /按当前任务核验取用/ })
+          .click();
         await checkout.getByText(body, { exact: true }).waitFor();
         eq(page.url(), path + "2");
       };
       const noCheckout = async () => {
         eq(await checkout.count(), 0);
-        eq(await page.getByRole("button", { name: /登记引用|关联交付物/ }).count(), 0);
+        eq(
+          await page
+            .getByRole("button", { name: /登记引用|关联交付物/ })
+            .count(),
+          0,
+        );
         ok(!(await page.locator("body").innerText()).includes(body));
       };
       await page.goto(path + "2");
@@ -831,9 +852,7 @@ try {
       await page.goto(`${origin}/#k/${claim.series}/revisions/1`);
       await page.getByLabel("当前任务").selectOption("ops-A-R7");
       await landing.waitFor({ timeout: 6000 });
-      await landing
-        .getByRole("button", { name: /按当前任务核验取用/ })
-        .click();
+      await landing.getByRole("button", { name: /按当前任务核验取用/ }).click();
       await checkout.getByRole("heading", { name: /本次可引用/ }).waitFor();
       await checkout.getByText(BODY, { exact: true }).waitFor();
       eq(
@@ -884,6 +903,175 @@ try {
       await page.close();
     },
   );
+  await check("KP-007", "查询范围隔离、失败重试与公共库续页", async () => {
+    const r8 = await a("ops", "create_task", {
+      title: "R8 查询切换",
+      product: "A",
+      release: "R8",
+    });
+    const page = await s.login("ops");
+    const task = page.getByLabel("当前任务", { exact: true });
+    const list = page.locator(".knowledgeList");
+    const busy = page.locator(".progress");
+    const input = page.getByRole("textbox", { name: "搜索", exact: true });
+    const retry = page
+      .getByRole("alert")
+      .getByRole("button", { name: "重试", exact: true });
+    const more = page.getByTestId("commons-load-more");
+    const row = (body: string) => ({
+      id: body + "@1",
+      series: body,
+      body,
+      product: "A",
+      release: "R7",
+      kind: "method",
+      depts: [],
+      directRead: true,
+      usable: true,
+    });
+    const cards = Array.from({ length: 21 }, (_, i) =>
+      row("公共条目" + (i + 1)),
+    );
+    const search = "**/api/search_knowledge",
+      browse = "**/api/search_commons";
+    async function hold(path: string, action: () => Promise<unknown>) {
+      let send!: (reply: { json: unknown; status: number }) => void;
+      const reply = new Promise<{ json: unknown; status: number }>(
+        (resolve) => {
+          send = resolve;
+        },
+      );
+      await page.route(
+        path,
+        async (route) => {
+          await route.fulfill(await reply);
+        },
+        { times: 1 },
+      );
+      const pending = page.waitForRequest(path);
+      await action();
+      const req = await pending;
+      return {
+        body: req.postDataJSON(),
+        async finish(json: unknown, status = 200) {
+          send({ json, status });
+          await (await req.response())!.finished();
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve()),
+                ),
+              ),
+          );
+        },
+      };
+    }
+    try {
+      const initial = await hold(search, () =>
+        page.goto(origin + "/#knowledge"),
+      );
+      await initial.finish([]);
+      await busy.waitFor({ state: "hidden" });
+      const first = await hold(search, () => task.selectOption("ops-A-R7"));
+      await first.finish({ items: [row("旧版本")], hint: "旧提示" });
+      await list.getByText("旧版本").waitFor();
+      const changed = await hold(search, () => task.selectOption(r8.id));
+      eq(changed.body.task, r8.id);
+      eq(
+        await list.getByRole("button", { name: /复制要点|核验取用/ }).count(),
+        0,
+      );
+      eq(await page.getByText("旧提示").count(), 0);
+      await changed.finish({ message: "新范围不可用" }, 503);
+      await retry.waitFor();
+      eq(await list.locator("li").count(), 0);
+      await input.fill("草稿");
+      const again = await hold(search, () => retry.click());
+      assert.deepEqual(again.body, changed.body);
+      await again.finish([row("新版本")]);
+      await list.getByText("新版本").waitFor();
+      await input.fill("提交词");
+      const slow = await hold(search, () => input.press("Enter"));
+      const filtered = await hold(search, () =>
+        page.getByLabel("全部状态", { exact: true }).selectOption("active"),
+      );
+      eq(filtered.body.status, "active");
+      await filtered.finish([row("筛选结果")]);
+      await list.getByText("筛选结果").waitFor();
+      await slow.finish([row("过期结果")]);
+      eq(await list.getByText("筛选结果").count(), 1);
+      const old = await hold(search, () => input.press("Enter"));
+      const latest = await hold(search, () => input.press("Enter"));
+      await old.finish({ message: "过期失败" }, 503);
+      eq(await page.getByRole("alert").count(), 0);
+      eq(await busy.count(), 1);
+      await latest.finish([row("最新结果")]);
+      await busy.waitFor({ state: "hidden" });
+      const open = async () => {
+        const firstPage = await hold(browse, () =>
+          page.getByTestId("knowledge-commons-source").click(),
+        );
+        eq(firstPage.body.query, "提交词");
+        await firstPage.finish({
+          items: cards.slice(0, 20),
+          nextCursor: "next",
+        });
+        await more.waitFor();
+        return firstPage.body;
+      };
+      await open();
+      const late = await hold(browse, () => more.click());
+      const back = await hold(search, () =>
+        page.getByTestId("knowledge-task-source").click(),
+      );
+      await back.finish([row("任务唯一结果")]);
+      await list.getByText("任务唯一结果").waitFor();
+      await late.finish({ items: cards.slice(20), nextCursor: null });
+      eq(await list.locator("li").count(), 1);
+      const submitted = await open();
+      await input.fill("未提交");
+      const second = await hold(browse, () => more.click());
+      assert.deepEqual(second.body, { ...submitted, cursor: "next" });
+      await second.finish({ message: "续页不可用" }, 503);
+      await retry.waitFor();
+      eq(await list.locator("li").count(), 20);
+      const resumed = await hold(browse, () => retry.click());
+      assert.deepEqual(resumed.body, second.body);
+      await resumed.finish([cards[19], cards[20], cards[20]]);
+      await page.getByText("已到最后一页").waitFor();
+      assert.deepEqual(
+        await list.locator("h3").allTextContents(),
+        cards.map((x) => x.body),
+      );
+      await page.goto(origin + "/#topics?topic=" + seedData.topic);
+      const linked = await hold(browse, () =>
+        page.getByRole("button", { name: "查看关联经验" }).click(),
+      );
+      eq(linked.body.topic, seedData.topic);
+      await linked.finish({ items: [row("原议题")], nextCursor: "topic-page" });
+      const continuation = await hold(browse, () => more.click());
+      assert.deepEqual(continuation.body, {
+        ...linked.body,
+        cursor: "topic-page",
+      });
+      const clear = await hold(browse, () =>
+        page.getByRole("button", { name: "清除议题筛选" }).click(),
+      );
+      eq(clear.body.topic, undefined);
+      await continuation.finish({
+        items: [row("旧议题")],
+        nextCursor: "stale",
+      });
+      eq(await busy.count(), 1);
+      await clear.finish([row("全部议题")]);
+      await list.getByText("全部议题").waitFor();
+      eq(await more.count(), 0);
+      eq(await busy.count(), 0);
+    } finally {
+      await page.close();
+    }
+  });
 } finally {
   await s.stop();
 }
