@@ -321,6 +321,12 @@ export function Modal({
     };
   }, [precheckText, precheckEnabled]);
 
+  const initialLevel = spec.fields.find(
+    (a) => a.key === "capsule_methodLevel",
+  )?.value;
+  const [tested, setTested] = useState(
+    (savedDraft?.capsule_methodLevel ?? initialLevel) === "tested",
+  );
   const [shape, setShape] = useState(() => {
     const field = spec.fields.find((a) => a.key === "template");
     const saved = savedDraft?.template;
@@ -335,6 +341,8 @@ export function Modal({
           (a) => !shape || shape === "troubleshooting" || a.key !== "deadEnds",
         )
         .map((a) => {
+          if (a.key === "capsule_beforeAfter" && tested)
+            return { ...a, optional: false };
           if (!shape) return a;
           const [, scene, steps, result] = templates[shape];
           if (a.key === "symptom") return { ...a, label: scene };
@@ -345,7 +353,7 @@ export function Modal({
             return { ...a, optional: false, hint: "填写实际排除过的方向。" };
           return a;
         }),
-    [shape, spec.fields],
+    [shape, spec.fields, tested],
   );
   const primaryFields = fields.filter((a) => !a.advanced || !a.optional);
   const advancedFields = fields.filter((a) => a.advanced && a.optional);
@@ -426,6 +434,15 @@ export function Modal({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  // editDraft 从原锦囊合并字段。仅向其转换器传递已展示的清空值。
+  function clearableCapsuleField(field: Field) {
+    return (
+      spec.sourceDraft &&
+      field.optional &&
+      (field.key === "capsule_details" || field.key === "capsule_beforeAfter")
+    );
+  }
+
   function snapshotDraft() {
     if (!supportsDraft || !formRef.current) return;
     const fd = new FormData(formRef.current);
@@ -436,7 +453,11 @@ export function Modal({
       else if (a.type === "many") next[a.key] = fd.getAll(a.key).map(String);
       else {
         const v = String(fd.get(a.key) ?? "");
-        if (v) next[a.key] = v;
+        if (
+          v ||
+          (spec.sourceDraft && fd.has(a.key) && a.key.startsWith("capsule_"))
+        )
+          next[a.key] = v;
       }
     }
     writeFormDraft(draftKey, next);
@@ -572,6 +593,8 @@ export function Modal({
                 ? new Date(v).getTime()
                 : v;
         }
+      } else if (data.has(a.key) && clearableCapsuleField(a)) {
+        out[a.key] = "";
       } else if (!a.optional) {
         errs[a.key] = "请填写" + a.label;
         if (!firstInvalid) firstInvalid = a;
@@ -848,6 +871,11 @@ export function Modal({
             disabled={editingLocked}
             {...params}
             onChange={(e) => {
+              if (a.key === "capsule_methodLevel") {
+                setTested(e.target.value === "tested");
+                markDirty("capsule_beforeAfter");
+                return;
+              }
               if (a.key === "template") setShape(e.target.value as Template);
               if (a.key === "product") setProduct(e.target.value);
               markDirty(a.key);
@@ -929,6 +957,7 @@ export function Modal({
               onClick={() => {
                 discardDraft();
                 setSavedDraft(null);
+                setTested(initialLevel === "tested");
                 setShape(
                   spec.fields.find((a) => a.key === "template")?.value as
                     Template | undefined,
