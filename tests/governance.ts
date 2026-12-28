@@ -38,6 +38,50 @@ const directory = (seq: number, fn: (x: Obj) => Obj) => ({
   revocations: [],
 });
 try {
+  await check(
+    "严格模式下失效指标阻断正向复核，保留否决与反例入口",
+    async () => {
+      const { issue_id: id } = await get();
+      await a("ops", "bind_artifact", {
+        task,
+        id,
+        artifact: "report",
+        version: "v1",
+      });
+      await a("ops", "report_outcome", {
+        task,
+        id,
+        outcome: "success",
+        reason,
+        proof: "复核证据",
+      });
+      await change((st) => {
+        st.claims[claim].metricContract = { metricRef: "demo.unlisted@v1" };
+        st.policies.A.contractMode = "strict";
+      });
+      const queue = await a("lead", "review_queue");
+      assert.match(
+        queue.outcomes.find((x: Obj) => x.id === id).blockedReason,
+        /指标契约/,
+      );
+      const before = await read((st) => st.issues[id]);
+      await assert.rejects(
+        a("lead", "verify_outcome", { id, ok: true, reason }),
+        (e: any) => e.status === 409,
+      );
+      assert.deepEqual(await read((st) => st.issues[id]), before);
+      await a("lead", "verify_outcome", { id, ok: false, reason });
+      await a("ops", "report_outcome", {
+        id,
+        task,
+        outcome: "counter",
+        reason,
+      });
+      assert.ok(
+        await read((st) => values(st.feedback).some((x) => x.issue === id)),
+      );
+    },
+  );
   await check("仅核验关联来源、跨代转载、授权后撤权与离线拒绝", async () => {
     await synced();
     const calls: string[][] = [];
@@ -398,7 +442,10 @@ try {
         exp: 1,
         owner: "ops",
         digest: "expired",
-        agent: "archived", actions: [], autonomous: false, epoch: 1,
+        agent: "archived",
+        actions: [],
+        autonomous: false,
+        epoch: 1,
       };
     });
     const snapshot = await db.backup();

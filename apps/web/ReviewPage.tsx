@@ -1,25 +1,36 @@
-import { SourceDetails, spaceName, topicName, sourceName } from "./presentation.tsx";
+import {
+  SourceDetails,
+  spaceName,
+  topicName,
+  sourceName,
+} from "./presentation.tsx";
 import { useEffect, useState } from "react";
 import { History } from "lucide-react";
-import { label, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import {
+  label,
+  date,
+  State,
+  Empty,
+  Pagination,
+  SkeletonList,
+} from "./shared.tsx";
 import { pick, yes, f } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
-import type { BaseSnapshot, ReviewItem } from "../../packages/contracts/responses.ts";
+import type {
+  BaseSnapshot,
+  ReviewItem,
+} from "../../packages/contracts/responses.ts";
 import { diffStructuredClaim } from "../../packages/domain/diff.ts";
-function VersionDiff({
-  base,
-  next,
-}: {
-  base: BaseSnapshot;
-  next: ReviewItem;
-}) {
+function VersionDiff({ base, next }: { base: BaseSnapshot; next: ReviewItem }) {
   const diff = diffStructuredClaim(base, next);
   const warnings = [
     diff.flags.scopeWidened && "适用范围/维度变化",
     diff.flags.exceptionsReduced && "例外条件变更或删减",
     diff.flags.validityExtended && "有效时段延长",
     diff.flags.evidenceWithdrawn && "关联依据存在已撤回来源",
-    diff.flags.evidenceChanged && !diff.flags.evidenceWithdrawn && "原始依据变更",
+    diff.flags.evidenceChanged &&
+      !diff.flags.evidenceWithdrawn &&
+      "原始依据变更",
   ].filter(Boolean) as string[];
   return (
     <div className="diffbox" data-testid="version-diff">
@@ -81,7 +92,9 @@ function VersionDiff({
       {diff.fieldChanges.map((fc) => (
         <div
           key={fc.field}
-          className={"diff-field" + (fc.severity === "warn" ? " diff-warn" : "")}
+          className={
+            "diff-field" + (fc.severity === "warn" ? " diff-warn" : "")
+          }
         >
           <b>{fc.label}</b>
           {fc.note && <small> · {fc.note}</small>}
@@ -166,7 +179,15 @@ export function ReviewPage({
           (panel === "mine" && x.owner === home.user.id) ||
           panel === x.state) &&
         (!q ||
-          [x.id, x.body, x.limits, x.product, x.release, who(x.owner), label(x.kind)]
+          [
+            x.id,
+            x.body,
+            x.limits,
+            x.product,
+            x.release,
+            who(x.owner),
+            label(x.kind),
+          ]
             .join(" ")
             .toLowerCase()
             .includes(q)),
@@ -273,9 +294,15 @@ export function ReviewPage({
             <section className="sheet pad" key={x.id}>
               <State v={x.state} />
               <h3>待处理争议</h3>
-              <details className="technicalDetails"><summary>关联经验编号</summary>{x.claim}</details>
+              <details className="technicalDetails">
+                <summary>关联经验编号</summary>
+                {x.claim}
+              </details>
               <p>{x.reason}</p>
-              <details className="technicalDetails"><summary>争议来源</summary>{x.locator}</details>
+              <details className="technicalDetails">
+                <summary>争议来源</summary>
+                {x.locator}
+              </details>
               <div className="actions">
                 <button
                   onClick={() =>
@@ -315,17 +342,18 @@ export function ReviewPage({
             <p>
               {x.proof} · {x.reason}
             </p>
+            {x.blockedReason && <p className="warn">{x.blockedReason}</p>}
             <button
               onClick={() =>
                 form(
-                  "验收产物",
+                  x.blockedReason ? "登记不合格" : "验收产物",
                   "verify_outcome",
-                  [yes("ok", "确认合格"), reason],
-                  { id: x.id },
+                  x.blockedReason ? [reason] : [yes("ok", "确认合格"), reason],
+                  x.blockedReason ? { id: x.id, ok: false } : { id: x.id },
                 )
               }
             >
-              登记验收
+              {x.blockedReason ? "登记不合格" : "登记验收"}
             </button>
           </section>
         ))}
@@ -361,8 +389,8 @@ export function ReviewPage({
             <div className="line">
               <State v={x.state} />
               <small>
-                {spaceName(home, x.product)} · {x.release} · {label(x.kind)} · {who(x.owner)}{" "}
-                提交
+                {spaceName(home, x.product)} · {x.release} · {label(x.kind)} ·{" "}
+                {who(x.owner)} 提交
               </small>
             </div>
             <h2>{x.body}</h2>
@@ -388,12 +416,31 @@ export function ReviewPage({
                   <dd>{x.counter}</dd>
                 </>
               )}
-              {x.knowledgeUse && (<><dt>使用范围</dt><dd>
-                {{snapshot:"时点事实",method:"查询方法",rule:"判断规则"}[x.knowledgeUse]}
-                {x.scopeLevel && " · " + {personal:"个人",task:"仅本任务",project:"项目",company:"公司制度"}[x.scopeLevel]}
-                {x.stage && " · "+x.stage}
-                {x.observedAt != null && " · 观测于 "+new Date(x.observedAt).toLocaleString()}
-              </dd></>)}
+              {x.knowledgeUse && (
+                <>
+                  <dt>使用范围</dt>
+                  <dd>
+                    {
+                      {
+                        snapshot: "时点事实",
+                        method: "查询方法",
+                        rule: "判断规则",
+                      }[x.knowledgeUse]
+                    }
+                    {x.scopeLevel &&
+                      " · " +
+                        {
+                          personal: "个人",
+                          task: "仅本任务",
+                          project: "项目",
+                          company: "公司制度",
+                        }[x.scopeLevel]}
+                    {x.stage && " · " + x.stage}
+                    {x.observedAt != null &&
+                      " · 观测于 " + new Date(x.observedAt).toLocaleString()}
+                  </dd>
+                </>
+              )}
               {x.exceptions && (
                 <>
                   <dt>例外条件</dt>
@@ -417,7 +464,9 @@ export function ReviewPage({
                     </>
                   )}
                   <dt>去项目化脱敏</dt>
-                  <dd>{x.capsule.decontextualized ? "已确认脱敏" : "未确认"}</dd>
+                  <dd>
+                    {x.capsule.decontextualized ? "已确认脱敏" : "未确认"}
+                  </dd>
                 </>
               )}
               {Array.isArray(x.checkGuide) && x.checkGuide.length > 0 && (
@@ -429,7 +478,8 @@ export function ReviewPage({
             </dl>
             {x.voucherStatus && (
               <p className={x.voucherStatus === "mismatch" ? "warn" : ""}>
-                <b>证据凭证</b>　{voucherLabels[x.voucherStatus] || x.voucherStatus}
+                <b>证据凭证</b>　
+                {voucherLabels[x.voucherStatus] || x.voucherStatus}
                 {x.voucherStatus === "verified" &&
                   "（仅表示原文定位匹配，不代表推论成立）"}
               </p>
@@ -437,15 +487,18 @@ export function ReviewPage({
             {x.contractCheck && (
               <div
                 className={
-                  ["conflict", "unknown_version", "catalog_default_unconfirmed"].includes(
-                    x.contractCheck.status,
-                  )
+                  [
+                    "conflict",
+                    "unknown_version",
+                    "catalog_default_unconfirmed",
+                  ].includes(x.contractCheck.status)
                     ? "warn"
                     : ""
                 }
               >
                 <b>指标契约</b>　
-                {contractLabels[x.contractCheck.status] || x.contractCheck.status}
+                {contractLabels[x.contractCheck.status] ||
+                  x.contractCheck.status}
                 {x.contractCheck.metricRef && ` · ${x.contractCheck.metricRef}`}
                 {x.contractCheck.issues.length > 0 && (
                   <small>
@@ -476,9 +529,7 @@ export function ReviewPage({
             )}
             {x.sources.map((e) => (
               <div className="ev" key={e.id}>
-                <b>
-                  {sourceName(e)}
-                </b>
+                <b>{sourceName(e)}</b>
                 <p>{e.body}</p>
                 <SourceDetails item={e} />
               </div>
@@ -519,7 +570,12 @@ export function ReviewPage({
                     className={
                       k === "approve"
                         ? "primary"
-                        : ["reject", "withdraw", "deprecate", "redact"].includes(k)
+                        : [
+                              "reject",
+                              "withdraw",
+                              "deprecate",
+                              "redact",
+                            ].includes(k)
                           ? "danger-action"
                           : ""
                     }

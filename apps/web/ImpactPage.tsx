@@ -1,6 +1,13 @@
 import { spaceName } from "./presentation.tsx";
 import { useEffect, useState } from "react";
-import { label, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import {
+  label,
+  date,
+  State,
+  Empty,
+  Pagination,
+  SkeletonList,
+} from "./shared.tsx";
 import { parseClaimId } from "./client.ts";
 import { pick, f } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
@@ -240,7 +247,9 @@ export function ImpactPage({
                           [
                             "unused",
                             "pending",
-                            "success",
+                            ...(x.status === "contract_conflict"
+                              ? []
+                              : ["success"]),
                             "failed",
                             "na",
                             "counter",

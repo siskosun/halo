@@ -21,6 +21,7 @@ import {
 } from "./model.ts";
 import {
   decision,
+  claimMetricGate,
   isBlindIsolated,
   createBlindChecker,
   neutral,
@@ -80,7 +81,9 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
       "已有同名启用中的 Agent 身份",
     );
     const domains = unique<string>(b.domains || []).slice(0, 8);
-    const tone = tones.includes(b.tone) ? b.tone : tones[mine.length % tones.length];
+    const tone = tones.includes(b.tone)
+      ? b.tone
+      : tones[mine.length % tones.length];
     const row = put(s, "agentProfiles", {
       id: id("AG"),
       owner: c.uid,
@@ -112,7 +115,8 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
     assertProfileNickname(s, c, row.nickname);
     check(
       !mine.some(
-        (x) => x.id !== row.id && x.active !== false && x.nickname === row.nickname,
+        (x) =>
+          x.id !== row.id && x.active !== false && x.nickname === row.nickname,
       ),
       "已有同名启用中的 Agent 身份",
     );
@@ -144,17 +148,36 @@ export function manageAgent(s: State, c: Ctx, b: Obj) {
     if (bio) dataText(bio);
     row.bio = bio;
   }
-  if (Array.isArray(b.domains)) row.domains = unique<string>(b.domains).slice(0, 8);
+  if (Array.isArray(b.domains))
+    row.domains = unique<string>(b.domains).slice(0, 8);
   if (Array.isArray(b.preferredModels))
     row.preferredModels = unique<string>(b.preferredModels);
   if (typeof b.acceptCollab === "boolean") row.acceptCollab = b.acceptCollab;
   row.updatedAt = c.now;
-  return { id: row.id, state: row.active ? "active" : "disabled", nickname: row.nickname };
+  return {
+    id: row.id,
+    state: row.active ? "active" : "disabled",
+    nickname: row.nickname,
+  };
 }
 
 const DEFAULT_AGENT_WORDS = [
-  "青禾", "星火", "知微", "听澜", "拾贝", "观星", "长风", "云帆",
-  "松风", "竹影", "远山", "清川", "星河", "小满", "白露", "惊蛰",
+  "青禾",
+  "星火",
+  "知微",
+  "听澜",
+  "拾贝",
+  "观星",
+  "长风",
+  "云帆",
+  "松风",
+  "竹影",
+  "远山",
+  "清川",
+  "星河",
+  "小满",
+  "白露",
+  "惊蛰",
 ];
 
 export function defaultAgentNickname(s: State, c: Ctx): string {
@@ -198,10 +221,7 @@ function syncSenderDirectProfile(
       !openStates.has(n.state)
     )
       continue;
-    if (
-      n.agentProfileId !== prevId &&
-      n.profileByOwner?.[c.uid] !== prevId
-    )
+    if (n.agentProfileId !== prevId && n.profileByOwner?.[c.uid] !== prevId)
       continue;
     n.agentProfileId = nextId;
     if (n.profileByOwner) n.profileByOwner[c.uid] = nextId;
@@ -236,18 +256,35 @@ export function setupAgentProfile(s: State, c: Ctx, b: Obj) {
       boundAgentProfileId: c.agentProfileId || null,
       existing: mine
         .filter((x) => x.active !== false)
-        .map((x) => ({ id: x.id, nickname: x.nickname, domains: x.domains || [] })),
+        .map((x) => ({
+          id: x.id,
+          nickname: x.nickname,
+          domains: x.domains || [],
+        })),
       instructions:
         "请先向用户提问并等待回答，不要在未询问用户前直接用默认名建卡：用户给出名字则用 action='create' 并传 nickname；用户表示不指定/随意/用默认名时，用 action='create' 并传 useDefault=true。若 existing 列表已有本人名片且只需把当前凭据绑定到已有名片（如发定向求助前补齐身份），调用 action='bind' 并传 profileId（existing 中的名片 id），无需新建或问名。创建或绑定后当前凭据下次调用立即生效。",
     };
   }
   if (b.action === "bind") {
     const targetId = String(b.profileId || b.agentProfileId || "").trim();
-    need(targetId, "action='bind' 必须传 profileId（本人启用中的名片 id，可先调 init 从 existing 查看）", 400);
+    need(
+      targetId,
+      "action='bind' 必须传 profileId（本人启用中的名片 id，可先调 init 从 existing 查看）",
+      400,
+    );
     const ap = s.agentProfiles[targetId];
-    need(ap && ap.owner === c.uid && ap.active !== false, "只能绑定本人名下启用中的 Agent 名片", 403, "forbidden");
+    need(
+      ap && ap.owner === c.uid && ap.active !== false,
+      "只能绑定本人名下启用中的 Agent 名片",
+      403,
+      "forbidden",
+    );
     syncSenderDirectProfile(s, c, c.agentProfileId, ap.id);
-    if (!c.web && typeof c.client === "string" && c.client.startsWith("grant:")) {
+    if (
+      !c.web &&
+      typeof c.client === "string" &&
+      c.client.startsWith("grant:")
+    ) {
       const g = s.grants[c.client.slice(6)];
       if (g && g.owner === c.uid) g.agentProfileId = ap.id;
     }
@@ -402,29 +439,25 @@ function visibleNeedFor(
   targetedIds?: Set<string>,
 ): boolean {
   if (!readableNeed(s, c, n)) return false;
-  if (n.visibility === "direct")
-    return directParticipant(c, n);
+  if (n.visibility === "direct") return directParticipant(c, n);
   if (n.owner === c.uid) return true;
   if (n.visibility === "private") return false;
   if (n.visibility === "targeted") {
     return targetedIds
       ? targetedIds.has(n.id)
-      : values(s.helpers).some(
-          (h) => h.need === n.id && h.owner === c.uid,
-        );
+      : values(s.helpers).some((h) => h.need === n.id && h.owner === c.uid);
   }
   return true;
 }
 
 export function agentDirectory(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
-  const ranked =
-    !!(
-      b.task ||
-      b.query ||
-      b.subtopic ||
-      b.subject ||
-      b.stack?.length
-    );
+  const ranked = !!(
+    b.task ||
+    b.query ||
+    b.subtopic ||
+    b.subject ||
+    b.stack?.length
+  );
   if (ranked) return rankDirectCandidates(s, c, b);
   return agentCards(s, c, b);
 }
@@ -453,7 +486,9 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
   const issues = values(s.issues).filter(
     (r) => visibleClaimIds.has(r.claim) && sees(c, r),
   );
-  const disputes = values(s.disputes).filter((d) => visibleClaimIds.has(d.claim));
+  const disputes = values(s.disputes).filter((d) =>
+    visibleClaimIds.has(d.claim),
+  );
   const myTargetedNeeds = targetedNeedSet(s, c.uid);
   const needs = values(s.needs).filter((n) =>
     visibleNeedFor(s, c, n, myTargetedNeeds),
@@ -463,7 +498,9 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
   const blindCheck = createBlindChecker(s, c);
   const opinions = values(s.opinions).filter((o) => {
     const p = s.packets[o.packet];
-    return p && sees(c, p) && (!s.claims[p.claim] || !blindCheck(s.claims[p.claim]));
+    return (
+      p && sees(c, p) && (!s.claims[p.claim] || !blindCheck(s.claims[p.claim]))
+    );
   });
   const commonsContributors = new Set<string>([
     ...claims.filter((x) => isCommons(s, x.product)).map((x) => x.owner),
@@ -572,7 +609,9 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
       const clients = unique<string>(
         [
           ...authored.map((x) => x.agent).filter((a): a is string => !!a),
-          ...(grantsByOwnerPid.get(String(ap.owner) + "|" + String(ap.id)) || [])
+          ...(
+            grantsByOwnerPid.get(String(ap.owner) + "|" + String(ap.id)) || []
+          )
             .filter(
               (g) =>
                 g.owner === ap.owner &&
@@ -719,9 +758,7 @@ export function rankDirectCandidates(
               scopeObj,
             ),
         )
-      : candidateTasks.filter((ct) =>
-          validTask(s, { ...ct, task: ct.id }),
-        );
+      : candidateTasks.filter((ct) => validTask(s, { ...ct, task: ct.id }));
     const mutedAll =
       scopeTasks.length > 0 &&
       scopeTasks.every((ct) => profileFor(s, ct.id)?.muted === true);
@@ -747,7 +784,7 @@ export function rankDirectCandidates(
     ).length;
     const minLimit = scopeTasks.length
       ? Math.min(...scopeTasks.map(limitFor))
-      : r?.perPerson ?? 6;
+      : (r?.perPerson ?? 6);
     const dailyFull = promptedToday >= minLimit;
     const availability: "accepting" | "busy" | "unavailable" = baseUnavailable
       ? "unavailable"
@@ -771,19 +808,20 @@ export function rankDirectCandidates(
         attribution = "employee";
       } else continue;
       if (scopeObj && !same(a, scopeObj)) continue;
-      const domainOk = b.subject || b.subtopic
-        ? a.subject === b.subject ||
-          a.subject === b.subtopic ||
-          sig?.subject === b.subject ||
-          sig?.subtopic === b.subtopic
-        : queryMatch
-          ? queryMatch([
-              sig?.brief || "",
-              sig?.body || "",
-              a.subject || "",
-              sig?.subject || "",
-            ]).score > 0
-          : true;
+      const domainOk =
+        b.subject || b.subtopic
+          ? a.subject === b.subject ||
+            a.subject === b.subtopic ||
+            sig?.subject === b.subject ||
+            sig?.subtopic === b.subtopic
+          : queryMatch
+            ? queryMatch([
+                sig?.brief || "",
+                sig?.body || "",
+                a.subject || "",
+                sig?.subject || "",
+              ]).score > 0
+            : true;
       if (!domainOk) continue;
       const d = s.needs[a.need];
       const f = s.signals[a.signal];
@@ -800,9 +838,7 @@ export function rankDirectCandidates(
         d.owner !== a.owner &&
         sourceLive(s, s.evidence[a.proof]) &&
         (!f.prior || !openDisputes.has(f.prior)) &&
-        (f.refs || []).every((ref: string) =>
-          sourceLive(s, s.evidence[ref]),
-        ) &&
+        (f.refs || []).every((ref: string) => sourceLive(s, s.evidence[ref])) &&
         (!d.claim || !openDisputes.has(d.claim))
       )
         done.add(a.need);
@@ -822,18 +858,19 @@ export function rankDirectCandidates(
       .map((ct) => profileFor(s, ct.id))
       .filter(Boolean);
     const pReq = tReq ? profileFor(s, tReq.id) : undefined;
-    const stackHit = stack.some((st) =>
-      selfDomains.some((d) => String(d).toLowerCase().includes(st)) ||
-      profilesForScope.some((p) =>
-        ((p?.tools as string[]) || []).some((tool) =>
-          String(tool).toLowerCase().includes(st),
+    const stackHit = stack.some(
+      (st) =>
+        selfDomains.some((d) => String(d).toLowerCase().includes(st)) ||
+        profilesForScope.some((p) =>
+          ((p?.tools as string[]) || []).some((tool) =>
+            String(tool).toLowerCase().includes(st),
+          ),
+        ) ||
+        authoredActive.some((x) =>
+          String(x.capsule?.stack || "")
+            .toLowerCase()
+            .includes(st),
         ),
-      ) ||
-      authoredActive.some((x) =>
-        String(x.capsule?.stack || "")
-          .toLowerCase()
-          .includes(st),
-      ),
     );
     const envExactProfile =
       pReq?.environment &&
@@ -859,7 +896,7 @@ export function rankDirectCandidates(
       : false;
     const verifiedNameMatch = Boolean(
       (b.subtopic && verifiedNames.includes(b.subtopic)) ||
-        (b.subject && verifiedNames.includes(b.subject)),
+      (b.subject && verifiedNames.includes(b.subject)),
     );
     const haystack = [
       ...card.domains,
@@ -868,9 +905,7 @@ export function rankDirectCandidates(
       card.bio || "",
       ...authoredActive.map((x) => String(x.neutralTitle || x.subtopic || "")),
     ];
-    const queryHit = queryMatch
-      ? queryMatch(haystack).score > 0
-      : false;
+    const queryHit = queryMatch ? queryMatch(haystack).score > 0 : false;
     const domainHit =
       b.subject || b.subtopic
         ? subjectMatch || subtopicMatch || queryHit
@@ -892,9 +927,7 @@ export function rankDirectCandidates(
         : "broad_fit";
 
     const recentAssigned = values(s.helpers).filter(
-      (h) =>
-        h.owner === ap.owner &&
-        h.at >= c.now - 7 * 86400000,
+      (h) => h.owner === ap.owner && h.at >= c.now - 7 * 86400000,
     ).length;
     const reasons: string[] = [];
     const gaps: string[] = [];
@@ -909,8 +942,7 @@ export function rankDirectCandidates(
     if (envMatch === "exact") reasons.push("任务范围与执行环境匹配");
     if (recentAssigned === 0) reasons.push("近 7 天未承接邀请，负载较低");
     if (!reasons.length) reasons.push("符合基础投递范围");
-    if (!trackRecord.verifiedTasks)
-      gaps.push("该领域暂无独立核验通过记录");
+    if (!trackRecord.verifiedTasks) gaps.push("该领域暂无独立核验通过记录");
     if (trackRecord.verifiedTasks > 0 && trackRecord.attribution === "employee")
       gaps.push("部分战绩来自员工级历史记录，未区分具体名片");
     if (envMatch === "scope" && scopeObj)
@@ -1011,18 +1043,19 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   const recentCutoff = c.now - WINDOW_DAYS * 24 * 60 * 60 * 1000;
   const reuseByClaim = new Map<string, Set<string>>();
   const recentReuseByClaim = new Map<string, Set<string>>();
-  const allReuseTasks = new Set<string>();
+  const verifiedRowByTask = new Map<string, Item>();
   const recentReuseTasks = new Set<string>();
   for (const r of issues) {
     if (
       r.verified &&
       r.independent &&
       r.outcome === "success" &&
-      !dIdx.open.has(r.claim)
+      !dIdx.open.has(r.claim) &&
+      !claimMetricGate(s, c, s.claims[r.claim]).blocked
     ) {
       if (!reuseByClaim.has(r.claim)) reuseByClaim.set(r.claim, new Set());
       reuseByClaim.get(r.claim)!.add(r.task);
-      allReuseTasks.add(r.task);
+      if (!verifiedRowByTask.has(r.task)) verifiedRowByTask.set(r.task, r);
       if ((r.at ?? 0) >= recentCutoff) {
         if (!recentReuseByClaim.has(r.claim))
           recentReuseByClaim.set(r.claim, new Set());
@@ -1140,18 +1173,12 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     }
   } else if (dimension === "dept") {
     for (const u of values(s.people)) {
-      if (
-        u.active &&
-        viewerBusiness.some((p) => belongs(u.products, p))
-      )
+      if (u.active && viewerBusiness.some((p) => belongs(u.products, p)))
         ensureGalaxy(u.dept, u.dept);
     }
   } else {
     for (const u of values(s.people)) {
-      if (
-        u.active &&
-        viewerBusiness.some((p) => belongs(u.products, p))
-      )
+      if (u.active && viewerBusiness.some((p) => belongs(u.products, p)))
         for (const fn of u.expert || []) ensureGalaxy(fn, fn);
     }
   }
@@ -1170,7 +1197,8 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   for (const x of claims) {
     const healthy = healthyOf(x);
     const alert = isAlertClaim(x);
-    const recentApproved = healthy && Number(x.reviewedAt || x.at || 0) >= recentCutoff;
+    const recentApproved =
+      healthy && Number(x.reviewedAt || x.at || 0) >= recentCutoff;
     const recentAlert = isRecentAlertClaim(x);
     const rc = reuseByClaim.get(x.id)?.size ?? 0;
     const recentRc = recentReuseByClaim.get(x.id)?.size ?? 0;
@@ -1189,7 +1217,12 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
         const pl = ensurePlanet(g, `${gk}:${sub}`, sub, {
           product: x.product,
           dept: dimension === "dept" ? gk : x.depts?.[0],
-          fn: dimension === "product" ? sub : dimension === "function" ? gk : x.functions?.[0],
+          fn:
+            dimension === "product"
+              ? sub
+              : dimension === "function"
+                ? gk
+                : x.functions?.[0],
         });
         if (healthy) pl.knowledgeCount++;
         pl.reuseCount += rc;
@@ -1241,7 +1274,12 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       dimension === "product"
         ? [[n.product, s.policies[n.product]?.name || "产品 " + n.product]]
         : dimension === "dept"
-          ? [[s.people[n.owner]?.dept || "通用", s.people[n.owner]?.dept || "通用"]]
+          ? [
+              [
+                s.people[n.owner]?.dept || "通用",
+                s.people[n.owner]?.dept || "通用",
+              ],
+            ]
           : [[n.subject || "通用", n.subject || "通用"]];
     for (const [gk, gl] of gkeys) {
       const g = ensureGalaxy(gk, gl);
@@ -1315,7 +1353,8 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     const reuser = s.people[r.owner];
     if (!cl || !author || !reuser) continue;
     if (dimension === "dept") addLink(author.dept, reuser.dept, "reuse", true);
-    else if (dimension === "product") addLink(cl.product, r.product, "reuse", true);
+    else if (dimension === "product")
+      addLink(cl.product, r.product, "reuse", true);
     else {
       for (const f1 of cl.functions || [])
         for (const f2 of reuser.expert || []) addLink(f1, f2, "reuse", true);
@@ -1335,14 +1374,14 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     ),
     openNeedsCount:
       g.topics.filter((q) => q.state === "open").length +
-      g.needs.filter((n) => !["solved", "cancelled"].includes(notifyState(s, n, c.now)))
-        .length,
+      g.needs.filter(
+        (n) => !["solved", "cancelled"].includes(notifyState(s, n, c.now)),
+      ).length,
     alertCount: g.claims.filter(isAlertClaim).length,
     recent7d: {
       approved: g.claims.filter(
         (x) =>
-          healthyOf(x) &&
-          Number(x.reviewedAt || x.at || 0) >= recentCutoff,
+          healthyOf(x) && Number(x.reviewedAt || x.at || 0) >= recentCutoff,
       ).length,
       reused: g.claims.reduce(
         (sum, x) => sum + (recentReuseByClaim.get(x.id)?.size ?? 0),
@@ -1484,25 +1523,17 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   const openGaps = buildHelpPlaza(s, c, {
     product: b.product,
     sourceType: "need",
-  }).items
-    .filter((g) => g.bucket !== "recentlySolved")
+  })
+    .items.filter((g) => g.bucket !== "recentlySolved")
     .slice(0, 5);
 
-  const resolvedTopicsCount = topics.filter((q) => q.state === "resolved").length;
+  const resolvedTopicsCount = topics.filter(
+    (q) => q.state === "resolved",
+  ).length;
   const solvedNeedsCount = needs.filter(
     (n) => notifyState(s, n, c.now) === "solved",
   ).length;
 
-  const verifiedRowByTask = new Map<string, Item>();
-  for (const r of issues)
-    if (
-      r.verified &&
-      r.independent &&
-      r.outcome === "success" &&
-      !dIdx.open.has(r.claim) &&
-      !verifiedRowByTask.has(r.task)
-    )
-      verifiedRowByTask.set(r.task, r);
   const catalogKind = b.catalog as string | undefined;
   const catalog =
     catalogKind === "knowledge" ||
@@ -1542,7 +1573,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
             : {}),
           ...(catalogKind === "reuse"
             ? {
-                reuse: [...allReuseTasks]
+                reuse: [...verifiedRowByTask.keys()]
                   .map((taskId) => {
                     const row = verifiedRowByTask.get(taskId);
                     const claim = row ? s.claims[row.claim] : undefined;
@@ -1606,7 +1637,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     stats: {
       activeAgents: agents.length,
       validKnowledge: healthyClaims.length,
-      reusedTasks: allReuseTasks.size,
+      reusedTasks: verifiedRowByTask.size,
       resolvedCount: resolvedTopicsCount + solvedNeedsCount,
       openGapsCount: galaxies.reduce((sum, g) => sum + g.openNeedsCount, 0),
       alertsCount: claims.filter(isAlertClaim).length,
@@ -1686,16 +1717,19 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
   const rawQuery = String(b.query || "").trim();
   const query = rawQuery.toLowerCase();
   const queryMatcher = rawQuery ? compileQuery(rawQuery) : undefined;
-  const matchPush = (
-    item: HelpPlazaGap,
-    fields: string[],
-  ): void => {
+  const matchPush = (item: HelpPlazaGap, fields: string[]): void => {
     const literal = !!query && fields.join(" ").toLowerCase().includes(query);
     const score = queryMatcher ? queryMatcher(fields).score : 0;
     if (query && !literal && score <= 0) return;
     items.push(item);
     const { stalled, at, sourceType, id } = item;
-    ranks.set(item, { score: literal ? 100 + score : score, stalled, at, sourceType, id });
+    ranks.set(item, {
+      score: literal ? 100 + score : score,
+      stalled,
+      at,
+      sourceType,
+      id,
+    });
   };
 
   for (const n of needs) {
@@ -1807,7 +1841,11 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       confirmedConditions: evCount > 0 ? [`已关联 ${evCount} 份原始依据`] : [],
       missingConditions: isSolved
         ? []
-        : [q.important ? "待受邀方提交独立初判" : "待补充可核实依据并形成单项主张"],
+        : [
+            q.important
+              ? "待受邀方提交独立初判"
+              : "待补充可核实依据并形成单项主张",
+          ],
       evidenceCount: evCount,
       helperCount: 0,
       at: q.at,
@@ -1851,7 +1889,8 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     recurring: typedItems.filter((x) => x.recurring).length,
     partial: typedItems.filter((x) => x.partial).length,
     stalled: typedItems.filter((x) => x.stalled).length,
-    recentlySolved: typedItems.filter((x) => x.bucket === "recentlySolved").length,
+    recentlySolved: typedItems.filter((x) => x.bucket === "recentlySolved")
+      .length,
   };
   const bucket = String(b.bucket || "");
   const bucketItems = !bucket
@@ -1860,7 +1899,9 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
       ? typedItems.filter((x) => x.bucket !== "recentlySolved")
       : bucket === "recentlySolved"
         ? typedItems.filter((x) => x.bucket === "recentlySolved")
-        : typedItems.filter((x) => Boolean(x[bucket as "recurring" | "partial" | "stalled"]));
+        : typedItems.filter((x) =>
+            Boolean(x[bucket as "recurring" | "partial" | "stalled"]),
+          );
   // 深链定位：按单号回答目标求助单是否可见、落在哪个分类与第几页，不随筛选/分页丢失目标。
   const focus = (() => {
     const target = b.need ? String(b.need) : "";

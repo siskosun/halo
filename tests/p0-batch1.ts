@@ -510,6 +510,122 @@ try {
   );
 
   await check(
+    "ISSUE-86",
+    "自带指标废弃后保留历史核验，严格模式排除当前复用",
+    async () => {
+      const configure = (contractMode: string, deprecated: boolean) =>
+        a("lead", "configure_metric", {
+          ...catalogArgs,
+          contractMode,
+          deprecated,
+        });
+      await configure("strict", false);
+      const card = await a("dev", "propose", {
+        ...common,
+        refs: [e1],
+        body: "正式数据按七日窗口核对。",
+        metricContract: validContract,
+      });
+      await a("lead", "review", {
+        id: card.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "正式口径核对",
+        scenario: "指标验收",
+      });
+      const t = task("ops");
+      const take = async (claim = card.id) => {
+        const { issue_id: id } = await a("ops", "checkout_knowledge", {
+          task: t,
+          id: claim,
+        });
+        await a("ops", "bind_artifact", {
+          task: t,
+          id,
+          artifact: "report",
+          version: "v1",
+        });
+        return id;
+      };
+      const report = (id: string) =>
+        a("ops", "report_outcome", {
+          task: t,
+          id,
+          outcome: "success",
+          reason,
+          proof: "口径核对完成",
+        });
+      const verify = (id: string) =>
+        a("lead", "verify_outcome", { id, ok: true, reason });
+      const lookup = async (status: string) =>
+        (await a("ops", "search_knowledge", { task: t, status })).find(
+          (x: Obj) => x.id === card.id,
+        );
+      const boards = async (n: number) => {
+        const impact = await a("ops", "impact");
+        eq(impact.current.reused, n);
+        eq(impact.historicalVerified, 1);
+        eq(impact.counts.reused, 1);
+        const home = await a("lead", "community_map", { catalog: "reuse" });
+        eq(home.stats.reusedTasks, n);
+        eq(home.catalog.reuse.length, n);
+        eq(home.stats.recent7d.reused, n);
+        return impact;
+      };
+      const done = await take();
+      await report(done);
+      await verify(done);
+      await boards(1);
+      const pending = await take();
+      await report(pending);
+      const bound = await take();
+      await configure("strict", true);
+      const logs = () =>
+        read(
+          (st) =>
+            values(st.audit).filter((r) => r.op === "shadow_check").length,
+        );
+      const before = await logs();
+      eq(await lookup("usable"), undefined);
+      const hit = await lookup("blocked");
+      eq(hit.usable, false);
+      eq(hit.taskFit, "contract_conflict");
+      assert.match(hit.blockedReason, /指标契约/);
+      const row = (await boards(0)).rows.find((x: Obj) => x.id === done);
+      eq(row.status, "contract_conflict");
+      eq(row.verified, true);
+      eq(row.artifacts[0].artifact, "report");
+      eq(await logs(), before);
+      const conflict = (e: any) => e.status === 409;
+      await assert.rejects(report(bound), conflict);
+      await assert.rejects(verify(pending), conflict);
+      eq(await read((st) => st.issues[bound].outcome), "unknown");
+      await configure("shadow", true);
+      eq((await lookup("usable")).taskFit, "ok");
+      eq((await report(bound)).contractCheck.status, "conflict");
+      await verify(pending);
+      await boards(1);
+      await configure("strict", true);
+      // 同一任务还复用了其他有效卡时，只展示仍合格的卡。
+      const other = await take(s.seedData.claim);
+      await report(other);
+      await verify(other);
+      await boards(1);
+      const mixed = await a("lead", "community_map", { catalog: "reuse" });
+      eq(mixed.catalog.reuse[0].claim, s.seedData.claim);
+      await a("ops", "report_outcome", {
+        id: bound,
+        task: t,
+        outcome: "failed",
+        reason,
+      });
+      ok(
+        await read((st) => values(st.feedback).some((x) => x.issue === bound)),
+      );
+    },
+  );
+
+  await check(
     "ISSUE-85",
     "取用凭证独立保存请求口径，按现行策略复核",
     async () => {
