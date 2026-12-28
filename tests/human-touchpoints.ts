@@ -36,7 +36,11 @@ async function tokenFor(
 
 const httpOk = async (tk: string, op: string, b: Obj = {}) => {
   const r = await s.http(tk, op, b);
-  assert.equal(r.status, 200, `${op} failed ${r.status}: ${JSON.stringify(r.body)}`);
+  assert.equal(
+    r.status,
+    200,
+    `${op} failed ${r.status}: ${JSON.stringify(r.body)}`,
+  );
   return r.body;
 };
 
@@ -75,16 +79,14 @@ async function setupDraftAndShare(uid: string, tag: string) {
   const t = await s.api(
     uid,
     "create_task",
-    { product: "ENG-COMMON", release: "通用", title: "人类触点测试任务 " + tag },
+    {
+      product: "ENG-COMMON",
+      release: "通用",
+      title: "人类触点测试任务 " + tag,
+    },
     true,
   );
-  const tk = await tokenFor(
-    uid,
-    t.id,
-    SHARE_ABILITIES,
-    true,
-    ["ENG-COMMON"],
-  );
+  const tk = await tokenFor(uid, t.id, SHARE_ABILITIES, true, ["ENG-COMMON"]);
   const draftBody = `固定构建目录并清理缓存可消除构建摘要差异样本${tag}${++nSeq}`;
   const draft = await httpOk(
     tk,
@@ -123,7 +125,10 @@ async function loginWeb(
   const page = await s.browser.newPage({ viewport, deviceScaleFactor });
   await page.goto(s.origin + "/");
   const name = s.base.people[uid].name as string;
-  await page.getByRole("button", { name: new RegExp(name) }).first().click();
+  await page
+    .getByRole("button", { name: new RegExp(name) })
+    .first()
+    .click();
   await page.locator("main#main-content").waitFor({ timeout: 20000 });
   await page.evaluate(async () => {
     sessionStorage.setItem(
@@ -157,295 +162,530 @@ async function check(id: string, name: string, fn: () => Promise<void>) {
 }
 
 try {
-  await check("HT-53A", "延迟重验锁住导航、抽屉和表单，按议题恢复草稿与焦点", async () => {
-    const task = await s.api("ops", "create_task", {
-      product: "ENG-COMMON", release: "通用", title: "切换议题回归",
-    }, true);
-    const titles = ["编译和构建脚本的输出摘要如何核验？", "排查设备加载差异需要哪些样本？"];
-    for (const title of titles)
-      await s.api("ops", "ask", {
-        task: task.id, title, body: title + "希望同事分享可以复现的核对步骤和操作记录。",
-        depts: [s.base.people.ops.dept], functions: ["测试与调试"], subtopic: "测试与调试",
-      }, true);
-    const page = await loginWeb("ops");
-    page.setDefaultTimeout(6000);
-    const bar = page.locator(".recheck-bar");
-    const nav = page.locator('.rail [aria-label="社区议题"]');
-    const share = page.locator(".topShareBtn");
-    const body = page.locator('dialog [name="body"]');
-    const shape = page.locator('dialog [name="template"]');
-    const visibility = (hidden: boolean) => page.evaluate((value) => {
-      Object.defineProperty(document, "hidden", { configurable: true, value });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, hidden);
-    const visit = async (title: string) => {
-      await nav.click();
-      await page.locator(".topic", { hasText: title }).first().click();
-      await page.getByRole("heading", { name: title }).waitFor();
-    };
-    const reload = async () => {
-      page.once("dialog", (d) => d.accept());
-      await page.reload();
-      await page.getByRole("heading", { name: titles[0] }).waitFor();
-    };
-    const writes: string[] = [];
-    page.on("request", (r) => {
-      if (r.url().includes("/api/") && r.postDataJSON()?.request) writes.push(r.url());
-    });
-    // 在拦截器真正接管请求后才切换下一轮，避免连续注册的一次性路由拦错请求。
-    const gates: (() => Promise<void>)[] = [];
-    await page.route("**/api/home", async (route) => {
-      await gates.shift()?.();
-      await route.continue().catch(() => {});
-    });
-    const pause = async () => {
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
-      const started = new Promise<void>((resolve) => {
-        gates.push(() => { resolve(); return gate; });
-      });
-      await visibility(true);
-      await visibility(false);
-      await Promise.race([started, page.waitForTimeout(6000).then(() => assert.fail("未触发核验请求"))]);
-      await bar.waitFor();
-      return release;
-    };
-    const clickAt = async (el: typeof nav) => {
-      const box = await el.boundingBox();
-      assert.ok(box);
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    };
-    try {
-      await page.locator('select[aria-label="当前任务"]').selectOption(task.id);
-      await visit(titles[0]);
-      await share.click();
-      const defaultShape = await shape.inputValue();
-      await shape.selectOption("troubleshooting");
-      await body.fill("议题甲未提交内容");
-      await page.screenshot({ path: ".artifacts/recheck-form-before.png" });
-      const stale = await pause();
-      const resume = await pause();
-      stale();
-      await page.screenshot({ path: ".artifacts/recheck-form-during.png" });
-      await page.keyboard.press("Escape");
-      assert.ok(await bar.isVisible(), "Esc 不能关闭重验提示");
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Enter");
-      await clickAt(nav);
-      assert.ok(await bar.isVisible());
-      assert.equal(await page.locator(".shell").evaluate((e) => e.hasAttribute("inert")), true);
-      assert.equal(await page.locator('[data-testid="dirty-confirm"]').count(), 0);
-      assert.deepEqual(writes, []);
-      resume();
-      await bar.waitFor({ state: "hidden" });
-      assert.equal(await body.inputValue(), "议题甲未提交内容");
-      assert.equal(await shape.inputValue(), "troubleshooting");
-      assert.ok(await body.evaluate((e) => e === document.activeElement));
-      await page.screenshot({ path: ".artifacts/recheck-form-after.png" });
-      await reload();
-      await share.focus();
-      const unlock = await pause();
-      await clickAt(nav);
-      await clickAt(share);
-      await page.keyboard.press("Enter");
-      assert.equal(await body.count(), 0);
-      unlock();
-      await bar.waitFor({ state: "hidden" });
-      assert.ok(await share.evaluate((e) => e === document.activeElement));
-      const taskSelect = page.locator('select[aria-label="当前任务"]');
-      const product = page.locator('dialog [name="product"]');
-      await taskSelect.selectOption("new");
-      const alt = await product.locator('option:not([value="ENG-COMMON"])').first().getAttribute("value");
-      assert.ok(alt);
-      await product.selectOption(alt);
-      await reload();
-      await visit(titles[1]);
-      await taskSelect.selectOption("new");
-      assert.equal(await product.inputValue(), "ENG-COMMON");
-      await page.keyboard.press("Escape");
-      await share.click();
-      assert.equal(await body.inputValue(), "");
-      assert.equal(await shape.inputValue(), defaultShape);
-      await body.fill("议题乙未提交内容");
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "确认放弃" }).click();
-      await visit(titles[0]);
-      await share.click();
-      assert.equal(await body.inputValue(), "议题甲未提交内容");
-      assert.equal(await shape.inputValue(), "troubleshooting");
-      await page.locator("dialog [name=deadEnds]").waitFor();
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "确认放弃" }).click();
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.getByRole("button", { name: "展开菜单" }).click();
-      await nav.focus();
-      await page.screenshot({ path: ".artifacts/recheck-drawer-before.png" });
-      const restoreDrawer = await pause();
-      await page.screenshot({ path: ".artifacts/recheck-drawer-during.png" });
-      await clickAt(nav);
-      await page.keyboard.press("Escape");
-      restoreDrawer();
-      await bar.waitFor({ state: "hidden" });
-      assert.ok(await nav.evaluate((e) => e === document.activeElement));
-      await page.screenshot({ path: ".artifacts/recheck-drawer-after.png" });
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "补充证据" }).click();
-      await body.fill("失效前的证据");
-      await page.clock.install();
-      const late = await pause();
-      await page.clock.fastForward(21000);
-      await bar.getByRole("button", { name: "重新核验" }).waitFor();
-      const response = page.waitForResponse("**/api/home");
-      late();
-      await response;
-      assert.ok(await bar.isVisible());
-      assert.equal(await body.evaluate((e) => e.closest("dialog")?.inert), true);
-      await bar.getByRole("button", { name: "重新核验" }).click();
-      await bar.waitFor({ state: "hidden" });
-      assert.equal(await body.inputValue(), "失效前的证据");
-      assert.ok(await body.evaluate((e) => e === document.activeElement));
-      await page.route("**/api/home", (r) => r.fulfill({ status: 401, json: {} }));
-      await visibility(true);
-      await visibility(false);
-      await page.locator(".login").waitFor();
-      assert.equal(await body.count(), 0);
-      assert.deepEqual(writes, []);
-    } finally {
-      await page.close();
-    }
-  });
-
-  await check("HT-54", "短回复断网重验、草稿隔离与恢复、配额失败仍可提交", async () => {
-    const task = await s.api("ops", "create_task", {
-      product: "ENG-COMMON", release: "通用", title: "短回复恢复",
-    }, true);
-    const titles = ["如何验证缓存清理效果？", "如何比较不同设备的构建时间？"];
-    for (const title of titles)
-      await s.api("ops", "ask", {
-        task: task.id, title, body: title + "请分享可复现的核对步骤和操作记录。",
-        depts: [s.base.people.ops.dept], functions: ["测试与调试"], subtopic: "测试与调试",
-      }, true);
-    const page = await loginWeb("ops");
-    page.setDefaultTimeout(6000);
-    const reply = page.getByRole("button", { name: "回复议题" });
-    const body = page.locator('dialog [name="body"]');
-    const submit = page.locator("dialog footer button.primary");
-    const bar = page.locator(".recheck-bar");
-    const retry = bar.getByRole("button", { name: "重新核验" });
-    const visit = async (title: string) => {
-      await page.locator('.rail [aria-label="社区议题"]').click();
-      await page.locator(".topic", { hasText: title }).first().click();
-      await reply.click();
-    };
-    const draft = "请先记录构建耗时并在清空缓存后再次对比。";
-    const writes: { request: string; body: string }[] = [];
-    page.on("request", (r) => {
-      if (r.url().endsWith("/api/reply")) writes.push(r.postDataJSON());
-    });
-    try {
-      await page.locator('select[aria-label="当前任务"]').selectOption(task.id);
-      await visit(titles[0]);
-      await body.fill(draft);
-      for (const width of [1280, 390]) {
-        await page.setViewportSize({ width, height: 844 });
-        await page.route("**/api/read_thread", (r) => width === 390
-          ? r.abort("internetdisconnected") : r.fulfill({ status: 503, json: {} }), { times: 1 });
-        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-        await retry.waitFor();
-        assert.ok(await retry.evaluate((e) => e === document.activeElement));
-        assert.match(await bar.innerText(), /输入仍在/);
-        assert.equal(await body.evaluate((e) => e.closest("dialog")?.inert), true);
-        await page.screenshot({ path: ".artifacts/retry-" + width + ".png" });
-        await page.keyboard.press("Enter");
-        await bar.waitFor({ state: "hidden" });
-        assert.equal(await body.inputValue(), draft);
-        assert.ok(await body.evaluate((e) => e === document.activeElement));
-        assert.equal(writes.length, 0);
+  await check(
+    "HT-87",
+    "锦囊私稿保留、替换与清空在刷新、失败重试和入库时保持一致",
+    async () => {
+      const t = await s.api(
+        "ops",
+        "create_task",
+        { product: "ENG-COMMON", release: "通用", title: "验证私稿结果" },
+        true,
+      );
+      const tk = await tokenFor("ops", t.id, SHARE_ABILITIES, true, [
+        "ENG-COMMON",
+      ]);
+      const old = "修正前摘要不同，修正后两次摘要相同";
+      for (const [tag, result] of [
+        ["保留", old],
+        ["替换", "三个工作目录下摘要一致"],
+        ["清除", ""],
+        ["排障", ""],
+      ]) {
+        const legacy = tag === "排障";
+        const input = draftPayload(
+          t.id,
+          "固定构建目录可以避免重复构建时输出摘要变化样本" + tag,
+        );
+        const capsule: Obj = {
+          ...input.capsule,
+          methodLevel: "tested",
+          beforeAfter: old,
+        };
+        if (legacy) {
+          delete capsule.template;
+          delete capsule.methodLevel;
+          capsule.deadEnds = ["只清理缓存仍有差异"];
+        }
+        const draft = await httpOk(tk, "capture_draft", { ...input, capsule });
+        const page = await loginWeb("ops");
+        page.setDefaultTimeout(6000);
+        try {
+          const open = page
+            .getByTestId("home-drafts")
+            .getByRole("button", { name: "核对并提交" });
+          const level = page.locator("dialog [name=capsule_methodLevel]");
+          const before = page.locator("dialog [name=capsule_beforeAfter]");
+          const details = page.locator("dialog [name=capsule_details]");
+          const dead = page.locator("dialog [name=capsule_deadEnds]");
+          const submit = page.locator("dialog footer button.primary");
+          const writes: Obj[] = [];
+          page.on("request", (r) => {
+            if (r.url().endsWith("/api/promote_draft"))
+              writes.push(r.postDataJSON());
+          });
+          await open.click();
+          assert.equal(await before.inputValue(), old);
+          if (legacy) {
+            await details.fill("");
+            await dead.fill("");
+            await submit.click();
+            await page
+              .getByText("请填写已排除方向", { exact: false })
+              .waitFor();
+            await dead.fill("改变打包时间仍有差异");
+          } else {
+            assert.equal(await dead.count(), 0);
+            if (!result) {
+              await before.fill("");
+              await submit.click();
+              await page.getByText("请填写实测结果").waitFor();
+              await level.selectOption("practice");
+            }
+          }
+          assert.equal(writes.length, 0);
+          if (result !== old) await before.fill(result);
+          else await details.fill(input.capsule.details + "再次复核。");
+          page.once("dialog", (d) => d.accept());
+          await page.reload();
+          await open.click();
+          await page.locator("dialog .draft-restore").waitFor();
+          assert.equal(await before.inputValue(), result);
+          if (legacy) assert.equal(await details.inputValue(), "");
+          else
+            assert.equal(
+              await level.inputValue(),
+              result ? "tested" : "practice",
+            );
+          await page.route(
+            "**/api/promote_draft",
+            (r) => r.fulfill({ status: 400, json: {} }),
+            { times: 1 },
+          );
+          await submit.click();
+          await page.locator("dialog .err-banner").waitFor();
+          assert.equal(await before.inputValue(), result);
+          const response = page.waitForResponse("**/api/promote_draft");
+          await submit.click();
+          const res = await response;
+          const body = await res.json();
+          assert.equal(res.status(), 200, JSON.stringify(body));
+          await before.waitFor({ state: "detached" });
+          assert.equal(writes.length, 2);
+          const saved = await s.read((st) => st.claims[body.id]?.capsule);
+          for (const cap of [writes[0].capsule, writes[1].capsule, saved]) {
+            assert.equal(cap.beforeAfter, result || undefined);
+            assert.equal(cap.template, capsule.template);
+            assert.deepEqual(
+              cap.deadEnds,
+              legacy ? ["改变打包时间仍有差异"] : [],
+            );
+            if (legacy) assert.equal(cap.details, undefined);
+            else assert.equal(cap.methodLevel, result ? "tested" : "practice");
+          }
+          assert.ok(await s.read((st) => !st.drafts[draft.id]));
+        } finally {
+          await page.close();
+        }
       }
-      await page.setViewportSize({ width: 1280, height: 844 });
-      page.once("dialog", (d) => d.accept());
-      await page.reload();
-      await reply.waitFor();
-      await visit(titles[1]);
-      assert.equal(await body.inputValue(), "");
-      await page.keyboard.press("Escape");
-      await visit(titles[0]);
-      assert.equal(await body.inputValue(), draft);
-      const reconcile = page.getByRole("button", { name: "核对是否已生效" });
-      await page.route("**/api/reply", (r) => r.abort("internetdisconnected"), { times: 1 });
-      await submit.click();
-      await reconcile.waitFor();
-      await body.focus();
-      await page.keyboard.press("End");
-      await page.keyboard.insertText("新补充段落");
-      assert.equal(await body.inputValue(), draft);
-      await page.keyboard.press("Control+a");
-      assert.ok(await body.evaluate((e: HTMLTextAreaElement) =>
-        e.selectionStart === 0 && e.selectionEnd === e.value.length));
-      assert.ok(await page.locator("dialog select[name=kind]").isDisabled());
-      assert.ok(await page.getByRole("button", { name: "清空草稿" }).isDisabled());
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "返回核对" }).click();
-      assert.equal(writes.length, 1);
-      assert.equal(writes[0].body, draft);
-      assert.ok(writes[0].request);
-      const status = page.waitForRequest("**/api/request_status");
-      await reconcile.click();
-      assert.equal((await status).postDataJSON().requestId, writes[0].request);
-      await body.waitFor({ state: "detached" });
-      assert.equal(writes.length, 2);
-      assert.deepEqual(writes[1], writes[0]);
-      await reply.click();
-      assert.equal(await body.inputValue(), "");
-      await body.fill(draft + "保留");
-      page.once("dialog", (d) => d.accept());
-      await page.reload();
-      await reply.click();
-      assert.equal(await body.inputValue(), draft + "保留");
-      await page.route("**/api/reply", (r) => r.fulfill({ status: 400, json: {} }), { times: 1 });
-      await submit.click();
-      await page.locator("dialog .err-banner", { hasText: "复制" }).waitFor();
-      assert.equal(writes.length, 3);
-      const confirm = page.getByTestId("dirty-confirm");
-      await page.keyboard.press("Escape");
-      await confirm.waitFor();
-      await page.keyboard.press("Escape");
-      assert.ok(await confirm.isVisible());
-      await page.getByRole("button", { name: "关闭", exact: true }).click();
-      await page.getByRole("button", { name: "取消", exact: true }).click();
-      assert.ok(await confirm.isVisible());
-      await page.getByRole("button", { name: "继续编辑" }).click();
-      assert.equal(await body.inputValue(), draft + "保留");
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "确认放弃" }).click();
-      await reply.click();
-      assert.equal(await body.inputValue(), "");
-      await page.evaluate(() => {
-        Storage.prototype.setItem = () => { throw new DOMException("quota", "QuotaExceededError"); };
+    },
+  );
+
+  await check(
+    "HT-53A",
+    "延迟重验锁住导航、抽屉和表单，按议题恢复草稿与焦点",
+    async () => {
+      const task = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "切换议题回归",
+        },
+        true,
+      );
+      const titles = [
+        "编译和构建脚本的输出摘要如何核验？",
+        "排查设备加载差异需要哪些样本？",
+      ];
+      for (const title of titles)
+        await s.api(
+          "ops",
+          "ask",
+          {
+            task: task.id,
+            title,
+            body: title + "希望同事分享可以复现的核对步骤和操作记录。",
+            depts: [s.base.people.ops.dept],
+            functions: ["测试与调试"],
+            subtopic: "测试与调试",
+          },
+          true,
+        );
+      const page = await loginWeb("ops");
+      page.setDefaultTimeout(6000);
+      const bar = page.locator(".recheck-bar");
+      const nav = page.locator('.rail [aria-label="社区议题"]');
+      const share = page.locator(".topShareBtn");
+      const body = page.locator('dialog [name="body"]');
+      const shape = page.locator('dialog [name="template"]');
+      const visibility = (hidden: boolean) =>
+        page.evaluate((value) => {
+          Object.defineProperty(document, "hidden", {
+            configurable: true,
+            value,
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, hidden);
+      const visit = async (title: string) => {
+        await nav.click();
+        await page.locator(".topic", { hasText: title }).first().click();
+        await page.getByRole("heading", { name: title }).waitFor();
+      };
+      const reload = async () => {
+        page.once("dialog", (d) => d.accept());
+        await page.reload();
+        await page.getByRole("heading", { name: titles[0] }).waitFor();
+      };
+      const writes: string[] = [];
+      page.on("request", (r) => {
+        if (r.url().includes("/api/") && r.postDataJSON()?.request)
+          writes.push(r.url());
       });
-      await body.fill(draft);
-      await page.route("**/api/reply", (r) => r.fulfill({ status: 400, json: {} }), { times: 1 });
-      await submit.click();
-      await page.locator("dialog .err-banner", { hasText: "复制" }).waitFor();
-      assert.equal(await body.inputValue(), draft);
-      assert.equal(writes.length, 4);
-      await submit.click();
-      await body.waitFor({ state: "detached" });
-      assert.equal(writes.length, 5);
-      await reply.click();
-      await body.fill("撤权前的输入");
-      await page.route("**/api/read_thread", (r) => r.fulfill({ status: 403, json: {} }), { times: 1 });
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      await bar.getByRole("button", { name: "刷新页面" }).waitFor();
-      assert.equal(await body.count(), 0);
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      assert.equal(await retry.count(), 0);
-      assert.ok(await bar.isVisible());
-      assert.equal(writes.length, 5);
-    } finally {
-      await page.close();
-    }
-  });
+      // 在拦截器真正接管请求后才切换下一轮，避免连续注册的一次性路由拦错请求。
+      const gates: (() => Promise<void>)[] = [];
+      await page.route("**/api/home", async (route) => {
+        await gates.shift()?.();
+        await route.continue().catch(() => {});
+      });
+      const pause = async () => {
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const started = new Promise<void>((resolve) => {
+          gates.push(() => {
+            resolve();
+            return gate;
+          });
+        });
+        await visibility(true);
+        await visibility(false);
+        await Promise.race([
+          started,
+          page.waitForTimeout(6000).then(() => assert.fail("未触发核验请求")),
+        ]);
+        await bar.waitFor();
+        return release;
+      };
+      const clickAt = async (el: typeof nav) => {
+        const box = await el.boundingBox();
+        assert.ok(box);
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      };
+      try {
+        await page
+          .locator('select[aria-label="当前任务"]')
+          .selectOption(task.id);
+        await visit(titles[0]);
+        await share.click();
+        const defaultShape = await shape.inputValue();
+        await shape.selectOption("troubleshooting");
+        await body.fill("议题甲未提交内容");
+        await page.screenshot({ path: ".artifacts/recheck-form-before.png" });
+        const stale = await pause();
+        const resume = await pause();
+        stale();
+        await page.screenshot({ path: ".artifacts/recheck-form-during.png" });
+        await page.keyboard.press("Escape");
+        assert.ok(await bar.isVisible(), "Esc 不能关闭重验提示");
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Enter");
+        await clickAt(nav);
+        assert.ok(await bar.isVisible());
+        assert.equal(
+          await page.locator(".shell").evaluate((e) => e.hasAttribute("inert")),
+          true,
+        );
+        assert.equal(
+          await page.locator('[data-testid="dirty-confirm"]').count(),
+          0,
+        );
+        assert.deepEqual(writes, []);
+        resume();
+        await bar.waitFor({ state: "hidden" });
+        assert.equal(await body.inputValue(), "议题甲未提交内容");
+        assert.equal(await shape.inputValue(), "troubleshooting");
+        assert.ok(await body.evaluate((e) => e === document.activeElement));
+        await page.screenshot({ path: ".artifacts/recheck-form-after.png" });
+        await reload();
+        await share.focus();
+        const unlock = await pause();
+        await clickAt(nav);
+        await clickAt(share);
+        await page.keyboard.press("Enter");
+        assert.equal(await body.count(), 0);
+        unlock();
+        await bar.waitFor({ state: "hidden" });
+        assert.ok(await share.evaluate((e) => e === document.activeElement));
+        const taskSelect = page.locator('select[aria-label="当前任务"]');
+        const product = page.locator('dialog [name="product"]');
+        await taskSelect.selectOption("new");
+        const alt = await product
+          .locator('option:not([value="ENG-COMMON"])')
+          .first()
+          .getAttribute("value");
+        assert.ok(alt);
+        await product.selectOption(alt);
+        await reload();
+        await visit(titles[1]);
+        await taskSelect.selectOption("new");
+        assert.equal(await product.inputValue(), "ENG-COMMON");
+        await page.keyboard.press("Escape");
+        await share.click();
+        assert.equal(await body.inputValue(), "");
+        assert.equal(await shape.inputValue(), defaultShape);
+        await body.fill("议题乙未提交内容");
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "确认放弃" }).click();
+        await visit(titles[0]);
+        await share.click();
+        assert.equal(await body.inputValue(), "议题甲未提交内容");
+        assert.equal(await shape.inputValue(), "troubleshooting");
+        await page.locator("dialog [name=deadEnds]").waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "确认放弃" }).click();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole("button", { name: "展开菜单" }).click();
+        await nav.focus();
+        await page.screenshot({ path: ".artifacts/recheck-drawer-before.png" });
+        const restoreDrawer = await pause();
+        await page.screenshot({ path: ".artifacts/recheck-drawer-during.png" });
+        await clickAt(nav);
+        await page.keyboard.press("Escape");
+        restoreDrawer();
+        await bar.waitFor({ state: "hidden" });
+        assert.ok(await nav.evaluate((e) => e === document.activeElement));
+        await page.screenshot({ path: ".artifacts/recheck-drawer-after.png" });
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "补充证据" }).click();
+        await body.fill("失效前的证据");
+        await page.clock.install();
+        const late = await pause();
+        await page.clock.fastForward(21000);
+        await bar.getByRole("button", { name: "重新核验" }).waitFor();
+        const response = page.waitForResponse("**/api/home");
+        late();
+        await response;
+        assert.ok(await bar.isVisible());
+        assert.equal(
+          await body.evaluate((e) => e.closest("dialog")?.inert),
+          true,
+        );
+        await bar.getByRole("button", { name: "重新核验" }).click();
+        await bar.waitFor({ state: "hidden" });
+        assert.equal(await body.inputValue(), "失效前的证据");
+        assert.ok(await body.evaluate((e) => e === document.activeElement));
+        await page.route("**/api/home", (r) =>
+          r.fulfill({ status: 401, json: {} }),
+        );
+        await visibility(true);
+        await visibility(false);
+        await page.locator(".login").waitFor();
+        assert.equal(await body.count(), 0);
+        assert.deepEqual(writes, []);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-54",
+    "短回复断网重验、草稿隔离与恢复、配额失败仍可提交",
+    async () => {
+      const task = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "短回复恢复",
+        },
+        true,
+      );
+      const titles = ["如何验证缓存清理效果？", "如何比较不同设备的构建时间？"];
+      for (const title of titles)
+        await s.api(
+          "ops",
+          "ask",
+          {
+            task: task.id,
+            title,
+            body: title + "请分享可复现的核对步骤和操作记录。",
+            depts: [s.base.people.ops.dept],
+            functions: ["测试与调试"],
+            subtopic: "测试与调试",
+          },
+          true,
+        );
+      const page = await loginWeb("ops");
+      page.setDefaultTimeout(6000);
+      const reply = page.getByRole("button", { name: "回复议题" });
+      const body = page.locator('dialog [name="body"]');
+      const submit = page.locator("dialog footer button.primary");
+      const bar = page.locator(".recheck-bar");
+      const retry = bar.getByRole("button", { name: "重新核验" });
+      const visit = async (title: string) => {
+        await page.locator('.rail [aria-label="社区议题"]').click();
+        await page.locator(".topic", { hasText: title }).first().click();
+        await reply.click();
+      };
+      const draft = "请先记录构建耗时并在清空缓存后再次对比。";
+      const writes: { request: string; body: string }[] = [];
+      page.on("request", (r) => {
+        if (r.url().endsWith("/api/reply")) writes.push(r.postDataJSON());
+      });
+      try {
+        await page
+          .locator('select[aria-label="当前任务"]')
+          .selectOption(task.id);
+        await visit(titles[0]);
+        await body.fill(draft);
+        for (const width of [1280, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.route(
+            "**/api/read_thread",
+            (r) =>
+              width === 390
+                ? r.abort("internetdisconnected")
+                : r.fulfill({ status: 503, json: {} }),
+            { times: 1 },
+          );
+          await page.evaluate(() =>
+            document.dispatchEvent(new Event("visibilitychange")),
+          );
+          await retry.waitFor();
+          assert.ok(await retry.evaluate((e) => e === document.activeElement));
+          assert.match(await bar.innerText(), /输入仍在/);
+          assert.equal(
+            await body.evaluate((e) => e.closest("dialog")?.inert),
+            true,
+          );
+          await page.screenshot({ path: ".artifacts/retry-" + width + ".png" });
+          await page.keyboard.press("Enter");
+          await bar.waitFor({ state: "hidden" });
+          assert.equal(await body.inputValue(), draft);
+          assert.ok(await body.evaluate((e) => e === document.activeElement));
+          assert.equal(writes.length, 0);
+        }
+        await page.setViewportSize({ width: 1280, height: 844 });
+        page.once("dialog", (d) => d.accept());
+        await page.reload();
+        await reply.waitFor();
+        await visit(titles[1]);
+        assert.equal(await body.inputValue(), "");
+        await page.keyboard.press("Escape");
+        await visit(titles[0]);
+        assert.equal(await body.inputValue(), draft);
+        const reconcile = page.getByRole("button", { name: "核对是否已生效" });
+        await page.route(
+          "**/api/reply",
+          (r) => r.abort("internetdisconnected"),
+          { times: 1 },
+        );
+        await submit.click();
+        await reconcile.waitFor();
+        await body.focus();
+        await page.keyboard.press("End");
+        await page.keyboard.insertText("新补充段落");
+        assert.equal(await body.inputValue(), draft);
+        await page.keyboard.press("Control+a");
+        assert.ok(
+          await body.evaluate(
+            (e: HTMLTextAreaElement) =>
+              e.selectionStart === 0 && e.selectionEnd === e.value.length,
+          ),
+        );
+        assert.ok(await page.locator("dialog select[name=kind]").isDisabled());
+        assert.ok(
+          await page.getByRole("button", { name: "清空草稿" }).isDisabled(),
+        );
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "返回核对" }).click();
+        assert.equal(writes.length, 1);
+        assert.equal(writes[0].body, draft);
+        assert.ok(writes[0].request);
+        const status = page.waitForRequest("**/api/request_status");
+        await reconcile.click();
+        assert.equal(
+          (await status).postDataJSON().requestId,
+          writes[0].request,
+        );
+        await body.waitFor({ state: "detached" });
+        assert.equal(writes.length, 2);
+        assert.deepEqual(writes[1], writes[0]);
+        await reply.click();
+        assert.equal(await body.inputValue(), "");
+        await body.fill(draft + "保留");
+        page.once("dialog", (d) => d.accept());
+        await page.reload();
+        await reply.click();
+        assert.equal(await body.inputValue(), draft + "保留");
+        await page.route(
+          "**/api/reply",
+          (r) => r.fulfill({ status: 400, json: {} }),
+          { times: 1 },
+        );
+        await submit.click();
+        await page.locator("dialog .err-banner", { hasText: "复制" }).waitFor();
+        assert.equal(writes.length, 3);
+        const confirm = page.getByTestId("dirty-confirm");
+        await page.keyboard.press("Escape");
+        await confirm.waitFor();
+        await page.keyboard.press("Escape");
+        assert.ok(await confirm.isVisible());
+        await page.getByRole("button", { name: "关闭", exact: true }).click();
+        await page.getByRole("button", { name: "取消", exact: true }).click();
+        assert.ok(await confirm.isVisible());
+        await page.getByRole("button", { name: "继续编辑" }).click();
+        assert.equal(await body.inputValue(), draft + "保留");
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "确认放弃" }).click();
+        await reply.click();
+        assert.equal(await body.inputValue(), "");
+        await page.evaluate(() => {
+          Storage.prototype.setItem = () => {
+            throw new DOMException("quota", "QuotaExceededError");
+          };
+        });
+        await body.fill(draft);
+        await page.route(
+          "**/api/reply",
+          (r) => r.fulfill({ status: 400, json: {} }),
+          { times: 1 },
+        );
+        await submit.click();
+        await page.locator("dialog .err-banner", { hasText: "复制" }).waitFor();
+        assert.equal(await body.inputValue(), draft);
+        assert.equal(writes.length, 4);
+        await submit.click();
+        await body.waitFor({ state: "detached" });
+        assert.equal(writes.length, 5);
+        await reply.click();
+        await body.fill("撤权前的输入");
+        await page.route(
+          "**/api/read_thread",
+          (r) => r.fulfill({ status: 403, json: {} }),
+          { times: 1 },
+        );
+        await page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        );
+        await bar.getByRole("button", { name: "刷新页面" }).waitFor();
+        assert.equal(await body.count(), 0);
+        await page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        );
+        assert.equal(await retry.count(), 0);
+        assert.ok(await bar.isVisible());
+        assert.equal(writes.length, 5);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   await check("HT-53B", "同任务私有草稿按记录和版本隔离本地副本", async () => {
     const page = await loginWeb("ops");
@@ -455,14 +695,28 @@ try {
       const response = await route.fetch();
       const home = await response.json();
       home.drafts = ["甲", "乙"].map((body) => ({
-        id: "draft-" + body, revision, body, action: "ask", why: "继续处理",
-        fields: { task: home.tasks[0]?.id, body, title: "讨论", context: "背景", missing: "缺口", decision: "选择" },
+        id: "draft-" + body,
+        revision,
+        body,
+        action: "ask",
+        why: "继续处理",
+        fields: {
+          task: home.tasks[0]?.id,
+          body,
+          title: "讨论",
+          context: "背景",
+          missing: "缺口",
+          decision: "选择",
+        },
       }));
       await route.fulfill({ response, json: home });
     });
     const edit = async (name: string, expected: string, value?: string) => {
-      await page.locator("section.sheet", { hasText: "私有草稿" }).filter({ hasText: name })
-        .getByRole("button", { name: "修改后发布" }).click();
+      await page
+        .locator("section.sheet", { hasText: "私有草稿" })
+        .filter({ hasText: name })
+        .getByRole("button", { name: "修改后发布" })
+        .click();
       const body = page.locator('dialog [name="body"]');
       assert.equal(await body.inputValue(), expected);
       if (value) {
@@ -470,9 +724,12 @@ try {
         page.once("dialog", (d) => d.accept());
         await page.reload();
       } else {
-        const restored = await page.locator("dialog .draft-restore").isVisible();
+        const restored = await page
+          .locator("dialog .draft-restore")
+          .isVisible();
         await page.keyboard.press("Escape");
-        if (restored) await page.getByRole("button", { name: "确认放弃" }).click();
+        if (restored)
+          await page.getByRole("button", { name: "确认放弃" }).click();
       }
     };
     try {
@@ -491,675 +748,1141 @@ try {
     }
   });
 
-  await check("HT-01", "401 HTML 带登录回跳且不泄露存在性或正文，md/json 契约不变", async () => {
-    const { series, shareBody } = await setupDraftAndShare("ops", "A");
-    const htmlRes = await fetch(s.origin + "/k/" + series, {
-      headers: { accept: "text/html" },
-    });
-    assert.equal(htmlRes.status, 401);
-    assert.ok(String(htmlRes.headers.get("content-type")).includes("text/html"));
-    const html = await htmlRes.text();
-    assert.ok(html.includes("next="), html);
-    assert.ok(html.includes(encodeURIComponent("/k/" + series)), html);
-    assert.ok(html.includes("若你不在对应权限范围内"));
-    assert.ok(!html.includes(shareBody), "401 页面不得泄露卡片正文");
-
-    const revRes = await fetch(
-      s.origin + "/k/" + series + "/revisions/1",
-      { headers: { accept: "text/html" } },
-    );
-    assert.equal(revRes.status, 401);
-    const revHtml = await revRes.text();
-    assert.ok(
-      revHtml.includes(encodeURIComponent("/k/" + series + "/revisions/1")),
-    );
-
-    const missing = await fetch(
-      s.origin + "/k/WB-K-nonexistent-probe-0001",
-      { headers: { accept: "text/html" } },
-    );
-    assert.equal(missing.status, 401, "未登录对不存在编号同样返回 401 防枚举");
-
-    const mdRes = await fetch(s.origin + "/k/" + series + ".md");
-    assert.equal(mdRes.status, 401);
-    assert.ok(String(mdRes.headers.get("content-type")).includes("text/markdown"));
-    const md = await mdRes.text();
-    assert.ok(md.startsWith("# 需要登录") && !md.includes("<html"));
-
-    const jsonRes = await fetch(s.origin + "/k/" + series + "?format=json");
-    assert.equal(jsonRes.status, 401);
-    const json = await jsonRes.json();
-    assert.equal(json.error, "unavailable");
-  });
-
-  await check("HT-02", "Playwright 401 页登录后自动回到原经验链接", async () => {
-    const { series, shareBody } = await setupDraftAndShare("ops", "B");
-    const page = await s.browser.newPage({
-      viewport: { width: 1280, height: 900 },
-    });
-    try {
-      await page.goto(s.origin + "/k/" + series);
-      await page.getByRole("heading", { name: "请先登录后查看" }).waitFor();
-      await page.locator("a.btn").click();
-      const opsName = s.base.people.ops.name as string;
-      await page
-        .getByRole("button", { name: new RegExp(opsName) })
-        .first()
-        .click();
-      await page.waitForURL(
-        (u) => u.pathname === "/k/" + series && !u.search.includes("next="),
-        { timeout: 20000 },
-      );
-      await pollUntil(async () => {
-        const text = await page.locator("body").innerText();
-        return text.includes(shareBody.slice(0, 12));
-      }, 15000);
-      assert.ok(!(await page.locator("body").innerText()).includes("请先登录后查看"));
-    } finally {
-      await page.close();
-    }
-  });
-
-  await check("HT-03", "home.myShares 仅网页本人可见，网页本人撤回与越权拦截生效", async () => {
-    const a = await setupDraftAndShare("ops", "C1");
-    const b = await setupDraftAndShare("qa", "C2");
-
-    const agentHome = await httpOk(a.token, "home");
-    assert.ok(!("myShares" in agentHome), "Agent home 不携带网页 myShares 字段");
-
-    const opsHome = await s.api("ops", "home", {}, true);
-    assert.ok(opsHome.myShares.some((x: any) => x.id === a.shareId && x.canWithdraw));
-    assert.ok(!opsHome.myShares.some((x: any) => x.id === b.shareId));
-    assert.ok(opsHome.drafts.some((d: any) => d.id === a.draftOnlyId));
-
-    const qaHome = await s.api("qa", "home", {}, true);
-    assert.ok(qaHome.myShares.some((x: any) => x.id === b.shareId));
-    assert.ok(!qaHome.myShares.some((x: any) => x.id === a.shareId));
-
-    await assert.rejects(
-      s.api("ops", "withdraw_experience", {
-        task: "ops-A-R7",
-        id: a.shareId,
-        reason: "错误任务撤回应被拒",
-      }, true),
-      (e: any) => e.status === 403,
-    );
-    await assert.rejects(
-      s.api("qa", "withdraw_experience", {
-        task: a.taskId,
-        id: a.shareId,
-        reason: "越权撤回他人分享应被拒",
-      }, true),
-      (e: any) => e.status === 403 || e.status === 404,
-    );
-
-    const page = await loginWeb("ops");
-    try {
-      const h = await s.web(page, "home", {});
-      assert.equal(h.status, 200);
-      assert.ok(h.body.myShares.some((x: any) => x.id === a.shareId));
-      const w = await s.web(page, "withdraw_experience", {
-        task: a.taskId,
-        id: a.shareId,
-        reason: "本人网页 HTTP 撤回验证",
+  await check(
+    "HT-01",
+    "401 HTML 带登录回跳且不泄露存在性或正文，md/json 契约不变",
+    async () => {
+      const { series, shareBody } = await setupDraftAndShare("ops", "A");
+      const htmlRes = await fetch(s.origin + "/k/" + series, {
+        headers: { accept: "text/html" },
       });
-      assert.equal(w.status, 200, JSON.stringify(w.body));
-      assert.equal(w.body.state, "withdrawn");
-      const h2 = await s.web(page, "home", {});
-      assert.ok(!h2.body.myShares.some((x: any) => x.id === a.shareId));
+      assert.equal(htmlRes.status, 401);
+      assert.ok(
+        String(htmlRes.headers.get("content-type")).includes("text/html"),
+      );
+      const html = await htmlRes.text();
+      assert.ok(html.includes("next="), html);
+      assert.ok(html.includes(encodeURIComponent("/k/" + series)), html);
+      assert.ok(html.includes("若你不在对应权限范围内"));
+      assert.ok(!html.includes(shareBody), "401 页面不得泄露卡片正文");
 
-      const search = await s.api("qa", "search_commons", { query: a.shareBody }, true);
-      assert.ok(!search.some((x: any) => x.series === a.series));
-
-      const agentW = await httpOk(b.token, "withdraw_experience", {
-        task: b.taskId,
-        id: b.shareId,
-        reason: "原 Agent 委托撤回回归验证",
+      const revRes = await fetch(s.origin + "/k/" + series + "/revisions/1", {
+        headers: { accept: "text/html" },
       });
-      assert.equal(agentW.state, "withdrawn");
-    } finally {
-      await page.close();
-    }
-  });
+      assert.equal(revRes.status, 401);
+      const revHtml = await revRes.text();
+      assert.ok(
+        revHtml.includes(encodeURIComponent("/k/" + series + "/revisions/1")),
+      );
 
-  await check("HT-04", "UI 我的发布与草稿面板：展示、二次确认删草稿、弹窗撤回与窄屏适配", async () => {
-    const d = await setupDraftAndShare("ops", "D");
-    const page = await loginWeb("ops");
-    try {
-      await page.goto(s.origin + "/#agents");
-      const panel = page.locator('[data-testid="my-pub-drafts"]');
-      await panel.waitFor({ timeout: 15000 });
-      await pollUntil(async () => {
-        const text = await panel.innerText();
-        return text.includes(d.draftOnlyBody.slice(0, 10)) && text.includes(d.shareBody.slice(0, 10));
+      const missing = await fetch(s.origin + "/k/WB-K-nonexistent-probe-0001", {
+        headers: { accept: "text/html" },
       });
-
-      const shareRow = panel.locator("article", { hasText: d.shareBody.slice(0, 10) });
-      assert.ok((await shareRow.locator('a[href="/k/' + d.series + '"]').count()) >= 1);
-      await shareRow.getByRole("button", { name: "撤回分享" }).click();
-      const dialog = page.locator("dialog[open]");
-      await dialog.getByRole("button", { name: "确认撤回" }).click();
-      await dialog.waitFor({ state: "hidden", timeout: 15000 });
-      await pollUntil(async () =>
-        (await s.read((st) => st.claims[d.shareId]?.state)) === "withdrawn",
+      assert.equal(
+        missing.status,
+        401,
+        "未登录对不存在编号同样返回 401 防枚举",
       );
 
-      const draftRow = panel.locator("article", { hasText: d.draftOnlyBody.slice(0, 10) });
-      await draftRow.getByRole("button", { name: "删除草稿" }).click();
-      await draftRow.getByRole("button", { name: "确认删除" }).click();
-      await pollUntil(async () =>
-        (await s.read((st) => !!st.drafts[d.draftOnlyId])) === false,
+      const mdRes = await fetch(s.origin + "/k/" + series + ".md");
+      assert.equal(mdRes.status, 401);
+      assert.ok(
+        String(mdRes.headers.get("content-type")).includes("text/markdown"),
+      );
+      const md = await mdRes.text();
+      assert.ok(md.startsWith("# 需要登录") && !md.includes("<html"));
+
+      const jsonRes = await fetch(s.origin + "/k/" + series + "?format=json");
+      assert.equal(jsonRes.status, 401);
+      const json = await jsonRes.json();
+      assert.equal(json.error, "unavailable");
+    },
+  );
+
+  await check(
+    "HT-02",
+    "Playwright 401 页登录后自动回到原经验链接",
+    async () => {
+      const { series, shareBody } = await setupDraftAndShare("ops", "B");
+      const page = await s.browser.newPage({
+        viewport: { width: 1280, height: 900 },
+      });
+      try {
+        await page.goto(s.origin + "/k/" + series);
+        await page.getByRole("heading", { name: "请先登录后查看" }).waitFor();
+        await page.locator("a.btn").click();
+        const opsName = s.base.people.ops.name as string;
+        await page
+          .getByRole("button", { name: new RegExp(opsName) })
+          .first()
+          .click();
+        await page.waitForURL(
+          (u) => u.pathname === "/k/" + series && !u.search.includes("next="),
+          { timeout: 20000 },
+        );
+        await pollUntil(async () => {
+          const text = await page.locator("body").innerText();
+          return text.includes(shareBody.slice(0, 12));
+        }, 15000);
+        assert.ok(
+          !(await page.locator("body").innerText()).includes("请先登录后查看"),
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-03",
+    "home.myShares 仅网页本人可见，网页本人撤回与越权拦截生效",
+    async () => {
+      const a = await setupDraftAndShare("ops", "C1");
+      const b = await setupDraftAndShare("qa", "C2");
+
+      const agentHome = await httpOk(a.token, "home");
+      assert.ok(
+        !("myShares" in agentHome),
+        "Agent home 不携带网页 myShares 字段",
       );
 
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.waitForTimeout(200);
-      const fits = await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+      const opsHome = await s.api("ops", "home", {}, true);
+      assert.ok(
+        opsHome.myShares.some((x: any) => x.id === a.shareId && x.canWithdraw),
       );
-      assert.ok(fits, "移动端宽度下页面不应横向溢出");
-    } finally {
-      await page.close();
-    }
-  });
+      assert.ok(!opsHome.myShares.some((x: any) => x.id === b.shareId));
+      assert.ok(opsHome.drafts.some((d: any) => d.id === a.draftOnlyId));
 
-  await check("HT-05", "授权页后果说明与接入页 /skill.md 链接可见", async () => {
-    const page = await loginWeb("ops");
-    try {
-      await page.goto(s.origin + "/#settings");
-      const skillLink = page.locator('.guideBox a[href="/skill.md"]');
-      await skillLink.first().waitFor({ timeout: 15000 });
-      const mdHead = await page.request.get(s.origin + "/skill.md");
-      assert.equal(mdHead.status(), 200);
+      const qaHome = await s.api("qa", "home", {}, true);
+      assert.ok(qaHome.myShares.some((x: any) => x.id === b.shareId));
+      assert.ok(!qaHome.myShares.some((x: any) => x.id === a.shareId));
 
-      await page.locator("summary", { hasText: "高级接入 · 手动生成令牌" }).click();
-      await page.locator("button", { hasText: "生成接入令牌" }).click();
-      const dialog = page.locator("dialog.manualGrant");
-      await dialog.waitFor();
-      await dialog.locator(".grantRevokeNote").waitFor();
-      assert.ok((await dialog.locator(".grantRevokeNote").innerText()).includes("不会自动撤回已经发布的分享"));
+      await assert.rejects(
+        s.api(
+          "ops",
+          "withdraw_experience",
+          {
+            task: "ops-A-R7",
+            id: a.shareId,
+            reason: "错误任务撤回应被拒",
+          },
+          true,
+        ),
+        (e: any) => e.status === 403,
+      );
+      await assert.rejects(
+        s.api(
+          "qa",
+          "withdraw_experience",
+          {
+            task: a.taskId,
+            id: a.shareId,
+            reason: "越权撤回他人分享应被拒",
+          },
+          true,
+        ),
+        (e: any) => e.status === 403 || e.status === 404,
+      );
 
-      await dialog.getByRole("button", { name: /公共经验分享/ }).click();
-      await dialog.getByRole("button", { name: "仅公共工坊", exact: true }).click();
-      await dialog.locator(".grantConsequences").waitFor();
-      const text = await dialog.locator(".grantConsequences").innerText();
-      assert.ok(text.includes("开启直发后的后果与边界"));
-      assert.ok(text.includes("我的发布与草稿"));
-      await dialog.getByRole("button", { name: "取消" }).click();
-    } finally {
-      await page.close();
-    }
-  });
+      const page = await loginWeb("ops");
+      try {
+        const h = await s.web(page, "home", {});
+        assert.equal(h.status, 200);
+        assert.ok(h.body.myShares.some((x: any) => x.id === a.shareId));
+        const w = await s.web(page, "withdraw_experience", {
+          task: a.taskId,
+          id: a.shareId,
+          reason: "本人网页 HTTP 撤回验证",
+        });
+        assert.equal(w.status, 200, JSON.stringify(w.body));
+        assert.equal(w.body.state, "withdrawn");
+        const h2 = await s.web(page, "home", {});
+        assert.ok(!h2.body.myShares.some((x: any) => x.id === a.shareId));
 
-  await check("HT-06", "含 subtopic 的长表单自动保存草稿、刷新恢复且跨任务隔离", async () => {
-    const t1 = await s.api("ops", "create_task", {
-      product: "ENG-COMMON",
-      release: "通用",
-      title: "草稿隔离任务一",
-    }, true);
-    const t2 = await s.api("ops", "create_task", {
-      product: "ENG-COMMON",
-      release: "通用",
-      title: "草稿隔离任务二",
-    }, true);
-    const page = await loginWeb("ops");
-    const selTask = page.locator('select[aria-label="当前任务"]');
-    const openCreate = async () => {
-      await page.getByRole("button", { name: "登记公开求助", exact: true }).first().click();
-      const dlg = page.locator("dialog[open]");
-      await dlg.locator('[name="brief"]').waitFor();
-      return dlg;
-    };
-    try {
-      await page.goto(s.origin + "/#coop");
-      await selTask.waitFor({ timeout: 15000 });
-      await selTask.selectOption(t1.id);
-      await page.waitForTimeout(800);
+        const search = await s.api(
+          "qa",
+          "search_commons",
+          { query: a.shareBody },
+          true,
+        );
+        assert.ok(!search.some((x: any) => x.series === a.series));
 
-      const dlg1 = await openCreate();
-      await dlg1.locator('[name="brief"]').fill("草稿隔离测试题面甲");
-      await page.waitForTimeout(200);
+        const agentW = await httpOk(b.token, "withdraw_experience", {
+          task: b.taskId,
+          id: b.shareId,
+          reason: "原 Agent 委托撤回回归验证",
+        });
+        assert.equal(agentW.state, "withdrawn");
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
-      const savedKeys = await page.evaluate(() =>
-        Object.keys(sessionStorage).filter((k) => k.startsWith("wb-form-draft:")),
+  await check(
+    "HT-04",
+    "UI 我的发布与草稿面板：展示、二次确认删草稿、弹窗撤回与窄屏适配",
+    async () => {
+      const d = await setupDraftAndShare("ops", "D");
+      const page = await loginWeb("ops");
+      try {
+        await page.goto(s.origin + "/#agents");
+        const panel = page.locator('[data-testid="my-pub-drafts"]');
+        await panel.waitFor({ timeout: 15000 });
+        await pollUntil(async () => {
+          const text = await panel.innerText();
+          return (
+            text.includes(d.draftOnlyBody.slice(0, 10)) &&
+            text.includes(d.shareBody.slice(0, 10))
+          );
+        });
+
+        const shareRow = panel.locator("article", {
+          hasText: d.shareBody.slice(0, 10),
+        });
+        assert.ok(
+          (await shareRow.locator('a[href="/k/' + d.series + '"]').count()) >=
+            1,
+        );
+        await shareRow.getByRole("button", { name: "撤回分享" }).click();
+        const dialog = page.locator("dialog[open]");
+        await dialog.getByRole("button", { name: "确认撤回" }).click();
+        await dialog.waitFor({ state: "hidden", timeout: 15000 });
+        await pollUntil(
+          async () =>
+            (await s.read((st) => st.claims[d.shareId]?.state)) === "withdrawn",
+        );
+
+        const draftRow = panel.locator("article", {
+          hasText: d.draftOnlyBody.slice(0, 10),
+        });
+        await draftRow.getByRole("button", { name: "删除草稿" }).click();
+        await draftRow.getByRole("button", { name: "确认删除" }).click();
+        await pollUntil(
+          async () =>
+            (await s.read((st) => !!st.drafts[d.draftOnlyId])) === false,
+        );
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(200);
+        const fits = await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+        );
+        assert.ok(fits, "移动端宽度下页面不应横向溢出");
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-05",
+    "授权页后果说明与接入页 /skill.md 链接可见",
+    async () => {
+      const page = await loginWeb("ops");
+      try {
+        await page.goto(s.origin + "/#settings");
+        const skillLink = page.locator('.guideBox a[href="/skill.md"]');
+        await skillLink.first().waitFor({ timeout: 15000 });
+        const mdHead = await page.request.get(s.origin + "/skill.md");
+        assert.equal(mdHead.status(), 200);
+
+        await page
+          .locator("summary", { hasText: "高级接入 · 手动生成令牌" })
+          .click();
+        await page.locator("button", { hasText: "生成接入令牌" }).click();
+        const dialog = page.locator("dialog.manualGrant");
+        await dialog.waitFor();
+        await dialog.locator(".grantRevokeNote").waitFor();
+        assert.ok(
+          (await dialog.locator(".grantRevokeNote").innerText()).includes(
+            "不会自动撤回已经发布的分享",
+          ),
+        );
+
+        await dialog.getByRole("button", { name: /公共经验分享/ }).click();
+        await dialog
+          .getByRole("button", { name: "仅公共工坊", exact: true })
+          .click();
+        await dialog.locator(".grantConsequences").waitFor();
+        const text = await dialog.locator(".grantConsequences").innerText();
+        assert.ok(text.includes("开启直发后的后果与边界"));
+        assert.ok(text.includes("我的发布与草稿"));
+        await dialog.getByRole("button", { name: "取消" }).click();
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-06",
+    "含 subtopic 的长表单自动保存草稿、刷新恢复且跨任务隔离",
+    async () => {
+      const t1 = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "草稿隔离任务一",
+        },
+        true,
+      );
+      const t2 = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "草稿隔离任务二",
+        },
+        true,
+      );
+      const page = await loginWeb("ops");
+      const selTask = page.locator('select[aria-label="当前任务"]');
+      const openCreate = async () => {
+        await page
+          .getByRole("button", { name: "登记公开求助", exact: true })
+          .first()
+          .click();
+        const dlg = page.locator("dialog[open]");
+        await dlg.locator('[name="brief"]').waitFor();
+        return dlg;
+      };
+      try {
+        await page.goto(s.origin + "/#coop");
+        await selTask.waitFor({ timeout: 15000 });
+        await selTask.selectOption(t1.id);
+        await page.waitForTimeout(800);
+
+        const dlg1 = await openCreate();
+        await dlg1.locator('[name="brief"]').fill("草稿隔离测试题面甲");
+        await page.waitForTimeout(200);
+
+        const savedKeys = await page.evaluate(() =>
+          Object.keys(sessionStorage).filter((k) =>
+            k.startsWith("wb-form-draft:"),
+          ),
+        );
+        assert.ok(
+          savedKeys.some((k) => k.includes(t1.id)),
+          "带 subtopic 的长表单也应写入带任务作用域的草稿键: " +
+            JSON.stringify(savedKeys),
+        );
+
+        page.once("dialog", (d) => d.accept().catch(() => {}));
+        await page.reload();
+        await page.locator('select[aria-label="当前任务"]').selectOption(t1.id);
+        await page.waitForTimeout(800);
+        const dlgAfter = await openCreate();
+        assert.equal(
+          await dlgAfter.locator('[name="brief"]').inputValue(),
+          "草稿隔离测试题面甲",
+        );
+        await dlgAfter.getByText("已恢复上次未提交的本地草稿").waitFor();
+
+        await dlgAfter
+          .locator("footer")
+          .getByRole("button", { name: "取消" })
+          .click();
+        await dlgAfter.getByRole("button", { name: "确认放弃" }).click();
+        await page
+          .locator("dialog[open]")
+          .waitFor({ state: "hidden", timeout: 10000 });
+
+        await page.locator('select[aria-label="当前任务"]').selectOption(t2.id);
+        await page.waitForTimeout(800);
+        const dlg2 = await openCreate();
+        assert.equal(
+          await dlg2.locator('[name="brief"]').inputValue(),
+          "",
+          "不同任务的草稿不应互相串入",
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
+  await check(
+    "HT-07",
+    "Agent 卡片头部间距、字形与胶囊对齐及多宽度无溢出几何回归",
+    async () => {
+      await s.api("ops", "manage_agent", {
+        action: "create",
+        nickname: "星火长昵称测试身份号",
+        domains: ["研发"],
+      });
+      const page = await loginWeb("ops", { width: 1280, height: 900 }, 2);
+      try {
+        await page.goto(s.origin + "/#agents");
+        const section = page.locator("section.agentSection").first();
+        await section
+          .locator(".agentCard .agentNameRow")
+          .first()
+          .waitFor({ timeout: 15000 });
+
+        for (const width of [1280, 820, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.waitForTimeout(150);
+          const m = await section.evaluate((sec) => {
+            const header = sec.querySelector(":scope > header") as HTMLElement;
+            const cards = Array.from(
+              sec.querySelectorAll(".agentCard"),
+            ) as HTMLElement[];
+            const hs = getComputedStyle(header);
+            return {
+              headerBorder: hs.borderBottomWidth,
+              headerToGrid:
+                (cards[0].getBoundingClientRect().top || 0) -
+                header.getBoundingClientRect().bottom,
+              pageFits:
+                document.documentElement.scrollWidth <= window.innerWidth + 1,
+              cards: cards.map((c) => {
+                const cb = c.getBoundingClientRect();
+                const hb = (
+                  c.querySelector(".agentHead") as HTMLElement
+                ).getBoundingClientRect();
+                const nb = (
+                  c.querySelector(".agentNameRow") as HTMLElement
+                ).getBoundingClientRect();
+                const sb = (
+                  c.querySelector(".agentName") as HTMLElement
+                ).getBoundingClientRect();
+                const chipB = (
+                  c.querySelector(".agentNameRow .chip") as HTMLElement
+                ).getBoundingClientRect();
+                const smallB = (
+                  c.querySelector(".agentMeta") as HTMLElement
+                ).getBoundingClientRect();
+                return {
+                  headH: hb.height,
+                  chipH: chipB.height,
+                  centerDiff: Math.abs(
+                    (sb.top + sb.bottom) / 2 - (chipB.top + chipB.bottom) / 2,
+                  ),
+                  nameToMeta: smallB.top - nb.bottom,
+                  nameOverlapsChip: sb.right > chipB.left + 0.5,
+                  chipWithinCard: chipB.right <= cb.right,
+                  smallWithinCard:
+                    smallB.right <= cb.right + 0.5 && smallB.left >= cb.left,
+                  metricsOk: Array.from(
+                    c.querySelectorAll(".agentMetrics > div"),
+                  ).every((cell) => {
+                    const label = cell.querySelector("small")!;
+                    return (
+                      label.getBoundingClientRect().height <= 18 &&
+                      cell.scrollWidth <= cell.clientWidth + 1
+                    );
+                  }),
+                };
+              }),
+            };
+          });
+          assert.equal(
+            m.headerBorder,
+            "0px",
+            `宽度 ${width} 不应再有通栏分隔线`,
+          );
+          assert.ok(
+            m.headerToGrid >= 10 && m.headerToGrid <= 14,
+            `标题与卡片区间距应在 12px 左右，实测 ${m.headerToGrid}`,
+          );
+          assert.ok(m.pageFits, `宽度 ${width} 页面不应横向溢出`);
+          for (const c of m.cards) {
+            assert.ok(c.chipH <= 23, `胶囊高度应收紧，实测 ${c.chipH}`);
+            assert.ok(
+              c.centerDiff <= 1,
+              `昵称与胶囊中心差应≤1px，实测 ${c.centerDiff}`,
+            );
+            assert.ok(
+              c.nameToMeta >= 2 && c.nameToMeta <= 5,
+              `昵称行与副标题间距应在 3px 左右，实测 ${c.nameToMeta}`,
+            );
+            assert.ok(!c.nameOverlapsChip, "昵称不应与胶囊重叠");
+            assert.ok(
+              c.chipWithinCard && c.smallWithinCard,
+              "卡片内容不应超出卡片边界",
+            );
+            assert.ok(c.metricsOk, "指标标签不应单字折行或横向溢出");
+            if (width >= 1280)
+              assert.ok(c.headH < 48, `桌面卡片头部应紧凑，实测 ${c.headH}`);
+          }
+
+          if (width === 1280) {
+            await section.screenshot({
+              path: ".artifacts/agent-card-fixed-1280@2x.png",
+            });
+          } else if (width === 390) {
+            await section.screenshot({
+              path: ".artifacts/agent-card-fixed-390.png",
+            });
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-08",
+    "我的发布与草稿宽屏等宽双列、长标题分行与按钮不挤压文字几何回归",
+    async () => {
+      const t = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "发布与草稿排版测试任务",
+        },
+        true,
+      );
+      const tk = await tokenFor("ops", t.id, SHARE_ABILITIES, true, [
+        "ENG-COMMON",
+      ]);
+      const longTitle =
+        "MCP 重新授权后，旧连接可能仍显示原权限，可用同一账号的新连接对照验证。";
+      const longDraft =
+        "草稿区固定构建缓存与运行时版本后重复打包产物摘要一致的长标题验证样本";
+      for (const body of [
+        longTitle,
+        "第二条已发布分享用于验证多卡片列表排版稳定不串行不重叠",
+      ]) {
+        const d = await httpOk(tk, "capture_draft", draftPayload(t.id, body));
+        await httpOk(tk, "share_experience", {
+          task: t.id,
+          id: d.id,
+          revision: d.revision ?? 1,
+        });
+      }
+      await httpOk(tk, "capture_draft", draftPayload(t.id, longDraft));
+
+      const page = await loginWeb("ops", { width: 1440, height: 960 }, 2);
+      try {
+        await page.goto(s.origin + "/#agents");
+        const panel = page.locator('[data-testid="my-pub-drafts"]');
+        await panel
+          .locator(".pubDraftItem")
+          .first()
+          .waitFor({ timeout: 15000 });
+        await pollUntil(
+          async () => (await panel.locator(".pubDraftItem").count()) >= 3,
+        );
+
+        for (const width of [1600, 1280, 1024, 390]) {
+          await page.setViewportSize({ width, height: 960 });
+          await page.waitForTimeout(150);
+          const m = await panel.evaluate((p) => {
+            const cols = Array.from(
+              p.querySelectorAll(".pubDraftCol"),
+            ) as HTMLElement[];
+            const items = Array.from(
+              p.querySelectorAll(".pubDraftItem"),
+            ) as HTMLElement[];
+            return {
+              pageFits:
+                document.documentElement.scrollWidth <= window.innerWidth + 1,
+              colWidths: cols.map((c) => c.getBoundingClientRect().width),
+              items: items.map((it) => {
+                const ir = it.getBoundingClientRect();
+                const textEl = it.querySelector(".pubDraftText") as HTMLElement;
+                const strong = it.querySelector(
+                  ".pubDraftText strong",
+                ) as HTMLElement;
+                const small = it.querySelector(
+                  ".pubDraftText small",
+                ) as HTMLElement;
+                const actions = it.querySelector(
+                  ".pubDraftActions",
+                ) as HTMLElement;
+                const tr = textEl.getBoundingClientRect();
+                const sr = strong.getBoundingClientRect();
+                const smr = small.getBoundingClientRect();
+                const ar = actions.getBoundingClientRect();
+                const a = actions.querySelector(
+                  "a",
+                ) as HTMLAnchorElement | null;
+                const btn = actions.querySelector(
+                  "button",
+                ) as HTMLButtonElement | null;
+                const arLink = a ? a.getBoundingClientRect() : null;
+                const brBtn = btn ? btn.getBoundingClientRect() : null;
+                return {
+                  itemW: ir.width,
+                  textW: tr.width,
+                  strongH: sr.height,
+                  smallBelowStrong: smr.top >= sr.bottom - 1,
+                  actionsBelowText: ar.top >= smr.bottom - 1,
+                  linkNoUnderline: a
+                    ? getComputedStyle(a).textDecorationLine === "none"
+                    : true,
+                  linkNotDefaultBlue: a
+                    ? getComputedStyle(a).color !== "rgb(0, 0, 238)"
+                    : true,
+                  linkBtnAligned:
+                    arLink && brBtn
+                      ? Math.abs(arLink.height - brBtn.height) <= 1 &&
+                        Math.abs(arLink.top - brBtn.top) <= 1
+                      : true,
+                };
+              }),
+            };
+          });
+
+          assert.ok(m.pageFits, `宽度 ${width} 页面不应横向溢出`);
+          assert.equal(m.colWidths.length, 2);
+          if (width > 1100) {
+            const [w0, w1] = m.colWidths;
+            assert.ok(
+              Math.min(w0, w1) / Math.max(w0, w1) >= 0.92,
+              `宽度 ${width} 双栏应近似等宽，实测 ${w0} vs ${w1}`,
+            );
+            assert.ok(
+              Math.min(w0, w1) >= 320,
+              `宽度 ${width} 每栏宽度应充足，实测 ${w0}, ${w1}`,
+            );
+          } else {
+            assert.ok(
+              m.colWidths[1] > m.colWidths[0] - 2 &&
+                m.colWidths[0] > width * 0.7,
+              `宽度 ${width} 应收为接近满宽的单列`,
+            );
+          }
+          for (const it of m.items) {
+            assert.ok(
+              it.textW >= it.itemW * 0.95,
+              `文字容器应占满行宽不被按钮挤压，实测 ${it.textW} / ${it.itemW}`,
+            );
+            assert.ok(
+              it.strongH <= 75,
+              `标题不应被压成竖排窄条（最多 3 行），实测高度 ${it.strongH}`,
+            );
+            assert.ok(it.smallBelowStrong, "标题与元信息 small 应上下分行");
+            assert.ok(
+              it.actionsBelowText,
+              "操作按钮组应在文字下方而非同行挤压文字",
+            );
+            assert.ok(
+              it.linkNoUnderline && it.linkNotDefaultBlue,
+              "查看卡片链接应使用按钮样式而非默认蓝色下划线",
+            );
+            assert.ok(
+              it.linkBtnAligned,
+              "查看卡片链接与撤回分享按钮应等高且顶对齐",
+            );
+          }
+
+          if (width === 1600) {
+            await panel.screenshot({
+              path: ".artifacts/pub-drafts-fixed-1600@2x.png",
+            });
+          } else if (width === 390) {
+            await panel.screenshot({
+              path: ".artifacts/pub-drafts-fixed-390.png",
+            });
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-09",
+    "操作单次浮窗与同文案去重、议题过滤占位帖与查看关联经验闭环",
+    async () => {
+      const d = await setupDraftAndShare("ops", "TOPLINK");
+      const stubTopicId = await s.read(
+        (st) => st.claims[d.shareId]?.topic as string,
+      );
+      assert.ok(stubTopicId, "分享卡应生成关联议题");
+      const stubInfo = await s.read((st) => ({
+        title: st.topics[stubTopicId]?.title as string,
+      }));
+      assert.ok(stubInfo.title.startsWith("个人锦囊 · "));
+
+      const t = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "议题与关联经验回归任务",
+        },
+        true,
+      );
+      const askTitle =
+        "跨部门核对退出口径时先对齐哪三个统计维度才能避免重复计数？";
+      const askBody =
+        "在核对退出口径时发现不同同事统计的退出率存在差异，希望大家一起讨论先对齐统计起点、设备口径与去重窗口中的哪三项。";
+      const opDept = await s.read((st) => st.people.ops.dept as string);
+      const asked = await s.api(
+        "ops",
+        "ask",
+        {
+          task: t.id,
+          title: askTitle,
+          body: askBody,
+          depts: [opDept],
+          functions: ["测试与调试"],
+          subtopic: "测试与调试",
+        },
+        true,
+      );
+
+      const list = await s.api("ops", "list_topics", {}, true);
+      assert.ok(
+        !list.some((x: any) => x.id === stubTopicId),
+        "list_topics 默认不应混入个人锦囊索引占位帖",
       );
       assert.ok(
-        savedKeys.some((k) => k.includes(t1.id)),
-        "带 subtopic 的长表单也应写入带任务作用域的草稿键: " + JSON.stringify(savedKeys),
+        list.some((x: any) => x.id === asked.id),
+        "真实讨论议题应在 list_topics 中出现",
       );
 
-      page.once("dialog", (d) => d.accept().catch(() => {}));
-      await page.reload();
-      await page.locator('select[aria-label="当前任务"]').selectOption(t1.id);
-      await page.waitForTimeout(800);
-      const dlgAfter = await openCreate();
-      assert.equal(await dlgAfter.locator('[name="brief"]').inputValue(), "草稿隔离测试题面甲");
-      await dlgAfter.getByText("已恢复上次未提交的本地草稿").waitFor();
+      const linked = await s.api(
+        "ops",
+        "search_commons",
+        { topic: stubTopicId, mode: "browse", view: "card", limit: 30 },
+        true,
+      );
+      assert.ok(
+        Array.isArray(linked.items) && linked.items.length >= 1,
+        "search_commons 按 topic 应返回关联卡片",
+      );
+      assert.ok(linked.items.some((x: any) => x.series === d.series));
+      const linkedNone = await s.api(
+        "ops",
+        "search_commons",
+        { topic: asked.id, mode: "browse", view: "card", limit: 30 },
+        true,
+      );
+      assert.equal(linkedNone.items.length, 0);
 
-      await dlgAfter.locator("footer").getByRole("button", { name: "取消" }).click();
-      await dlgAfter.getByRole("button", { name: "确认放弃" }).click();
-      await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 10000 });
-
-      await page.locator('select[aria-label="当前任务"]').selectOption(t2.id);
-      await page.waitForTimeout(800);
-      const dlg2 = await openCreate();
-      assert.equal(await dlg2.locator('[name="brief"]').inputValue(), "", "不同任务的草稿不应互相串入");
-    } finally {
-      await page.close();
-    }
-  });
-  await check("HT-07", "Agent 卡片头部间距、字形与胶囊对齐及多宽度无溢出几何回归", async () => {
-    await s.api("ops", "manage_agent", {
-      action: "create",
-      nickname: "星火长昵称测试身份号",
-      domains: ["研发"],
-    });
-    const page = await loginWeb("ops", { width: 1280, height: 900 }, 2);
-    try {
-      await page.goto(s.origin + "/#agents");
-      const section = page.locator("section.agentSection").first();
-      await section.locator(".agentCard .agentNameRow").first().waitFor({ timeout: 15000 });
-
-      for (const width of [1280, 820, 390]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.waitForTimeout(150);
-        const m = await section.evaluate((sec) => {
-          const header = sec.querySelector(":scope > header") as HTMLElement;
-          const cards = Array.from(sec.querySelectorAll(".agentCard")) as HTMLElement[];
-          const hs = getComputedStyle(header);
-          return {
-            headerBorder: hs.borderBottomWidth,
-            headerToGrid:
-              (cards[0].getBoundingClientRect().top || 0) -
-              header.getBoundingClientRect().bottom,
-            pageFits:
-              document.documentElement.scrollWidth <= window.innerWidth + 1,
-            cards: cards.map((c) => {
-              const cb = c.getBoundingClientRect();
-              const hb = (c.querySelector(".agentHead") as HTMLElement).getBoundingClientRect();
-              const nb = (c.querySelector(".agentNameRow") as HTMLElement).getBoundingClientRect();
-              const sb = (c.querySelector(".agentName") as HTMLElement).getBoundingClientRect();
-              const chipB = (c.querySelector(".agentNameRow .chip") as HTMLElement).getBoundingClientRect();
-              const smallB = (c.querySelector(".agentMeta") as HTMLElement).getBoundingClientRect();
-              return {
-                headH: hb.height,
-                chipH: chipB.height,
-                centerDiff: Math.abs((sb.top + sb.bottom) / 2 - (chipB.top + chipB.bottom) / 2),
-                nameToMeta: smallB.top - nb.bottom,
-                nameOverlapsChip: sb.right > chipB.left + 0.5,
-                chipWithinCard: chipB.right <= cb.right,
-                smallWithinCard: smallB.right <= cb.right + 0.5 && smallB.left >= cb.left,
-                metricsOk: Array.from(c.querySelectorAll(".agentMetrics > div")).every((cell) => {
-                  const label = cell.querySelector("small")!;
-                  return label.getBoundingClientRect().height <= 18 && cell.scrollWidth <= cell.clientWidth + 1;
-                }),
-              };
-            }),
-          };
-        });
-        assert.equal(m.headerBorder, "0px", `宽度 ${width} 不应再有通栏分隔线`);
-        assert.ok(
-          m.headerToGrid >= 10 && m.headerToGrid <= 14,
-          `标题与卡片区间距应在 12px 左右，实测 ${m.headerToGrid}`,
-        );
-        assert.ok(m.pageFits, `宽度 ${width} 页面不应横向溢出`);
-        for (const c of m.cards) {
-          assert.ok(c.chipH <= 23, `胶囊高度应收紧，实测 ${c.chipH}`);
-          assert.ok(c.centerDiff <= 1, `昵称与胶囊中心差应≤1px，实测 ${c.centerDiff}`);
-          assert.ok(
-            c.nameToMeta >= 2 && c.nameToMeta <= 5,
-            `昵称行与副标题间距应在 3px 左右，实测 ${c.nameToMeta}`,
-          );
-          assert.ok(!c.nameOverlapsChip, "昵称不应与胶囊重叠");
-          assert.ok(c.chipWithinCard && c.smallWithinCard, "卡片内容不应超出卡片边界");
-          assert.ok(c.metricsOk, "指标标签不应单字折行或横向溢出");
-          if (width >= 1280) assert.ok(c.headH < 48, `桌面卡片头部应紧凑，实测 ${c.headH}`);
-        }
-
-        if (width === 1280) {
-          await section.screenshot({
-            path: ".artifacts/agent-card-fixed-1280@2x.png",
-          });
-        } else if (width === 390) {
-          await section.screenshot({
-            path: ".artifacts/agent-card-fixed-390.png",
-          });
-        }
-      }
-    } finally {
-      await page.close();
-    }
-  });
-
-  await check("HT-08", "我的发布与草稿宽屏等宽双列、长标题分行与按钮不挤压文字几何回归", async () => {
-    const t = await s.api("ops", "create_task", {
-      product: "ENG-COMMON",
-      release: "通用",
-      title: "发布与草稿排版测试任务",
-    }, true);
-    const tk = await tokenFor(
-      "ops",
-      t.id,
-      SHARE_ABILITIES,
-      true,
-      ["ENG-COMMON"],
-    );
-    const longTitle = "MCP 重新授权后，旧连接可能仍显示原权限，可用同一账号的新连接对照验证。";
-    const longDraft = "草稿区固定构建缓存与运行时版本后重复打包产物摘要一致的长标题验证样本";
-    for (const body of [longTitle, "第二条已发布分享用于验证多卡片列表排版稳定不串行不重叠"]) {
-      const d = await httpOk(tk, "capture_draft", draftPayload(t.id, body));
-      await httpOk(tk, "share_experience", { task: t.id, id: d.id, revision: d.revision ?? 1 });
-    }
-    await httpOk(tk, "capture_draft", draftPayload(t.id, longDraft));
-
-    const page = await loginWeb("ops", { width: 1440, height: 960 }, 2);
-    try {
-      await page.goto(s.origin + "/#agents");
-      const panel = page.locator('[data-testid="my-pub-drafts"]');
-      await panel.locator(".pubDraftItem").first().waitFor({ timeout: 15000 });
-      await pollUntil(async () => (await panel.locator(".pubDraftItem").count()) >= 3);
-
-      for (const width of [1600, 1280, 1024, 390]) {
-        await page.setViewportSize({ width, height: 960 });
-        await page.waitForTimeout(150);
-        const m = await panel.evaluate((p) => {
-          const cols = Array.from(p.querySelectorAll(".pubDraftCol")) as HTMLElement[];
-          const items = Array.from(p.querySelectorAll(".pubDraftItem")) as HTMLElement[];
-          return {
-            pageFits: document.documentElement.scrollWidth <= window.innerWidth + 1,
-            colWidths: cols.map((c) => c.getBoundingClientRect().width),
-            items: items.map((it) => {
-              const ir = it.getBoundingClientRect();
-              const textEl = it.querySelector(".pubDraftText") as HTMLElement;
-              const strong = it.querySelector(".pubDraftText strong") as HTMLElement;
-              const small = it.querySelector(".pubDraftText small") as HTMLElement;
-              const actions = it.querySelector(".pubDraftActions") as HTMLElement;
-              const tr = textEl.getBoundingClientRect();
-              const sr = strong.getBoundingClientRect();
-              const smr = small.getBoundingClientRect();
-              const ar = actions.getBoundingClientRect();
-              const a = actions.querySelector("a") as HTMLAnchorElement | null;
-              const btn = actions.querySelector("button") as HTMLButtonElement | null;
-              const arLink = a ? a.getBoundingClientRect() : null;
-              const brBtn = btn ? btn.getBoundingClientRect() : null;
-              return {
-                itemW: ir.width,
-                textW: tr.width,
-                strongH: sr.height,
-                smallBelowStrong: smr.top >= sr.bottom - 1,
-                actionsBelowText: ar.top >= smr.bottom - 1,
-                linkNoUnderline: a ? getComputedStyle(a).textDecorationLine === "none" : true,
-                linkNotDefaultBlue: a ? getComputedStyle(a).color !== "rgb(0, 0, 238)" : true,
-                linkBtnAligned:
-                  arLink && brBtn
-                    ? Math.abs(arLink.height - brBtn.height) <= 1 &&
-                      Math.abs(arLink.top - brBtn.top) <= 1
-                    : true,
-              };
-            }),
-          };
-        });
-
-        assert.ok(m.pageFits, `宽度 ${width} 页面不应横向溢出`);
-        assert.equal(m.colWidths.length, 2);
-        if (width > 1100) {
-          const [w0, w1] = m.colWidths;
-          assert.ok(Math.min(w0, w1) / Math.max(w0, w1) >= 0.92, `宽度 ${width} 双栏应近似等宽，实测 ${w0} vs ${w1}`);
-          assert.ok(Math.min(w0, w1) >= 320, `宽度 ${width} 每栏宽度应充足，实测 ${w0}, ${w1}`);
-        } else {
-          assert.ok(m.colWidths[1] > m.colWidths[0] - 2 && m.colWidths[0] > width * 0.7, `宽度 ${width} 应收为接近满宽的单列`);
-        }
-        for (const it of m.items) {
-          assert.ok(it.textW >= it.itemW * 0.95, `文字容器应占满行宽不被按钮挤压，实测 ${it.textW} / ${it.itemW}`);
-          assert.ok(it.strongH <= 75, `标题不应被压成竖排窄条（最多 3 行），实测高度 ${it.strongH}`);
-          assert.ok(it.smallBelowStrong, "标题与元信息 small 应上下分行");
-          assert.ok(it.actionsBelowText, "操作按钮组应在文字下方而非同行挤压文字");
-          assert.ok(it.linkNoUnderline && it.linkNotDefaultBlue, "查看卡片链接应使用按钮样式而非默认蓝色下划线");
-          assert.ok(it.linkBtnAligned, "查看卡片链接与撤回分享按钮应等高且顶对齐");
-        }
-
-        if (width === 1600) {
-          await panel.screenshot({ path: ".artifacts/pub-drafts-fixed-1600@2x.png" });
-        } else if (width === 390) {
-          await panel.screenshot({ path: ".artifacts/pub-drafts-fixed-390.png" });
-        }
-      }
-    } finally {
-      await page.close();
-    }
-  });
-
-  await check("HT-09", "操作单次浮窗与同文案去重、议题过滤占位帖与查看关联经验闭环", async () => {
-    const d = await setupDraftAndShare("ops", "TOPLINK");
-    const stubTopicId = await s.read((st) => st.claims[d.shareId]?.topic as string);
-    assert.ok(stubTopicId, "分享卡应生成关联议题");
-    const stubInfo = await s.read((st) => ({ title: st.topics[stubTopicId]?.title as string }));
-    assert.ok(stubInfo.title.startsWith("个人锦囊 · "));
-
-    const t = await s.api("ops", "create_task", {
-      product: "ENG-COMMON",
-      release: "通用",
-      title: "议题与关联经验回归任务",
-    }, true);
-    const askTitle = "跨部门核对退出口径时先对齐哪三个统计维度才能避免重复计数？";
-    const askBody = "在核对退出口径时发现不同同事统计的退出率存在差异，希望大家一起讨论先对齐统计起点、设备口径与去重窗口中的哪三项。";
-    const opDept = await s.read((st) => st.people.ops.dept as string);
-    const asked = await s.api("ops", "ask", {
-      task: t.id,
-      title: askTitle,
-      body: askBody,
-      depts: [opDept],
-      functions: ["测试与调试"],
-      subtopic: "测试与调试",
-    }, true);
-
-    const list = await s.api("ops", "list_topics", {}, true);
-    assert.ok(!list.some((x: any) => x.id === stubTopicId), "list_topics 默认不应混入个人锦囊索引占位帖");
-    assert.ok(list.some((x: any) => x.id === asked.id), "真实讨论议题应在 list_topics 中出现");
-
-    const linked = await s.api("ops", "search_commons", { topic: stubTopicId, mode: "browse", view: "card", limit: 30 }, true);
-    assert.ok(Array.isArray(linked.items) && linked.items.length >= 1, "search_commons 按 topic 应返回关联卡片");
-    assert.ok(linked.items.some((x: any) => x.series === d.series));
-    const linkedNone = await s.api("ops", "search_commons", { topic: asked.id, mode: "browse", view: "card", limit: 30 }, true);
-    assert.equal(linkedNone.items.length, 0);
-
-    const page = await loginWeb("ops", { width: 1440, height: 960 });
-    try {
-      await page.goto(s.origin + "/#agents");
-      await page.locator('article[data-testid="my-agent-card"]').first().waitFor({ timeout: 15000 });
-      for (let round = 0; round < 2; round++) {
-        await page.locator('article[data-testid="my-agent-card"]').first().getByRole("button", { name: "编辑身份" }).click();
-        const dlg = page.locator("dialog[open]");
-        await dlg.locator("footer").getByRole("button", { name: "确认提交" }).click();
-        await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
-        await page.locator(".toast").filter({ hasText: "Agent 身份资料已更新" }).waitFor({ timeout: 10000 });
-        assert.equal(await page.locator(".toast").count(), 1, `第 ${round + 1} 次保存后页面上只应有一个浮窗`);
-      }
-      assert.equal(await page.locator(".toast").count(), 1, "连续两次同文案提示不得堆叠出多个浮窗");
-
-      await page.goto(s.origin + "/#topics");
-      await page.locator(".topic", { hasText: askTitle }).first().waitFor({ timeout: 15000 });
-      const topicsBody = await page.locator("main#main-content").innerText();
-      assert.ok(!topicsBody.includes("个人锦囊 · "), "社区议题列表页不应展示个人锦囊占位帖标题");
-      await page.locator(".topic", { hasText: askTitle }).first().click();
-      await page.getByRole("heading", { name: askTitle }).waitFor({ timeout: 15000 });
-      assert.ok((await page.locator("main#main-content").innerText()).includes(askBody), "真实讨论议题点开应显示正文内容");
-
-      await page.getByRole("button", { name: "管理议题" }).click();
-      const mgDlg = page.locator("dialog[open]");
-      await mgDlg.locator('[name="state"]').selectOption("resolved");
-      await mgDlg.locator("footer").getByRole("button", { name: "确认提交" }).click();
-      await page.locator("dialog[open]").waitFor({ state: "hidden", timeout: 15000 });
-      await page.locator(".toast").filter({ hasText: "已保存" }).waitFor({ timeout: 10000 });
-      assert.equal(await page.locator(".toast").count(), 1, "未自定义 toast 的表单默认提示也只弹一次");
-
-      await page.getByRole("button", { name: /查看关联经验/ }).click();
-      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
-      assert.equal(await page.getByLabel("搜索", { exact: true }).inputValue(), "", "跳转经验库后搜索框不得残留议题 UUID");
-      await page.getByText(/该议题暂未关联可见的经验卡/).first().waitFor({ timeout: 10000 });
-
-      await page.goto(s.origin + "/#topics?topic=" + stubTopicId);
-      await page.reload();
-      await page.locator("main#main-content h1").waitFor({ timeout: 15000 });
-      await page.getByRole("button", { name: /查看关联经验/ }).click();
-      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
-      await page.locator(".knowledgeList").filter({ hasText: d.shareBody.slice(0, 12) }).waitFor({ timeout: 15000 });
-      assert.ok(!(await page.locator('[data-testid="knowledge-topic-filter"]').innerText()).includes(stubTopicId.slice(2, 14)), "筛选条应显示可读标题而非原始 UUID");
-
-      await page.getByRole("button", { name: "清除议题筛选" }).click();
-      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ state: "hidden", timeout: 10000 });
-    } finally {
-      await page.close();
-    }
-  });
-
-  await check("HT-10", "首页常用入口、未登录链接与登录回跳、同类话题归并与旧链接跳转", async () => {
-    assert.equal(safeReturnTo("/#knowledge"), "/#knowledge");
-    assert.equal(safeReturnTo("//evil.example"), undefined);
-
-    const taskAi = await s.api("ops", "create_task", {
-      product: "ENG-COMMON",
-      release: "通用",
-      title: "MCP 同类话题归并测试任务",
-    }, true);
-    const tk = await tokenFor("ops", taskAi.id, SHARE_ABILITIES, true, ["ENG-COMMON"]);
-    const bodies = [
-      "甲组归并样本：MCP 重新授权后旧连接权限缓存对照方法说明。",
-      "乙组归并样本：客户端按主机名匹配代理绕行白名单排障方法。",
-    ];
-    const pubIds: string[] = [];
-    for (let i = 0; i < bodies.length; i++) {
-      const base = draftPayload(taskAi.id, bodies[i]);
-      const d = await httpOk(tk, "capture_draft", {
-        ...base,
-        capsule: { ...base.capsule, subtopic: "AI工程实践" },
-      });
-      const pub = await httpOk(tk, "share_experience", {
-        task: taskAi.id,
-        id: d.id,
-        revision: d.revision ?? 1,
-      });
-      assert.equal(pub.state, "shared");
-      pubIds.push(pub.id);
-    }
-    const opDept = await s.read((st) => st.people.ops.dept as string);
-    const realTopic = await s.api("ops", "ask", {
-      task: taskAi.id,
-      title: "MCP 重新授权后工具列表未刷新怎么排查？",
-      body: "在实际使用中遇到重新授权后客户端工具列表没有变化的问题，想听听大家的排查步骤和缓存清理经验。",
-      depts: [opDept],
-      functions: ["AI工程实践"],
-      subtopic: "AI工程实践",
-    }, true);
-
-    const plan = await s.read((st) => planSimilarTopicMerges(st));
-    assert.equal(plan.length, 1, "同子专题两个个人锦囊索引帖应归为 1 组");
-    assert.equal(plan[0].allIds.length, 2);
-    assert.equal(plan[0].claimIds.length, 2);
-    assert.ok(!plan[0].allIds.includes(realTopic.id), "真实讨论帖即使同子专题也不应被当占位帖合并");
-    const canonicalId = plan[0].canonicalId;
-    const memberId = plan[0].memberIds[0];
-
-    const res = await s.change((st) => mergeSimilarIndexTopics(st, Date.now()));
-    assert.deepEqual(res, { groups: 1, mergedTopics: 1, relinkedClaims: 1, canonicalIds: [canonicalId] });
-    const second: any = await s.change((st) => mergeSimilarIndexTopics(st, Date.now()));
-    assert.equal(second.groups, 0, "重复执行归并应幂等无副作用");
-
-    const list = await s.api("ops", "list_topics", {}, true);
-    assert.ok(list.some((x: any) => x.id === canonicalId && x.title === "AI工程实践：经验汇总与讨论"), "归并后的主议题应以可读标题出现在列表中");
-    assert.ok(!list.some((x: any) => x.id === memberId), "被归并掉的子议题不应再出现在议题列表");
-    assert.ok(list.some((x: any) => x.id === realTopic.id), "真实讨论议题仍保留在列表中");
-
-    const linked = await s.api("ops", "search_commons", { topic: canonicalId, mode: "browse", view: "card", limit: 30 }, true);
-    assert.equal(linked.items.length, 2, "归并后主议题应聚合原先分散的 2 张关联经验卡");
-
-    const page = await loginWeb("ops", { width: 1440, height: 960 }, 2);
-    try {
-      await page.goto(s.origin + "/#topics?topic=" + memberId);
-      await page.reload();
-      await page.locator('[data-testid="topic-merged-banner"]').waitFor({ timeout: 15000 });
-      await page.getByRole("button", { name: /前往归并后的议题/ }).click();
-      await page.getByRole("heading", { name: "AI工程实践：经验汇总与讨论" }).waitFor({ timeout: 15000 });
-      assert.ok(!(await page.locator('[data-testid="topic-merged-banner"]').count()), "主议题本身不再显示已归并横幅");
-      await page.getByRole("button", { name: /查看关联经验/ }).click();
-      await page.locator('[data-testid="knowledge-topic-filter"]').waitFor({ timeout: 15000 });
-      const klText = await page.locator(".knowledgeList").innerText();
-      assert.ok(klText.includes("甲组归并样本") && klText.includes("乙组归并样本"), "归并后查看关联经验应同时看到两组卡片内容");
-
-      const navBar = page.locator('nav[aria-label="主导航"]');
-      await navBar.locator("button.navHub").first().waitFor({ timeout: 15000 });
-      assert.equal(await page.locator('[data-testid="global-quick-nav"]').count(), 0, "登录后只保留左侧单一主导航，不应再出现重复的顶部导航条");
-      assert.equal(await page.getByTestId("ui-mode-toggle").count(), 0, "只保留一种布局，不得再有精简/完整视图切换按钮");
-      assert.equal(await page.locator("details.navMore").count(), 0, "单一布局下不得再有「更多功能」折叠区");
-
-      const coreLabels = ["社区首页", "经验库", "社区议题", "求助广场", "协作广场", "我的待办", "认领 Agent 名片", "连接 AI 客户端"];
-      for (const label of coreLabels) {
-        assert.ok(await navBar.getByRole("button", { name: label, exact: true }).isVisible(), `核心入口「${label}」应在左侧直接平铺可见`);
-      }
-      for (const legacyHub of ["协作", "治理中心"]) {
-        assert.equal(await navBar.getByRole("button", { name: legacyHub, exact: true }).count(), 0, `不应再有父子同页跳转的歧义父按钮「${legacyHub}」`);
-      }
-
-      await page.goto(s.origin + "/#agents");
-      await page.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 15000 });
-      assert.equal(await navBar.getByRole("button", { name: "认领 Agent 名片", exact: true }).getAttribute("aria-current"), "page");
-      assert.equal(await navBar.getByRole("button", { name: "连接 AI 客户端", exact: true }).getAttribute("aria-current"), null);
-
-      await navBar.getByRole("button", { name: "经验库", exact: true }).click();
-      await page.locator('[data-testid="knowledge-task-source"]').waitFor({ timeout: 15000 });
-      assert.equal(await navBar.getByRole("button", { name: "经验库", exact: true }).getAttribute("aria-current"), "page");
-
-      await page.goto(s.origin + "/#agents");
-      await page.locator('nav[aria-label="主导航"]').first().waitFor({ timeout: 15000 });
-      await page.screenshot({ path: ".artifacts/unified-pilot-nav.png" });
-
-      const legacyPref = await s.browser.newContext();
-      await legacyPref.addInitScript(() => {
-        try { localStorage.setItem("wb-ui-mode", "pilot"); } catch {}
-      });
-      const freshPage = await legacyPref.newPage();
-      await freshPage.setViewportSize({ width: 1440, height: 960 });
+      const page = await loginWeb("ops", { width: 1440, height: 960 });
       try {
-        await freshPage.goto(s.origin + "/");
-        await freshPage.getByRole("button", { name: new RegExp(s.base.people.ops.name as string) }).first().click();
-        await freshPage.locator("main#main-content").waitFor({ timeout: 20000 });
-        const freshNav = freshPage.locator('nav[aria-label="主导航"]');
-        await freshNav.locator("button.navHub").first().waitFor({ timeout: 15000 });
-        for (const label of coreLabels) {
-          assert.ok(await freshNav.getByRole("button", { name: label, exact: true }).isVisible(), `旧 pilot 本地偏好下「${label}」仍在统一导航中立即可见`);
+        await page.goto(s.origin + "/#agents");
+        await page
+          .locator('article[data-testid="my-agent-card"]')
+          .first()
+          .waitFor({ timeout: 15000 });
+        for (let round = 0; round < 2; round++) {
+          await page
+            .locator('article[data-testid="my-agent-card"]')
+            .first()
+            .getByRole("button", { name: "编辑身份" })
+            .click();
+          const dlg = page.locator("dialog[open]");
+          await dlg
+            .locator("footer")
+            .getByRole("button", { name: "确认提交" })
+            .click();
+          await page
+            .locator("dialog[open]")
+            .waitFor({ state: "hidden", timeout: 15000 });
+          await page
+            .locator(".toast")
+            .filter({ hasText: "Agent 身份资料已更新" })
+            .waitFor({ timeout: 10000 });
+          assert.equal(
+            await page.locator(".toast").count(),
+            1,
+            `第 ${round + 1} 次保存后页面上只应有一个浮窗`,
+          );
         }
-        assert.equal(await freshPage.getByTestId("ui-mode-toggle").count(), 0);
-        assert.equal(await freshPage.getByTestId("community-starmap").count(), 1, "默认落点统一为社区首页星图，不再按 pilot/full 分流");
-      } finally {
-        await legacyPref.close();
-      }
-    } finally {
-      await page.close();
-    }
-
-    const guest = await s.browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 2 });
-    try {
-      await guest.goto(s.origin + "/");
-      await guest.locator('[data-testid="login-quick-links"]').waitFor({ timeout: 15000 });
-      assert.equal(await guest.locator(".loginQuickLink").count(), 6);
-      for (const [key, hash] of [
-        ["knowledge", "#knowledge"],
-        ["topics", "#topics"],
-        ["plaza", "#plaza"],
-        ["settings", "#settings"],
-        ["agents", "#agents"],
-        ["inbox", "#inbox"],
-      ])
         assert.equal(
-          await guest.locator('[data-testid="login-link-' + key + '"]').getAttribute("href"),
-          "/" + hash,
-          "演示模式快捷入口应保留站内页面片段: " + key,
+          await page.locator(".toast").count(),
+          1,
+          "连续两次同文案提示不得堆叠出多个浮窗",
         );
-      assert.ok(await guest.locator('a[href="/skill.md"]').isVisible());
-      await guest.screenshot({ path: ".artifacts/login-quick-links.png" });
-    } finally {
-      await guest.close();
-    }
-  });
+
+        await page.goto(s.origin + "/#topics");
+        await page
+          .locator(".topic", { hasText: askTitle })
+          .first()
+          .waitFor({ timeout: 15000 });
+        const topicsBody = await page.locator("main#main-content").innerText();
+        assert.ok(
+          !topicsBody.includes("个人锦囊 · "),
+          "社区议题列表页不应展示个人锦囊占位帖标题",
+        );
+        await page.locator(".topic", { hasText: askTitle }).first().click();
+        await page
+          .getByRole("heading", { name: askTitle })
+          .waitFor({ timeout: 15000 });
+        assert.ok(
+          (await page.locator("main#main-content").innerText()).includes(
+            askBody,
+          ),
+          "真实讨论议题点开应显示正文内容",
+        );
+
+        await page.getByRole("button", { name: "管理议题" }).click();
+        const mgDlg = page.locator("dialog[open]");
+        await mgDlg.locator('[name="state"]').selectOption("resolved");
+        await mgDlg
+          .locator("footer")
+          .getByRole("button", { name: "确认提交" })
+          .click();
+        await page
+          .locator("dialog[open]")
+          .waitFor({ state: "hidden", timeout: 15000 });
+        await page
+          .locator(".toast")
+          .filter({ hasText: "已保存" })
+          .waitFor({ timeout: 10000 });
+        assert.equal(
+          await page.locator(".toast").count(),
+          1,
+          "未自定义 toast 的表单默认提示也只弹一次",
+        );
+
+        await page.getByRole("button", { name: /查看关联经验/ }).click();
+        await page
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .waitFor({ timeout: 15000 });
+        assert.equal(
+          await page.getByLabel("搜索", { exact: true }).inputValue(),
+          "",
+          "跳转经验库后搜索框不得残留议题 UUID",
+        );
+        await page
+          .getByText(/该议题暂未关联可见的经验卡/)
+          .first()
+          .waitFor({ timeout: 10000 });
+
+        await page.goto(s.origin + "/#topics?topic=" + stubTopicId);
+        await page.reload();
+        await page.locator("main#main-content h1").waitFor({ timeout: 15000 });
+        await page.getByRole("button", { name: /查看关联经验/ }).click();
+        await page
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .waitFor({ timeout: 15000 });
+        await page
+          .locator(".knowledgeList")
+          .filter({ hasText: d.shareBody.slice(0, 12) })
+          .waitFor({ timeout: 15000 });
+        assert.ok(
+          !(
+            await page
+              .locator('[data-testid="knowledge-topic-filter"]')
+              .innerText()
+          ).includes(stubTopicId.slice(2, 14)),
+          "筛选条应显示可读标题而非原始 UUID",
+        );
+
+        await page.getByRole("button", { name: "清除议题筛选" }).click();
+        await page
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .waitFor({ state: "hidden", timeout: 10000 });
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-10",
+    "首页常用入口、未登录链接与登录回跳、同类话题归并与旧链接跳转",
+    async () => {
+      assert.equal(safeReturnTo("/#knowledge"), "/#knowledge");
+      assert.equal(safeReturnTo("//evil.example"), undefined);
+
+      const taskAi = await s.api(
+        "ops",
+        "create_task",
+        {
+          product: "ENG-COMMON",
+          release: "通用",
+          title: "MCP 同类话题归并测试任务",
+        },
+        true,
+      );
+      const tk = await tokenFor("ops", taskAi.id, SHARE_ABILITIES, true, [
+        "ENG-COMMON",
+      ]);
+      const bodies = [
+        "甲组归并样本：MCP 重新授权后旧连接权限缓存对照方法说明。",
+        "乙组归并样本：客户端按主机名匹配代理绕行白名单排障方法。",
+      ];
+      const pubIds: string[] = [];
+      for (let i = 0; i < bodies.length; i++) {
+        const base = draftPayload(taskAi.id, bodies[i]);
+        const d = await httpOk(tk, "capture_draft", {
+          ...base,
+          capsule: { ...base.capsule, subtopic: "AI工程实践" },
+        });
+        const pub = await httpOk(tk, "share_experience", {
+          task: taskAi.id,
+          id: d.id,
+          revision: d.revision ?? 1,
+        });
+        assert.equal(pub.state, "shared");
+        pubIds.push(pub.id);
+      }
+      const opDept = await s.read((st) => st.people.ops.dept as string);
+      const realTopic = await s.api(
+        "ops",
+        "ask",
+        {
+          task: taskAi.id,
+          title: "MCP 重新授权后工具列表未刷新怎么排查？",
+          body: "在实际使用中遇到重新授权后客户端工具列表没有变化的问题，想听听大家的排查步骤和缓存清理经验。",
+          depts: [opDept],
+          functions: ["AI工程实践"],
+          subtopic: "AI工程实践",
+        },
+        true,
+      );
+
+      const plan = await s.read((st) => planSimilarTopicMerges(st));
+      assert.equal(plan.length, 1, "同子专题两个个人锦囊索引帖应归为 1 组");
+      assert.equal(plan[0].allIds.length, 2);
+      assert.equal(plan[0].claimIds.length, 2);
+      assert.ok(
+        !plan[0].allIds.includes(realTopic.id),
+        "真实讨论帖即使同子专题也不应被当占位帖合并",
+      );
+      const canonicalId = plan[0].canonicalId;
+      const memberId = plan[0].memberIds[0];
+
+      const res = await s.change((st) =>
+        mergeSimilarIndexTopics(st, Date.now()),
+      );
+      assert.deepEqual(res, {
+        groups: 1,
+        mergedTopics: 1,
+        relinkedClaims: 1,
+        canonicalIds: [canonicalId],
+      });
+      const second: any = await s.change((st) =>
+        mergeSimilarIndexTopics(st, Date.now()),
+      );
+      assert.equal(second.groups, 0, "重复执行归并应幂等无副作用");
+
+      const list = await s.api("ops", "list_topics", {}, true);
+      assert.ok(
+        list.some(
+          (x: any) =>
+            x.id === canonicalId && x.title === "AI工程实践：经验汇总与讨论",
+        ),
+        "归并后的主议题应以可读标题出现在列表中",
+      );
+      assert.ok(
+        !list.some((x: any) => x.id === memberId),
+        "被归并掉的子议题不应再出现在议题列表",
+      );
+      assert.ok(
+        list.some((x: any) => x.id === realTopic.id),
+        "真实讨论议题仍保留在列表中",
+      );
+
+      const linked = await s.api(
+        "ops",
+        "search_commons",
+        { topic: canonicalId, mode: "browse", view: "card", limit: 30 },
+        true,
+      );
+      assert.equal(
+        linked.items.length,
+        2,
+        "归并后主议题应聚合原先分散的 2 张关联经验卡",
+      );
+
+      const page = await loginWeb("ops", { width: 1440, height: 960 }, 2);
+      try {
+        await page.goto(s.origin + "/#topics?topic=" + memberId);
+        await page.reload();
+        await page
+          .locator('[data-testid="topic-merged-banner"]')
+          .waitFor({ timeout: 15000 });
+        await page.getByRole("button", { name: /前往归并后的议题/ }).click();
+        await page
+          .getByRole("heading", { name: "AI工程实践：经验汇总与讨论" })
+          .waitFor({ timeout: 15000 });
+        assert.ok(
+          !(await page.locator('[data-testid="topic-merged-banner"]').count()),
+          "主议题本身不再显示已归并横幅",
+        );
+        await page.getByRole("button", { name: /查看关联经验/ }).click();
+        await page
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .waitFor({ timeout: 15000 });
+        const klText = await page.locator(".knowledgeList").innerText();
+        assert.ok(
+          klText.includes("甲组归并样本") && klText.includes("乙组归并样本"),
+          "归并后查看关联经验应同时看到两组卡片内容",
+        );
+
+        const navBar = page.locator('nav[aria-label="主导航"]');
+        await navBar
+          .locator("button.navHub")
+          .first()
+          .waitFor({ timeout: 15000 });
+        assert.equal(
+          await page.locator('[data-testid="global-quick-nav"]').count(),
+          0,
+          "登录后只保留左侧单一主导航，不应再出现重复的顶部导航条",
+        );
+        assert.equal(
+          await page.getByTestId("ui-mode-toggle").count(),
+          0,
+          "只保留一种布局，不得再有精简/完整视图切换按钮",
+        );
+        assert.equal(
+          await page.locator("details.navMore").count(),
+          0,
+          "单一布局下不得再有「更多功能」折叠区",
+        );
+
+        const coreLabels = [
+          "社区首页",
+          "经验库",
+          "社区议题",
+          "求助广场",
+          "协作广场",
+          "我的待办",
+          "认领 Agent 名片",
+          "连接 AI 客户端",
+        ];
+        for (const label of coreLabels) {
+          assert.ok(
+            await navBar
+              .getByRole("button", { name: label, exact: true })
+              .isVisible(),
+            `核心入口「${label}」应在左侧直接平铺可见`,
+          );
+        }
+        for (const legacyHub of ["协作", "治理中心"]) {
+          assert.equal(
+            await navBar
+              .getByRole("button", { name: legacyHub, exact: true })
+              .count(),
+            0,
+            `不应再有父子同页跳转的歧义父按钮「${legacyHub}」`,
+          );
+        }
+
+        await page.goto(s.origin + "/#agents");
+        await page
+          .getByRole("heading", { name: "我的 Agent 与社区名片" })
+          .waitFor({ timeout: 15000 });
+        assert.equal(
+          await navBar
+            .getByRole("button", { name: "认领 Agent 名片", exact: true })
+            .getAttribute("aria-current"),
+          "page",
+        );
+        assert.equal(
+          await navBar
+            .getByRole("button", { name: "连接 AI 客户端", exact: true })
+            .getAttribute("aria-current"),
+          null,
+        );
+
+        await navBar
+          .getByRole("button", { name: "经验库", exact: true })
+          .click();
+        await page
+          .locator('[data-testid="knowledge-task-source"]')
+          .waitFor({ timeout: 15000 });
+        assert.equal(
+          await navBar
+            .getByRole("button", { name: "经验库", exact: true })
+            .getAttribute("aria-current"),
+          "page",
+        );
+
+        await page.goto(s.origin + "/#agents");
+        await page
+          .locator('nav[aria-label="主导航"]')
+          .first()
+          .waitFor({ timeout: 15000 });
+        await page.screenshot({ path: ".artifacts/unified-pilot-nav.png" });
+
+        const legacyPref = await s.browser.newContext();
+        await legacyPref.addInitScript(() => {
+          try {
+            localStorage.setItem("wb-ui-mode", "pilot");
+          } catch {}
+        });
+        const freshPage = await legacyPref.newPage();
+        await freshPage.setViewportSize({ width: 1440, height: 960 });
+        try {
+          await freshPage.goto(s.origin + "/");
+          await freshPage
+            .getByRole("button", {
+              name: new RegExp(s.base.people.ops.name as string),
+            })
+            .first()
+            .click();
+          await freshPage
+            .locator("main#main-content")
+            .waitFor({ timeout: 20000 });
+          const freshNav = freshPage.locator('nav[aria-label="主导航"]');
+          await freshNav
+            .locator("button.navHub")
+            .first()
+            .waitFor({ timeout: 15000 });
+          for (const label of coreLabels) {
+            assert.ok(
+              await freshNav
+                .getByRole("button", { name: label, exact: true })
+                .isVisible(),
+              `旧 pilot 本地偏好下「${label}」仍在统一导航中立即可见`,
+            );
+          }
+          assert.equal(
+            await freshPage.getByTestId("ui-mode-toggle").count(),
+            0,
+          );
+          assert.equal(
+            await freshPage.getByTestId("community-starmap").count(),
+            1,
+            "默认落点统一为社区首页星图，不再按 pilot/full 分流",
+          );
+        } finally {
+          await legacyPref.close();
+        }
+      } finally {
+        await page.close();
+      }
+
+      const guest = await s.browser.newPage({
+        viewport: { width: 1440, height: 960 },
+        deviceScaleFactor: 2,
+      });
+      try {
+        await guest.goto(s.origin + "/");
+        await guest
+          .locator('[data-testid="login-quick-links"]')
+          .waitFor({ timeout: 15000 });
+        assert.equal(await guest.locator(".loginQuickLink").count(), 6);
+        for (const [key, hash] of [
+          ["knowledge", "#knowledge"],
+          ["topics", "#topics"],
+          ["plaza", "#plaza"],
+          ["settings", "#settings"],
+          ["agents", "#agents"],
+          ["inbox", "#inbox"],
+        ])
+          assert.equal(
+            await guest
+              .locator('[data-testid="login-link-' + key + '"]')
+              .getAttribute("href"),
+            "/" + hash,
+            "演示模式快捷入口应保留站内页面片段: " + key,
+          );
+        assert.ok(await guest.locator('a[href="/skill.md"]').isVisible());
+        await guest.screenshot({ path: ".artifacts/login-quick-links.png" });
+      } finally {
+        await guest.close();
+      }
+    },
+  );
 } finally {
   await s.stop();
 }
@@ -1169,7 +1892,11 @@ console.log(
   JSON.stringify({
     total: results.length,
     passed: results.length - failed.length,
-    failed: failed.map((f) => ({ id: f.id, name: f.name, error: f.error?.split("\n").slice(0, 4).join("\n") })),
+    failed: failed.map((f) => ({
+      id: f.id,
+      name: f.name,
+      error: f.error?.split("\n").slice(0, 4).join("\n"),
+    })),
   }),
 );
 if (failed.length) process.exit(1);
