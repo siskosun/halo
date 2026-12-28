@@ -1,3 +1,4 @@
+import { displayLabel } from "../contracts/status-labels.ts";
 import type { CapturedDraft, DraftRecord } from "./records.ts";
 import { observe, recordAuditHookFailure } from "../db/telemetry.ts";
 import { sensitiveAdminAction, type AdminAction } from "./admin-audit.ts";
@@ -321,6 +322,7 @@ function run(
     case "submit_suggestion":
       return suggestions(s, c, op, b);
     case "home": {
+      const notices = visibleNotices(s, c, 0);
       const tasks = values(s.tasks)
         .filter((x) => allowedTask(c, x))
         .sort((a, b) => b.at - a.at)
@@ -538,15 +540,13 @@ function run(
           ? { directoryStatus: directoryStatus(s, c.now) }
           : {}),
         spaces,
-        notices: inbox(s, c, 0),
+        notices: renderNotices(
+          s,
+          c,
+          notices.filter((n) => !n.countOnly).slice(0, 200),
+        ),
         ...(c.web
-          ? {
-              noticeTotal:
-                ((s as Obj).noticePendingTotal as number | undefined) ??
-                values(s.notices).filter(
-                  (n) => n.owner === c.uid && n.state === "pending",
-                ).length,
-            }
+          ? { noticeTotal: notices.filter((n) => n.state === "pending").length }
           : {}),
         ...(c.web
           ? {
@@ -1626,6 +1626,51 @@ function run(
         contested: rows.filter((r) => r.disputed).map((r) => r.id),
       };
     }
+    case "inbox_page": {
+      human(c);
+      const all = visibleNotices(s, c, 0);
+      const ceiling = b.ceiling ?? all[0]?.cursor ?? 0;
+      const q = b.query?.trim().toLowerCase();
+      const snapshot = all.filter((n) => n.cursor <= ceiling);
+      const matched = q
+        ? snapshot.filter((n) =>
+            [
+              n.kind,
+              displayLabel(n.kind),
+              n.state,
+              displayLabel(n.state),
+              n.kind === "correction" ? n.object : undefined,
+              n.id,
+              n.topic,
+              n.need,
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(q),
+          )
+        : snapshot;
+      const before = b.before;
+      const rest = before
+        ? matched.filter(
+            (n) =>
+              n.cursor < before.cursor ||
+              (n.cursor === before.cursor && n.id < before.id),
+          )
+        : matched;
+      const page = rest.slice(0, 20);
+      const last = page.at(-1);
+      return {
+        items: renderNotices(s, c, page),
+        total: snapshot.length,
+        pending: snapshot.filter((n) => n.state === "pending").length,
+        matched: matched.length,
+        ceiling,
+        next:
+          last && rest.length > page.length
+            ? { cursor: last.cursor, id: last.id }
+            : null,
+      };
+    }
     case "inbox":
       return inbox(s, c, b.cursor || 0);
     case "acknowledge": {
@@ -1870,6 +1915,9 @@ function run(
   throw new Error("unknown method");
 }
 function inbox(s: State, c: Ctx, cursor: number) {
+  return renderNotices(s, c, visibleNotices(s, c, cursor));
+}
+function visibleNotices(s: State, c: Ctx, cursor: number) {
   return values(s.notices)
     .filter(
       (n) =>
@@ -1913,54 +1961,56 @@ function inbox(s: State, c: Ctx, cursor: number) {
         return c.web && pathAccess(s, c, s.claims[n.object]);
       return true;
     })
-    .map((n) => {
-      const topic = n.topic ? s.topics[n.topic] : undefined;
-      const x =
-        n.kind === "correction"
-          ? s.claims[s.issues[s.effects[n.object]?.issue]?.claim]
-          : s.claims[n.object];
-      const visible = x && pathAccess(s, c, x) ? x : undefined;
-      const summary = topic
-        ? preview(s, c, topic).title
-        : visible
-          ? visible.state === "shared" &&
-            isLightShare(s, visible.product) &&
-            !visible.neutralTitle
-            ? String(visible.body || "").slice(0, 60)
-            : neutral(visible).subject
-          : n.kind === "risk"
-            ? "待处理的风险线索"
-            : n.kind === "backlog_alert"
-              ? `${s.policies[n.object]?.name || n.object} 待复核提案积压，请安排复核处理`
-              : "请核实受影响的工作";
-      const invH =
-        n.kind === "direct_invite" && n.need
-          ? values(s.helpers).find(
-              (h) => h.need === n.need && h.owner === c.uid,
-            )
-          : undefined;
-      return {
-        summary,
-        ...(n.note ? { note: n.note } : {}),
-        ...(n.domainMismatch ? { domainMismatch: true } : {}),
-        ...(invH ? { myState: invH.state } : {}),
-        product: topic?.product || visible?.product,
-        release: topic?.release || visible?.release,
-        linkedState: topic?.state || visible?.state,
-        id: n.id,
-        kind: n.kind,
-        topic: n.topic,
-        state: n.state,
-        cursor: n.cursor,
-        at: n.at,
-        object: n.kind === "correction" ? n.object : undefined,
-        ...(n.recipientAgentProfileId
-          ? { recipientAgentProfileId: n.recipientAgentProfileId }
-          : {}),
-        ...(n.need || topic?.need ? { need: n.need || topic?.need } : {}),
-      };
-    })
-    .sort((a, b) => b.cursor - a.cursor);
+    .sort(
+      (a, b) => b.cursor - a.cursor || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+    );
+}
+function renderNotices(s: State, c: Ctx, rows: State["notices"][string][]) {
+  return rows.map((n) => {
+    const topic = n.topic ? s.topics[n.topic] : undefined;
+    const x =
+      n.kind === "correction"
+        ? s.claims[s.issues[s.effects[n.object]?.issue]?.claim]
+        : s.claims[n.object];
+    const visible = x && pathAccess(s, c, x) ? x : undefined;
+    const summary = topic
+      ? preview(s, c, topic).title
+      : visible
+        ? visible.state === "shared" &&
+          isLightShare(s, visible.product) &&
+          !visible.neutralTitle
+          ? String(visible.body || "").slice(0, 60)
+          : neutral(visible).subject
+        : n.kind === "risk"
+          ? "待处理的风险线索"
+          : n.kind === "backlog_alert"
+            ? `${s.policies[n.object]?.name || n.object} 待复核提案积压，请安排复核处理`
+            : "请核实受影响的工作";
+    const invH =
+      n.kind === "direct_invite" && n.need
+        ? values(s.helpers).find((h) => h.need === n.need && h.owner === c.uid)
+        : undefined;
+    return {
+      summary,
+      ...(n.note ? { note: n.note } : {}),
+      ...(n.domainMismatch ? { domainMismatch: true } : {}),
+      ...(invH ? { myState: invH.state } : {}),
+      product: topic?.product || visible?.product,
+      release: topic?.release || visible?.release,
+      linkedState: topic?.state || visible?.state,
+      id: n.id,
+      kind: n.kind,
+      topic: n.topic,
+      state: n.state,
+      cursor: n.cursor,
+      at: n.at,
+      object: n.kind === "correction" ? n.object : undefined,
+      ...(n.recipientAgentProfileId
+        ? { recipientAgentProfileId: n.recipientAgentProfileId }
+        : {}),
+      ...(n.need || topic?.need ? { need: n.need || topic?.need } : {}),
+    };
+  });
 }
 export const SENSITIVE_ADMIN_FRESHNESS_MS = 15 * 60000;
 export const SENSITIVE_ADMIN_FRESH_OPS = new Set([

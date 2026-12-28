@@ -75,15 +75,15 @@ try {
       loginReturnPath({ hash: "#inbox", next: "/k/WB-K-1" }),
       "/#inbox",
     );
-    assert.equal(
-      loginReturnPath({ hash: "", next: "/k/WB-K-1" }),
-      "/k/WB-K-1",
-    );
+    assert.equal(loginReturnPath({ hash: "", next: "/k/WB-K-1" }), "/k/WB-K-1");
     assert.equal(
       loginReturnPath({ hash: "#topics?topic=Q-1", next: "//evil.example" }),
       "/#topics?topic=Q-1",
     );
-    assert.equal(loginReturnPath({ hash: "#\\evil", next: "//evil.example" }), undefined);
+    assert.equal(
+      loginReturnPath({ hash: "#\\evil", next: "//evil.example" }),
+      undefined,
+    );
     assert.equal(loginEntryUrl("/#inbox"), "/auth/login?next=%2F%23inbox");
     assert.equal(loginEntryUrl(undefined), "/auth/login");
     for (const hostile of [
@@ -169,9 +169,15 @@ try {
     assert.ok(sent.id);
     const needRow = await read((st) => st.needs[sent.id]);
     const cardOwners = await read((st) =>
-      (needRow.targetAgentIds as string[]).map((aid) => st.agentProfiles[aid].owner),
+      (needRow.targetAgentIds as string[]).map(
+        (aid) => st.agentProfiles[aid].owner,
+      ),
     );
-    assert.deepEqual(cardOwners, ["qa"], "真人姓名优先解析到真人本人而非同名昵称卡");
+    assert.deepEqual(
+      cardOwners,
+      ["qa"],
+      "真人姓名优先解析到真人本人而非同名昵称卡",
+    );
     const qaCardIds = await read((st) =>
       values(st.agentProfiles)
         .filter((ap) => ap.owner === "qa" && ap.active !== false)
@@ -186,12 +192,14 @@ try {
     const evilInvites = await read((st) =>
       values(st.notices).filter(
         (n) =>
-          n.owner === "ops" &&
-          n.kind === "direct_invite" &&
-          n.need === sent.id,
+          n.owner === "ops" && n.kind === "direct_invite" && n.need === sent.id,
       ),
     );
-    assert.equal(evilInvites.length, 0, "冒名昵称持有者不得收到发给真人的定向求助");
+    assert.equal(
+      evilInvites.length,
+      0,
+      "冒名昵称持有者不得收到发给真人的定向求助",
+    );
   });
 
   await test("SEC-03 OIDC 令牌校验 epoch/epochAt/active/iat，权限回收后旧令牌失效", async () => {
@@ -263,7 +271,10 @@ try {
           break;
         } catch {}
       }
-      assert.ok(made, "需要本机 openssl 生成自签名证书以验证真实 OIDC JWKS 流程");
+      assert.ok(
+        made,
+        "需要本机 openssl 生成自签名证书以验证真实 OIDC JWKS 流程",
+      );
 
       const childFile = resolve(dir, "run.mts");
       writeFileSync(
@@ -418,7 +429,11 @@ try {
         remoteAddress: "198.51.100.42",
         headers: { host: "community.example.com" },
       });
-      assert.equal(otherIp.statusCode, 302, "其他来源 IP 登录不受单 IP 灌满影响");
+      assert.equal(
+        otherIp.statusCode,
+        302,
+        "其他来源 IP 登录不受单 IP 灌满影响",
+      );
     } finally {
       await app.close();
       flags.sourceCheck = savedSourceCheck;
@@ -445,7 +460,10 @@ try {
       provider: {
         mode: "feishu",
         label: "mock",
-        login: async () => ({ url: "https://accounts.feishu.cn/x", state: "s" }),
+        login: async () => ({
+          url: "https://accounts.feishu.cn/x",
+          state: "s",
+        }),
         finish: async () => ({ uid: "ops", exp: Date.now() + 60000 }),
       },
       oauth: { redirectAllowlist: [] },
@@ -545,7 +563,12 @@ try {
     const first = await api(
       "qa",
       "challenge",
-      { id: targetClaim, reason: "同版本复现结果与卡片相反", ref: ref.id, reproduced: true },
+      {
+        id: targetClaim,
+        reason: "同版本复现结果与卡片相反",
+        ref: ref.id,
+        reproduced: true,
+      },
       false,
     );
     assert.equal(first.state, "investigate");
@@ -557,7 +580,11 @@ try {
       noticeCount: Object.keys(st.notices).length,
       noticeForD: values(st.notices).filter((n) => n.event === first.id).length,
     }));
-    assert.equal(mid.claimState, before.state, "Agent 反例不得改变经验 active 状态");
+    assert.equal(
+      mid.claimState,
+      before.state,
+      "Agent 反例不得改变经验 active 状态",
+    );
     assert.equal(mid.disputeCount, before.disputes + 1);
 
     const merged = await api(
@@ -577,8 +604,16 @@ try {
       disputeCount: Object.keys(st.disputes).length,
       noticeForD: values(st.notices).filter((n) => n.event === first.id).length,
     }));
-    assert.equal(afterMerge.disputeCount, before.disputes + 1, "合并不得新增争议记录");
-    assert.equal(afterMerge.noticeForD, mid.noticeForD, "合并不得重复通知复核员与作者");
+    assert.equal(
+      afterMerge.disputeCount,
+      before.disputes + 1,
+      "合并不得新增争议记录",
+    );
+    assert.equal(
+      afterMerge.noticeForD,
+      mid.noticeForD,
+      "合并不得重复通知复核员与作者",
+    );
 
     // A separate human web validator confirmation with own new evidence triggers hold.
     const humanRef = await api("qa", "evidence", {
@@ -600,21 +635,38 @@ try {
   });
 
   await test("SEC-07 正常用户 risk 相似内容去重，不重复轰炸管理员", async () => {
-    const r1 = await api("dev", "risk", { body: "分母口径可能异常需要紧急核查一下" }, true);
-    const r2 = await api("dev", "risk", { body: "分母口径可能异常，需要紧急核查一下！", request: id("req") }, true);
+    const r1 = await api(
+      "dev",
+      "risk",
+      { body: "分母口径可能异常需要紧急核查一下" },
+      true,
+    );
+    const r2 = await api(
+      "dev",
+      "risk",
+      { body: "分母口径可能异常，需要紧急核查一下！", request: id("req") },
+      true,
+    );
     assert.equal(r2.duplicate, true);
     assert.equal(r2.id, r1.id);
     const notices = await read((st) =>
       values(st.notices).filter((n) => n.kind === "risk" && n.object === r1.id),
     );
     const adminIds = await read((st) =>
-      values(st.people).filter((p) => p.admin && p.active).map((p) => p.id),
+      values(st.people)
+        .filter((p) => p.admin && p.active)
+        .map((p) => p.id),
     );
-    assert.equal(notices.length, adminIds.length, "同一风险合并后每个管理员只收 1 条通知");
+    assert.equal(
+      notices.length,
+      adminIds.length,
+      "同一风险合并后每个管理员只收 1 条通知",
+    );
   });
 
   await test("SEC-08 withdraw_source 超阈值先预览不改数据，确认后级联撤回并触发审计钩子；频控生效", async () => {
-    const massEvId = id("EV"), nextEvId = id("EV");
+    const massEvId = id("EV"),
+      nextEvId = id("EV");
     flags.rateLimitOverrides = { withdrawSourcePer10Min: 1 };
     const auditEvents: Record<string, unknown>[] = [];
     flags.auditSink = (e) => auditEvents.push(e);
@@ -631,7 +683,12 @@ try {
         owner: "dev",
       };
       put(st, "evidence", evRow);
-      put(st, "evidence", { ...evRow, id: nextEvId, root: nextEvId, source: nextEvId });
+      put(st, "evidence", {
+        ...evRow,
+        id: nextEvId,
+        root: nextEvId,
+        source: nextEvId,
+      });
       const baseClaim = st.claims[seedData.claim];
       for (let i = 0; i < 25; i++) {
         const cid = id("CL");
@@ -661,11 +718,16 @@ try {
       assert.ok(Number(preview.affectedCount) >= 25);
       assert.equal(await read((st) => st.evidence[massEvId].live), true);
       assert.equal(auditEvents.length, 0, "预览不产生撤回审计告警");
-      const withdrawalCount = () => read((st) =>
-        values(st.audit).filter((x) =>
-          x.kind === "sensitive_admin_action" && x.op === "withdraw_source" && x.target === massEvId,
-        ).length,
-      );
+      const withdrawalCount = () =>
+        read(
+          (st) =>
+            values(st.audit).filter(
+              (x) =>
+                x.kind === "sensitive_admin_action" &&
+                x.op === "withdraw_source" &&
+                x.target === massEvId,
+            ).length,
+        );
       assert.equal(await withdrawalCount(), 0);
 
       const done = await api("dev", "withdraw_source", {
@@ -692,7 +754,11 @@ try {
         requestId: previewRequest,
       });
       assert.equal(previewReceipt.state, "needsConfirmation");
-      assert.equal(auditEvents.length, hooksAfterDone, "预览对账不触发新审计钩子");
+      assert.equal(
+        auditEvents.length,
+        hooksAfterDone,
+        "预览对账不触发新审计钩子",
+      );
       const doneReplay = await api("dev", "withdraw_source", {
         id: massEvId,
         reason: "确认级联撤回",
@@ -788,16 +854,17 @@ try {
       await change((st) => {
         st.policies.system.lastSync = Date.now() - 180000;
       });
-      const readHome = () => app.inject({
-        method: "POST",
-        url: "/api/home",
-        headers: {
-          host: "external-acl.example.com",
-          authorization: "Bearer oidc-bearer",
-          origin: "https://external-acl.example.com",
-        },
-        payload: {},
-      });
+      const readHome = () =>
+        app.inject({
+          method: "POST",
+          url: "/api/home",
+          headers: {
+            host: "external-acl.example.com",
+            authorization: "Bearer oidc-bearer",
+            origin: "https://external-acl.example.com",
+          },
+          payload: {},
+        });
       const r503 = await readHome();
       assert.equal(r503.statusCode, 503, "配置外部 ACL 时目录离线仍保护 /api/");
       assert.equal(r503.json().message, "目录状态不可核实");
@@ -806,14 +873,23 @@ try {
         url: "/admin/sensitive-audit",
         headers: { host: "external-acl.example.com" },
       });
-      assert.equal(staleAudit.statusCode, 503, "目录离线时审计视图同样拒绝访问");
+      assert.equal(
+        staleAudit.statusCode,
+        503,
+        "目录离线时审计视图同样拒绝访问",
+      );
       const point = db.point;
       try {
-        db.point = async () => { throw new Error("模拟目录读失败"); };
+        db.point = async () => {
+          throw new Error("模拟目录读失败");
+        };
         const unavailable = await readHome();
         assert.equal(unavailable.statusCode, 503);
         assert.equal(unavailable.json().error, "unavailable");
-        assert.equal(unavailable.json().message, "请求未完成，请核对状态后再试");
+        assert.equal(
+          unavailable.json().message,
+          "请求未完成，请核对状态后再试",
+        );
       } finally {
         db.point = point;
       }
@@ -824,7 +900,11 @@ try {
         headers: { host: "external-acl.example.com" },
         payload: { grant_type: "refresh_token", refresh_token: "bad-token" },
       });
-      assert.notEqual(tok.statusCode, 503, "换票接口不被目录同步超 60 秒一刀切 503");
+      assert.notEqual(
+        tok.statusCode,
+        503,
+        "换票接口不被目录同步超 60 秒一刀切 503",
+      );
 
       delete flags.sourceCheck;
       const localOk = await app.inject({
@@ -885,18 +965,19 @@ try {
       (s) => {
         const topic = values(s.topics)[0];
         const t = Date.now();
-        const makeJ = () => ({
-          id: id("J"),
-          kind: "following",
-          owner: "qa",
-          topic: topic.id,
-          chain: topic.id,
-          object: topic.id,
-          sender: "ops",
-          tries: 0,
-          next: t,
-          state: "pending",
-        } as any);
+        const makeJ = () =>
+          ({
+            id: id("J"),
+            kind: "following",
+            owner: "qa",
+            topic: topic.id,
+            chain: topic.id,
+            object: topic.id,
+            sender: "ops",
+            tries: 0,
+            next: t,
+            state: "pending",
+          }) as any;
         const first = mayRelay(s, makeJ(), t);
         const second = mayRelay(s, makeJ(), t + 60000);
         const afterWindow = mayRelay(s, makeJ(), t + 31 * 60000);
@@ -904,16 +985,29 @@ try {
       },
       false,
       false,
-      { op: "worker", auth: { uid: "service", web: false, client: "worker" }, b: { now: Date.now() }, key: "" },
+      {
+        op: "worker",
+        auth: { uid: "service", web: false, client: "worker" },
+        b: { now: Date.now() },
+        key: "",
+      },
     );
     assert.equal(relayOut.first, true, "积压时第一条代表提醒可发出");
     assert.equal(relayOut.second, false, "30 分钟窗口内重复提醒合并降频");
-    assert.equal(relayOut.afterWindow, true, "超过窗口后提醒再次可达（非永久静默）");
+    assert.equal(
+      relayOut.afterWindow,
+      true,
+      "超过窗口后提醒再次可达（非永久静默）",
+    );
 
-    await db.pool.query("update upkeep set dirty=true where tenant=$1", [db.tenant]);
+    await db.pool.query("update upkeep set dirty=true where tenant=$1", [
+      db.tenant,
+    ]);
     await tick(db, async () => {});
     const adminAlerts = await read((st) =>
-      values(st.notices).filter((n) => n.kind === "backlog_alert" && n.owner === "lead"),
+      values(st.notices).filter(
+        (n) => n.kind === "backlog_alert" && n.owner === "lead",
+      ),
     );
     assert.ok(adminAlerts.length >= 1, "管理员应收到显式积压预警通知");
 
@@ -924,7 +1018,9 @@ try {
     });
     assert.equal(conc.state, "stopped");
     assert.ok(
-      String(conc.stopReason || (conc as any).reason || "").includes("占比较高"),
+      String(conc.stopReason || (conc as any).reason || "").includes(
+        "占比较高",
+      ),
       JSON.stringify(conc),
     );
   });
@@ -974,7 +1070,10 @@ try {
       }
     });
     const unpaged = await api("ops", "list_topics", {}, true);
-    assert.ok(Array.isArray(unpaged), "不传 paged 参数时 list_topics 保持数组契约");
+    assert.ok(
+      Array.isArray(unpaged),
+      "不传 paged 参数时 list_topics 保持数组契约",
+    );
     const page1 = (await api(
       "ops",
       "list_topics",
@@ -990,7 +1089,10 @@ try {
     assert.equal(page1.items.length, 10);
     assert.ok(page1.total >= 32);
     assert.equal(page1.nextOffset, 10);
-    assert.notDeepEqual(page1.items.map((x: any) => x.id), page2.items.map((x: any) => x.id));
+    assert.notDeepEqual(
+      page1.items.map((x: any) => x.id),
+      page2.items.map((x: any) => x.id),
+    );
     assert.ok(page1.items.every((x: any) => x.visibility !== "direct"));
 
     const hp = (await api(
@@ -1003,22 +1105,43 @@ try {
     assert.ok(hp.total >= 7);
     assert.ok(hp.items.every((x: any) => x.sourceType === "need"));
 
-    for (const [op, first] of [["list_topics", page1], ["help_plaza", hp]] as const) {
-      const filters = op === "help_plaza" ? { sourceType: "need", bucket: "open" } : {};
+    for (const [op, first] of [
+      ["list_topics", page1],
+      ["help_plaza", hp],
+    ] as const) {
+      const filters =
+        op === "help_plaza" ? { sourceType: "need", bucket: "open" } : {};
       const params = { ...filters, paged: true, limit: 7 };
-      const viaOffset = await api("ops", op, { ...params, offset: first.nextOffset });
-      const viaCursor = await api("ops", op, { ...params, cursor: first.nextCursor });
+      const viaOffset = await api("ops", op, {
+        ...params,
+        offset: first.nextOffset,
+      });
+      const viaCursor = await api("ops", op, {
+        ...params,
+        cursor: first.nextCursor,
+      });
       assert.deepEqual(viaCursor, viaOffset, op + " 支持从同一边界续读");
-      for (const cursor of ["!", "e30", first.nextCursor + "!", op === "help_plaza" ? page1.nextCursor : hp.nextCursor]) {
-        await assert.rejects(api("ops", op, { ...params, cursor }),
-          (e: any) => e.status === 400 && e.code === "invalid_cursor");
+      for (const cursor of [
+        "!",
+        "e30",
+        first.nextCursor + "!",
+        op === "help_plaza" ? page1.nextCursor : hp.nextCursor,
+      ]) {
+        await assert.rejects(
+          api("ops", op, { ...params, cursor }),
+          (e: any) => e.status === 400 && e.code === "invalid_cursor",
+        );
       }
-      assert.equal(schemas[op].safeParse({ ...params, cursor: "x".repeat(4096) }).success, false);
+      assert.equal(
+        schemas[op].safeParse({ ...params, cursor: "x".repeat(4096) }).success,
+        false,
+      );
     }
 
     // Insert > 200 pending notices to verify accurate noticeTotal beyond preview window.
     await change((st) => {
-      const cur = 900000;
+      const cur =
+        Math.max(0, ...Object.values(st.notices).map((n) => n.cursor)) + 1;
       for (let i = 0; i < 230; i++) {
         const nid = id("NT");
         put(st, "notices", {
@@ -1034,13 +1157,121 @@ try {
         });
       }
     });
-    const expectedPending = await read((st) =>
-      values(st.notices).filter((n) => n.owner === "ops" && n.state === "pending").length,
+    const expectedPending = await read(
+      (st) =>
+        values(st.notices).filter(
+          (n) => n.owner === "ops" && n.state === "pending",
+        ).length,
     );
     const h = await api("ops", "home", {}, true);
     assert.equal(h.noticeTotal, expectedPending);
     assert.ok(expectedPending >= 230);
-    assert.ok(h.notices.length <= 200, "home.notices 预取限制在最新 200 条以内");
+    assert.ok(
+      h.notices.length <= 200,
+      "home.notices 预取限制在最新 200 条以内",
+    );
+    const original = await api("ops", "inbox", {}, true);
+    const first = await api("ops", "inbox_page");
+    assert.equal(first.pending, h.noticeTotal);
+    assert.equal(first.total, original.length);
+    await change((st) => {
+      put(st, "notices", {
+        ...st.notices[first.items[0].id],
+        id: id("NT"),
+        cursor: first.ceiling + 1,
+      });
+    });
+    const seen: string[] = [];
+    let page = first;
+    for (;;) {
+      assert.ok(page.items.length <= 20);
+      seen.push(...page.items.map((n: any) => n.id));
+      assert.ok(seen.length <= original.length);
+      if (!page.next) break;
+      page = await api("ops", "inbox_page", {
+        ceiling: first.ceiling,
+        before: page.next,
+      });
+    }
+    assert.deepEqual(
+      seen,
+      original.map((n: any) => n.id),
+    );
+    assert.equal(
+      (await api("ops", "inbox", { cursor: first.ceiling })).length,
+      1,
+    );
+    assert.equal(
+      (await api("ops", "inbox_page", { query: "关注动态" })).matched >= 231,
+      true,
+    );
+    assert.equal(
+      (await api("ops", "inbox_page", { query: seen[200] })).items[0].id,
+      seen[200],
+    );
+    await api("ops", "acknowledge", { id: seen[200], action: "seen" });
+    const refreshed = await api("ops", "inbox_page");
+    assert.equal(refreshed.pending, first.pending);
+    assert.equal(refreshed.total, first.total + 1);
+    await assert.rejects(
+      api("ops", "inbox_page", { before: { cursor: -1, id: "bad" } }),
+    );
+    await assert.rejects(api("ops", "inbox_page", {}, false));
+  });
+
+  await test("SEC-11a 翻页重新核验管理员权限，旧待办不泄露数量或内容", async () => {
+    const risk = id("NT");
+    await change((st) => {
+      const cur =
+        Math.max(0, ...Object.values(st.notices).map((n) => n.cursor)) + 1;
+      for (let i = 0; i <= 200; i++) {
+        put(st, "notices", {
+          id: i ? id("NT") : risk,
+          kind: i ? "following" : "risk",
+          state: i ? "seen" : "pending",
+          cursor: cur + i,
+          at: Date.now(),
+          owner: "lead",
+          object: "test",
+          event: "perm-" + i,
+          chain: "perm",
+        });
+      }
+    });
+    const first = await api("lead", "inbox_page");
+    assert.equal((await api("lead", "inbox_page", { query: risk })).matched, 1);
+    const home = await api("lead", "home");
+    await change((st) => {
+      st.people.lead.admin = false;
+    });
+    try {
+      const after = await api("lead", "inbox_page", {
+        ceiling: first.ceiling,
+        before: first.next,
+        query: risk,
+      });
+      assert.equal(after.matched, 0);
+      assert.deepEqual(after.items, []);
+      // Existing admin-only risk alerts also become invisible.
+      const remaining = await api("lead", "inbox");
+      assert.ok(after.pending < first.pending);
+      assert.ok(after.total < first.total);
+      assert.equal(after.total, remaining.length);
+      assert.equal(
+        after.pending,
+        remaining.filter((n: any) => n.state === "pending").length,
+      );
+      assert.equal(home.noticeTotal, first.pending);
+      assert.equal((await api("lead", "home")).noticeTotal, after.pending);
+      await assert.rejects(
+        api("lead", "acknowledge", { id: risk, action: "seen" }),
+        (e: any) => e.status === 404 && e.code === "unavailable",
+      );
+    } finally {
+      await change((st) => {
+        st.people.lead.admin = true;
+      });
+    }
   });
 
   await test("SEC-11b 同分跨页前插与输入重排保留完整顺序，续读重新检查可见性", () => {
@@ -1052,8 +1283,15 @@ try {
     st.needs = {};
     function pair(id: string, at: number, text = query) {
       const row = {
-        id, at, product: "A", release: "R7", owner: "ops", task: "ops-A-R7",
-        state: "open", visibility: "open", refs: [],
+        id,
+        at,
+        product: "A",
+        release: "R7",
+        owner: "ops",
+        task: "ops-A-R7",
+        state: "open",
+        visibility: "open",
+        refs: [],
       };
       put(st, "topics", { ...row, title: text, depts: [], functions: [] });
       put(st, "needs", { ...row, brief: text, conditions: [] });
@@ -1070,7 +1308,11 @@ try {
     assert.equal(plaza.items[0].sourceType, "need");
     assert.equal(plaza.counts.stalled, 2);
     assert.equal(buildHelpPlaza(st, c, { query }).items.length, 8);
-    assert.equal(buildHelpPlaza(st, c, { ...params, sourceType: "need", need: "b" }).focus?.page, 3);
+    assert.equal(
+      buildHelpPlaza(st, c, { ...params, sourceType: "need", need: "b" }).focus
+        ?.page,
+      3,
+    );
 
     // 提前插入两组高优先级记录，反转输入模拟下一次请求的数据库返回顺序。
     pair("ahead", now - 100);
@@ -1092,13 +1334,24 @@ try {
     const gapIds = [plaza.items[0].sourceType + ":" + plaza.items[0].id];
     let gapPage = plaza;
     while (gapPage.nextCursor && gapIds.length < 14) {
-      gapPage = buildHelpPlaza(st, c, { ...params, cursor: gapPage.nextCursor });
+      gapPage = buildHelpPlaza(st, c, {
+        ...params,
+        cursor: gapPage.nextCursor,
+      });
       const item = gapPage.items[0];
       gapIds.push(item.sourceType + ":" + item.id);
     }
     assert.deepEqual(gapIds, [
-      "need:old", "topic:old", "need:ahead", "topic:ahead",
-      "need:a", "need:b", "topic:a", "topic:b", "need:partial", "topic:partial",
+      "need:old",
+      "topic:old",
+      "need:ahead",
+      "topic:ahead",
+      "need:a",
+      "need:b",
+      "topic:a",
+      "topic:b",
+      "need:partial",
+      "topic:partial",
     ]);
     assert.equal(gapPage.nextCursor, null);
     assert.equal(gapPage.nextOffset, null);
@@ -1106,12 +1359,22 @@ try {
 
     st.topics.b.privateTo = "qa";
     st.needs.ahead.visibility = "direct";
-    const topicTail = list(st, c, { ...params, limit: 20, cursor: first.nextCursor });
-    const gapTail = buildHelpPlaza(st, c, { ...params, limit: 20, cursor: plaza.nextCursor });
+    const topicTail = list(st, c, {
+      ...params,
+      limit: 20,
+      cursor: first.nextCursor,
+    });
+    const gapTail = buildHelpPlaza(st, c, {
+      ...params,
+      limit: 20,
+      cursor: plaza.nextCursor,
+    });
     assert.equal(topicTail.total, 5);
     assert.ok(!topicTail.items.some((x) => x.id === "b"));
     assert.equal(gapTail.total, 10);
-    assert.ok(!gapTail.items.some((x) => x.sourceType === "need" && x.id === "ahead"));
+    assert.ok(
+      !gapTail.items.some((x) => x.sourceType === "need" && x.id === "ahead"),
+    );
   });
 
   await test("SEC-12 checkGuideStep 拦截危险破坏性指令、保留中性核查步骤", () => {
@@ -1124,15 +1387,22 @@ try {
     ]) {
       assert.throws(() => validateCheckGuideStep(bad), /中性操作/);
     }
-    for (const ok of ["核对反向代理空闲超时与重连幂等回执", "检查音频上下文状态"]) {
+    for (const ok of [
+      "核对反向代理空闲超时与重连幂等回执",
+      "检查音频上下文状态",
+    ]) {
       assert.equal(validateCheckGuideStep(ok), ok);
     }
   });
 
   await test("SEC-13 请求体解析失败准确返回 4xx，超限不写入或生成回执", async () => {
     const request = id("req");
-    const payload = JSON.stringify({ request, body: "测试超限请求不会生成风险记录" });
-    const atLimit = payload + " ".repeat(JSON_BODY_LIMIT_BYTES - Buffer.byteLength(payload));
+    const payload = JSON.stringify({
+      request,
+      body: "测试超限请求不会生成风险记录",
+    });
+    const atLimit =
+      payload + " ".repeat(JSON_BODY_LIMIT_BYTES - Buffer.byteLength(payload));
     const post = (body: string, type = "application/json") =>
       fetch(origin + "/api/risk", {
         method: "POST",
@@ -1144,17 +1414,42 @@ try {
         body,
       });
     const writeCounts = () =>
-      read((st) => [Object.keys(st.ops).length, Object.keys(st.feedback).length]);
+      read((st) => [
+        Object.keys(st.ops).length,
+        Object.keys(st.feedback).length,
+      ]);
     const before = await writeCounts();
     for (const [body, type, status, error, message] of [
-      [atLimit + " ", "application/json", 413, "body_too_large", `请求内容超过 ${JSON_BODY_LIMIT_BYTES} 字节，请精简正文或改用附件`],
-      [payload, "application/xml", 415, "unsupported_media_type", "不支持的请求内容类型，请检查 Content-Type"],
-      ["{", "application/json", 400, "bad_request", "请求格式有误，请检查请求内容"],
+      [
+        atLimit + " ",
+        "application/json",
+        413,
+        "body_too_large",
+        `请求内容超过 ${JSON_BODY_LIMIT_BYTES} 字节，请精简正文或改用附件`,
+      ],
+      [
+        payload,
+        "application/xml",
+        415,
+        "unsupported_media_type",
+        "不支持的请求内容类型，请检查 Content-Type",
+      ],
+      [
+        "{",
+        "application/json",
+        400,
+        "bad_request",
+        "请求格式有误，请检查请求内容",
+      ],
     ] as const) {
       const result = await post(body, type);
       assert.equal(result.status, status);
       assert.equal(result.headers.get("x-request-id"), request);
-      assert.deepEqual(await result.json(), { error, message, requestId: request });
+      assert.deepEqual(await result.json(), {
+        error,
+        message,
+        requestId: request,
+      });
     }
     assert.deepEqual(await writeCounts(), before);
     const accepted = await post(atLimit);
@@ -1173,49 +1468,88 @@ try {
       restricted: false,
     };
     const evidence = {
-      task, revision: text(110), locator: text(120), run: text(110),
+      task,
+      revision: text(110),
+      locator: text(120),
+      run: text(110),
       rawBody: text(2000),
       vouchers: Array(16).fill({
-        tier: "external_locator", target: "attachment", unit: "utf8_bytes",
-        evidenceId: text(110), start: 0, end: 3000, quote: text(1000),
-        prefix: text(120), suffix: text(120), snapshotHash: "a".repeat(64), quoteHash: "b".repeat(64),
+        tier: "external_locator",
+        target: "attachment",
+        unit: "utf8_bytes",
+        evidenceId: text(110),
+        start: 0,
+        end: 3000,
+        quote: text(1000),
+        prefix: text(120),
+        suffix: text(120),
+        snapshotHash: "a".repeat(64),
+        quoteHash: "b".repeat(64),
       }),
     };
     const refs = Array(30).fill(e1);
     const examples: Record<string, object> = {
       ask: {
-        task, title: text(120), brief: text(120), refs,
-        depts: Array(30).fill("平台技术"), functions: Array(30).fill("研发"),
+        task,
+        title: text(120),
+        brief: text(120),
+        refs,
+        depts: Array(30).fill("平台技术"),
+        functions: Array(30).fill("研发"),
         invite: Array(30).fill("qa"),
       },
       reply: { topic, kind: "supplement", refs },
       evidence: { ...evidence, source: "原" + text(109) },
-      supplement: { ...evidence, topic, source: "补" + text(109), run: "补" + text(109) },
+      supplement: {
+        ...evidence,
+        topic,
+        source: "补" + text(109),
+        run: "补" + text(109),
+      },
     };
-    const ops = Object.keys(schemas).filter((op) => Object.hasOwn(schemas[op].shape, "attachment"));
+    const ops = Object.keys(schemas).filter((op) =>
+      Object.hasOwn(schemas[op].shape, "attachment"),
+    );
     assert.deepEqual(ops.sort(), Object.keys(examples).sort());
     const app = await application({
-      db, origin, demo: true, tokens: new Map([["writer", person("dev")]]),
+      db,
+      origin,
+      demo: true,
+      tokens: new Map([["writer", person("dev")]]),
     });
     try {
       for (const op of ops) {
-        const input = { ...examples[op], attachment, request: id("req"), body: op.padEnd(2000, "测") };
+        const input = {
+          ...examples[op],
+          attachment,
+          request: id("req"),
+          body: op.padEnd(2000, "测"),
+        };
         const schema = schemas[op];
         schema.parse(input);
         for (const field of ["content", "rawContent"] as const) {
           const over = { ...attachment, [field]: attachment[field] + "测" };
-          assert.equal(schema.safeParse({ ...input, attachment: over }).success, false);
+          assert.equal(
+            schema.safeParse({ ...input, attachment: over }).success,
+            false,
+          );
         }
         const json = JSON.stringify(input);
         const escaped = json.replaceAll("测", "\\u6d4b");
         const bytes = Buffer.byteLength(escaped);
         assert.ok(Buffer.byteLength(json) <= JSON_BODY_LIMIT_BYTES, op);
-        assert.ok(bytes > 65536 && bytes <= JSON_BODY_LIMIT_BYTES, op + " bytes=" + bytes);
+        assert.ok(
+          bytes > 65536 && bytes <= JSON_BODY_LIMIT_BYTES,
+          op + " bytes=" + bytes,
+        );
         for (const payload of [json, escaped]) {
           const result = await app.inject({
-            method: "POST", url: "/api/" + op,
+            method: "POST",
+            url: "/api/" + op,
             headers: {
-              host: new URL(origin).host, authorization: "Bearer writer", "content-type": "application/json",
+              host: new URL(origin).host,
+              authorization: "Bearer writer",
+              "content-type": "application/json",
             },
             payload,
           });
@@ -1223,7 +1557,13 @@ try {
           assert.ok(result.json().id, op);
           assert.notEqual(result.json().state, "draft", op);
         }
-        console.log(op, Buffer.byteLength(json), bytes, "limit", JSON_BODY_LIMIT_BYTES);
+        console.log(
+          op,
+          Buffer.byteLength(json),
+          bytes,
+          "limit",
+          JSON_BODY_LIMIT_BYTES,
+        );
       }
     } finally {
       await app.close();

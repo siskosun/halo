@@ -74,7 +74,11 @@ export function acting(
     const t = get(s, "tasks", c.task);
     need(allowedTask(c, t));
     if (c.commonsOnly)
-      need(isCommons(s, t.product), "仅公共经验域授权不可访问公司业务任务", 403);
+      need(
+        isCommons(s, t.product),
+        "仅公共经验域授权不可访问公司业务任务",
+        403,
+      );
     c.taskIsCommons = isCommons(s, t.product);
     c.products =
       c.includeCommons && !c.taskIsCommons
@@ -122,15 +126,31 @@ function select(s: State, c: Ctx, p: Scope) {
   const { op, b } = p;
   const claims = new Set<string>(),
     evidence = new Set<string>(b.refs || []);
-  if(op==="search_commons" || op==="search_open_questions" || op==="list_spaces"){
-    if (op==="search_open_questions") return []; // Summary-only, no attachments or references.
+  if (
+    op === "search_commons" ||
+    op === "search_open_questions" ||
+    op === "list_spaces"
+  ) {
+    if (op === "search_open_questions") return []; // Summary-only, no attachments or references.
     for (const x of values(s.claims)) {
-      const policy=s.policies[x.product];
-      if (policy?.spaceKind==="commons" && policy.openToAll!==false && !policy.archived && !policy.frozen &&
-          sees(c,x) && !x.restricted && !x.group && !x.privateTo && ["active","shared"].includes(x.state)) claims.add(x.id);
+      const policy = s.policies[x.product];
+      if (
+        policy?.spaceKind === "commons" &&
+        policy.openToAll !== false &&
+        !policy.archived &&
+        !policy.frozen &&
+        sees(c, x) &&
+        !x.restricted &&
+        !x.group &&
+        !x.privateTo &&
+        ["active", "shared"].includes(x.state)
+      )
+        claims.add(x.id);
     }
-    return [...closure(s,evidence,claims)].map(k=>s.evidence[k]).filter(e=>e&&readable(c,e))
-      .map(({id,source,revision})=>({id,source,revision}));
+    return [...closure(s, evidence, claims)]
+      .map((k) => s.evidence[k])
+      .filter((e) => e && readable(c, e))
+      .map(({ id, source, revision }) => ({ id, source, revision }));
   }
   const add = (x?: Item) => {
     if (x && sees(c, x)) for (const k of x.refs || []) evidence.add(k);
@@ -271,6 +291,7 @@ function select(s: State, c: Ctx, p: Scope) {
       "list_topics",
       "home",
       "inbox",
+      "inbox_page",
       "acknowledge",
       "attachment",
       "request_status",
@@ -286,6 +307,7 @@ function select(s: State, c: Ctx, p: Scope) {
     [
       "home",
       "inbox",
+      "inbox_page",
       "impact",
       "acknowledge",
       "history",
@@ -341,7 +363,11 @@ function select(s: State, c: Ctx, p: Scope) {
     .filter((e) => e && readable(c, e))
     .map(({ id, source, revision }) => ({ id, source, revision }));
 }
-export function markUnreachable(s: State, c: Ctx, granted?: Map<string, string>) {
+export function markUnreachable(
+  s: State,
+  c: Ctx,
+  granted?: Map<string, string>,
+) {
   for (const e of values(s.evidence)) {
     let source: Item | undefined = e;
     const seen = new Set<string>();
@@ -375,7 +401,9 @@ export async function authorize(db: Store, p: Scope) {
   const registered = op === "evidence" || op === "supplement";
   if (
     [
-      "search_suggestions","submit_suggestion","manage_suggestion",
+      "search_suggestions",
+      "submit_suggestion",
+      "manage_suggestion",
       "skills",
       "subscribe",
       "delegate",
@@ -399,7 +427,8 @@ export async function authorize(db: Store, p: Scope) {
       "manage_agent",
       "setup_agent_profile",
       "configure_space",
-    ].includes(op) || (op === "list_spaces" && b.spaceKind === "business")
+    ].includes(op) ||
+    (op === "list_spaces" && b.spaceKind === "business")
   )
     return {
       granted: new Map<string, string>(),
@@ -409,7 +438,8 @@ export async function authorize(db: Store, p: Scope) {
     "refs",
     (s) => {
       const c = acting(s, auth, db.flags.now?.() ?? Date.now(), op, true);
-      const refs = (s as { discoveryRefs?: Item[] }).discoveryRefs ?? select(s, c, p);
+      const refs =
+        (s as { discoveryRefs?: Item[] }).discoveryRefs ?? select(s, c, p);
       let promoteSource: { source: string; revision: string } | undefined;
       if (op === "promote_draft" || op === "share_experience") {
         const d = s.drafts[b.id];
@@ -530,7 +560,11 @@ export async function authorize(db: Store, p: Scope) {
     },
     true,
     false,
-    { ...p, collectSources: true, projectionNow: db.flags.now?.() ?? Date.now() },
+    {
+      ...p,
+      collectSources: true,
+      projectionNow: db.flags.now?.() ?? Date.now(),
+    },
   );
   const needsPendingSource = registered || Boolean(promoteSource);
   if (registered)
@@ -564,15 +598,20 @@ export async function authorize(db: Store, p: Scope) {
   };
   const granted = await check(auth, refs).catch((error) => {
     // The directory remains available during a source outage. Never report a false zero.
-    if (op === "list_spaces" && error instanceof Problem && error.code === "source_unavailable")
+    if (
+      op === "list_spaces" &&
+      error instanceof Problem &&
+      error.code === "source_unavailable"
+    )
       return null;
     throw error;
   });
-  if (!granted) return {
-    granted: new Map<string, string>(),
-    audience: new Map<string, Set<string>>(),
-    countsUnavailable: true,
-  };
+  if (!granted)
+    return {
+      granted: new Map<string, string>(),
+      audience: new Map<string, Set<string>>(),
+      countsUnavailable: true,
+    };
   if (needsPendingSource)
     need(granted.has("pending-source"), "原始来源未授权", 403);
   const audience = new Map<string, Set<string>>();

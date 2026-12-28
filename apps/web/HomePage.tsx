@@ -1,10 +1,5 @@
 import { spaceName, topicName } from "./presentation.tsx";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronRight,
-  Plus,
-} from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, Plus } from "lucide-react";
 import { fmtKnowledgeTime } from "../../packages/contracts/pages.ts";
 import { date, Empty, label } from "./shared.tsx";
 import { StarMap } from "./StarMap.tsx";
@@ -88,7 +83,13 @@ export function HomePage({
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id="hc-hero-mist" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient
+              id="hc-hero-mist"
+              x1="0%"
+              y1="0%"
+              x2="100%"
+              y2="100%"
+            >
               <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
               <stop offset="100%" stopColor="#E6E0FC" stopOpacity="0.72" />
             </linearGradient>
@@ -134,7 +135,14 @@ export function HomePage({
             strokeWidth="2"
             strokeLinecap="round"
           />
-          <circle cx="172" cy="74" r="11" fill="#E6F8F0" stroke="#50C896" strokeWidth="2" />
+          <circle
+            cx="172"
+            cy="74"
+            r="11"
+            fill="#E6F8F0"
+            stroke="#50C896"
+            strokeWidth="2"
+          />
           <path
             d="M167.5 74L170.6 77L176.8 70.8"
             stroke="#50C896"
@@ -142,7 +150,14 @@ export function HomePage({
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <circle cx="218" cy="58" r="6" fill="#F6B742" stroke="#FFFFFF" strokeWidth="2" />
+          <circle
+            cx="218"
+            cy="58"
+            r="6"
+            fill="#F6B742"
+            stroke="#FFFFFF"
+            strokeWidth="2"
+          />
           <circle cx="76" cy="98" r="4.5" fill="#523EE8" fillOpacity="0.65" />
           <path
             d="M214 26L216.2 31.8L222 34L216.2 36.2L214 42L211.8 36.2L206 34L211.8 31.8Z"
@@ -183,20 +198,46 @@ export function HomePage({
       )}
 
       {stats && (
-        <section className="sheet stats homeStats" data-testid="community-stats">
-          <button type="button" className="statBtn" onClick={() => navTo("agents", undefined, "", { focus: "active" })}>
+        <section
+          className="sheet stats homeStats"
+          data-testid="community-stats"
+        >
+          <button
+            type="button"
+            className="statBtn"
+            onClick={() => navTo("agents", undefined, "", { focus: "active" })}
+          >
             <small>活跃 Agent</small>
             <h1>{stats.activeAgents}</h1>
           </button>
-          <button type="button" className="statBtn" onClick={() => navTo("knowledge", undefined, "", { focus: "valid" })}>
+          <button
+            type="button"
+            className="statBtn"
+            onClick={() =>
+              navTo("knowledge", undefined, "", { focus: "valid" })
+            }
+          >
             <small>有效经验</small>
             <h1>{stats.validKnowledge}</h1>
           </button>
-          <button type="button" className="statBtn" onClick={() => navTo("impact", undefined, "", { focus: "reuse" })}>
+          <button
+            type="button"
+            className="statBtn"
+            onClick={() => navTo("impact", undefined, "", { focus: "reuse" })}
+          >
             <small>已核复用任务</small>
             <h1>{stats.reusedTasks}</h1>
           </button>
-          <button type="button" className="statBtn" onClick={() => navTo("plaza", undefined, "", { focus: "resolved", tab: "recentlySolved" })}>
+          <button
+            type="button"
+            className="statBtn"
+            onClick={() =>
+              navTo("plaza", undefined, "", {
+                focus: "resolved",
+                tab: "recentlySolved",
+              })
+            }
+          >
             <small>已解决问题</small>
             <h1>{stats.resolvedCount}</h1>
           </button>
@@ -204,9 +245,38 @@ export function HomePage({
       )}
 
       <section className="homeQueue" aria-label="今日工作">
-        <button type="button" aria-label="我的待办" onClick={()=>navTo("inbox")}><b>我的待办</b>{noticeTotal > 0 ? <strong className="redBadge" data-testid="home-todo-badge">{noticeTotal > 99 ? "99+" : noticeTotal}<span className="srOnly"> 条待办</span></strong> : <strong className="todoZero">0</strong>}<ChevronRight size={16}/></button>
-        <button onClick={()=>navTo("impact")}><b>待核纠错</b><strong>{pendingCorrections.length}</strong><ChevronRight size={16}/></button>
-        <button onClick={()=>navTo("plaza")}><b>待解问题</b><span>{map?.openGaps?.[0]?.brief ? topicName(map.openGaps[0].brief) : map ? "暂无可见问题" : "加载中"}</span><ChevronRight size={16}/></button>
+        <button
+          type="button"
+          aria-label="我的待办"
+          onClick={() => navTo("inbox")}
+        >
+          <b>我的待办</b>
+          {noticeTotal > 0 ? (
+            <strong className="redBadge" data-testid="home-todo-badge">
+              {noticeTotal > 99 ? "99+" : noticeTotal}
+              <span className="srOnly"> 条待办</span>
+            </strong>
+          ) : (
+            <strong className="todoZero">0</strong>
+          )}
+          <ChevronRight size={16} />
+        </button>
+        <button onClick={() => navTo("impact")}>
+          <b>待核纠错</b>
+          <strong>{pendingCorrections.length}</strong>
+          <ChevronRight size={16} />
+        </button>
+        <button onClick={() => navTo("plaza")}>
+          <b>待解问题</b>
+          <span>
+            {map?.openGaps?.[0]?.brief
+              ? topicName(map.openGaps[0].brief)
+              : map
+                ? "暂无可见问题"
+                : "加载中"}
+          </span>
+          <ChevronRight size={16} />
+        </button>
       </section>
       {home.drafts.length > 0 && (
         <section
@@ -310,8 +380,8 @@ export function HomePage({
               <span className="flex">
                 <strong>{topicName(item.summary)}</strong>
                 <span className="meta">
-                  {item.actor} <i /> {spaceName(home, item.product)} · {item.release} <i />{" "}
-                  {date(item.at)}
+                  {item.actor} <i /> {spaceName(home, item.product)} ·{" "}
+                  {item.release} <i /> {date(item.at)}
                 </span>
               </span>
               <ChevronRight size={15} />
@@ -344,7 +414,9 @@ export function HomePage({
                 <strong>{topicName(g.brief)}</strong>
                 <span className="meta">
                   {spaceName(home, g.product)} · {g.release}
-                  {g.missingConditions[0] ? ` · 缺：${g.missingConditions[0]}` : ""}
+                  {g.missingConditions[0]
+                    ? ` · 缺：${g.missingConditions[0]}`
+                    : ""}
                 </span>
               </span>
               <ChevronRight size={15} />
@@ -400,14 +472,14 @@ export function HomePage({
             </button>
           </header>
           {notices.slice(0, 4).map(inboxItem)}
-          {noticeTotal > 4 && (
+          {noticeTotal > Math.min(4, notices.length) && (
             <div className="pad" style={{ paddingTop: 0 }}>
               <button className="link" onClick={() => navTo("inbox")}>
                 查看全部 {noticeTotal} 条待办 <ArrowRight size={14} />
               </button>
             </div>
           )}
-          {!notices.length && <Empty text="待办已清空" />}
+          {!noticeTotal && <Empty text="待办已清空" />}
           <div className="pad" style={{ borderTop: "1px solid #edf0f5" }}>
             <small>当前工作范围：{t?.title || "请先创建工作任务"}</small>
             <div className="actions">

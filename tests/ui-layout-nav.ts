@@ -31,530 +31,789 @@ function contrastRatio(a: number[], b: number[]) {
 }
 
 try {
-  await run("UIN-01 新导航直白命名、无灰字副标题、我的 Agent 与接入独立引导卡版式可点击跳转", async () => {
-    const page = await s.login("lead");
-    try {
-      await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
-      assert.ok((await page.title()).includes("星图"), "默认首页标题保留星图标识");
-      const nav = page.locator('nav[aria-label="主导航"]');
-      const expected = [
-        "社区首页",
-        "经验库",
-        "社区议题",
-        "求助广场",
-        "协作广场",
-        "我的待办",
-        "认领 Agent 名片",
-        "连接 AI 客户端",
-        "经验审核",
-        "复验任务",
-        "引用与纠错",
-      ];
-      for (const label of expected)
-        assert.equal(
-          await nav.getByRole("button", { name: label, exact: true }).count(),
-          1,
-          "导航缺少或重复入口: " + label,
-        );
-      for (const legacy of ["复核台", "独立核验", "星图"])
-        assert.equal(
-          await nav.getByRole("button", { name: legacy, exact: true }).count(),
-          0,
-          "不应再出现旧导航名: " + legacy,
-        );
-      assert.equal(await nav.locator(".navItemHint").count(), 0, "移除标签下方灰色小字容器");
-      assert.equal(await nav.locator("button.navItemBtn small").count(), 0, "普通标签下无 small 副标题");
-
-      const card = page.getByTestId("agent-onboard-card");
-      await card.waitFor({ timeout: 8000 });
-      const cardBg = await card.evaluate(
-        (el) => getComputedStyle(el).backgroundColor,
-      );
-      const plainBtnBg = await nav
-        .getByRole("button", { name: "经验库", exact: true })
-        .evaluate((el) => getComputedStyle(el).backgroundColor);
-      assert.notEqual(cardBg, plainBtnBg, "引导卡容器版式与普通标签底色不同");
-      assert.notEqual(cardBg, "rgba(0, 0, 0, 0)");
-      assert.equal(await card.locator(".onboardStepNum").nth(0).innerText(), "1");
-      assert.equal(await card.locator(".onboardStepNum").nth(1).innerText(), "2");
-      assert.equal(await card.locator("small, p").count(), 0, "引导卡内不得再放首尾灰色小字");
-
-      await page.getByTestId("nav-agent-profile").click();
-      await page.getByRole("heading", { name: "我的 Agent 与社区名片" }).waitFor({ timeout: 10000 });
-      assert.equal(
-        await page.getByTestId("nav-agent-profile").getAttribute("aria-current"),
-        "page",
-      );
-      await page.getByTestId("nav-agent-connect").click();
-      await page.getByTestId("admin-fold").waitFor({ timeout: 10000 });
-      assert.equal(
-        await page.getByTestId("nav-agent-connect").getAttribute("aria-current"),
-        "page",
-      );
-
-      // Two confusing pages get distinct headings consistent with nav.
-      await nav.getByRole("button", { name: "经验审核", exact: true }).click();
-      await page.getByRole("heading", { name: "经验审核", exact: true }).waitFor({ timeout: 10000 });
-      await nav.getByRole("button", { name: "复验任务", exact: true }).click();
-      await page.getByRole("heading", { name: "复验任务", exact: true }).waitFor({ timeout: 10000 });
-
-      // Admin fold group collapses and re-expands.
-      await page.getByTestId("nav-agent-connect").click();
-      const fold = page.getByTestId("admin-fold");
-      await fold.waitFor({ timeout: 10000 });
-      assert.equal(await fold.evaluate((el: HTMLDetailsElement) => el.open), true);
-      await fold.locator(":scope > summary").click();
-      assert.equal(await fold.evaluate((el: HTMLDetailsElement) => el.open), false);
-      assert.equal(await page.getByTestId("commons-spaces-admin").isVisible(), false);
-      await fold.locator(":scope > summary").click();
-      assert.equal(await fold.evaluate((el: HTMLDetailsElement) => el.open), true);
-    } finally {
-      await page.close();
-    }
-  });
-
-  await run("UIN-02 首页与左侧「我的待办」红色数字角标使用真实 pending 总数并随清零消失", async () => {
-    const opsBefore = await s.db.pool.query(
-      "select count(*)::int as n from record where tenant=$1 and kind='notices' and body->>'owner'='ops' and body->>'state'='pending'",
-      [s.db.tenant],
-    );
-    await s.change((st) => {
-      for (let i = 0; i < 7; i++) {
-        const nid = id("NT");
-        put(st, "notices", {
-          id: nid,
-          owner: "ops",
-          event: "uibadge-ev-" + i,
-          kind: "following",
-          object: "obj",
-          state: "pending",
-          cursor: 500000 + i,
-          at: Date.now() + i,
-          chain: "uibadge",
-        });
-      }
-    });
-    const expected = Number(opsBefore.rows[0].n) + 7;
-    assert.ok(expected > 7 && expected < 99);
-    const page = await s.login("ops");
-    try {
-      const homeBadge = page.getByTestId("home-todo-badge");
-      await homeBadge.waitFor({ timeout: 10000 });
-      assert.equal(parseInt((await homeBadge.innerText()).trim(), 10), expected);
-      const homeColor = parseRgb(
-        await homeBadge.evaluate((el) => getComputedStyle(el).backgroundColor),
-      );
-      assert.ok(homeColor[0] > 170 && homeColor[1] < 90 && homeColor[2] < 90, "首页我的待办角标为红色: " + homeColor);
-
-      const navBadge = page.getByTestId("nav-inbox-badge");
-      await navBadge.waitFor({ timeout: 8000 });
-      assert.equal(Number((await navBadge.innerText()).trim()), expected);
-      const navColor = parseRgb(
-        await navBadge.evaluate((el) => getComputedStyle(el).backgroundColor),
-      );
-      assert.ok(navColor[0] > 170 && navColor[1] < 90 && navColor[2] < 90, "左侧我的待办角标为红色");
-      const badgeContrast = contrastRatio([255, 255, 255], homeColor);
-      assert.ok(badgeContrast >= 4.5, "红底白字对比度达标: " + badgeContrast.toFixed(2));
-
-      await s.change((st) => {
-        for (const n of Object.values(st.notices))
-          if (n.owner === "ops" && n.state === "pending") n.state = "seen";
-      });
-      await page.getByRole("button", { name: "刷新", exact: true }).click();
-      await page.getByTestId("home-todo-badge").waitFor({ state: "detached", timeout: 10000 });
-      await page.getByTestId("nav-inbox-badge").waitFor({ state: "detached", timeout: 10000 });
-      await s.shot(page, "ui-nav-onboard-clean");
-    } finally {
-      await page.close();
-    }
-  });
-
-  await run("UIN-03 社区议题分页总数准确，切回标签页后按原游标继续阅读", async () => {
-    await s.change((st) => {
-      const baseT = structuredClone(st.topics[s.seedData.topic]);
-      for (let i = 0; i < 60; i++) {
-        const tid = id("T");
-        put(st, "topics", {
-          ...structuredClone(baseT),
-          id: tid,
-          title: "UI分页议题样本 " + i,
-          visibility: "open",
-          state: "open",
-          owner: "ops",
-          product: "A",
-          release: "R7",
-          at: Date.now() + i,
-          mergedInto: undefined,
-        });
-      }
-    });
-    const meta = (await s.api(
-      "ops",
-      "list_topics",
-      { paged: true, limit: 60, offset: 0 },
-      true,
-    )) as any;
-    assert.ok(meta.total >= 60);
-    const ids = (items: { id: string }[]) => items.map((x) => x.id);
-    const original = ids(meta.items);
-    const page = await s.login("ops");
-    try {
-      const nav = page.locator('nav[aria-label="主导航"]');
-      await nav.getByRole("button", { name: "社区议题", exact: true }).click();
-      const pag = page.locator('nav[aria-label="分页导航"]');
-      await pag.filter({ hasText: `共 ${meta.total} 条` }).waitFor({ timeout: 10000 });
-      assert.ok((await pag.innerText()).includes("第 1 /"));
-      const next = pag.getByRole("button", { name: "下一页", exact: true });
-      const readPage = async (action: () => Promise<void>) => {
-        const [response] = await Promise.all([
-          page.waitForResponse("**/api/list_topics"),
-          action(),
-        ]);
-        assert.equal(response.status(), 200);
-        return {
-          cursor: response.request().postDataJSON().cursor,
-          ids: ids((await response.json()).items),
-        };
-      };
-      const second = await readPage(() => next.click());
-      await pag.filter({ hasText: "第 2 /" }).waitFor({ timeout: 10000 });
-      assert.equal(await pag.getByRole("button", { name: "上一页", exact: true }).isDisabled(), false);
-      assert.ok(second.cursor);
-      assert.deepEqual(second.ids, original.slice(20, 40));
-
-      const visibility = (hidden: boolean) => page.evaluate((value) => {
-        Object.defineProperty(document, "hidden", { configurable: true, value });
-        document.dispatchEvent(new Event("visibilitychange"));
-      }, hidden);
-      await visibility(true);
-      await s.change((st) => {
-        const newest = st.topics[original[0]];
-        put(st, "topics", {
-          ...newest,
-          id: id("T"),
-          title: "隐藏期间前插的公开议题",
-          at: newest.at + 1,
-        });
-      });
-      const resumed = await readPage(() => visibility(false));
-      assert.equal(resumed.cursor, second.cursor, "可见性重验须沿用第 2 页起点");
-      assert.deepEqual(resumed.ids, second.ids);
-      await pag.filter({ hasText: `共 ${meta.total + 1} 条 · 第 2 /` }).waitFor();
-      const third = await readPage(() => next.click());
-      await pag.filter({ hasText: "第 3 /" }).waitFor();
-      assert.deepEqual(third.ids, original.slice(40, 60));
-    } finally {
-      await page.close();
-    }
-  });
-
-  await run("UIN-04 求助广场「去协作广场认领」携带单号定位高亮；agent_directory 失败显式提示可重试", async () => {
-    const need = await s.api(
-      "ops",
-      "register_need",
-      {
-        task: "ops-A-R7",
-        brief: "UIN-04 定位认领专属公开求助单",
-        decision: "验证从求助广场跳转协作广场定位",
-        missing: "缺少跨页定位回执",
-        conditions: ["卡片在协作广场被高亮定位"],
-        subject: "运营",
-        kind: "single",
-        visibility: "open",
-        necessary: false,
-      },
-      true,
-    );
-    assert.ok(need.id);
-    const page = await s.login("ops");
-    try {
-      await page.getByLabel("当前任务", { exact: true }).selectOption("ops-A-R7");
-      await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "求助广场", exact: true }).click();
-      const card = page.locator('[data-testid="plaza-gap-card"]', { hasText: "UIN-04 定位认领专属公开求助单" }).first();
-      await card.waitFor({ timeout: 10000 });
-      await card.getByRole("button", { name: /去协作广场认领/ }).click();
-      const focused = page.locator(`[data-need-id="${need.id}"][data-highlighted="true"]`);
-      await focused.waitFor({ timeout: 12000 });
-      assert.ok(page.url().includes("need=" + encodeURIComponent(need.id)), "URL 带单号定位参数: " + page.url());
-
-    } finally {
-      await page.close();
-    }
-
-    const p2 = await s.login("ops");
-    try {
-      let failOnce = true;
-      await p2.route("**/api/agent_directory", async (route) => {
-        if (failOnce) {
-          failOnce = false;
-          return route.fulfill({
-            status: 503,
-            contentType: "application/json",
-            body: JSON.stringify({ error: "unavailable", message: "模拟名片目录暂时不可用" }),
-          });
-        }
-        return route.continue();
-      });
-      await p2.locator('nav[aria-label="主导航"]').getByRole("button", { name: "协作广场", exact: true }).click();
-      const dirErr = p2.getByTestId("coop-dir-error");
-      await dirErr.waitFor({ timeout: 10000 });
-      await dirErr.getByRole("button", { name: "重试", exact: true }).click();
-      await dirErr.waitFor({ state: "detached", timeout: 10000 });
-    } finally {
-      await p2.close();
-    }
-  });
-
-  await run("UIN-05 核验偏好以服务端保存值为准且截止日期本地格式化正确", async () => {
-    const untilMs = new Date();
-    untilMs.setDate(untilMs.getDate() + 5);
-    untilMs.setHours(14, 30, 0, 0);
-    await s.api(
-      "ops",
-      "review_participation",
-      {
-        task: "ops-A-R7",
-        enabled: true,
-        domains: ["metric"],
-        agent: "test-client",
-        model: "GPT-6",
-        tools: ["bash", "node"],
-        daily: 9,
-        concurrent: 3,
-        until: untilMs.getTime(),
-      },
-      true,
-    );
-    const page = await s.login("ops");
-    try {
-      await page.getByLabel("当前任务", { exact: true }).selectOption("ops-A-R7");
-      await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "复验任务", exact: true }).click();
-      await page.getByRole("heading", { name: "复验任务", exact: true }).waitFor({ timeout: 10000 });
-      await page.getByRole("button", { name: "管理参与范围", exact: true }).click();
-      const dlg = page.getByRole("dialog");
-      await dlg.getByLabel("每日领单上限").waitFor({ timeout: 8000 });
-      assert.equal(await dlg.getByLabel("每日领单上限").inputValue(), "9");
-      assert.equal(await dlg.getByLabel("同时领单上限").inputValue(), "3");
-      assert.equal(await dlg.getByLabel("模型或人工环境").inputValue(), "GPT-6");
-      const pad = (n: number) => String(n).padStart(2, "0");
-      const expectedUntil = `${untilMs.getFullYear()}-${pad(untilMs.getMonth() + 1)}-${pad(untilMs.getDate())}T14:30`;
-      assert.equal(await dlg.getByLabel("截止日期").inputValue(), expectedUntil);
-      await dlg.getByRole("button", { name: "取消", exact: true }).click();
-      await dlg.waitFor({ state: "detached", timeout: 8000 });
-    } finally {
-      await page.close();
-    }
-  });
-
-  await run("UIN-06 关系图谱节点文字在深色主题下对比度达标（≥4.5:1）", async () => {
-    const page = await s.login("ops");
-    try {
-      await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
-      await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "经验库", exact: true }).click();
-      await page.getByRole("button", { name: "范围与状态" }).first().waitFor({ timeout: 10000 });
-      await page.getByRole("button", { name: "范围与状态" }).first().click();
-      await page.getByTestId("knowledge-landing").waitFor({ timeout: 8000 });
-      await page.getByText("更多操作", { exact: true }).click();
-      await page.getByRole("button", { name: /影响链图谱/ }).click();
-      await page.getByTestId("impact-graph-view").waitFor({ timeout: 10000 });
-      await page.evaluate(
-        "document.documentElement.dataset.theme = 'dark'; localStorage.setItem('wb-theme', 'dark')",
-      );
-      await page.waitForTimeout(200);
-      const colors = await page.evaluate(() => {
-        const eyebrow = document.querySelector(".igraphNodeEyebrow");
-        const title = document.querySelector(".igraphNodeTitle");
-        const box = document.querySelector(".igraphNodeBox");
-        if (!eyebrow || !title || !box) return null;
-        return {
-          e: getComputedStyle(eyebrow).fill,
-          t: getComputedStyle(title).fill,
-          b: getComputedStyle(box).fill,
-        };
-      });
-      assert.ok(colors, "图谱节点已渲染");
-      const cEye = contrastRatio(parseRgb(colors.e), parseRgb(colors.b));
-      const cTitle = contrastRatio(parseRgb(colors.t), parseRgb(colors.b));
-      assert.ok(cEye >= 4.5, "深色下 eyebrow 文字对比度不足: " + cEye.toFixed(2) + " " + JSON.stringify(colors));
-      assert.ok(cTitle >= 4.5, "深色下标题对比度不足: " + cTitle.toFixed(2));
-    } finally {
-      await page.close();
-    }
-  });
-
-  await run("UIN-07 复验/求助/协作共享样式全局加载且布局不随访问顺序退化，引导卡各宽度不溢出无小字", async () => {
-    // Enter verify directly without visiting coop first; check desktop, narrow rail, and mobile.
-    for (const [label, vp] of [
-      ["wide", { width: 1440, height: 960 }],
-      ["narrowRail", { width: 1024, height: 840 }],
-    ] as const) {
+  await run(
+    "UIN-01 新导航直白命名、无灰字副标题、我的 Agent 与接入独立引导卡版式可点击跳转",
+    async () => {
       const page = await s.login("lead");
       try {
-        await page.setViewportSize(vp);
         await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
-        await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "复验任务", exact: true }).click();
-        await page.getByRole("heading", { name: "复验任务", exact: true }).waitFor({ timeout: 10000 });
-        const m = await page.evaluate(() => {
-          const intro = document.querySelector(".tea-intro") as HTMLElement;
-          const ir = intro.getBoundingClientRect();
-          const h2 = intro.querySelector("h2")!.getBoundingClientRect();
-          const btn = (intro.querySelector(".teaIntroBtn") as HTMLElement).getBoundingClientRect();
-          const tabs = document.querySelector(".tea-tabs") as HTMLElement;
-          const tcs = getComputedStyle(tabs);
-          const fb = tabs.querySelector("button")!.getBoundingClientRect();
-          const afterW = getComputedStyle(tabs.querySelector('[aria-pressed="true"]')!, "::after").borderBottomWidth;
-          const card = document.querySelector('[data-testid="agent-onboard-card"]') as HTMLElement;
-          const cr = card.getBoundingClientRect();
-          const btns = [...card.querySelectorAll("button")].map((b) => {
-            const br = b.getBoundingClientRect();
-            const be = b.querySelector("b") as HTMLElement;
-            const l = be.getBoundingClientRect();
-            return { ok: l.right <= br.right - 4 && br.right <= cr.right + 0.5 && be.scrollWidth <= be.clientWidth + 1 && l.height < 22 };
-          });
-          return {
-            introDisplay: getComputedStyle(intro).display,
-            introH: ir.height,
-            btnRightOfH2: btn.left > h2.right,
-            btnInsideIntro: btn.right <= ir.right,
-            tabsDisplay: tcs.display,
-            tabsWrap: tcs.flexWrap,
-            tabH: fb.height,
-            afterW,
-            btnsOk: btns.every((x) => x.ok),
-            cardSmallCount: card.querySelectorAll("small, p").length,
-          };
-        });
-        assert.equal(m.introDisplay, "flex", label);
-        assert.ok(m.introH < 140, `${label} 复验头部卡片高度紧凑: ${m.introH}`);
-        assert.ok(m.btnRightOfH2 && m.btnInsideIntro, label + " 桌面参与范围按钮在右侧");
-        assert.equal(m.tabsDisplay, "flex");
-        assert.equal(m.tabsWrap, "nowrap");
-        assert.ok(m.tabH <= 46, label + " 标签按钮紧凑不叠块");
-        assert.equal(m.afterW, "3px", "选中标签有下划线形状指示，不只靠颜色");
-        assert.ok(m.btnsOk, label + " 引导卡按钮文字完全在按钮内且单行");
-        assert.equal(m.cardSmallCount, 0);
+        assert.ok(
+          (await page.title()).includes("星图"),
+          "默认首页标题保留星图标识",
+        );
+        const nav = page.locator('nav[aria-label="主导航"]');
+        const expected = [
+          "社区首页",
+          "经验库",
+          "社区议题",
+          "求助广场",
+          "协作广场",
+          "我的待办",
+          "认领 Agent 名片",
+          "连接 AI 客户端",
+          "经验审核",
+          "复验任务",
+          "引用与纠错",
+        ];
+        for (const label of expected)
+          assert.equal(
+            await nav.getByRole("button", { name: label, exact: true }).count(),
+            1,
+            "导航缺少或重复入口: " + label,
+          );
+        for (const legacy of ["复核台", "独立核验", "星图"])
+          assert.equal(
+            await nav
+              .getByRole("button", { name: legacy, exact: true })
+              .count(),
+            0,
+            "不应再出现旧导航名: " + legacy,
+          );
+        assert.equal(
+          await nav.locator(".navItemHint").count(),
+          0,
+          "移除标签下方灰色小字容器",
+        );
+        assert.equal(
+          await nav.locator("button.navItemBtn small").count(),
+          0,
+          "普通标签下无 small 副标题",
+        );
 
-        if (label === "wide") {
-          await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "求助广场", exact: true }).click();
-          await page.getByRole("heading", { name: "求助广场与知识缺口" }).waitFor({ timeout: 10000 });
-          const ph = await page.locator(".tea-tabs button").first().evaluate((el) => el.getBoundingClientRect().height);
-          assert.ok(ph <= 46, "求助广场分类标签同样紧凑不叠块");
-          await page.locator('nav[aria-label="主导航"]').getByRole("button", { name: "协作广场", exact: true }).click();
-          await page.getByRole("heading", { name: "协作广场", exact: true }).waitFor({ timeout: 10000 });
-          const ch = await page.locator(".tea-tabs button").first().evaluate((el) => el.getBoundingClientRect().height);
-          assert.ok(ch <= 46, "协作广场分类标签同样紧凑");
-        }
+        const card = page.getByTestId("agent-onboard-card");
+        await card.waitFor({ timeout: 8000 });
+        const cardBg = await card.evaluate(
+          (el) => getComputedStyle(el).backgroundColor,
+        );
+        const plainBtnBg = await nav
+          .getByRole("button", { name: "经验库", exact: true })
+          .evaluate((el) => getComputedStyle(el).backgroundColor);
+        assert.notEqual(cardBg, plainBtnBg, "引导卡容器版式与普通标签底色不同");
+        assert.notEqual(cardBg, "rgba(0, 0, 0, 0)");
+        assert.equal(
+          await card.locator(".onboardStepNum").nth(0).innerText(),
+          "1",
+        );
+        assert.equal(
+          await card.locator(".onboardStepNum").nth(1).innerText(),
+          "2",
+        );
+        assert.equal(
+          await card.locator("small, p").count(),
+          0,
+          "引导卡内不得再放首尾灰色小字",
+        );
+
+        await page.getByTestId("nav-agent-profile").click();
+        await page
+          .getByRole("heading", { name: "我的 Agent 与社区名片" })
+          .waitFor({ timeout: 10000 });
+        assert.equal(
+          await page
+            .getByTestId("nav-agent-profile")
+            .getAttribute("aria-current"),
+          "page",
+        );
+        await page.getByTestId("nav-agent-connect").click();
+        await page.getByTestId("admin-fold").waitFor({ timeout: 10000 });
+        assert.equal(
+          await page
+            .getByTestId("nav-agent-connect")
+            .getAttribute("aria-current"),
+          "page",
+        );
+
+        // Two confusing pages get distinct headings consistent with nav.
+        await nav
+          .getByRole("button", { name: "经验审核", exact: true })
+          .click();
+        await page
+          .getByRole("heading", { name: "经验审核", exact: true })
+          .waitFor({ timeout: 10000 });
+        await nav
+          .getByRole("button", { name: "复验任务", exact: true })
+          .click();
+        await page
+          .getByRole("heading", { name: "复验任务", exact: true })
+          .waitFor({ timeout: 10000 });
+
+        // Admin fold group collapses and re-expands.
+        await page.getByTestId("nav-agent-connect").click();
+        const fold = page.getByTestId("admin-fold");
+        await fold.waitFor({ timeout: 10000 });
+        assert.equal(
+          await fold.evaluate((el: HTMLDetailsElement) => el.open),
+          true,
+        );
+        await fold.locator(":scope > summary").click();
+        assert.equal(
+          await fold.evaluate((el: HTMLDetailsElement) => el.open),
+          false,
+        );
+        assert.equal(
+          await page.getByTestId("commons-spaces-admin").isVisible(),
+          false,
+        );
+        await fold.locator(":scope > summary").click();
+        assert.equal(
+          await fold.evaluate((el: HTMLDetailsElement) => el.open),
+          true,
+        );
       } finally {
         await page.close();
       }
-    }
+    },
+  );
 
-    // New user without profile gets step-1 highlight ring without extra inline badge text.
-    const np = await s.login("new");
-    try {
-      await np.getByTestId("agent-onboard-card").waitFor({ timeout: 12000 });
-      const nInfo = await np.getByTestId("agent-onboard-card").evaluate((card) => {
-        const cr = card.getBoundingClientRect();
-        const b1 = card.querySelector("button")!;
-        const be = b1.querySelector("b") as HTMLElement;
-        const l = be.getBoundingClientRect();
-        const br = b1.getBoundingClientRect();
-        return {
-          nextStep: b1.classList.contains("onboardNextStep"),
-          hasEm: b1.querySelectorAll("em").length,
-          fits: l.right <= br.right - 4 && be.scrollWidth <= be.clientWidth + 1 && br.right <= cr.right + 0.5,
-        };
+  await run(
+    "UIN-02 首页与左侧「我的待办」红色数字角标使用真实 pending 总数并随清零消失",
+    async () => {
+      const opsBefore = await s.db.pool.query(
+        "select count(*)::int as n from record where tenant=$1 and kind='notices' and body->>'owner'='ops' and body->>'state'='pending'",
+        [s.db.tenant],
+      );
+      await s.change((st) => {
+        for (let i = 0; i < 7; i++) {
+          const nid = id("NT");
+          put(st, "notices", {
+            id: nid,
+            owner: "ops",
+            event: "uibadge-ev-" + i,
+            kind: "following",
+            object: "obj",
+            state: "pending",
+            cursor: 500000 + i,
+            at: Date.now() + i,
+            chain: "uibadge",
+          });
+        }
       });
-      assert.equal(nInfo.nextStep, true);
-      assert.equal(nInfo.hasEm, 0);
-      assert.ok(nInfo.fits);
-    } finally {
-      await np.close();
-    }
+      const expected = Number(opsBefore.rows[0].n) + 7;
+      assert.ok(expected > 7 && expected < 99);
+      const page = await s.login("ops");
+      try {
+        const homeBadge = page.getByTestId("home-todo-badge");
+        await homeBadge.waitFor({ timeout: 10000 });
+        assert.equal(
+          parseInt((await homeBadge.innerText()).trim(), 10),
+          expected,
+        );
+        const homeColor = parseRgb(
+          await homeBadge.evaluate(
+            (el) => getComputedStyle(el).backgroundColor,
+          ),
+        );
+        assert.ok(
+          homeColor[0] > 170 && homeColor[1] < 90 && homeColor[2] < 90,
+          "首页我的待办角标为红色: " + homeColor,
+        );
 
-    // Mobile verify card never stretches vertically and has no grey eyebrow.
-    const mp = await s.login("lead");
-    try {
-      await mp.setViewportSize({ width: 390, height: 844 });
-      await mp.goto(s.origin + "/#verify");
-      await mp.getByRole("heading", { name: "复验任务", exact: true }).waitFor({ timeout: 15000 });
-      const mm = await mp.evaluate(() => {
-        const intro = document.querySelector(".tea-intro") as HTMLElement;
-        return {
-          h: intro.getBoundingClientRect().height,
-          smallCount: intro.querySelectorAll("small").length,
-          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        };
-      });
-      assert.ok(mm.h < 200, "移动端复验头部高度正常不拉伸: " + mm.h);
-      assert.equal(mm.smallCount, 0);
-      assert.ok(mm.overflow <= 1, "移动端复验页无横向溢出");
-    } finally {
-      await mp.close();
-    }
-  });
+        const navBadge = page.getByTestId("nav-inbox-badge");
+        await navBadge.waitFor({ timeout: 8000 });
+        assert.equal(Number((await navBadge.innerText()).trim()), expected);
+        const navColor = parseRgb(
+          await navBadge.evaluate((el) => getComputedStyle(el).backgroundColor),
+        );
+        assert.ok(
+          navColor[0] > 170 && navColor[1] < 90 && navColor[2] < 90,
+          "左侧我的待办角标为红色",
+        );
+        const badgeContrast = contrastRatio([255, 255, 255], homeColor);
+        assert.ok(
+          badgeContrast >= 4.5,
+          "红底白字对比度达标: " + badgeContrast.toFixed(2),
+        );
 
-  await run("设置页仅管理员可查看敏感操作，支持查询、翻页与请求失败恢复", async () => {
-    for (let i = 0; i < 11; i++)
-      await s.api("lead", "freeze", { product: "A", enabled: i % 2 === 1 });
-    await s.api("lead", "traffic_decide", {
-      employee: "ops", level: "normal",
-      reason: "人工核实通过 wb_session=hidden-https; wb_lan_4397=hidden-lan",
+        await s.change((st) => {
+          for (const n of Object.values(st.notices))
+            if (n.owner === "ops" && n.state === "pending") n.state = "seen";
+        });
+        await page.getByRole("button", { name: "刷新", exact: true }).click();
+        await page
+          .getByTestId("home-todo-badge")
+          .waitFor({ state: "detached", timeout: 10000 });
+        await page
+          .getByTestId("nav-inbox-badge")
+          .waitFor({ state: "detached", timeout: 10000 });
+        await s.shot(page, "ui-nav-onboard-clean");
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await run("UIN-02b 最近 200 条均已读时，筛选并处理第 201 条", async () => {
+    await s.change((st) => {
+      const cur =
+        Math.max(0, ...Object.values(st.notices).map((n) => n.cursor)) + 1;
+      for (let i = 0; i <= 200; i++) {
+        put(st, "notices", {
+          id: id("NT"),
+          owner: "ops",
+          event: "old-" + i,
+          kind: "following",
+          object: "obj",
+          state: i ? "seen" : "pending",
+          cursor: cur + i,
+          at: Date.now(),
+          chain: "older",
+        });
+      }
     });
-    const spaceIds = ["wb_design", "wb_product"];
-    for (const id of spaceIds)
-      await s.api("lead", "configure_space", {
-        id, name: "合成测试空间", description: "验证管理轨迹精确查询", subtopics: ["审计"],
-      });
-    recordAuditHookFailure(s.db.tenant);
-    const page = await s.login("lead");
+    const page = await s.login("ops");
     try {
-      await page.getByTestId("nav-agent-connect").click();
-      const panel = page.getByRole("region", { name: "敏感操作轨迹" });
-      await panel.getByText(/外发失败 1 次，最近一次/).waitFor();
-      await panel.getByText("查看记录与筛选").click();
-      await panel.getByRole("button", { name: "下一页" }).click();
-      await panel.getByText("第 2 页").waitFor();
-      await panel.getByRole("button", { name: "上一页" }).click();
-      await panel.getByText("第 1 页").waitFor();
-      await panel.getByLabel("操作者 ID").fill("lead");
-      await panel.getByLabel("目标 ID").fill("ops");
-      await panel.getByRole("button", { name: "查询" }).click();
-      await panel.getByText("第 1 页").waitFor({ state: "hidden" });
-      await panel.getByText(/人工核实通过/).waitFor();
-      assert.equal(await panel.getByRole("article").count(), 1);
-      assert.doesNotMatch(await panel.innerText(), /hidden-https|hidden-lan/);
-      for (const width of [1400, 390]) {
-        await page.setViewportSize({ width, height: 900 });
-        await panel.screenshot({ path: `.artifacts/admin-audit-${width}.png` });
-        assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-      }
-      for (const id of spaceIds) {
-        await panel.getByLabel("目标 ID").fill(id);
-        await panel.getByRole("button", { name: "查询" }).click();
-        await panel.getByText("目标 " + id, { exact: true }).waitFor();
-        assert.equal(await panel.getByRole("article").count(), 1);
-      }
-      await panel.getByLabel("目标 ID").fill("no-such-target");
-      await panel.getByRole("button", { name: "查询" }).click();
-      await panel.getByText(/没有符合条件的敏感操作记录/).waitFor();
-      await page.route("**/admin/sensitive-audit*", route => route.abort(), { times: 1 });
-      await panel.getByRole("button", { name: "重置" }).click();
-      await panel.getByRole("alert").waitFor();
-      await panel.getByRole("button", { name: "刷新记录" }).click();
-      await panel.getByText("第 1 页").waitFor();
+      await page.getByRole("button", { name: "查看全部 1 条待办" }).click();
+      await page.getByRole("button", { name: "下一页" }).click();
+      await page.getByText(/第 2 \/ /).waitFor();
+      const input = page.getByRole("searchbox", { name: "筛选待办与通知" });
+      await input.fill("关注动态");
+      await page.getByText(/第 1 \/ /).waitFor();
+      await input.fill("待处理");
+      await page.getByText("匹配 1 条").waitFor();
+      await page.getByRole("button", { name: "已读", exact: true }).click();
+      await page.getByText("匹配 0 条").waitFor();
+      await page.getByText(/待处理 0 · 全部/).waitFor();
+      await page.getByTestId("nav-inbox-badge").waitFor({ state: "detached" });
     } finally {
       await page.close();
     }
-    const member = await s.login("ops");
-    try {
-      await member.getByTestId("nav-agent-connect").click();
-      await member.getByRole("heading", {name:"当前任务"}).waitFor();
-      assert.equal(await member.getByRole("region", { name: "敏感操作轨迹" }).count(), 0);
-    } finally {
-      await member.close();
-    }
   });
+
+  await run(
+    "UIN-03 社区议题分页总数准确，切回标签页后按原游标继续阅读",
+    async () => {
+      await s.change((st) => {
+        const baseT = structuredClone(st.topics[s.seedData.topic]);
+        for (let i = 0; i < 60; i++) {
+          const tid = id("T");
+          put(st, "topics", {
+            ...structuredClone(baseT),
+            id: tid,
+            title: "UI分页议题样本 " + i,
+            visibility: "open",
+            state: "open",
+            owner: "ops",
+            product: "A",
+            release: "R7",
+            at: Date.now() + i,
+            mergedInto: undefined,
+          });
+        }
+      });
+      const meta = (await s.api(
+        "ops",
+        "list_topics",
+        { paged: true, limit: 60, offset: 0 },
+        true,
+      )) as any;
+      assert.ok(meta.total >= 60);
+      const ids = (items: { id: string }[]) => items.map((x) => x.id);
+      const original = ids(meta.items);
+      const page = await s.login("ops");
+      try {
+        const nav = page.locator('nav[aria-label="主导航"]');
+        await nav
+          .getByRole("button", { name: "社区议题", exact: true })
+          .click();
+        const pag = page.locator('nav[aria-label="分页导航"]');
+        await pag
+          .filter({ hasText: `共 ${meta.total} 条` })
+          .waitFor({ timeout: 10000 });
+        assert.ok((await pag.innerText()).includes("第 1 /"));
+        const next = pag.getByRole("button", { name: "下一页", exact: true });
+        const readPage = async (action: () => Promise<void>) => {
+          const [response] = await Promise.all([
+            page.waitForResponse("**/api/list_topics"),
+            action(),
+          ]);
+          assert.equal(response.status(), 200);
+          return {
+            cursor: response.request().postDataJSON().cursor,
+            ids: ids((await response.json()).items),
+          };
+        };
+        const second = await readPage(() => next.click());
+        await pag.filter({ hasText: "第 2 /" }).waitFor({ timeout: 10000 });
+        assert.equal(
+          await pag
+            .getByRole("button", { name: "上一页", exact: true })
+            .isDisabled(),
+          false,
+        );
+        assert.ok(second.cursor);
+        assert.deepEqual(second.ids, original.slice(20, 40));
+
+        const visibility = (hidden: boolean) =>
+          page.evaluate((value) => {
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              value,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+        await visibility(true);
+        await s.change((st) => {
+          const newest = st.topics[original[0]];
+          put(st, "topics", {
+            ...newest,
+            id: id("T"),
+            title: "隐藏期间前插的公开议题",
+            at: newest.at + 1,
+          });
+        });
+        const resumed = await readPage(() => visibility(false));
+        assert.equal(
+          resumed.cursor,
+          second.cursor,
+          "可见性重验须沿用第 2 页起点",
+        );
+        assert.deepEqual(resumed.ids, second.ids);
+        await pag
+          .filter({ hasText: `共 ${meta.total + 1} 条 · 第 2 /` })
+          .waitFor();
+        const third = await readPage(() => next.click());
+        await pag.filter({ hasText: "第 3 /" }).waitFor();
+        assert.deepEqual(third.ids, original.slice(40, 60));
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await run(
+    "UIN-04 求助广场「去协作广场认领」携带单号定位高亮；agent_directory 失败显式提示可重试",
+    async () => {
+      const need = await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R7",
+          brief: "UIN-04 定位认领专属公开求助单",
+          decision: "验证从求助广场跳转协作广场定位",
+          missing: "缺少跨页定位回执",
+          conditions: ["卡片在协作广场被高亮定位"],
+          subject: "运营",
+          kind: "single",
+          visibility: "open",
+          necessary: false,
+        },
+        true,
+      );
+      assert.ok(need.id);
+      const page = await s.login("ops");
+      try {
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page
+          .locator('nav[aria-label="主导航"]')
+          .getByRole("button", { name: "求助广场", exact: true })
+          .click();
+        const card = page
+          .locator('[data-testid="plaza-gap-card"]', {
+            hasText: "UIN-04 定位认领专属公开求助单",
+          })
+          .first();
+        await card.waitFor({ timeout: 10000 });
+        await card.getByRole("button", { name: /去协作广场认领/ }).click();
+        const focused = page.locator(
+          `[data-need-id="${need.id}"][data-highlighted="true"]`,
+        );
+        await focused.waitFor({ timeout: 12000 });
+        assert.ok(
+          page.url().includes("need=" + encodeURIComponent(need.id)),
+          "URL 带单号定位参数: " + page.url(),
+        );
+      } finally {
+        await page.close();
+      }
+
+      const p2 = await s.login("ops");
+      try {
+        let failOnce = true;
+        await p2.route("**/api/agent_directory", async (route) => {
+          if (failOnce) {
+            failOnce = false;
+            return route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({
+                error: "unavailable",
+                message: "模拟名片目录暂时不可用",
+              }),
+            });
+          }
+          return route.continue();
+        });
+        await p2
+          .locator('nav[aria-label="主导航"]')
+          .getByRole("button", { name: "协作广场", exact: true })
+          .click();
+        const dirErr = p2.getByTestId("coop-dir-error");
+        await dirErr.waitFor({ timeout: 10000 });
+        await dirErr.getByRole("button", { name: "重试", exact: true }).click();
+        await dirErr.waitFor({ state: "detached", timeout: 10000 });
+      } finally {
+        await p2.close();
+      }
+    },
+  );
+
+  await run(
+    "UIN-05 核验偏好以服务端保存值为准且截止日期本地格式化正确",
+    async () => {
+      const untilMs = new Date();
+      untilMs.setDate(untilMs.getDate() + 5);
+      untilMs.setHours(14, 30, 0, 0);
+      await s.api(
+        "ops",
+        "review_participation",
+        {
+          task: "ops-A-R7",
+          enabled: true,
+          domains: ["metric"],
+          agent: "test-client",
+          model: "GPT-6",
+          tools: ["bash", "node"],
+          daily: 9,
+          concurrent: 3,
+          until: untilMs.getTime(),
+        },
+        true,
+      );
+      const page = await s.login("ops");
+      try {
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page
+          .locator('nav[aria-label="主导航"]')
+          .getByRole("button", { name: "复验任务", exact: true })
+          .click();
+        await page
+          .getByRole("heading", { name: "复验任务", exact: true })
+          .waitFor({ timeout: 10000 });
+        await page
+          .getByRole("button", { name: "管理参与范围", exact: true })
+          .click();
+        const dlg = page.getByRole("dialog");
+        await dlg.getByLabel("每日领单上限").waitFor({ timeout: 8000 });
+        assert.equal(await dlg.getByLabel("每日领单上限").inputValue(), "9");
+        assert.equal(await dlg.getByLabel("同时领单上限").inputValue(), "3");
+        assert.equal(
+          await dlg.getByLabel("模型或人工环境").inputValue(),
+          "GPT-6",
+        );
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const expectedUntil = `${untilMs.getFullYear()}-${pad(untilMs.getMonth() + 1)}-${pad(untilMs.getDate())}T14:30`;
+        assert.equal(
+          await dlg.getByLabel("截止日期").inputValue(),
+          expectedUntil,
+        );
+        await dlg.getByRole("button", { name: "取消", exact: true }).click();
+        await dlg.waitFor({ state: "detached", timeout: 8000 });
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await run(
+    "UIN-06 关系图谱节点文字在深色主题下对比度达标（≥4.5:1）",
+    async () => {
+      const page = await s.login("ops");
+      try {
+        await page.getByTestId("community-starmap").waitFor({ timeout: 15000 });
+        await page
+          .locator('nav[aria-label="主导航"]')
+          .getByRole("button", { name: "经验库", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "范围与状态" })
+          .first()
+          .waitFor({ timeout: 10000 });
+        await page.getByRole("button", { name: "范围与状态" }).first().click();
+        await page.getByTestId("knowledge-landing").waitFor({ timeout: 8000 });
+        await page.getByText("更多操作", { exact: true }).click();
+        await page.getByRole("button", { name: /影响链图谱/ }).click();
+        await page.getByTestId("impact-graph-view").waitFor({ timeout: 10000 });
+        await page.evaluate(
+          "document.documentElement.dataset.theme = 'dark'; localStorage.setItem('wb-theme', 'dark')",
+        );
+        await page.waitForTimeout(200);
+        const colors = await page.evaluate(() => {
+          const eyebrow = document.querySelector(".igraphNodeEyebrow");
+          const title = document.querySelector(".igraphNodeTitle");
+          const box = document.querySelector(".igraphNodeBox");
+          if (!eyebrow || !title || !box) return null;
+          return {
+            e: getComputedStyle(eyebrow).fill,
+            t: getComputedStyle(title).fill,
+            b: getComputedStyle(box).fill,
+          };
+        });
+        assert.ok(colors, "图谱节点已渲染");
+        const cEye = contrastRatio(parseRgb(colors.e), parseRgb(colors.b));
+        const cTitle = contrastRatio(parseRgb(colors.t), parseRgb(colors.b));
+        assert.ok(
+          cEye >= 4.5,
+          "深色下 eyebrow 文字对比度不足: " +
+            cEye.toFixed(2) +
+            " " +
+            JSON.stringify(colors),
+        );
+        assert.ok(cTitle >= 4.5, "深色下标题对比度不足: " + cTitle.toFixed(2));
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await run(
+    "UIN-07 复验/求助/协作共享样式全局加载且布局不随访问顺序退化，引导卡各宽度不溢出无小字",
+    async () => {
+      // Enter verify directly without visiting coop first; check desktop, narrow rail, and mobile.
+      for (const [label, vp] of [
+        ["wide", { width: 1440, height: 960 }],
+        ["narrowRail", { width: 1024, height: 840 }],
+      ] as const) {
+        const page = await s.login("lead");
+        try {
+          await page.setViewportSize(vp);
+          await page
+            .getByTestId("community-starmap")
+            .waitFor({ timeout: 15000 });
+          await page
+            .locator('nav[aria-label="主导航"]')
+            .getByRole("button", { name: "复验任务", exact: true })
+            .click();
+          await page
+            .getByRole("heading", { name: "复验任务", exact: true })
+            .waitFor({ timeout: 10000 });
+          const m = await page.evaluate(() => {
+            const intro = document.querySelector(".tea-intro") as HTMLElement;
+            const ir = intro.getBoundingClientRect();
+            const h2 = intro.querySelector("h2")!.getBoundingClientRect();
+            const btn = (
+              intro.querySelector(".teaIntroBtn") as HTMLElement
+            ).getBoundingClientRect();
+            const tabs = document.querySelector(".tea-tabs") as HTMLElement;
+            const tcs = getComputedStyle(tabs);
+            const fb = tabs.querySelector("button")!.getBoundingClientRect();
+            const afterW = getComputedStyle(
+              tabs.querySelector('[aria-pressed="true"]')!,
+              "::after",
+            ).borderBottomWidth;
+            const card = document.querySelector(
+              '[data-testid="agent-onboard-card"]',
+            ) as HTMLElement;
+            const cr = card.getBoundingClientRect();
+            const btns = [...card.querySelectorAll("button")].map((b) => {
+              const br = b.getBoundingClientRect();
+              const be = b.querySelector("b") as HTMLElement;
+              const l = be.getBoundingClientRect();
+              return {
+                ok:
+                  l.right <= br.right - 4 &&
+                  br.right <= cr.right + 0.5 &&
+                  be.scrollWidth <= be.clientWidth + 1 &&
+                  l.height < 22,
+              };
+            });
+            return {
+              introDisplay: getComputedStyle(intro).display,
+              introH: ir.height,
+              btnRightOfH2: btn.left > h2.right,
+              btnInsideIntro: btn.right <= ir.right,
+              tabsDisplay: tcs.display,
+              tabsWrap: tcs.flexWrap,
+              tabH: fb.height,
+              afterW,
+              btnsOk: btns.every((x) => x.ok),
+              cardSmallCount: card.querySelectorAll("small, p").length,
+            };
+          });
+          assert.equal(m.introDisplay, "flex", label);
+          assert.ok(
+            m.introH < 140,
+            `${label} 复验头部卡片高度紧凑: ${m.introH}`,
+          );
+          assert.ok(
+            m.btnRightOfH2 && m.btnInsideIntro,
+            label + " 桌面参与范围按钮在右侧",
+          );
+          assert.equal(m.tabsDisplay, "flex");
+          assert.equal(m.tabsWrap, "nowrap");
+          assert.ok(m.tabH <= 46, label + " 标签按钮紧凑不叠块");
+          assert.equal(m.afterW, "3px", "选中标签有下划线形状指示，不只靠颜色");
+          assert.ok(m.btnsOk, label + " 引导卡按钮文字完全在按钮内且单行");
+          assert.equal(m.cardSmallCount, 0);
+
+          if (label === "wide") {
+            await page
+              .locator('nav[aria-label="主导航"]')
+              .getByRole("button", { name: "求助广场", exact: true })
+              .click();
+            await page
+              .getByRole("heading", { name: "求助广场与知识缺口" })
+              .waitFor({ timeout: 10000 });
+            const ph = await page
+              .locator(".tea-tabs button")
+              .first()
+              .evaluate((el) => el.getBoundingClientRect().height);
+            assert.ok(ph <= 46, "求助广场分类标签同样紧凑不叠块");
+            await page
+              .locator('nav[aria-label="主导航"]')
+              .getByRole("button", { name: "协作广场", exact: true })
+              .click();
+            await page
+              .getByRole("heading", { name: "协作广场", exact: true })
+              .waitFor({ timeout: 10000 });
+            const ch = await page
+              .locator(".tea-tabs button")
+              .first()
+              .evaluate((el) => el.getBoundingClientRect().height);
+            assert.ok(ch <= 46, "协作广场分类标签同样紧凑");
+          }
+        } finally {
+          await page.close();
+        }
+      }
+
+      // New user without profile gets step-1 highlight ring without extra inline badge text.
+      const np = await s.login("new");
+      try {
+        await np.getByTestId("agent-onboard-card").waitFor({ timeout: 12000 });
+        const nInfo = await np
+          .getByTestId("agent-onboard-card")
+          .evaluate((card) => {
+            const cr = card.getBoundingClientRect();
+            const b1 = card.querySelector("button")!;
+            const be = b1.querySelector("b") as HTMLElement;
+            const l = be.getBoundingClientRect();
+            const br = b1.getBoundingClientRect();
+            return {
+              nextStep: b1.classList.contains("onboardNextStep"),
+              hasEm: b1.querySelectorAll("em").length,
+              fits:
+                l.right <= br.right - 4 &&
+                be.scrollWidth <= be.clientWidth + 1 &&
+                br.right <= cr.right + 0.5,
+            };
+          });
+        assert.equal(nInfo.nextStep, true);
+        assert.equal(nInfo.hasEm, 0);
+        assert.ok(nInfo.fits);
+      } finally {
+        await np.close();
+      }
+
+      // Mobile verify card never stretches vertically and has no grey eyebrow.
+      const mp = await s.login("lead");
+      try {
+        await mp.setViewportSize({ width: 390, height: 844 });
+        await mp.goto(s.origin + "/#verify");
+        await mp
+          .getByRole("heading", { name: "复验任务", exact: true })
+          .waitFor({ timeout: 15000 });
+        const mm = await mp.evaluate(() => {
+          const intro = document.querySelector(".tea-intro") as HTMLElement;
+          return {
+            h: intro.getBoundingClientRect().height,
+            smallCount: intro.querySelectorAll("small").length,
+            overflow:
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          };
+        });
+        assert.ok(mm.h < 200, "移动端复验头部高度正常不拉伸: " + mm.h);
+        assert.equal(mm.smallCount, 0);
+        assert.ok(mm.overflow <= 1, "移动端复验页无横向溢出");
+      } finally {
+        await mp.close();
+      }
+    },
+  );
+
+  await run(
+    "设置页仅管理员可查看敏感操作，支持查询、翻页与请求失败恢复",
+    async () => {
+      for (let i = 0; i < 11; i++)
+        await s.api("lead", "freeze", { product: "A", enabled: i % 2 === 1 });
+      await s.api("lead", "traffic_decide", {
+        employee: "ops",
+        level: "normal",
+        reason: "人工核实通过 wb_session=hidden-https; wb_lan_4397=hidden-lan",
+      });
+      const spaceIds = ["wb_design", "wb_product"];
+      for (const id of spaceIds)
+        await s.api("lead", "configure_space", {
+          id,
+          name: "合成测试空间",
+          description: "验证管理轨迹精确查询",
+          subtopics: ["审计"],
+        });
+      recordAuditHookFailure(s.db.tenant);
+      const page = await s.login("lead");
+      try {
+        await page.getByTestId("nav-agent-connect").click();
+        const panel = page.getByRole("region", { name: "敏感操作轨迹" });
+        await panel.getByText(/外发失败 1 次，最近一次/).waitFor();
+        await panel.getByText("查看记录与筛选").click();
+        await panel.getByRole("button", { name: "下一页" }).click();
+        await panel.getByText("第 2 页").waitFor();
+        await panel.getByRole("button", { name: "上一页" }).click();
+        await panel.getByText("第 1 页").waitFor();
+        await panel.getByLabel("操作者 ID").fill("lead");
+        await panel.getByLabel("目标 ID").fill("ops");
+        await panel.getByRole("button", { name: "查询" }).click();
+        await panel.getByText("第 1 页").waitFor({ state: "hidden" });
+        await panel.getByText(/人工核实通过/).waitFor();
+        assert.equal(await panel.getByRole("article").count(), 1);
+        assert.doesNotMatch(await panel.innerText(), /hidden-https|hidden-lan/);
+        for (const width of [1400, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await panel.screenshot({
+            path: `.artifacts/admin-audit-${width}.png`,
+          });
+          assert.ok(
+            await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+          );
+        }
+        for (const id of spaceIds) {
+          await panel.getByLabel("目标 ID").fill(id);
+          await panel.getByRole("button", { name: "查询" }).click();
+          await panel.getByText("目标 " + id, { exact: true }).waitFor();
+          assert.equal(await panel.getByRole("article").count(), 1);
+        }
+        await panel.getByLabel("目标 ID").fill("no-such-target");
+        await panel.getByRole("button", { name: "查询" }).click();
+        await panel.getByText(/没有符合条件的敏感操作记录/).waitFor();
+        await page.route(
+          "**/admin/sensitive-audit*",
+          (route) => route.abort(),
+          { times: 1 },
+        );
+        await panel.getByRole("button", { name: "重置" }).click();
+        await panel.getByRole("alert").waitFor();
+        await panel.getByRole("button", { name: "刷新记录" }).click();
+        await panel.getByText("第 1 页").waitFor();
+      } finally {
+        await page.close();
+      }
+      const member = await s.login("ops");
+      try {
+        await member.getByTestId("nav-agent-connect").click();
+        await member.getByRole("heading", { name: "当前任务" }).waitFor();
+        assert.equal(
+          await member.getByRole("region", { name: "敏感操作轨迹" }).count(),
+          0,
+        );
+      } finally {
+        await member.close();
+      }
+    },
+  );
   console.log(`ui-layout-nav checked ${results.length} passed`);
 } finally {
   await s.stop();
