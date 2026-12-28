@@ -101,6 +101,8 @@ import {
   totals,
   recordUse,
   metricGate,
+  claimMetricGate,
+  contractConflictReason,
   unresolved,
   reuseDecision,
   notice,
@@ -1299,8 +1301,17 @@ function run(
     }
     case "propose":
       return propose(s, c, task(), b);
-    case "review_queue":
-      return reviewQueue(s, c);
+    case "review_queue": {
+      const queue = reviewQueue(s, c);
+      return {
+        ...queue,
+        outcomes: queue.outcomes.map((r) =>
+          claimMetricGate(s, c, s.claims[r.claim]).blocked
+            ? { ...r, blockedReason: contractConflictReason }
+            : r,
+        ),
+      };
+    }
     case "review":
     case "resume_draft":
       return review(s, c, b);
@@ -1489,7 +1500,7 @@ function run(
               ...(lightDirect
                 ? {
                     shareTier,
-                    can_cite: shareTier === "verified",
+                    can_cite: usable && shareTier === "verified",
                     directRead: true,
                     ...(x.delegated ? { delegated: true } : {}),
                     ...(x.capsule ? { capsule: x.capsule } : {}),
@@ -1550,6 +1561,13 @@ function run(
           r.artifacts.length &&
           r.outcome === "success",
       );
+      if (b.ok)
+        need(
+          !claimMetricGate(s, c, x).blocked,
+          contractConflictReason,
+          409,
+          "contract_conflict",
+        );
       r.verified = b.ok;
       r.verifiedBy = c.uid;
       r.independent = independentUse(x, r);

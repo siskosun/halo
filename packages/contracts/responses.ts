@@ -17,7 +17,8 @@ export type TrafficInfo = {
 };
 export type SpaceKind = "business" | "commons";
 export type CapsuleData = import("../domain/commons.ts").CapsuleData;
-export type DirectoryStatus = import("../domain/directory-status.ts").DirectoryStatus;
+export type DirectoryStatus =
+  import("../domain/directory-status.ts").DirectoryStatus;
 export type SpaceSummary = {
   id: string;
   spaceKind: SpaceKind;
@@ -31,7 +32,7 @@ export type SpaceSummary = {
   agentPublish?: boolean;
   canDirect?: boolean;
   canShareDirectly?: boolean;
-  shareMode?: "strict"|"light";
+  shareMode?: "strict" | "light";
   requireCapsule: boolean;
   openToAll: boolean;
   archived: boolean;
@@ -47,8 +48,8 @@ export type SpaceSummary = {
 };
 export type Address = { id: string; product: string; release: string };
 export type Task = Address & {
-  stage?:string;
-  purpose?:string;
+  stage?: string;
+  purpose?: string;
   workState?: string | null;
   at?: number;
   title: string;
@@ -119,7 +120,7 @@ export type Thread = Topic & {
 export type Candidate = Address & {
   series?: string;
   version?: number;
-  linkedFrom?:string;
+  linkedFrom?: string;
   kind: string;
   subject: string;
   scenario?: string;
@@ -202,11 +203,17 @@ export type CommonsDeepItem = {
   exceptions?: string;
   counter?: string;
   checkGuide?: string[];
-  checkAssets?: { name: string; kind: "sql" | "command" | "checklist"; content: string }[];
+  checkAssets?: {
+    name: string;
+    kind: "sql" | "command" | "checklist";
+    content: string;
+  }[];
   capsule?: CapsuleData;
   sources?: { id: string; source: string; revision: string; live: boolean }[];
 };
-export type CommonsBrowsePage<T = CommonsSearchItem | CommonsCardItem | CommonsDeepItem> = {
+export type CommonsBrowsePage<
+  T = CommonsSearchItem | CommonsCardItem | CommonsDeepItem,
+> = {
   items: T[];
   nextCursor: string | null;
   total: number;
@@ -225,9 +232,9 @@ export type SearchCommonsResult =
   | CommonsBrowsePage
   | SearchMetaPage<CommonsSearchItem | CommonsCardItem | CommonsDeepItem>;
 export type Version = Address & {
-  knowledgeUse?: "rule"|"snapshot"|"method";
+  knowledgeUse?: "rule" | "snapshot" | "method";
   stage?: string;
-  scopeLevel?: "personal"|"task"|"project"|"company";
+  scopeLevel?: "personal" | "task" | "project" | "company";
   observedAt?: number;
   neutralTitle?: string;
   scenario?: string;
@@ -695,7 +702,12 @@ export type ReviewQueue = {
     locator: string;
     ref?: string;
   }[];
-  outcomes: { id: string; reason: string; proof: string }[];
+  outcomes: {
+    id: string;
+    reason: string;
+    proof: string;
+    blockedReason?: string;
+  }[];
 };
 export type Impact = {
   current: Record<string, number>;
@@ -740,10 +752,29 @@ export type HistoryData = {
 };
 export type KnowledgePageView = import("./pages.ts").KnowledgePageView;
 export type SuggestionList = {
-  total:number; serverVersion:string; skillVersion:string;
-  items:{id:string;area:string;state:string;lastAt:number;count:number;reason?:string;checked:string;
-    probe?:string;tool?:string;
-    reports:{goal:string;obstacle:string;reproduce:string;acceptance:string;proposal?:string;build:string;at:number}[]}[]
+  total: number;
+  serverVersion: string;
+  skillVersion: string;
+  items: {
+    id: string;
+    area: string;
+    state: string;
+    lastAt: number;
+    count: number;
+    reason?: string;
+    checked: string;
+    probe?: string;
+    tool?: string;
+    reports: {
+      goal: string;
+      obstacle: string;
+      reproduce: string;
+      acceptance: string;
+      proposal?: string;
+      build: string;
+      at: number;
+    }[];
+  }[];
 };
 export type Responses = {
   request_status: {
@@ -754,7 +785,7 @@ export type Responses = {
     message?: string;
     reason?: string;
   };
-  search_suggestions:SuggestionList;
+  search_suggestions: SuggestionList;
   traffic_status: {
     limits: import("./traffic.ts").Limits;
     admin: boolean;
@@ -802,12 +833,14 @@ export type Responses = {
   >;
   home: Home;
   list_spaces: SpaceSummary[];
-  list_topics: Topic[] | {
-    items: Topic[];
-    total: number;
-    nextOffset: number | null;
-    nextCursor?: string | null;
-  };
+  list_topics:
+    | Topic[]
+    | {
+        items: Topic[];
+        total: number;
+        nextOffset: number | null;
+        nextCursor?: string | null;
+      };
   read_thread: Thread;
   search_knowledge: Candidate[] | SearchMetaPage<Candidate>;
   search_commons: SearchCommonsResult;
@@ -819,9 +852,7 @@ export type Responses = {
   agent_directory: AgentCard[];
   community_map: CommunityMapView;
   help_plaza: HelpPlazaView;
-  patrol_health: ReturnType<
-    typeof import("../domain/patrol.ts").patrolHealth
-  >;
+  patrol_health: ReturnType<typeof import("../domain/patrol.ts").patrolHealth>;
   impact_graph: ReturnType<typeof import("../domain/patrol.ts").impactGraph>;
   evidence_detail: Evidence;
   history: HistoryData;

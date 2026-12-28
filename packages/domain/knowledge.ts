@@ -348,9 +348,12 @@ export function reuseDecision(s: State, c: Ctx, r: Item) {
   const x = s.claims[r.claim],
     t = s.tasks[r.task];
   if (!x || !t || !validUsage(x, t, r, c.now)) return "stopped";
-  return decision(s, c, s.claims[r.claim], s.tasks[r.task], new Set(), {
+  const status = decision(s, c, x, t, new Set(), {
     allowCommons: r.crossCommons === true,
   });
+  return status === "ok" && claimMetricGate(s, c, x).blocked
+    ? "contract_conflict"
+    : status;
 }
 export function effectiveReuse(s: State, c: Ctx, r: Item) {
   return (
@@ -379,6 +382,7 @@ function blockedReasonFor(
   hasHoldDispute: boolean,
 ): string | undefined {
   if (status === "ok") return undefined;
+  if (status === "contract_conflict") return contractConflictReason;
   if (x.state === "redacted")
     return "已按合规要求擦除正文（保留追溯编号，不可引用）";
   if (x.state === "deprecated")
@@ -608,6 +612,8 @@ export function search(
           },
         );
       }
+      if (status === "ok" && claimMetricGate(s, c, x).blocked)
+        status = "contract_conflict";
       const usable = status === "ok";
       const blockedReason = blockedReasonFor(s, c, x, status, hasHoldDispute);
       return {
@@ -899,6 +905,11 @@ export function metricGate(
       ["conflict", "unknown_version"].includes(contractCheck.status),
     ),
   };
+}
+export const contractConflictReason =
+  "指标契约存在冲突或已废弃，请重新核对口径";
+export function claimMetricGate(s: State, c: Ctx, x: Item) {
+  return metricGate(s, c, x, { stage: "current", target: x.id, audit: false });
 }
 export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
   // A key identifies one request. Never attach a new assessment to the
@@ -1347,21 +1358,18 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
     requireUsage(x, t, r, c.now);
   }
   const gate: { contractCheck?: ContractCheckResult; blocked: boolean } =
-    op === "cite" || op === "bind_artifact"
+    op === "cite" ||
+    op === "bind_artifact" ||
+    (op === "report_outcome" && b.outcome === "success")
       ? metricGate(s, c, x, {
           stage: op,
           target: r.id,
-          request: r.requestContract,
+          request: op === "report_outcome" ? undefined : r.requestContract,
         })
       : { blocked: false };
   const contractCheck = gate.contractCheck;
   if (gate.blocked)
-    need(
-      false,
-      "指标契约存在冲突或已废弃，请重新核对口径",
-      409,
-      "contract_conflict",
-    );
+    need(false, contractConflictReason, 409, "contract_conflict");
   if (op === "report_outcome") {
     if (b.outcome === "counter" || b.outcome === "failed") {
       const k = hash(r.id + "|" + b.reason);

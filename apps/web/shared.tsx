@@ -21,6 +21,7 @@ const labels: Record<string, string> = {
   active: "已签认",
   shared: "个人分享",
   stopped: "已停用",
+  contract_conflict: "指标契约冲突或已废弃",
   ok: "可引用",
   broken: "待重验",
   paused: "已暂停",
@@ -184,9 +185,12 @@ export function Pagination({
   onPage: (next: number) => void;
 }) {
   const estimate = Math.max(1, Math.ceil(total / pageSize));
-  const pages = nextCursor === undefined
-    ? estimate
-    : nextCursor ? Math.max(page + 1, estimate) : page;
+  const pages =
+    nextCursor === undefined
+      ? estimate
+      : nextCursor
+        ? Math.max(page + 1, estimate)
+        : page;
   if (pages <= 1) return null;
   const cur = Math.min(Math.max(1, page), pages);
   return (
