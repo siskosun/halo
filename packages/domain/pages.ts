@@ -10,6 +10,7 @@ import {
 } from "./model.ts";
 import {
   decision,
+  metricGate,
   isBlindIsolated,
   createBlindChecker,
   neutral,
@@ -19,10 +20,6 @@ import {
   unresolved,
 } from "./knowledge.ts";
 import { diffStructuredClaim, type ClaimComparable } from "./diff.ts";
-import {
-  evaluateMetricContract,
-  type ContractCheckResult,
-} from "./metrics.ts";
 import { isCommons, spaceKindOf } from "./commons.ts";
 import { isLightShare, isVisibleShareClaim } from "./share-mode.ts";
 import {
@@ -181,7 +178,8 @@ function computeStatus(
       return {
         statusLabel: "个人分享（有人标记过时/异议）",
         usable: true,
-        stopNotice: "有同事标记了流程变化或异议，请在本地系统重点复验后再参考。",
+        stopNotice:
+          "有同事标记了流程变化或异议，请在本地系统重点复验后再参考。",
       };
     return {
       statusLabel: "个人分享（跨部门直读）",
@@ -252,27 +250,10 @@ function computeStatus(
     return {
       statusLabel: "现行已验证（存在待处理异议）",
       usable: true,
-      stopNotice: "该版本当前有效，但存在尚未结案的异议，使用前请留意适用范围。",
+      stopNotice:
+        "该版本当前有效，但存在尚未结案的异议，使用前请留意适用范围。",
     };
   return { statusLabel: "现行已验证", usable: true };
-}
-
-function strictContractCheck(
-  s: State,
-  x: Item,
-): { result?: ContractCheckResult; blocked: boolean } {
-  if (!x.metricContract) return { blocked: false };
-  const policy = s.policies[x.product];
-  const mode = policy?.contractMode ?? "shadow";
-  const result = evaluateMetricContract(
-    x.metricContract,
-    policy?.metrics,
-    mode,
-  );
-  const blocked =
-    mode === "strict" &&
-    ["conflict", "unknown_version"].includes(result.status);
-  return { result, blocked };
 }
 
 /**
@@ -327,7 +308,10 @@ function buildVersionDiff(
     pathAccess(s, c, base) &&
     !isBlindIsolated(s, c, base);
 
-  const diff = diffStructuredClaim(toComparable(s, base), toComparable(s, target));
+  const diff = diffStructuredClaim(
+    toComparable(s, base),
+    toComparable(s, target),
+  );
   const highlights: string[] = [];
   if (base.release !== target.release)
     highlights.push(`适用版本由 ${base.release} 变更为 ${target.release}`);
@@ -335,8 +319,7 @@ function buildVersionDiff(
     highlights.push("适用范围或维度较上一版发生变化，请核对是否放宽");
   if (diff.flags.exceptionsReduced)
     highlights.push("例外条件较上一版发生变更或删减");
-  if (diff.flags.validityExtended)
-    highlights.push("有效时段较上一版延长");
+  if (diff.flags.validityExtended) highlights.push("有效时段较上一版延长");
   if (diff.flags.evidenceWithdrawn)
     highlights.push("原版本关联的原始依据中存在已撤回来源");
   else if (diff.flags.evidenceChanged)
@@ -543,7 +526,11 @@ export function projectKnowledgePage(
       allowCommons: crossCommons,
       blind: blindCheck,
     });
-    const cc = strictContractCheck(s, target);
+    const cc = metricGate(s, c, target, {
+      stage: "inspect_knowledge",
+      target: target.id,
+      audit: false,
+    });
     const canCheckout = d === "ok" && !cc.blocked;
     taskCheck = {
       task: t.id,
@@ -585,11 +572,16 @@ export function projectKnowledgePage(
         allowCommons: r.crossCommons === true,
         blind: blindCheck,
       });
-      const cc = strictContractCheck(s, target);
+      const cc = metricGate(s, c, target, {
+        stage: "inspect_knowledge",
+        target: r.id,
+        audit: false,
+        request: r.requestContract,
+      });
       if (d !== "ok" || cc.blocked) {
         issueError =
           cc.blocked && d === "ok"
-            ? "该版本指标契约当前存在严格模式冲突，已停止发放正文。"
+            ? `指标契约未通过严格校验，已停止发放正文。${cc.contractCheck?.issues.map((i) => i.message).join("；")}`
             : `原取用记录已失效（${statusInfo.statusLabel}），不能再次发放正文。`;
       } else {
         authorized = true;
@@ -622,7 +614,7 @@ export function projectKnowledgePage(
           ...(target.voucherStatus
             ? { voucherStatus: target.voucherStatus }
             : {}),
-          ...(cc.result ? { contractCheck: cc.result } : {}),
+          ...(cc.contractCheck ? { contractCheck: cc.contractCheck } : {}),
           sources,
           ...(target.integrityHash
             ? { integrityHash: target.integrityHash }
