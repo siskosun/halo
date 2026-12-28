@@ -27,31 +27,90 @@ type Row = {
 
 // 表驱动：覆盖源码、测试文件本身、多模块合并去重与纯文档变更。
 const rows: Row[] = [
+  {
+    name: "治理领域代码保留评审专项",
+    paths: ["packages/domain/governance.ts"],
+    areas: ["review"],
+    includes: ["build", "test:review"],
+  },
+  {
+    name: "治理契约保留卡片、Web 与评审专项",
+    paths: ["packages/contracts/governance.ts"],
+    areas: ["cards", "web", "review"],
+    includes: ["build", "test:cards", "test:human-ui", "test:review"],
+  },
+  {
+    name: "治理回归直接执行对应脚本",
+    paths: ["tests/governance.ts"],
+    areas: ["governance"],
+    includes: ["build", "test:governance"],
+    excludes: ["test:review"],
+  },
+  {
+    name: "治理评审保留原脚本",
+    paths: ["tests/governance-review.ts"],
+    areas: ["review"],
+    includes: ["build", "test:review"],
+    excludes: ["test:governance"],
+  },
   ...["apps/companion/sub/file.ts", "tests/clients.ts"].map((path): Row => ({
-    name: path, paths: [path], areas: ["clients"], includes: ["build", "test:clients"],
+    name: path,
+    paths: [path],
+    areas: ["clients"],
+    includes: ["build", "test:clients"],
   })),
-  ...["apps/companion/client.ts", "apps/companion/ledger.ts", "apps/companion/storage.ts",
-      "tests/companion-fixture.ts", "tests/companion-ledger.ts"].map((path): Row => ({
-    name: path, paths: [path], areas: ["xc", "clients"], includes: ["build", "test:xc", "test:clients"],
+  ...[
+    "apps/companion/client.ts",
+    "apps/companion/ledger.ts",
+    "apps/companion/storage.ts",
+    "tests/companion-fixture.ts",
+    "tests/companion-ledger.ts",
+  ].map((path): Row => ({
+    name: path,
+    paths: [path],
+    areas: ["xc", "clients"],
+    includes: ["build", "test:xc", "test:clients"],
   })),
   {
-    name: "策略保留协作专项", paths: ["apps/companion/policy.ts"],
-    areas: ["clients", "collab"], includes: ["test:clients", "test:direct-help"],
+    name: "策略保留协作专项",
+    paths: ["apps/companion/policy.ts"],
+    areas: ["clients", "collab"],
+    includes: ["test:clients", "test:direct-help"],
   },
   {
-    name: "混合路径只运行一次", paths: ["tests/clients.ts", "apps/companion/storage.ts", "packages/domain/access.ts"],
-    areas: ["xc", "clients", "cards"], includes: ["test:xc", "test:clients", "test:cards"],
+    name: "混合路径只运行一次",
+    paths: [
+      "tests/clients.ts",
+      "apps/companion/storage.ts",
+      "packages/domain/access.ts",
+    ],
+    areas: ["xc", "clients", "cards"],
+    includes: ["test:xc", "test:clients", "test:cards"],
   },
   {
-    name: "普通领域文件", paths: ["packages/domain/other.ts"], areas: [], includes: [],
+    name: "普通领域文件",
+    paths: ["packages/domain/other.ts"],
+    areas: [],
+    includes: [],
   },
   {
-    name: "计划规则自身", paths: ["ops/verify-fast-plan.ts"],
-    areas: ["clients", "cards"], includes: ["test:clients", "test:cards"],
+    name: "计划规则自身",
+    paths: ["ops/verify-fast-plan.ts"],
+    areas: ["clients", "cards"],
+    includes: ["test:clients", "test:cards"],
   },
-  { name: "写入探针与存量凭证兼容映射到会话模块回归", paths: ["ops/health.ts", "tests/checkout-usage-health.ts"], areas: ["session"], includes: ["test:usage-health"] },
-  { name:"XC 评估和用途约束接入专项回归", paths:["ops/xc-study.ts","packages/domain/answer-scope.ts"],
-    areas:["xc"],includes:["build","test:xc"] },
+  {
+    name: "写入探针与存量凭证兼容映射到会话模块回归",
+    paths: ["ops/health.ts", "tests/checkout-usage-health.ts"],
+    areas: ["session"],
+    includes: ["test:usage-health"],
+  },
+  {
+    name: "XC 评估和用途约束接入专项回归",
+    paths: ["ops/xc-study.ts", "packages/domain/answer-scope.ts"],
+    areas: ["xc"],
+    includes: ["build", "test:xc"],
+  },
   {
     name: "导航配置源码选中 Web 构建与导航布局浏览器回归",
     paths: ["apps/web/navConfig.ts"],
@@ -104,7 +163,12 @@ const rows: Row[] = [
     name: "会话身份模型与服务校验改动选中会话专项",
     paths: ["packages/domain/model.ts", "packages/domain/service.ts"],
     areas: ["cards", "session"],
-    includes: ["build", "test:cards", "test:session-dedup", "test:connection-reauth"],
+    includes: [
+      "build",
+      "test:cards",
+      "test:session-dedup",
+      "test:connection-reauth",
+    ],
   },
   {
     name: "会话迁移改动同时选中卡片投影与会话回归",
@@ -116,7 +180,12 @@ const rows: Row[] = [
     name: "写入保护迁移同时选中协作专项、卡片投影与会话回归",
     paths: ["migrations/011_usage_gate.sql"],
     areas: ["xc", "cards", "session"],
-    includes: ["test:xc", "test:cards", "test:session-dedup", "test:retry-idempotency"],
+    includes: [
+      "test:xc",
+      "test:cards",
+      "test:session-dedup",
+      "test:retry-idempotency",
+    ],
   },
   {
     name: "连接重授权改动选中会话专项与 OAuth 回归",
@@ -296,11 +365,21 @@ for (const row of rows) {
 
   // CI 预览和执行使用同一计划，check 内已有路径测试。
   const ci = planFor(["--ci"], () => row.paths);
-  assert.deepEqual(ci.steps, [
-    "typecheck", "build", "check", "test:p0:unit",
-    ...row.areas.flatMap((area): readonly string[] => suites[area].scripts),
-  ], row.name);
-  assert.deepEqual(planFor(["--ci", "--plan"], () => row.paths), { ...ci, preview: true });
+  assert.deepEqual(
+    ci.steps,
+    [
+      "typecheck",
+      "build",
+      "check",
+      "test:p0:unit",
+      ...row.areas.flatMap((area): readonly string[] => suites[area].scripts),
+    ],
+    row.name,
+  );
+  assert.deepEqual(
+    planFor(["--ci", "--plan"], () => row.paths),
+    { ...ci, preview: true },
+  );
 }
 
 // --plan 只预览同一份步骤，不额外引入模块。
@@ -348,7 +427,10 @@ for (const script of scripts)
 // package.json uses && chains. Follow npm invocations by exact name, and
 // count aliases only when the complete command (including flags) is run.
 const onDemand = new Set(["test:selection", "test:scale-guards"]);
-function orphanTests(commands: Record<string, string>, roots: string[]): string[] {
+function orphanTests(
+  commands: Record<string, string>,
+  roots: string[],
+): string[] {
   const visited = new Set<string>();
   const executed = new Set<string>();
   function visit(name: string) {
@@ -364,9 +446,12 @@ function orphanTests(commands: Record<string, string>, roots: string[]): string[
     }
   }
   roots.forEach(visit);
-  return Object.keys(commands).filter((name) =>
-    name.startsWith("test") && !onDemand.has(name) &&
-    !visited.has(name) && !executed.has(commands[name].trim())
+  return Object.keys(commands).filter(
+    (name) =>
+      name.startsWith("test") &&
+      !onDemand.has(name) &&
+      !visited.has(name) &&
+      !executed.has(commands[name].trim()),
   );
 }
 
@@ -380,14 +465,28 @@ const fixture = {
 };
 for (const [extra, expected] of [
   [{}, []],
-  [{ "test:new": "tsx tests/new.ts", "test:lo": "tsx tests/lo.ts" }, ["test:new", "test:lo"]],
+  [
+    { "test:new": "tsx tests/new.ts", "test:lo": "tsx tests/lo.ts" },
+    ["test:new", "test:lo"],
+  ],
   [{ "test:flags": "tsx tests/version.ts --extra" }, ["test:flags"]],
-  [{ "test:selection": "python x", "test:scale-guards": "tsx y", "test:selection2": "tsx z" }, ["test:selection2"]],
+  [
+    {
+      "test:selection": "python x",
+      "test:scale-guards": "tsx y",
+      "test:selection2": "tsx z",
+    },
+    ["test:selection2"],
+  ],
 ] as const) {
   assert.deepEqual(orphanTests({ ...fixture, ...extra }, ["verify"]), expected);
 }
 
-const orphans = orphanTests(packageJson.scripts, ["verify", "verify:live", ...scripts]);
+const orphans = orphanTests(packageJson.scripts, [
+  "verify",
+  "verify:live",
+  ...scripts,
+]);
 assert.deepEqual(orphans, [], "未纳入验证链的测试脚本: " + orphans.join("、"));
 
 console.log("verify-fast 路径选择表驱动用例通过:", rows.length);
