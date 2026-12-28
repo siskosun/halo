@@ -56,6 +56,7 @@ export const suites = {
   discovery: { scripts: ["test:discovery"], browser: true },
   search: { scripts: ["test:search"], browser: true },
   traffic: { scripts: ["test:traffic"], browser: true },
+  governance: { scripts: ["test:governance"], browser: true },
   review: { scripts: ["test:review"], browser: true },
 } as const satisfies Record<string, Suite>;
 
@@ -68,17 +69,30 @@ function isArea(value: string): value is Area {
 export function areasFor(paths: readonly string[]): Area[] {
   const areas = new Set<Area>();
   for (const path of paths) {
-    if (/^(?:ops\/verify-fast(?:-plan)?|tests\/verify-fast-plan)\.ts$/.test(path)) {
+    if (
+      /^(?:ops\/verify-fast(?:-plan)?|tests\/verify-fast-plan)\.ts$/.test(path)
+    ) {
       areas.add("clients");
       areas.add("cards");
     }
     const companionTest = /^tests\/companion-(fixture|ledger)\.ts$/.test(path);
-    if (path.startsWith("apps/companion/") || path === "tests/clients.ts" || companionTest)
+    if (
+      path.startsWith("apps/companion/") ||
+      path === "tests/clients.ts" ||
+      companionTest
+    )
       areas.add("clients");
     // xc-companion imports the offline ledger regression.
-    if (companionTest || /^apps\/companion\/(client|ledger|storage)\.ts$/.test(path))
+    if (
+      companionTest ||
+      /^apps\/companion\/(client|ledger|storage)\.ts$/.test(path)
+    )
       areas.add("xc");
-    if (/^(?:tests\/xc-|ops\/(?:xc-|observe\.ts|metrics\.ts|backup\.ts)|packages\/domain\/(?:conditions|coverage|answer-scope|reuse|fit)\.ts|migrations\/\d+_usage_gate\.sql$)/.test(path))
+    if (
+      /^(?:tests\/xc-|ops\/(?:xc-|observe\.ts|metrics\.ts|backup\.ts)|packages\/domain\/(?:conditions|coverage|answer-scope|reuse|fit)\.ts|migrations\/\d+_usage_gate\.sql$)/.test(
+        path,
+      )
+    )
       areas.add("xc");
     if (
       /^apps\/web\/|^vite\.config\.|^tests\/(human-ui|grant-ui|human-touchpoints|ia-pref-nav|ui-layout-nav)\./.test(
@@ -101,7 +115,8 @@ export function areasFor(paths: readonly string[]): Area[] {
     )
       areas.add("session");
     if (path === "packages/domain/session.ts") areas.add("session");
-    if (/^(ops\/health\.ts|tests\/checkout-usage-health\.ts)$/.test(path)) areas.add("session");
+    if (/^(ops\/health\.ts|tests\/checkout-usage-health\.ts)$/.test(path))
+      areas.add("session");
     if (path === "packages/domain/model.ts") areas.add("session");
     if (path === "packages/domain/service.ts") areas.add("session");
     if (
@@ -130,7 +145,9 @@ export function areasFor(paths: readonly string[]): Area[] {
       areas.add("discovery");
     if (/\/(chinese|search-guards)\.ts$/.test(path)) areas.add("search");
     if (/\/traffic\.ts$/.test(path)) areas.add("traffic");
-    if (/\/(governance-review|governance)\.ts$/.test(path)) areas.add("review");
+    if (path === "tests/governance.ts") areas.add("governance");
+    else if (/\/(governance-review|governance)\.ts$/.test(path))
+      areas.add("review");
     if (/^packages\/domain\/review\.ts$/.test(path)) areas.add("review");
     if (/^packages\/contracts\//.test(path)) {
       areas.add("cards");

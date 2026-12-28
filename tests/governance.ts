@@ -491,26 +491,47 @@ try {
       assert.ok(p.url().includes("#knowledge?"));
       await p.getByRole("button", { name: "核验取用" }).first().click();
       await p.getByTestId("checkout").waitFor();
-      const rerun = () =>
-        p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      const response = p.waitForResponse((r) =>
-        r.url().endsWith("/api/revalidate"),
-      );
-      await rerun();
-      assert.equal((await response).status(), 200);
+      const rerun = async () => {
+        const response = p.waitForResponse((r) =>
+          r.url().endsWith("/api/revalidate"),
+        );
+        await p.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        );
+        return (await response).status();
+      };
+      assert.equal(await rerun(), 200);
       await p.getByTestId("checkout").waitFor();
       assert.equal(await read((st) => values(st.issues).length), 1);
       await withdraw();
-      await rerun();
-      await p.getByRole("alert").waitFor();
+      assert.equal(await rerun(), 409);
+      const dialog = p.getByRole("dialog", { name: "核验权限" });
+      await dialog
+        .getByText("身份、权限或记录已变化，已关闭原内容。", { exact: true })
+        .waitFor();
       assert.equal(await p.getByTestId("checkout").count(), 0);
-      await p.getByRole("button", { name: "社区议题" }).click();
-      await p.goBack();
-      await p.waitForURL(/#knowledge/);
-      assert.equal(
-        await p.getByRole("textbox", { name: "搜索" }).inputValue(),
-        "退出统计",
+      assert.ok(
+        await p.locator(".shell").evaluate((el) => el.hasAttribute("inert")),
       );
+      await dialog.getByRole("button", { name: "刷新页面" }).click();
+      const checkQuery = async () => {
+        assert.equal(
+          await p.getByRole("textbox", { name: "搜索" }).inputValue(),
+          "退出统计",
+        );
+        assert.equal(await p.getByTestId("checkout").count(), 0);
+      };
+      await checkQuery();
+      const knowledge = p.url();
+      await p.getByRole("button", { name: "社区议题" }).click();
+      await p.waitForURL((url) => url.href !== knowledge);
+      const community = p.url();
+      await p.goBack();
+      await p.waitForURL(knowledge);
+      await checkQuery();
+      await p.goForward();
+      await p.waitForURL(community);
+      assert.equal(await read((st) => values(st.issues).length), 1);
       await p.close();
     },
   );
