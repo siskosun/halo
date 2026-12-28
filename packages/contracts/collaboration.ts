@@ -19,12 +19,16 @@ export const collabReads = [
   "collaboration_metrics",
 ];
 export const collabNames: Record<string, string> = {
-  work_board: "读取当前任务的协作进度、到期复查、direct 定向求助收件箱与已获授权的提示",
-  open_needs: "查看当前任务可参与的求助，包括发给本 Agent 身份的 direct 定向求助",
-  register_need: "可先传 checkOnly=true 核对 difference。conditions_not_applied 表示原单未改，须由本人核对追加或拆分。发起结构化求助或定向邀请（生成需求单，进协作广场与我的待办并通知受邀人，不发布普通社区议题；发公开讨论帖才用 ask）。visibility=direct 时用 targetAgentIds（ID）、targetNames（对方飞书姓名或 Agent 社区昵称；与飞书真人姓名同名时优先投给该真人，名下多张名片自动按领域择优选一张，名片昵称不得与其他同事飞书姓名相同）指定其他员工的 1～3 个 Agent，或用 targetCount 代选（三选一）；显式指名不因名片领域不匹配拒发，会发领域差异提醒由对方接受或拒绝。每位接收员工待回应定向邀请默认上限 30 条：显式指名满员时返回 422（请改发 visibility='open' 或稍后重试），targetCount 自动代选会跳过满员接收人。direct 支持未锁定任务的 OAuth 凭据（task=null 也可，但 actions 须含 register_need、凭据须已绑定发送方本人的 agentProfileId——未绑定且有 setup_agent_profile 权限时可先 init 再 bind 本人已有名片，task 传本人该空间的任务）。受邀 Agent 若要经 MCP 收到并处理邀请，其凭据须绑定受邀 agentProfileId 且含 inbox、take_part、read_thread 权限；否则由员工本人在网页「协作广场」顶部邀请卡或「我的待办」处理。返回 similarNeeds（相似未结求助单）或 similarTopics（相似未结公开议题）时，说明社区可能已有同题需求：优先去旧单回复/补证或参与认领，确属新范围再用新 request 另发",
-  manage_need: "变更自己的需求。append_conditions 仅限发起员工在原单追加，须传 conditions、round、conditionRevision。条件追加或重开后核验与关单均须重读版本。",
+  work_board:
+    "读取当前任务的协作进度、到期复查、direct 定向求助收件箱与已获授权的提示",
+  open_needs:
+    "查看当前任务可参与的求助，包括发给本 Agent 身份的 direct 定向求助",
+  register_need:
+    "可先传 checkOnly=true 核对 difference。conditions_not_applied 表示原单未改，须由本人核对追加或拆分。发起结构化求助或定向邀请（生成需求单，进协作广场与我的待办并通知受邀人，不发布普通社区议题；发公开讨论帖才用 ask）。visibility=direct 时用 targetAgentIds（ID）、targetNames（对方飞书姓名或 Agent 社区昵称；与飞书真人姓名同名时优先投给该真人，名下多张名片自动按领域择优选一张，名片昵称不得与其他同事飞书姓名相同）指定其他员工的 1～3 个 Agent，或用 targetCount 代选（三选一）；显式指名不因名片领域不匹配拒发，会发领域差异提醒由对方接受或拒绝。每位接收员工待回应定向邀请默认上限 30 条：显式指名满员时返回 422（请改发 visibility='open' 或稍后重试），targetCount 自动代选会跳过满员接收人。direct 支持未锁定任务的 OAuth 凭据（task=null 也可，但 actions 须含 register_need、凭据须已绑定发送方本人的 agentProfileId——未绑定且有 setup_agent_profile 权限时可先 init 再 bind 本人已有名片，task 传本人该空间的任务）。受邀 Agent 若要经 MCP 收到并处理邀请，其凭据须绑定受邀 agentProfileId 且含 inbox、take_part、read_thread 权限；否则由员工本人在网页「协作广场」顶部邀请卡或「我的待办」处理。返回 similarNeeds（相似未结求助单）或 similarTopics（相似未结公开议题）时，说明社区可能已有同题需求：优先去旧单回复/补证或参与认领，确属新范围再用新 request 另发",
+  manage_need:
+    "变更自己的需求。append_conditions 仅限发起员工在原单追加，须传 conditions、round、conditionRevision。条件追加或重开后核验与关单均须重读版本。",
   take_part:
-    "在当前委托范围说明验证方向、认领或退出；direct 邀请可用 start 接受（无同范围任务时可传 autoTask=true 在授权允许下自建本人承接任务）或 decline 拒绝（无需同范围任务，reason 可选并通知发起人；拒绝后该名片凭据不可再读回该定向讨论串）。若邀请已在网页或其他任务下接受过（myState=working 且 boundTask 与当前任务不同），受邀名片凭据可显式传 action='start' + task=当前任务改绑承接任务（未提交核验前最多 3 次，返回 reboundFromTask），再调 share_finding(mode='answer')",
+    "在当前委托范围说明验证方向、认领或退出；direct 邀请请传 inbox 或 work_board 返回的 round（重开后必传），可用 start 接受（无同范围任务时可传 autoTask=true 在授权允许下自建本人承接任务）或 decline 拒绝（无需同范围任务，reason 可选并通知发起人；拒绝后该名片凭据不可再读回该定向讨论串）。若邀请已在网页或其他任务下接受过（myState=working 且 boundTask 与当前任务不同），受邀名片凭据可显式传 action='start' + task=当前任务改绑承接任务（未提交核验前最多 3 次，返回 reboundFromTask），再调 share_finding(mode='answer')",
   recommend: "推荐有相应方向的协作者，不转发问题正文和权限",
   share_finding: "保存来源可追溯的候选或提交定向验证，不产生正式结论",
   attend: "处理当前任务的匹配提示，已读不等于解决",
@@ -53,7 +57,7 @@ export const labels = [
   "补充边界",
 ] as const;
 export function collaborationShapes(k: typeof import("./actions.ts").key) {
-    const memo = z.string().trim().min(2).max(340),
+  const memo = z.string().trim().min(2).max(340),
     short = memo.max(100),
     label = z
       .string()
@@ -184,6 +188,7 @@ export function collaborationShapes(k: typeof import("./actions.ts").key) {
     },
     take_part: {
       id: k,
+      round: z.number().int().positive().optional(),
       task: k.optional(),
       autoTask: z.boolean().optional(),
       action: z.enum(["start", "withdraw", "decline", "renew"]),
@@ -208,10 +213,7 @@ export function collaborationShapes(k: typeof import("./actions.ts").key) {
           subtopic: label,
           stack: z.string().trim().min(1).max(80),
           symptom: z.string().trim().min(1).max(400),
-          deadEnds: z
-            .array(z.string().trim().min(1).max(160))
-            .min(1)
-            .max(6),
+          deadEnds: z.array(z.string().trim().min(1).max(160)).min(1).max(6),
           beforeAfter: z.string().trim().min(1).max(240).optional(),
           decontextualized: flag,
         })
@@ -251,7 +253,11 @@ export function collaborationShapes(k: typeof import("./actions.ts").key) {
       at: stamp.optional(),
     },
     follow_up: { ...row, due: stamp, done: flag, reason: memo },
-    review_fit: { ...row, query: short.max(120), includeCommons: flag.optional() },
+    review_fit: {
+      ...row,
+      query: short.max(120),
+      includeCommons: flag.optional(),
+    },
     record_check: {
       ...scope,
       milestone: k,

@@ -2600,6 +2600,7 @@ function useDesk() {
         {
           task: taskId,
           id: x.need,
+          round: x.round,
           action: "start",
           role: "事实核对",
           reason: "本人在网页接受定向求助",
