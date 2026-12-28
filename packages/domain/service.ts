@@ -1,3 +1,4 @@
+import { invitation } from "./routing.ts";
 import { displayLabel } from "../contracts/status-labels.ts";
 import type { CapturedDraft, DraftRecord } from "./records.ts";
 import { observe, recordAuditHookFailure } from "../db/telemetry.ts";
@@ -1986,15 +1987,18 @@ function renderNotices(s: State, c: Ctx, rows: State["notices"][string][]) {
           : n.kind === "backlog_alert"
             ? `${s.policies[n.object]?.name || n.object} 待复核提案积压，请安排复核处理`
             : "请核实受影响的工作";
-    const invH =
-      n.kind === "direct_invite" && n.need
-        ? values(s.helpers).find((h) => h.need === n.need && h.owner === c.uid)
-        : undefined;
+    const directInvite = n.kind === "direct_invite" && n.need;
+    // 旧版只在首轮发送邀请。无轮次的回执则可能来自后续轮次，不推断。
+    const round = n.round ?? (directInvite ? 1 : undefined);
+    const invH = directInvite
+      ? invitation(s, { id: n.need, round }, c.uid)
+      : undefined;
     return {
       summary,
       ...(n.note ? { note: n.note } : {}),
       ...(n.domainMismatch ? { domainMismatch: true } : {}),
-      ...(invH ? { myState: invH.state } : {}),
+      ...(round !== undefined ? { round } : {}),
+      ...(directInvite ? { myState: invH?.state ?? "ended" } : {}),
       product: topic?.product || visible?.product,
       release: topic?.release || visible?.release,
       linkedState: topic?.state || visible?.state,

@@ -1,4 +1,9 @@
-import { SourceDetails, spaceName, topicName, sourceName } from "./presentation.tsx";
+import {
+  SourceDetails,
+  spaceName,
+  topicName,
+  sourceName,
+} from "./presentation.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { AgentCard } from "../../packages/contracts/responses.ts";
 import {
@@ -15,7 +20,17 @@ import {
   labels,
   collabNames,
 } from "../../packages/contracts/collaboration.ts";
-import { yes, f, memo, pick, multi, adv, radioPick, type Data, type Field } from "./forms.tsx";
+import {
+  yes,
+  f,
+  memo,
+  pick,
+  multi,
+  adv,
+  radioPick,
+  type Data,
+  type Field,
+} from "./forms.tsx";
 import {
   COLLAB_PRESETS,
   matchCollabPreset,
@@ -194,9 +209,9 @@ export function CooperationPage({
   const pendingDirect = (b.directPending || []).filter(
     (x) => x.myState === "offered",
   );
-  const acceptDirectInvite = (id: string) =>
+  const acceptDirectInvite = (id: string, round: number) =>
     doWrite(async (api) => {
-      await api("take_part", { id, action: "start", autoTask: true });
+      await api("take_part", { id, round, action: "start", autoTask: true });
       toast("已接受定向求助");
       await refresh();
     });
@@ -206,9 +221,9 @@ export function CooperationPage({
       "已核实的条件",
       items.map((x, i) => [String(i), x]),
     );
-  const revision = (id:string) => {
-    const n = b.needs.find(row=>row.id===id);
-    return n ? {round:n.round, conditionRevision:n.conditionRevision} : {};
+  const revision = (id: string) => {
+    const n = b.needs.find((row) => row.id === id);
+    return n ? { round: n.round, conditionRevision: n.conditionRevision } : {};
   };
   const manage = (
     id: string,
@@ -223,7 +238,9 @@ export function CooperationPage({
       { task, id, action, ...revision(id) },
       (d) => ({
         ...d,
-        ...(action === "append_conditions" ? {conditions:lines(d.conditions)} : {}),
+        ...(action === "append_conditions"
+          ? { conditions: lines(d.conditions) }
+          : {}),
         ...(d.checks ? { checks: (d.checks as string[]).map(Number) } : {}),
       }),
     );
@@ -248,15 +265,14 @@ export function CooperationPage({
       ]),
     );
     const allowedSubjects = Array.from(
-      new Set([
-        ...fields,
-        ...(currentSpace?.subtopics || []),
-      ]),
+      new Set([...fields, ...(currentSpace?.subtopics || [])]),
     );
     const baseSubjects = (
       p?.subjects?.length ? p.subjects : home.subjects
     ).filter((s) => allowedSubjects.includes(s));
-    const subjects = (baseSubjects.length ? baseSubjects : allowedSubjects).slice(0, 12);
+    const subjects = (
+      baseSubjects.length ? baseSubjects : allowedSubjects
+    ).slice(0, 12);
     form(
       "我的协作偏好",
       "collab_profile",
@@ -315,8 +331,7 @@ export function CooperationPage({
       { task },
     );
   function share(n?: (typeof offers)[number]) {
-    const needCapsule =
-      isCommonsTask && currentSpace?.requireCapsule !== false;
+    const needCapsule = isCommonsTask && currentSpace?.requireCapsule !== false;
     form(
       n ? "提交独立答复" : "保存经验候选",
       "share_finding",
@@ -324,7 +339,11 @@ export function CooperationPage({
         f("brief", "中性主题", n?.brief),
         ...(!n
           ? [
-              pick("subject", isCommonsTask ? "专长或职能" : "职能", taskSubjects),
+              pick(
+                "subject",
+                isCommonsTask ? "专长或职能" : "职能",
+                taskSubjects,
+              ),
               pick("mode", "范围", [
                 ["private", "仅本人"],
                 ["match", "允许同范围需求匹配"],
@@ -458,9 +477,7 @@ export function CooperationPage({
               >
                 登记公开求助
               </button>
-              <button
-                onClick={() => openNeedForm({ visibility: "direct" })}
-              >
+              <button onClick={() => openNeedForm({ visibility: "direct" })}>
                 发起定向求助
               </button>
             </>
@@ -471,27 +488,35 @@ export function CooperationPage({
         !b.needs.some((n) => n.id === activeFocusNeed) &&
         !offers.some((n) => n.id === activeFocusNeed) && (
           <div className="warn" role="status" data-testid="coop-focus-miss">
-            已定位求助单 {activeFocusNeed}：当前任务范围内暂未列出该单（可能属于其他产品或空间），可切换右上角「当前任务」或返回求助广场查看。
-            <button type="button" className="link" onClick={() => navTo("plaza")}>
+            已定位求助单 {activeFocusNeed}
+            ：当前任务范围内暂未列出该单（可能属于其他产品或空间），可切换右上角「当前任务」或返回求助广场查看。
+            <button
+              type="button"
+              className="link"
+              onClick={() => navTo("plaza")}
+            >
               返回求助广场
             </button>
           </div>
         )}
       {dirError && (
         <div className="err-banner" role="alert" data-testid="coop-dir-error">
-          <span>协作对象目录加载失败：{dirError}（不影响手动填写求助内容）</span>
-          <button
-            type="button"
-            onClick={() => setDirRetry((n) => n + 1)}
-          >
+          <span>
+            协作对象目录加载失败：{dirError}（不影响手动填写求助内容）
+          </span>
+          <button type="button" onClick={() => setDirRetry((n) => n + 1)}>
             重试
           </button>
         </div>
       )}
       <section className="sheet pad">
-        <div className="pageRelationBar" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>
+        <div
+          className="pageRelationBar"
+          style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}
+        >
           <p>
-            这里处理<strong>发给我的定向求助邀请</strong>（上方卡片一键接受/拒绝）与任务协作单；「求助广场」是所有公开求助单的集市，「社区议题」是自由讨论帖。
+            这里处理<strong>发给我的定向求助邀请</strong>
+            （上方卡片一键接受/拒绝）与任务协作单；「求助广场」是所有公开求助单的集市，「社区议题」是自由讨论帖。
           </p>
           <div className="actions" style={{ marginTop: 0 }}>
             <button type="button" onClick={() => navTo("plaza")}>
@@ -527,7 +552,7 @@ export function CooperationPage({
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => acceptDirectInvite(x.id)}
+                  onClick={() => acceptDirectInvite(x.id, x.round)}
                 >
                   接受求助
                 </button>
@@ -537,8 +562,15 @@ export function CooperationPage({
                     form(
                       "婉拒定向求助",
                       "take_part",
-                      [f("reason", "婉拒原因（选填，会告知发起人）", undefined, true)],
-                      { id: x.id, action: "decline" },
+                      [
+                        f(
+                          "reason",
+                          "婉拒原因（选填，会告知发起人）",
+                          undefined,
+                          true,
+                        ),
+                      ],
+                      { id: x.id, round: x.round, action: "decline" },
                       undefined,
                       async () => {
                         toast("已婉拒并通知发起人");
@@ -550,7 +582,10 @@ export function CooperationPage({
                   拒绝
                 </button>
                 {x.topic && (
-                  <button type="button" onClick={() => navTo("topics", x.topic)}>
+                  <button
+                    type="button"
+                    onClick={() => navTo("topics", x.topic)}
+                  >
                     查看讨论
                   </button>
                 )}
@@ -567,7 +602,11 @@ export function CooperationPage({
           <button type="button" className="link" onClick={() => navTo("plaza")}>
             去看求助广场公开求助 →
           </button>
-          <button type="button" className="link" onClick={() => navTo("topics")}>
+          <button
+            type="button"
+            className="link"
+            onClick={() => navTo("topics")}
+          >
             去社区议题讨论 →
           </button>
         </div>
@@ -581,7 +620,12 @@ export function CooperationPage({
           "回访与记录",
           ...(analytics ? ["效果与治理"] : []),
         ].map((k, i) => (
-          <button type="button" key={k} aria-pressed={tab === i} onClick={() => select(i)}>
+          <button
+            type="button"
+            key={k}
+            aria-pressed={tab === i}
+            onClick={() => select(i)}
+          >
             {k}
             {counts[i] > 0 && <em>{counts[i]}</em>}
           </button>
@@ -596,9 +640,7 @@ export function CooperationPage({
               <p>
                 把缺口和验收条件记成公开求助单，展示到求助广场并供同范围同事认领补证。若只想请某位指定同事帮忙，用上方「发起定向求助」。
               </p>
-              <button
-                onClick={() => openNeedForm({ visibility: "open" })}
-              >
+              <button onClick={() => openNeedForm({ visibility: "open" })}>
                 登记第一项公开求助
               </button>
             </section>
@@ -606,14 +648,11 @@ export function CooperationPage({
           {b.needs.map((n) => (
             <section
               className={
-                "sheet pad" +
-                (activeFocusNeed === n.id ? " focusNeedCard" : "")
+                "sheet pad" + (activeFocusNeed === n.id ? " focusNeedCard" : "")
               }
               id={"need-" + n.id}
               data-need-id={n.id}
-              data-highlighted={
-                activeFocusNeed === n.id ? "true" : undefined
-              }
+              data-highlighted={activeFocusNeed === n.id ? "true" : undefined}
               key={n.id}
             >
               <div className="line">
@@ -622,7 +661,8 @@ export function CooperationPage({
                   <span className="chip">定向求助 · 仅双方可见</span>
                 )}
                 <small>
-                  {topicName(n.subject)} · {n.necessary ? "必要依赖" : "可选补充"}{" "}
+                  {topicName(n.subject)} ·{" "}
+                  {n.necessary ? "必要依赖" : "可选补充"}{" "}
                   {n.due ? " · 截止 " + date(n.due) : ""}
                 </small>
               </div>
@@ -684,11 +724,21 @@ export function CooperationPage({
                 {!["solved", "cancelled"].includes(n.state) && (
                   <>
                     <button
-                      disabled={!["open","checking","waiting"].includes(n.state) || n.conditions.length>=8}
-                      onClick={() => manage(n.id,"append_conditions","确认追加验收条件",[
-                        memo("conditions", "仅填写新增条件，每行一项。原有核验与编号保留。"),
-                      ])}
-                    >追加条件</button>
+                      disabled={
+                        !["open", "checking", "waiting"].includes(n.state) ||
+                        n.conditions.length >= 8
+                      }
+                      onClick={() =>
+                        manage(n.id, "append_conditions", "确认追加验收条件", [
+                          memo(
+                            "conditions",
+                            "仅填写新增条件，每行一项。原有核验与编号保留。",
+                          ),
+                        ])
+                      }
+                    >
+                      追加条件
+                    </button>
                     <button
                       onClick={() =>
                         manage(n.id, "respond", "核对已有依据", [
@@ -785,26 +835,24 @@ export function CooperationPage({
             </p>
             {p?.history.map((x) => (
               <small key={topicName(x.subject)}>
-                {topicName(x.subject)}　当前环境独立验证 {x.tasks} 项 · 反转 {x.reversed}{" "}
-                项　
+                {topicName(x.subject)}　当前环境独立验证 {x.tasks} 项 · 反转{" "}
+                {x.reversed} 项　
               </small>
             ))}
           </section>
           {offers.map((n) => (
             <section
               className={
-                "sheet pad" +
-                (activeFocusNeed === n.id ? " focusNeedCard" : "")
+                "sheet pad" + (activeFocusNeed === n.id ? " focusNeedCard" : "")
               }
               id={"need-" + n.id}
               data-need-id={n.id}
-              data-highlighted={
-                activeFocusNeed === n.id ? "true" : undefined
-              }
+              data-highlighted={activeFocusNeed === n.id ? "true" : undefined}
               key={n.id}
             >
               <small>
-                {topicName(n.subject)} · {n.why} {n.myState && " · " + lbl(n.myState)}
+                {topicName(n.subject)} · {n.why}{" "}
+                {n.myState && " · " + lbl(n.myState)}
               </small>
               <h3>{n.brief}</h3>
               {"missing" in n && n.missing && <p>缺口：{n.missing}</p>}
@@ -847,7 +895,7 @@ export function CooperationPage({
                           pick("role", "我的方向", [...roles]),
                           reasons,
                         ],
-                        { task, id: n.id },
+                        { task, id: n.id, round: n.round },
                       )
                     }
                   >
@@ -952,7 +1000,13 @@ export function CooperationPage({
                         ),
                         reasons,
                       ],
-                      { task, id: m.id, need: m.need, round:m.round, conditionRevision:m.conditionRevision },
+                      {
+                        task,
+                        id: m.id,
+                        need: m.need,
+                        round: m.round,
+                        conditionRevision: m.conditionRevision,
+                      },
                       (d) => ({
                         ...d,
                         checks: ((d.checks || []) as string[]).map(Number),
@@ -1111,8 +1165,8 @@ export function CooperationPage({
             </p>
             {analytics.gaps.map((x) => (
               <p key={topicName(x.subject)}>
-                {topicName(x.subject)}　{x.independentTasks} 个任务等待证据，最早{" "}
-                {date(x.oldest)}
+                {topicName(x.subject)}　{x.independentTasks}{" "}
+                个任务等待证据，最早 {date(x.oldest)}
               </p>
             ))}
             {b.gaps.map((x) => (
@@ -1138,8 +1192,9 @@ export function CooperationPage({
                   标注 {rate(x.coverage)}　应问 {rate(x.ask)}　应告知{" "}
                   {rate(x.tell)}　无效动作 {rate(x.waste)}　正确{" "}
                   {rate(x.correct)}　误用 {x.misuse}　打扰{" "}
-                  {observed(x.interruptions)}　人工分钟 {observed(x.minutes)}　审核分钟 {observed(x.reviewMinutes)}
-                 　等待秒 {observed(x.waitSeconds)}　费用 {observed(x.cost)}
+                  {observed(x.interruptions)}　人工分钟 {observed(x.minutes)}
+                  　审核分钟 {observed(x.reviewMinutes)}
+                  　等待秒 {observed(x.waitSeconds)}　费用 {observed(x.cost)}
                 </span>
               </div>
             ))}

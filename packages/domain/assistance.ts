@@ -117,8 +117,8 @@ function findSimilarNeeds(
       (n) =>
         n.id !== excludeId &&
         !["solved", "cancelled"].includes(n.state) &&
-        (["direct","private"].includes(n.visibility)
-          ? sameAudience(n,c,b,b.resolvedTargets ?? [])
+        (["direct", "private"].includes(n.visibility)
+          ? sameAudience(n, c, b, b.resolvedTargets ?? [])
           : true) &&
         same(t, n) &&
         readableNeed(s, c, n) &&
@@ -168,7 +168,9 @@ function findSimilarPublicTopics(s: State, c: Ctx, t: Item, b: Obj) {
       score: matcher([String(q.title || ""), String(q.subtopic || "")]).score,
     }))
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || Number(b.q.at || 0) - Number(a.q.at || 0))
+    .sort(
+      (a, b) => b.score - a.score || Number(b.q.at || 0) - Number(a.q.at || 0),
+    )
     .slice(0, 5)
     .map(({ q }) => ({
       id: q.id as string,
@@ -406,10 +408,14 @@ const pushDirectNotice = (
     domainMismatch?: boolean;
   },
 ) => {
-  const key = hash([p.owner, p.event, p.kind, p.object].join("/"));
+  const round = s.needs[p.need].round;
+  // 首轮沿用历史键，避免旧单重试触发补发。
+  const event = round === 1 ? p.event : p.event + ":round:" + round;
+  const key = hash([p.owner, event, p.kind, p.object].join("/"));
   if (s.notices[key]) return;
-  const alloc = (s as unknown as { __allocNoticeCursor?: (id: string) => number })
-    .__allocNoticeCursor;
+  const alloc = (
+    s as unknown as { __allocNoticeCursor?: (id: string) => number }
+  ).__allocNoticeCursor;
   const cursor = alloc
     ? alloc(key)
     : (s.policies.system.cursor = (Number(s.policies.system.cursor) || 0) + 1);
@@ -417,7 +423,8 @@ const pushDirectNotice = (
     chain: p.topic || p.object,
     id: key,
     owner: p.owner,
-    event: p.event,
+    event,
+    round,
     kind: p.kind,
     object: p.object,
     at: p.now,
@@ -425,16 +432,29 @@ const pushDirectNotice = (
     ...(p.topic ? { topic: p.topic } : {}),
     state: "pending",
     note: p.note.slice(0, 300),
-    ...(p.recipientAgentProfileId ? { recipientAgentProfileId: p.recipientAgentProfileId } : {}),
+    ...(p.recipientAgentProfileId
+      ? { recipientAgentProfileId: p.recipientAgentProfileId }
+      : {}),
     need: p.need,
     ...(p.domainMismatch ? { domainMismatch: true } : {}),
   });
   put(s, "outbox", { ...row, tries: 0, next: p.now });
 };
 
-const markDirectInviteSeen = (s: State, needId: string, ownerUid: string, now: number) => {
+const markDirectInviteSeen = (
+  s: State,
+  n: Item,
+  ownerUid: string,
+  now: number,
+) => {
   for (const nt of values(s.notices))
-    if (nt.need === needId && nt.owner === ownerUid && nt.state === "pending") {
+    if (
+      nt.kind === "direct_invite" &&
+      nt.need === n.id &&
+      (nt.round ?? 1) === n.round &&
+      nt.owner === ownerUid &&
+      nt.state === "pending"
+    ) {
       nt.state = "seen";
       nt.seenAt = now;
     }
@@ -460,7 +480,7 @@ export function insertTaskRecord(s: State, c: Ctx, b: Obj) {
     cohort: b.cohort,
     group: b.group,
     purpose: b.purpose || b.title,
-    ...(b.stage ? {stage:b.stage} : {}),
+    ...(b.stage ? { stage: b.stage } : {}),
   });
 }
 
@@ -487,7 +507,11 @@ function resolveDirectTargets(
     "targetAgentIds、targetNames 与 targetCount 三选一，请勿同时指定多种方式",
     400,
   );
-  need(modeCount === 1, "请指定 targetAgentIds、targetNames 或 targetCount 其中一种定向方式", 400);
+  need(
+    modeCount === 1,
+    "请指定 targetAgentIds、targetNames 或 targetCount 其中一种定向方式",
+    400,
+  );
   need(!b.topic, "定向求助由服务端创建专属讨论线程，请勿传 topic", 400);
   if (!c.web)
     need(
@@ -516,7 +540,9 @@ function resolveDirectTargets(
       .map((n: unknown) => String(n).trim())
       .filter(Boolean);
     need(
-      names.length >= 1 && names.length <= 3 && unique(names).length === names.length,
+      names.length >= 1 &&
+        names.length <= 3 &&
+        unique(names).length === names.length,
       "请指定 1 至 3 个不重复的名字（飞书姓名或社区名片昵称）",
       400,
     );
@@ -553,7 +579,8 @@ function resolveDirectTargets(
         const sorted = [...cards].sort(
           (x, y) =>
             scoreCard(y) - scoreCard(x) ||
-            Number(y.updatedAt || y.at || 0) - Number(x.updatedAt || x.at || 0) ||
+            Number(y.updatedAt || y.at || 0) -
+              Number(x.updatedAt || x.at || 0) ||
             String(x.id).localeCompare(String(y.id)),
         );
         resolvedIds.push(sorted[0].id);
@@ -602,9 +629,7 @@ function resolveDirectTargets(
   } else {
     ids = b.targetAgentIds || [];
     need(
-      ids.length >= 1 &&
-        ids.length <= 3 &&
-        unique(ids).length === ids.length,
+      ids.length >= 1 && ids.length <= 3 && unique(ids).length === ids.length,
       "请指定 1 至 3 个不重复的 Agent",
       400,
     );
@@ -617,11 +642,7 @@ function resolveDirectTargets(
     need(ap.acceptCollab !== false, "目标 Agent 已关闭协作邀请", 422);
     const owner = s.people[ap.owner];
     need(owner?.active, "目标员工未在职", 422);
-    need(
-      ap.owner !== c.uid,
-      "不支持同一员工名下的 Agent 互相求助",
-      403,
-    );
+    need(ap.owner !== c.uid, "不支持同一员工名下的 Agent 互相求助", 403);
     need(
       memberHasSpace(s, owner, t.product),
       "对方不在当前产品或空间可见范围",
@@ -640,8 +661,7 @@ function resolveDirectTargets(
     if (!b.targetCount) {
       const apDomains: string[] = Array.isArray(ap.domains) ? ap.domains : [];
       const fit =
-        apDomains.length === 0 ||
-        apDomains.some((d) => needTags.includes(d));
+        apDomains.length === 0 || apDomains.some((d) => needTags.includes(d));
       if (!fit) {
         mismatchNotes[aid] =
           `指名邀请但领域不完全匹配：你的名片领域「${apDomains.join("、")}」，本题领域「${needTags.join("、")}」。请评估后选择接受或拒绝`;
@@ -682,9 +702,7 @@ function createDirectOfferRows(
       need: n.id,
       round: n.round,
       from: n.owner,
-      ...(n.agentProfileId
-        ? { fromAgentProfileId: n.agentProfileId }
-        : {}),
+      ...(n.agentProfileId ? { fromAgentProfileId: n.agentProfileId } : {}),
       why: (whys[targetAp] || "指定 Agent 求助").slice(0, 180),
       depth: 0,
       prompted: true,
@@ -695,6 +713,21 @@ function createDirectOfferRows(
       state: "offered",
     });
     const q = n.topic ? s.topics?.[n.topic] : undefined;
+    const mismatch = n.domainNotes?.[targetAp];
+    pushDirectNotice(s, {
+      owner: targetOwner,
+      event: "invite:" + n.id,
+      kind: "direct_invite",
+      object: n.id,
+      topic: n.topic,
+      need: n.id,
+      now,
+      recipientAgentProfileId: targetAp,
+      note:
+        mismatch ||
+        `发起人指名向你求助「${n.brief}」，请在「我的待办」查看并选择接受或拒绝。`,
+      domainMismatch: !!mismatch,
+    });
     if (q)
       q.helperStates = { ...(q.helperStates || {}), [targetOwner]: "offered" };
   }
@@ -727,31 +760,48 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       403,
       "forbidden",
     );
+  if (isDirectTakePart) {
+    const n = s.needs[b.id];
+    const h = invitation(s, n, c.uid);
+    need(
+      h &&
+        h.owner === c.uid &&
+        (c.web || (c.agentProfileId && c.agentProfileId === h.agentProfileId)),
+      "请使用受邀身份处理定向求助",
+      403,
+    );
+    need(
+      (b.round ?? 1) === n.round &&
+        h.round === n.round &&
+        active(s, n, c.now) &&
+        !["ended", "withdraw"].includes(h.state),
+      "邀请已结束或轮次已变化，请刷新待办",
+      409,
+      "conditions_changed",
+    );
+  }
   if (isDirectTakePart && b.action === "decline") {
     const dn = get(s, "needs", b.id);
     const h = invitation(s, dn, c.uid);
-    need(h && h.owner === c.uid, "你没有收到该定向求助的邀请", 403);
-    if (!c.web)
-      need(
-        c.agentProfileId && c.agentProfileId === h.agentProfileId,
-        "请使用受邀 Agent 身份的凭据拒绝",
-        403,
-      );
     need(h.state !== "submitted", "已提交核验结果，不能拒绝该邀请", 422);
-    if (h.state !== "decline") change(h, c, "decline", b.reason || "婉拒定向邀请");
+    if (h.state !== "decline")
+      change(h, c, "decline", b.reason || "婉拒定向邀请");
     const dq = dn.topic ? s.topics[dn.topic] : undefined;
     if (dq) dq.helperStates = { ...(dq.helperStates || {}), [c.uid]: h.state };
-    markDirectInviteSeen(s, dn.id, c.uid, c.now);
+    markDirectInviteSeen(s, dn, c.uid, c.now);
     const allDeclined = (dn.targetOwners || []).every((oid: string) =>
       values(s.helpers).some(
         (x) =>
           x.need === dn.id &&
+          x.round === dn.round &&
           x.owner === oid &&
           ["decline", "withdraw"].includes(x.state),
       ),
     );
     const whoName =
-      s.agentProfiles[h.agentProfileId]?.nickname || s.people[c.uid]?.name || "受邀同事";
+      s.agentProfiles[h.agentProfileId]?.nickname ||
+      s.people[c.uid]?.name ||
+      "受邀同事";
     pushDirectNotice(s, {
       owner: dn.owner,
       event: "decline:" + dn.id + ":" + c.uid,
@@ -782,13 +832,6 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
   if (isDirectTakePart) {
     const dn = get(s, "needs", b.id);
     const hCur = invitation(s, dn, c.uid);
-    if (!c.web) {
-      need(
-        hCur && c.agentProfileId && c.agentProfileId === hCur.agentProfileId,
-        "请使用受邀 Agent 名片身份绑定的凭据接受定向求助",
-        403,
-      );
-    }
     const canBindOwn = (ct: Item) =>
       ct.owner === c.uid &&
       allowedTask(c, ct) &&
@@ -809,7 +852,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         403,
       );
       need(
-        memberHasSpace(s, c.user, dn.product) && sees(c, { product: dn.product }),
+        memberHasSpace(s, c.user, dn.product) &&
+          sees(c, { product: dn.product }),
         "目标产品或空间不在你的可见范围",
         403,
       );
@@ -856,7 +900,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     t = get(s, "tasks", b.task);
     need(allowedTask(c, t));
   }
-  if (unboundCommonsRead) need(isCommons(s, t.product), "仅公共经验域授权不可访问公司业务任务", 403);
+  if (unboundCommonsRead)
+    need(isCommons(s, t.product), "仅公共经验域授权不可访问公司业务任务", 403);
   if (op === "work_board") return board(s, c, t);
   if (op === "open_needs") return openings(s, c, t, b);
   if (op === "review_fit") {
@@ -887,9 +932,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     if (directFlow && !c.autonomous) {
       need(
         c.actions?.includes(op) &&
-          (isDirectTakePart ||
-            unboundDirect ||
-            (c.task && c.task === t.id)) &&
+          (isDirectTakePart || unboundDirect || (c.task && c.task === t.id)) &&
           !s.policies[t.product]?.pauseAgents,
         "超出当前委托范围或已暂停协作",
         403,
@@ -1188,30 +1231,15 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       });
       if (directPlan.domainMismatch) n.domainNotes = directPlan.mismatchNotes;
       createDirectOfferRows(s, n, c.now, directPlan.whys);
-      for (let i = 0; i < directPlan.ids.length; i++) {
-        const aid = directPlan.ids[i];
-        const note = directPlan.mismatchNotes[aid]
-          ? directPlan.mismatchNotes[aid]
-          : `发起人指名向你求助「${n.brief}」，请在「我的待办」查看并选择接受或拒绝。`;
-        pushDirectNotice(s, {
-          owner: directPlan.owners[i],
-          event: "invite:" + n.id,
-          kind: "direct_invite",
-          object: n.id,
-          topic: q.id,
-          need: n.id,
-          now: c.now,
-          recipientAgentProfileId: aid,
-          note,
-          domainMismatch: !!directPlan.mismatchNotes[aid],
-        });
-      }
       const directSimilarTopics = findSimilarPublicTopics(s, c, t, b);
       return {
-        ...receipt(n), ...conditionVersion(n),
+        ...receipt(n),
+        ...conditionVersion(n),
         topic: q.id,
         targetAgentIds: directPlan.ids,
-        ...(directSimilarTopics.length ? { similarTopics: directSimilarTopics } : {}),
+        ...(directSimilarTopics.length
+          ? { similarTopics: directSimilarTopics }
+          : {}),
         ...(directPlan.domainMismatch ? { domainMismatch: true } : {}),
         ...(b.targetCount
           ? {
@@ -1231,7 +1259,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     const similarNeeds = findSimilarNeeds(s, c, t, b, n.id);
     const similarTopics = findSimilarPublicTopics(s, c, t, b);
     return {
-      ...receipt(n), ...conditionVersion(n),
+      ...receipt(n),
+      ...conditionVersion(n),
       ...(similarNeeds.length ? { similarNeeds } : {}),
       ...(similarTopics.length ? { similarTopics } : {}),
     };
@@ -1352,22 +1381,40 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
               t,
               {
                 targetAgentIds: n.targetAgentIds,
+                subject: n.subject,
+                subtopic: n.subtopic,
               },
               { skipOfferedCap: true },
             )
           : null;
       if (n.visibility === "direct" && !directPlan)
         check(false, "原指定 Agent 不可用，无法重开");
+      if (directPlan) {
+        need(
+          directPlan.owners.every((uid, i) => uid === n.targetOwners[i]),
+          "原指定 Agent 归属已变更",
+          422,
+        );
+        if (n.agentProfileId) {
+          const sender = s.agentProfiles[n.agentProfileId];
+          need(
+            sender && sender.active !== false && sender.owner === n.owner,
+            "发起 Agent 已不可用",
+            422,
+          );
+        }
+        n.domainNotes = directPlan.mismatchNotes;
+      }
       stop(s, n);
       newRound(s, n);
-      n.due = directPlan ? b.due ?? c.now + day : b.due;
+      n.due = directPlan ? (b.due ?? c.now + day) : b.due;
       n.next = directPlan ? n.due : c.now;
       change(n, c, "open", b.reason);
       if (directPlan) {
         createDirectOfferRows(s, n, c.now, directPlan.whys);
         syncDirectTopicState(s, n);
       } else fanout(s, n, c.now);
-      return {...receipt(n),...conditionVersion(n)};
+      return { ...receipt(n), ...conditionVersion(n) };
     }
     check(!["cancelled", "solved"].includes(n.state), "需求已结束");
     if (b.action === "close") {
@@ -1439,11 +1486,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     need(canJoin(s, n, c, t) || directRebind);
     const h = invitation(s, n, c.uid);
     if (op === "recommend") {
-      need(
-        n.visibility !== "direct",
-        "定向求助不支持转推给其他 Agent",
-        422,
-      );
+      need(n.visibility !== "direct", "定向求助不支持转推给其他 Agent", 422);
       const target = get(s, "capabilities", b.helper);
       need(
         h &&
@@ -1484,7 +1527,12 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       }
       return receipt(h);
     }
-    if (!directRebind && h?.state === "working" && h.until > c.now && b.action === "start")
+    if (
+      !directRebind &&
+      h?.state === "working" &&
+      h.until > c.now &&
+      b.action === "start"
+    )
       return merged(h);
     if (b.action === "renew")
       check(
@@ -1533,10 +1581,11 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     });
     if (n.visibility === "direct") {
       const q = n.topic ? s.topics[n.topic] : undefined;
-      if (q) q.helperStates = { ...(q.helperStates || {}), [c.uid]: saved.state };
+      if (q)
+        q.helperStates = { ...(q.helperStates || {}), [c.uid]: saved.state };
     }
     if (n.visibility === "direct" && b.action === "start") {
-      markDirectInviteSeen(s, n.id, c.uid, c.now);
+      markDirectInviteSeen(s, n, c.uid, c.now);
       const whoName =
         s.agentProfiles[h?.agentProfileId]?.nickname ||
         s.people[c.uid]?.name ||
@@ -1592,12 +1641,7 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         409,
       );
       if (n.visibility === "direct")
-        assertDirectRefs(
-          s,
-          c,
-          b.refs || [],
-          n.participantOwners as string[],
-        );
+        assertDirectRefs(s, c, b.refs || [], n.participantOwners as string[]);
     }
     const k = hash(
       canonical([
@@ -1752,8 +1796,13 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         (!m.later || m.later <= c.now) &&
         m.deliver <= c.now,
     );
-    checkVersion(n,b);
-    need(m.round === n.round,"该答复不属于当前轮次",409,"conditions_changed");
+    checkVersion(n, b);
+    need(
+      m.round === n.round,
+      "该答复不属于当前轮次",
+      409,
+      "conditions_changed",
+    );
     const positive = b.grade === "verified";
     check(
       b.checks.every((i: number) => i < n.conditions.length) &&

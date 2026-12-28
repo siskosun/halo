@@ -25,7 +25,8 @@ export type InboxItemDeps = {
 };
 
 export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
-  const { home, navTo, acceptDirectInvite, form, toast, refresh, doWrite } = deps;
+  const { home, navTo, acceptDirectInvite, form, toast, refresh, doWrite } =
+    deps;
   return (
     <div className="row" key={x.id} style={{ flexWrap: "wrap" }}>
       <button
@@ -50,6 +51,7 @@ export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
         <small>
           {[
             label(x.kind),
+            x.round && "第" + x.round + "轮",
             x.recipientAgentProfileId
               ? "收件身份：" +
                 (home.agentDirectory?.find(
@@ -65,6 +67,9 @@ export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
             .join(" · ")}
         </small>
       </button>
+      {x.kind === "direct_invite" && x.myState === "ended" && (
+        <small>已结束</small>
+      )}
       {x.kind === "direct_invite" && x.need && x.myState === "offered" ? (
         <div className="actions" style={{ marginTop: 0 }}>
           <button
@@ -80,8 +85,15 @@ export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
               form(
                 "婉拒定向求助",
                 "take_part",
-                [f("reason", "婉拒原因（选填，会告知发起人）", undefined, true)],
-                { id: x.need, action: "decline" },
+                [
+                  f(
+                    "reason",
+                    "婉拒原因（选填，会告知发起人）",
+                    undefined,
+                    true,
+                  ),
+                ],
+                { id: x.need, round: x.round, action: "decline" },
                 undefined,
                 async () => {
                   toast("已婉拒并通知发起人");

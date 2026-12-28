@@ -73,6 +73,7 @@ export type Topic = Address & {
   mergedInto?: string;
 };
 export type Notice = {
+  round?: number;
   cursor?: number;
   object?: string;
   id: string;

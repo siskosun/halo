@@ -995,6 +995,187 @@ try {
     },
   );
 
+  await check("12b. 重开后按轮次投递、去重并拒绝旧邀请", async () => {
+    await raiseCollabQuota();
+    const ops = go(await reqToken()),
+      tk = await qaToken(),
+      qa = go(tk);
+    const { id } = await ops("register_need", dBody());
+    let sent = 0,
+      received = 0;
+    const manage = (action: string, round: number) =>
+      s.api(
+        "ops",
+        "manage_need",
+        {
+          task: "ops-A-R7",
+          id,
+          action,
+          reason: "核实后更新协作窗口",
+          request: "round-" + round + "-" + action,
+          ...(action === "reopen"
+            ? { due, round: Math.max(1, round - 1), conditionRevision: 0 }
+            : {}),
+        },
+        true,
+      );
+    const due = Date.now() + 3600000;
+    for (const round of [1, 2, 3]) {
+      if (round > 1) {
+        await manage("cancel", round);
+        if (round === 2) {
+          await s.change((st) => {
+            st.agentProfiles["AG-demo-qa"].acceptCollab = false;
+          });
+          await denyService(manage("reopen", 0), 422);
+          assert.deepEqual(
+            await s.read((st) => [
+              st.needs[id].round,
+              Object.values(st.helpers).filter((h) => h.need === id).length,
+              Object.values(st.outbox).filter((j) => j.need === id).length,
+            ]),
+            [1, 1, 2],
+          );
+          await s.change((st) => {
+            st.agentProfiles["AG-demo-qa"].acceptCollab = true;
+          });
+        }
+        await manage("reopen", round);
+        await manage("reopen", round);
+        for (const action of ["start", "decline"]) {
+          await fail(tk, "take_part", { id, action, round: round - 1 }, 409);
+          await denyService(
+            s.api("qa", "take_part", { id, action }, true),
+            409,
+          );
+        }
+      }
+      const invites = (await qa("inbox", { cursor: received })).filter(
+        (x: any) => x.need === id,
+      );
+      assert.equal(invites.length, 1);
+      const invite = invites[0];
+      assert.ok(invite.cursor > received);
+      received = invite.cursor;
+      assert.deepEqual(
+        [invite.kind, invite.round, invite.state, invite.myState],
+        ["direct_invite", round, "pending", "offered"],
+      );
+      const board = async () =>
+        (await qa("work_board", { task: "qa-A-R7" })).directPending.find(
+          (x: any) => x.id === id,
+        );
+      assert.equal((await board()).round, round);
+      const history = (await s.api("qa", "inbox_page", { query: id }, true))
+        .items;
+      assert.equal(
+        history.filter((x: any) => x.myState === "ended").length,
+        round - 1,
+      );
+      assert.equal(
+        history.find((x: any) => x.id === invite.id).myState,
+        "offered",
+      );
+      if (round === 1)
+        await s.change((st) => {
+          delete st.notices[invite.id].round;
+        });
+      const action = round === 3 ? "decline" : "start";
+      const args = {
+        task: "qa-A-R7",
+        id,
+        action,
+        round,
+        request: "round-reply-" + round,
+      };
+      await qa("take_part", args);
+      await qa("take_part", args);
+      if (action === "start") assert.equal((await board()).myState, "working");
+      const replies = (await ops("inbox", { cursor: sent })).filter(
+        (x: any) => x.need === id,
+      );
+      assert.equal(replies.length, 1);
+      assert.ok(replies[0].cursor > sent);
+      sent = replies[0].cursor;
+      assert.deepEqual(
+        [replies[0].kind, replies[0].round],
+        [action === "start" ? "direct_accept" : "direct_decline", round],
+      );
+      await s.read((st) => {
+        assert.equal(st.notices[invite.id].state, "seen");
+        assert.equal(
+          Object.values(st.outbox).filter((j) => j.need === id).length,
+          round * 2,
+        );
+        for (const row of [invite, replies[0]])
+          assert.equal(st.outbox[row.id].round, round);
+      });
+    }
+  });
+
+  await check("12c. 重开前未处理的邀请可单独标记已读", async () => {
+    const { id } = await sendDirect();
+    const task = "ops-A-R7";
+    await s.api("ops", "manage_need", {
+      task,
+      id,
+      action: "cancel",
+      reason: "取消本轮定向邀请",
+    });
+    await s.api("ops", "manage_need", {
+      task,
+      id,
+      action: "reopen",
+      reason: "调整期限重新邀请",
+      due: Date.now() + 3600000,
+    });
+    const qa = go(await qaToken());
+    const board = await qa("work_board", { task: "qa-A-R7" });
+    const current = board.directInbox.find((x: any) => x.id === id);
+    assert.equal(current.round, 2);
+    assert.equal(
+      board.directPending.find((x: any) => x.id === id).round,
+      current.round,
+    );
+    await qa("take_part", {
+      task: "qa-A-R7",
+      id,
+      action: "start",
+      round: current.round,
+    });
+    const history = () => s.api("qa", "inbox_page", { query: id });
+    const before = await history();
+    assert.deepEqual(
+      before.items.map((x: any) => [x.round, x.myState, x.state]),
+      [
+        [2, "working", "seen"],
+        [1, "ended", "pending"],
+      ],
+    );
+    const page = await s.login("qa");
+    try {
+      await page.getByRole("button", { name: "打开待办", exact: true }).click();
+      const old = page
+        .locator(".row")
+        .filter({ hasText: "第1轮" })
+        .filter({ hasText: "已结束" });
+      await old.waitFor();
+      assert.equal(
+        await old.getByRole("button", { name: /^(接受求助|拒绝)$/ }).count(),
+        0,
+      );
+      const seen = old.getByRole("button", { name: "已读", exact: true });
+      await seen.click();
+      await seen.waitFor({ state: "detached" });
+      const after = await history();
+      assert.equal(after.pending, before.pending - 1);
+      assert.deepEqual(after.items[0], before.items[0]);
+      assert.deepEqual(after.items[1], { ...before.items[1], state: "seen" });
+    } finally {
+      await page.close();
+    }
+  });
+
   await check(
     "13. flags.sourceCheck 下 share_finding / reply 带对方无权 refs 被拦截且原子回滚",
     async () => {

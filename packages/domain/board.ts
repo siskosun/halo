@@ -1,5 +1,5 @@
 import { coverage } from "./coverage.ts";
-import {conditionVersion} from "./conditions.ts";
+import { conditionVersion } from "./conditions.ts";
 import { wakeOnce, remaining } from "./traffic.ts";
 import {
   type Item,
@@ -243,25 +243,23 @@ export function board(s: State, c: Ctx, t: Item) {
         !t.workState &&
         ["unresolved", "unverified"].includes(n.state) &&
         !!suggest(s, n, c.now).length,
-      alternatives:
-        !n.group && c.web
-          ? [...altOptions]
-          : [],
-      assigned: (helpersByNeedRound.get(String(n.id) + "\n" + String(n.round)) || [])
-        .map((h) => ({
-          stage: h.state,
-          role: h.role,
-          why: h.why,
-          at: h.at,
-          ...(n.visibility === "direct"
-            ? {
-                agentProfileId: h.agentProfileId,
-                task: h.task,
-                until: h.until,
-                ...(h.signal ? { signal: h.signal } : {}),
-              }
-            : {}),
-        })),
+      alternatives: !n.group && c.web ? [...altOptions] : [],
+      assigned: (
+        helpersByNeedRound.get(String(n.id) + "\n" + String(n.round)) || []
+      ).map((h) => ({
+        stage: h.state,
+        role: h.role,
+        why: h.why,
+        at: h.at,
+        ...(n.visibility === "direct"
+          ? {
+              agentProfileId: h.agentProfileId,
+              task: h.task,
+              until: h.until,
+              ...(h.signal ? { signal: h.signal } : {}),
+            }
+          : {}),
+      })),
       ...(n.visibility === "direct"
         ? {
             targetAgentIds: n.targetAgentIds,
@@ -450,10 +448,9 @@ export function board(s: State, c: Ctx, t: Item) {
       const h = invitation(s, n, c.uid);
       if (
         !h ||
-        h.task && h.task !== t.id ||
+        (h.task && h.task !== t.id) ||
         ["decline", "withdraw", "ended"].includes(h.state) ||
-        (!c.web &&
-          (!c.agentProfileId || c.agentProfileId !== h.agentProfileId))
+        (!c.web && (!c.agentProfileId || c.agentProfileId !== h.agentProfileId))
       )
         return undefined;
       return {
@@ -468,6 +465,7 @@ export function board(s: State, c: Ctx, t: Item) {
         due: n.due,
         topic: n.topic,
         myState: h.state,
+        round: n.round,
         until: h.until,
         ...(h.task ? { boundTask: h.task } : {}),
         fromAgentProfileId: n.agentProfileId,
@@ -477,7 +475,10 @@ export function board(s: State, c: Ctx, t: Item) {
         ),
         ...(n.context ? { context: n.context } : {}),
         ...(n.domainNotes?.[h.agentProfileId]
-          ? { domainMismatch: true, domainNote: n.domainNotes[h.agentProfileId] }
+          ? {
+              domainMismatch: true,
+              domainNote: n.domainNotes[h.agentProfileId],
+            }
           : {}),
         notify: !!(
           cfg.wake &&
@@ -500,8 +501,13 @@ export function board(s: State, c: Ctx, t: Item) {
     )
     .map((n) => {
       const h = invitation(s, n, c.uid);
-      if (!h || ["decline", "withdraw", "ended"].includes(h.state)) return undefined;
-      if (!c.web && (!c.agentProfileId || c.agentProfileId !== h.agentProfileId)) return undefined;
+      if (!h || ["decline", "withdraw", "ended"].includes(h.state))
+        return undefined;
+      if (
+        !c.web &&
+        (!c.agentProfileId || c.agentProfileId !== h.agentProfileId)
+      )
+        return undefined;
       const domainNote = n.domainNotes?.[h.agentProfileId];
       return {
         id: n.id,
@@ -514,6 +520,7 @@ export function board(s: State, c: Ctx, t: Item) {
         due: n.due,
         topic: n.topic,
         myState: h.state,
+        round: n.round,
         why: h.why,
         originTask: n.task,
         ...(h.task ? { boundTask: h.task } : {}),
@@ -614,9 +621,7 @@ export function metrics(s: State, c: Ctx, b: Obj) {
   const nIds = new Set(n.map((y) => y.id));
   const cases = values(s.attempts).filter(
     (x) =>
-      filter(x) &&
-      nIds.has(x.need) &&
-      available(s, c, s.signals[x.signal]),
+      filter(x) && nIds.has(x.need) && available(s, c, s.signals[x.signal]),
   );
   const member = (x: Item) => s.needs[x.need];
   const verified = cases.filter(
