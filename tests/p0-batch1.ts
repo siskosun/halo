@@ -4,10 +4,7 @@ import { writeFileSync } from "node:fs";
 import { sandbox } from "./sandbox.ts";
 import { Store } from "../packages/db/store.ts";
 import { canonical, values, type Obj } from "../packages/domain/model.ts";
-import {
-  sha256Bytes,
-  utf16ToUtf8Range,
-} from "../packages/domain/vouchers.ts";
+import { sha256Bytes, utf16ToUtf8Range } from "../packages/domain/vouchers.ts";
 import { acceptVoucherReceipt } from "../packages/adapters/review-gateway.ts";
 
 const s = await sandbox(),
@@ -131,43 +128,47 @@ try {
     );
   });
 
-  await check("OPT-004", "受限原文与附件凭证对无权方与外部客户端不泄露", async () => {
-    const rawBody = "内部受控说明：仅内部读取。";
-    const range = utf16ToUtf8Range(rawBody, 0, 6)!;
-    const ev = await a("dev", "evidence", {
-      task: task("dev"),
-      source: "SEC-01",
-      revision: "1",
-      run: "sec-run",
-      locator: "受控首段",
-      body: rawBody,
-      rawBody,
-      restricted: true,
-      vouchers: [
-        {
-          tier: "excerpt_anchor",
-          unit: "utf8_bytes",
-          start: range.start,
-          end: range.end,
-          quote: "内部受控说明",
-        },
-      ],
-    });
-    eq(ev.voucherStatus, "verified");
-    const mine = await a("dev", "evidence_detail", { id: ev.id });
-    eq(mine.vouchers.length, 1);
-    const grant = (
-      await a("dev", "delegate", {
+  await check(
+    "OPT-004",
+    "受限原文与附件凭证对无权方与外部客户端不泄露",
+    async () => {
+      const rawBody = "内部受控说明：仅内部读取。";
+      const range = utf16ToUtf8Range(rawBody, 0, 6)!;
+      const ev = await a("dev", "evidence", {
         task: task("dev"),
-        agent: "ext-bot",
-        abilities: ["evidence_detail"],
-        expires: Date.now() + 600000,
-      })
-    ).token;
-    const extResp = await s.http(grant, "evidence_detail", { id: ev.id });
-    ok([403, 404].includes(extResp.status));
-    ok(!JSON.stringify(extResp.body).includes("内部受控说明"));
-  });
+        source: "SEC-01",
+        revision: "1",
+        run: "sec-run",
+        locator: "受控首段",
+        body: rawBody,
+        rawBody,
+        restricted: true,
+        vouchers: [
+          {
+            tier: "excerpt_anchor",
+            unit: "utf8_bytes",
+            start: range.start,
+            end: range.end,
+            quote: "内部受控说明",
+          },
+        ],
+      });
+      eq(ev.voucherStatus, "verified");
+      const mine = await a("dev", "evidence_detail", { id: ev.id });
+      eq(mine.vouchers.length, 1);
+      const grant = (
+        await a("dev", "delegate", {
+          task: task("dev"),
+          agent: "ext-bot",
+          abilities: ["evidence_detail"],
+          expires: Date.now() + 600000,
+        })
+      ).token;
+      const extResp = await s.http(grant, "evidence_detail", { id: ev.id });
+      ok([403, 404].includes(extResp.status));
+      ok(!JSON.stringify(extResp.body).includes("内部受控说明"));
+    },
+  );
 
   await check("OPT-005", "真引文字面匹配不自动产生语义签认", async () => {
     const rawBody = "仅接口代码已合入，尚未执行端到端验证。";
@@ -255,9 +256,11 @@ try {
       expires: now + 600000,
       matched: true,
     };
-    const sig = sign(null, Buffer.from(canonical(receiptBody)), pair.privateKey).toString(
-      "base64url",
-    );
+    const sig = sign(
+      null,
+      Buffer.from(canonical(receiptBody)),
+      pair.privateKey,
+    ).toString("base64url");
     const upgraded = await acceptVoucherReceipt(db, receiptBody, sig);
     eq(upgraded.state, "verified");
     eq(upgraded.voucherStatus, "verified");
@@ -439,6 +442,50 @@ try {
         neutralTitle: "未废弃口径核对",
         scenario: "口径升级验收",
       });
+      // 一方通过不能掩盖另一方冲突，未登记的请求版本也必须阻断。
+      for (const [id, metricRef, status] of [
+        [p1.id, "demo.d2@v1", "conflict"],
+        [v2.id, "demo.d1@v1", "conflict"],
+        [v2.id, "demo.unknown@v1", "unknown_version"],
+      ]) {
+        const args = {
+          task: task("ops"),
+          id,
+          metricContract: { ...validContract, metricRef },
+        };
+        const refused = await a("ops", "checkout_knowledge", args);
+        eq(refused.can_cite, false);
+        eq(refused.contractCheck.status, status);
+        await a("lead", "configure_metric", {
+          ...catalogArgs,
+          deprecated: true,
+          contractMode: "shadow",
+        });
+        const both = await a("ops", "checkout_knowledge", args);
+        eq(both.can_cite, true);
+        eq(both.contractCheck.status, status);
+        await a("lead", "configure_metric", {
+          ...catalogArgs,
+          deprecated: true,
+          contractMode: "strict",
+        });
+        const rv = await a("ops", "revalidate", {
+          task: args.task,
+          id: both.issue_id,
+        });
+        eq(rv.can_cite, false);
+        eq(rv.contractCheck.status, status);
+        eq(
+          (
+            await a("ops", "inspect_knowledge", {
+              task: args.task,
+              id,
+              issue: both.issue_id,
+            })
+          ).can_cite,
+          false,
+        );
+      }
       const freshCo = await a("ops", "checkout_knowledge", {
         task: task("ops"),
         id: v2.id,
@@ -462,29 +509,151 @@ try {
     },
   );
 
-  await check("OPT-016", "原件充分时 review_fit 返回 inspect 且不额外求助", async () => {
-    const p = await a("dev", "propose", {
-      ...common,
-      refs: [e1],
-      body: "苹果充值对账按北京时间（UTC+8）自然日切天，且按 order_id 去重。",
-    });
-    await a("lead", "review", {
-      id: p.id,
-      decision: "approve",
-      reason,
-      neutralTitle: "苹果充值对账口径",
-      scenario: "充值对账",
-    });
-    const fit = await a("ops", "review_fit", {
-      task: task("ops"),
-      id: p.id,
-      query: "苹果充值对账按什么结算时区以及订单去重键是什么？",
-    });
-    eq(fit.fit, "inspect");
-    eq(fit.answerability, "inspect");
-    eq(fit.missing.length, 0);
-    ok(fit.covered.includes("时区") && fit.covered.includes("去重键"));
-  });
+  await check(
+    "ISSUE-85",
+    "取用凭证独立保存请求口径，按现行策略复核",
+    async () => {
+      const configure = (contractMode: string, deprecated: boolean) =>
+        a("lead", "configure_metric", {
+          ...catalogArgs,
+          deprecated,
+          contractMode,
+        });
+      await configure("strict", false);
+      const base = { task: task("ops"), id: s.seedData.claim };
+      const checkout = (args: Obj) =>
+        a("ops", "checkout_knowledge", { ...base, ...args });
+      const request = "metric-replay-85";
+      const take = { request, metricContract: validContract };
+      const issued = await checkout(take);
+      eq(issued.can_cite, true);
+      eq(issued.contractCheck.status, "consistent");
+      const ref = { task: base.task, id: issued.issue_id };
+      const page = () =>
+        a("ops", "inspect_knowledge", { ...base, issue: ref.id });
+      const revalidate = () => a("ops", "revalidate", ref);
+      const row = () => read((st) => st.issues[ref.id]);
+      assert.deepEqual((await row()).requestContract, validContract);
+      eq(await read((st) => st.claims[base.id].metricContract), undefined);
+      eq((await page()).content.contractCheck.status, "consistent");
+      eq(
+        (
+          await checkout({
+            request,
+            metricContract: {
+              ...validContract,
+              window: { observedDays: 7, mature: true },
+            },
+          })
+        ).issue_id,
+        ref.id,
+      );
+      eq(
+        await read(
+          (st) =>
+            values(st.issues).filter((r) => r.key === st.issues[ref.id].key)
+              .length,
+        ),
+        1,
+      );
+      await assert.rejects(checkout({ request }), { status: 409 });
+      await assert.rejects(
+        checkout({
+          request,
+          metricContract: {
+            ...validContract,
+            inputs: [...validContract.inputs].reverse(),
+          },
+        }),
+        { status: 409 },
+      );
+      const legacy = { request: "metric-legacy-85" };
+      const old = await checkout(legacy);
+      eq((await checkout(legacy)).issue_id, old.issue_id);
+      await assert.rejects(
+        checkout({ ...legacy, metricContract: validContract }),
+        { status: 409 },
+      );
+      await configure("strict", true);
+      const fresh = await checkout({ metricContract: validContract });
+      eq(fresh.can_cite, false);
+      eq(fresh.contractCheck.status, "conflict");
+      const before = await row();
+      const rv = await revalidate();
+      eq(rv.can_cite, false);
+      assert.deepEqual(rv.contractCheck, fresh.contractCheck);
+      const blocked = await page();
+      eq(blocked.can_cite, false);
+      eq(blocked.content, undefined);
+      ok(
+        blocked.issueError.includes(
+          rv.contractCheck.issues.find(
+            (i: Obj) => i.code === "deprecated_version",
+          ).message,
+        ),
+      );
+      eq(
+        (await a("ops", "revalidate", { ...ref, id: old.issue_id }))
+          .contractCheck,
+        undefined,
+      );
+      eq(
+        (await a("ops", "inspect_knowledge", { ...base, issue: old.issue_id }))
+          .content.contractCheck,
+        undefined,
+      );
+      const artifact = { ...ref, artifact: "report-85", version: "v1" };
+      const conflict = { status: 409, code: "contract_conflict" };
+      await assert.rejects(a("ops", "cite", ref), conflict);
+      assert.deepEqual(await row(), before);
+      await assert.rejects(a("ops", "bind_artifact", artifact), conflict);
+      assert.deepEqual(await row(), before);
+      await configure("shadow", true);
+      const warnings = () =>
+        read(
+          (st) =>
+            values(st.audit).filter((r) => r.op === "shadow_check").length,
+        );
+      const count = await warnings();
+      eq((await revalidate()).contractCheck.status, "conflict");
+      eq((await page()).content.contractCheck.status, "conflict");
+      eq(await warnings(), count);
+      eq((await a("ops", "cite", ref)).contractCheck.status, "conflict");
+      eq(
+        (await a("ops", "bind_artifact", artifact)).contractCheck.status,
+        "conflict",
+      );
+      eq(await warnings(), count + 2);
+    },
+  );
+
+  await check(
+    "OPT-016",
+    "原件充分时 review_fit 返回 inspect 且不额外求助",
+    async () => {
+      const p = await a("dev", "propose", {
+        ...common,
+        refs: [e1],
+        body: "苹果充值对账按北京时间（UTC+8）自然日切天，且按 order_id 去重。",
+      });
+      await a("lead", "review", {
+        id: p.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "苹果充值对账口径",
+        scenario: "充值对账",
+      });
+      const fit = await a("ops", "review_fit", {
+        task: task("ops"),
+        id: p.id,
+        query: "苹果充值对账按什么结算时区以及订单去重键是什么？",
+      });
+      eq(fit.fit, "inspect");
+      eq(fit.answerability, "inspect");
+      eq(fit.missing.length, 0);
+      ok(fit.covered.includes("时区") && fit.covered.includes("去重键"));
+    },
+  );
 
   await check(
     "OPT-017",
@@ -592,21 +761,25 @@ try {
     },
   );
 
-  await check("OPT-019", "发现已引用知识错误走反例纠错链并保留追溯", async () => {
-    const co = await a("ops", "checkout_knowledge", {
-      task: task("ops"),
-      id: s.seedData.claim,
-    });
-    ok(co.can_cite);
-    await a("ops", "cite", { task: task("ops"), id: co.issue_id });
-    const fb = await a("ops", "report_outcome", {
-      task: task("ops"),
-      id: co.issue_id,
-      outcome: "counter",
-      reason: "复核发现该结论与当前实测结果矛盾",
-    });
-    eq(fb.disputed, true);
-  });
+  await check(
+    "OPT-019",
+    "发现已引用知识错误走反例纠错链并保留追溯",
+    async () => {
+      const co = await a("ops", "checkout_knowledge", {
+        task: task("ops"),
+        id: s.seedData.claim,
+      });
+      ok(co.can_cite);
+      await a("ops", "cite", { task: task("ops"), id: co.issue_id });
+      const fb = await a("ops", "report_outcome", {
+        task: task("ops"),
+        id: co.issue_id,
+        outcome: "counter",
+        reason: "复核发现该结论与当前实测结果矛盾",
+      });
+      eq(fb.disputed, true);
+    },
+  );
 
   await check(
     "OPT-020",
@@ -625,7 +798,11 @@ try {
         })
       ).token;
       const rawBody = "HTTP 直调原始摘录\r\n新客🌟留存";
-      const r = utf16ToUtf8Range(rawBody, rawBody.indexOf("留"), rawBody.indexOf("留") + 1)!;
+      const r = utf16ToUtf8Range(
+        rawBody,
+        rawBody.indexOf("留"),
+        rawBody.indexOf("留") + 1,
+      )!;
       const evResp = await s.http(grant, "evidence", {
         task: task("dev"),
         source: "HTTP-01",
@@ -682,7 +859,8 @@ try {
           (st) => ({
             metric: st.policies.A.metrics?.["demo.d1@v1"]?.formula,
             rawPreserved: st.evidence[evResp.body.id]?.rawBody === rawBody,
-            voucherOk: st.evidence[evResp.body.id]?.voucherStatus === "verified",
+            voucherOk:
+              st.evidence[evResp.body.id]?.voucherStatus === "verified",
             contractStatus: st.claims[extra.id]?.contractCheck?.status,
           }),
           true,

@@ -1,4 +1,4 @@
-import {isOpenCommons} from "./commons.ts";
+import { isOpenCommons } from "./commons.ts";
 import {
   type State,
   type Obj,
@@ -11,6 +11,7 @@ import {
   dict,
   unique,
   put,
+  canonical,
   hash,
   id,
   get,
@@ -18,7 +19,7 @@ import {
   sensitive,
   reasonsOverlap,
 } from "./model.ts";
-import {independentUse} from "./reuse.ts";
+import { independentUse } from "./reuse.ts";
 import {
   liveObservation,
   requiresCurrent,
@@ -54,18 +55,24 @@ export const matches = (r: Item, f: Obj) =>
   contains(r.depts, f.depts) &&
   contains(r.functions, f.functions) &&
   (!f.kinds?.length || !r.kind || f.kinds.includes(r.kind)) &&
-  (!f.subtopic || r.subtopic === f.subtopic || r.capsule?.subtopic === f.subtopic);
+  (!f.subtopic ||
+    r.subtopic === f.subtopic ||
+    r.capsule?.subtopic === f.subtopic);
 
 export type BlindChecker = (x: Item | undefined) => boolean;
 export function blindExclusions(s: State, c: Ctx) {
-  const ids = new Set<string>(), series = new Set<string>(), topics = new Set<string>();
+  const ids = new Set<string>(),
+    series = new Set<string>(),
+    topics = new Set<string>();
   const baseTopics = new Set<string>();
   const excluded = { ids, series, topics, baseTopics };
   if (!c.uid) return excluded;
-  const important = new Set<string>(), answered = new Set<string>();
+  const important = new Set<string>(),
+    answered = new Set<string>();
   for (const inv of values(s.invites)) {
     if (inv.answered) answered.add(inv.topic);
-    else if (inv.owner === c.uid && s.topics[inv.topic]?.important) important.add(inv.topic);
+    else if (inv.owner === c.uid && s.topics[inv.topic]?.important)
+      important.add(inv.topic);
   }
   for (const topic of important) {
     if (answered.has(topic)) continue;
@@ -82,10 +89,19 @@ export function blindExclusions(s: State, c: Ctx) {
     for (const cl of values(s.claims))
       if (cl.state === "pending" && important.has(cl.topic)) block(cl);
   for (const lease of values(s.leases)) {
-    if (lease.owner !== c.uid || lease.state !== "taken" || lease.until <= c.now || s.opinions[lease.id])
+    if (
+      lease.owner !== c.uid ||
+      lease.state !== "taken" ||
+      lease.until <= c.now ||
+      s.opinions[lease.id]
+    )
       continue;
     const p = s.packets[lease.packet];
-    if (!p || ["replaced", "closed", "disputed"].includes(p.state) || p.deadline <= c.now)
+    if (
+      !p ||
+      ["replaced", "closed", "disputed"].includes(p.state) ||
+      p.deadline <= c.now
+    )
       continue;
     const pc = s.claims[p.claim];
     if (pc) block(pc);
@@ -95,10 +111,12 @@ export function blindExclusions(s: State, c: Ctx) {
 export function createBlindChecker(s: State, c: Ctx): BlindChecker {
   const { ids, series, topics, baseTopics } = blindExclusions(s, c);
   if (!ids.size && !topics.size) return () => false;
-  return (x) => !!x && (
-    ids.has(x.id) || series.has(x.series) || topics.has(x.topic) ||
-    (!!x.base && baseTopics.has(s.claims[x.base]?.topic))
-  );
+  return (x) =>
+    !!x &&
+    (ids.has(x.id) ||
+      series.has(x.series) ||
+      topics.has(x.topic) ||
+      (!!x.base && baseTopics.has(s.claims[x.base]?.topic)));
 }
 export function isBlindIsolated(
   s: State,
@@ -244,7 +262,10 @@ export function decision(
   const opts2 = opts.blind ? opts : { ...opts, blind };
   const clone = new Set(seen);
   clone.add(x.id);
-  if (!(opts.rootChecked && seen.size === 0) && (!pathAccess(s, c, x) || blind(x)))
+  if (
+    !(opts.rootChecked && seen.size === 0) &&
+    (!pathAccess(s, c, x) || blind(x))
+  )
     return "hidden";
   if (
     x.promote &&
@@ -324,8 +345,9 @@ export const unresolved = (s: State, claim: string) =>
 // 复用有效性：由原取用凭证的跨域标记判断公共经验能否在业务任务中按有效复用计入。
 // 引用与纠错看板与协作指标共用同一判据，双方各自保留原有的用户、产品和时间范围过滤。
 export function reuseDecision(s: State, c: Ctx, r: Item) {
-  const x = s.claims[r.claim], t = s.tasks[r.task];
-  if (!x || !t || !validUsage(x,t,r,c.now)) return "stopped";
+  const x = s.claims[r.claim],
+    t = s.tasks[r.task];
+  if (!x || !t || !validUsage(x, t, r, c.now)) return "stopped";
   return decision(s, c, s.claims[r.claim], s.tasks[r.task], new Set(), {
     allowCommons: r.crossCommons === true,
   });
@@ -334,7 +356,8 @@ export function effectiveReuse(s: State, c: Ctx, r: Item) {
   return (
     !!r.verified &&
     r.outcome === "success" &&
-    !!r.independent && independentUse(s.claims[r.claim],r) &&
+    !!r.independent &&
+    independentUse(s.claims[r.claim], r) &&
     !unresolved(s, r.claim) &&
     reuseDecision(s, c, r) === "ok"
   );
@@ -384,12 +407,29 @@ function blockedReasonFor(
 }
 
 // A linked domain is a discovery route only. It never authorizes checkout.
-function linkedCard(s:State,c:Ctx,t:Item,x:Item){
- return !c.task && t.product!==x.product && x.relatedSpaces?.includes(t.product) &&
-  !x.restricted && !x.group && !x.privateTo && !x.limitedInputs?.length &&
-  (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
-  (x.state==="active" || (x.state==="shared" && isLightShare(s,t.product) && isLightShare(s,x.product) && !s.policies[t.product]?.moderate)) &&
-  [x.product,t.product].every(id=>isOpenCommons(s,id) && !s.policies[id].archived && !s.policies[id].frozen && sees(c,{product:id}));
+function linkedCard(s: State, c: Ctx, t: Item, x: Item) {
+  return (
+    !c.task &&
+    t.product !== x.product &&
+    x.relatedSpaces?.includes(t.product) &&
+    !x.restricted &&
+    !x.group &&
+    !x.privateTo &&
+    !x.limitedInputs?.length &&
+    (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
+    (x.state === "active" ||
+      (x.state === "shared" &&
+        isLightShare(s, t.product) &&
+        isLightShare(s, x.product) &&
+        !s.policies[t.product]?.moderate)) &&
+    [x.product, t.product].every(
+      (id) =>
+        isOpenCommons(s, id) &&
+        !s.policies[id].archived &&
+        !s.policies[id].frozen &&
+        sees(c, { product: id }),
+    )
+  );
 }
 export type SearchShared = {
   blind: BlindChecker;
@@ -431,7 +471,15 @@ export function createSearchShared(s: State, c: Ctx): SearchShared {
     claimsByProduct,
   };
 }
-export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, discovery = false, shared?: SearchShared) {
+export function search(
+  s: State,
+  c: Ctx,
+  t: Item,
+  input: Obj,
+  onlyOk = true,
+  discovery = false,
+  shared?: SearchShared,
+) {
   const match = compileQuery(input.query);
   const hasReleaseFilter = Boolean(input.releases?.length);
   const allowCrossCommons =
@@ -454,35 +502,41 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
     return v;
   };
   const contextFits = hasReleaseFilter
-    ? (input.releases as string[]).some((rel) =>
-        contextOk(t.product, rel),
-      )
+    ? (input.releases as string[]).some((rel) => contextOk(t.product, rel))
     : contextOk(t.product, t.release);
-  if (!contextFits && !allowCrossCommons && !(onlyOk && isOpenCommons(s,t.product))) return [];
+  if (
+    !contextFits &&
+    !allowCrossCommons &&
+    !(onlyOk && isOpenCommons(s, t.product))
+  )
+    return [];
   const sh = shared ?? createSearchShared(s, c);
-  const { reviewedTerms, openDisputeClaims, holdDisputeClaims, uses, blind } = sh;
+  const { reviewedTerms, openDisputeClaims, holdDisputeClaims, uses, blind } =
+    sh;
   const sourceClaims = discovery
-    ? sh.claimsByProduct.get(t.product) ?? []
+    ? (sh.claimsByProduct.get(t.product) ?? [])
     : values(s.claims);
   return sourceClaims
     .filter((x) => {
       const sameProduct = x.product === t.product;
-      if(discovery && !sameProduct)return false;
+      if (discovery && !sameProduct) return false;
       const light = onlyOk && isLightShare(s, x.product);
       const isSharedLive = light && x.state === "shared";
-      const associated=!discovery && onlyOk && linkedCard(s,c,t,x);
-      const crossCommons = associated ||
-        !sameProduct &&
-        allowCrossCommons &&
-        isCommons(s, x.product) &&
-        !x.restricted &&
-        (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
-        contextOk(x.product, "通用");
+      const associated = !discovery && onlyOk && linkedCard(s, c, t, x);
+      const crossCommons =
+        associated ||
+        (!sameProduct &&
+          allowCrossCommons &&
+          isCommons(s, x.product) &&
+          !x.restricted &&
+          (SAFE_COMMONS_KINDS as readonly string[]).includes(x.kind) &&
+          contextOk(x.product, "通用"));
       if (
         (!sameProduct && !crossCommons) ||
-        (sameProduct && !(discovery ? contextOk(x.product, x.release) : contextFits)) ||
+        (sameProduct &&
+          !(discovery ? contextOk(x.product, x.release) : contextFits)) ||
         !sees(c, x) ||
-        !matches(associated?{...x,product:t.product}:x, input) ||
+        !matches(associated ? { ...x, product: t.product } : x, input) ||
         !pathAccess(s, c, x) ||
         blind(x)
       )
@@ -506,9 +560,12 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
       return true;
     })
     .map((x) => {
-      const associated=!discovery && onlyOk && linkedCard(s,c,t,x);
-      const isCrossCommons = associated ||
-        allowCrossCommons && x.product !== t.product && isCommons(s, x.product);
+      const associated = !discovery && onlyOk && linkedCard(s, c, t, x);
+      const isCrossCommons =
+        associated ||
+        (allowCrossCommons &&
+          x.product !== t.product &&
+          isCommons(s, x.product));
       const lightShared =
         onlyOk && x.state === "shared" && isLightShare(s, x.product);
       const hasDispute = openDisputeClaims.has(x.id);
@@ -530,24 +587,29 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
         ) {
           status = "stopped";
         } else {
-          status = isCrossCommons ? "ok" : fit(x, discovery ? {...t,release:x.release}:t, s);
+          status = isCrossCommons
+            ? "ok"
+            : fit(x, discovery ? { ...t, release: x.release } : t, s);
         }
       } else {
-        status = decision(s, c, x, associated || discovery ? {...t,product:x.product,release:x.release}:t, new Set(), {
-          allowCommons: isCrossCommons,
-          blind,
-          holdDisputes: holdDisputeClaims,
-          rootChecked: true,
-        });
+        status = decision(
+          s,
+          c,
+          x,
+          associated || discovery
+            ? { ...t, product: x.product, release: x.release }
+            : t,
+          new Set(),
+          {
+            allowCommons: isCrossCommons,
+            blind,
+            holdDisputes: holdDisputeClaims,
+            rootChecked: true,
+          },
+        );
       }
       const usable = status === "ok";
-      const blockedReason = blockedReasonFor(
-        s,
-        c,
-        x,
-        status,
-        hasHoldDispute,
-      );
+      const blockedReason = blockedReasonFor(s, c, x, status, hasHoldDispute);
       return {
         x,
         status,
@@ -559,14 +621,14 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
       };
     })
     .filter((i) => {
-      if (i.x.product!==t.product && isCommons(s,t.product) && !i.usable) return false;
+      if (i.x.product !== t.product && isCommons(s, t.product) && !i.usable)
+        return false;
       if (!extended) return !onlyOk || i.usable;
       if (!input.status) return true;
       if (input.status === "active" || input.status === "usable")
         return i.usable;
       if (input.status === "blocked") return !i.usable;
-      if (input.status === "disputed")
-        return i.hasDispute || i.hasHoldDispute;
+      if (input.status === "disputed") return i.hasDispute || i.hasHoldDispute;
       return i.x.state === input.status;
     })
     .map(({ x, status, usable, hasDispute, blockedReason, isCrossCommons }) => {
@@ -611,7 +673,9 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
         ...capsuleTerms,
       ];
       const primary = match(
-        [...fields, x.release, x.neutralTitle, x.scenario, x.subtopic].filter((v): v is string => !!v),
+        [...fields, x.release, x.neutralTitle, x.scenario, x.subtopic].filter(
+          (v): v is string => !!v,
+        ),
       );
       // 症状或已核别名只作为已批准版本的定位线索。搜索列表不回传命中词或原文片段。
       const linked = terms
@@ -637,15 +701,18 @@ export function search(s: State, c: Ctx, t: Item, input: Obj, onlyOk = true, dis
         score,
         eligible,
         quality,
-        reason: x.product!==t.product && isCommons(s,t.product) ? "关联锦囊，正式引用请切换至主域任务" : exact
-          ? "编号或范围匹配"
-          : isCrossCommons
-            ? "公共经验主题域通用参考"
-            : bestAlias
-              ? "已核别名相关"
-              : primary.kind === "typo"
-                ? "疑似错字，请核对"
-                : "主题与任务范围匹配",
+        reason:
+          x.product !== t.product && isCommons(s, t.product)
+            ? "关联锦囊，正式引用请切换至主域任务"
+            : exact
+              ? "编号或范围匹配"
+              : isCrossCommons
+                ? "公共经验主题域通用参考"
+                : bestAlias
+                  ? "已核别名相关"
+                  : primary.kind === "typo"
+                    ? "疑似错字，请核对"
+                    : "主题与任务范围匹配",
         relation: !exact && bestAlias ? linked.term.kind : null,
       };
     })
@@ -678,11 +745,9 @@ export function neutral(x: Item) {
       depts: x.depts,
       neutralTitle: undefined,
       scenario: undefined,
-      subject: [
-        x.product,
-        x.release,
-        "合规擦除记录 · " + x.id.slice(-6),
-      ].join(" · "),
+      subject: [x.product, x.release, "合规擦除记录 · " + x.id.slice(-6)].join(
+        " · ",
+      ),
     };
   }
   const subtopic = x.subtopic || x.capsule?.subtopic;
@@ -722,7 +787,10 @@ export const detail = (x: Item) => ({
   reviewedBy: x.reviewedBy,
   from: x.from,
   until: x.until,
-  knowledgeUse:x.knowledgeUse, scopeLevel:x.scopeLevel, stage:x.stage, observedAt:x.observedAt,
+  knowledgeUse: x.knowledgeUse,
+  scopeLevel: x.scopeLevel,
+  stage: x.stage,
+  observedAt: x.observedAt,
   ...(x.capsule ? { capsule: x.capsule } : {}),
   ...(x.voucherStatus ? { voucherStatus: x.voucherStatus } : {}),
   ...(x.contractCheck ? { contractCheck: x.contractCheck } : {}),
@@ -802,7 +870,9 @@ export function metricGate(
     ? evaluateMetricContract(opts.request, policy?.metrics, mode)
     : undefined;
   const contractCheck =
-    reqCheck && ["conflict", "unknown_version"].includes(reqCheck.status)
+    reqCheck &&
+    (["conflict", "unknown_version"].includes(reqCheck.status) ||
+      claimCheck?.status === "consistent")
       ? reqCheck
       : (claimCheck ?? reqCheck);
   if (
@@ -825,18 +895,32 @@ export function metricGate(
     ...(contractCheck ? { contractCheck } : {}),
     blocked: Boolean(
       contractCheck &&
-        mode === "strict" &&
-        ["conflict", "unknown_version"].includes(contractCheck.status),
+      mode === "strict" &&
+      ["conflict", "unknown_version"].includes(contractCheck.status),
     ),
   };
 }
 export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
   // A key identifies one request. Never attach a new assessment to the
   // artifacts and outcomes of a historical issuance.
+  // Keep the historical four-field digest when no request contract was supplied.
+  // The action schema has already validated the nested fields.
+  const requestContract: MetricContractInput | undefined = b.metricContract
+    ? JSON.parse(JSON.stringify(b.metricContract))
+    : undefined;
+  const input = hash(
+    JSON.stringify([
+      b.id,
+      b.query,
+      b.task,
+      b.purpose,
+      ...(requestContract ? [canonical(requestContract)] : []),
+    ]),
+  );
   const old = values(s.issues).find((r) => r.key === key);
   if (old)
     need(
-      old.input === hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
+      old.input === input,
       "请求号已使用，修改问题后请用新请求号（request）重新取用",
       409,
     );
@@ -988,7 +1072,7 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
   const gate = metricGate(s, c, chosen, {
     stage: "checkout_knowledge",
     target: chosen.id,
-    ...(b.metricContract ? { request: b.metricContract } : {}),
+    request: requestContract,
   });
   const contractCheck = gate.contractCheck;
   if (gate.blocked)
@@ -1013,8 +1097,11 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
       ...(isCrossCommons ? { crossCommons: true } : {}),
       scope: { channel: t.channel, metric: t.metric, cohort: t.cohort },
       purpose: b.purpose ?? t.purpose,
-      ...(restricted && review ? { usage:usageProof(chosen,t,review.usageKind) } : {}),
-      input: hash(JSON.stringify([b.id, b.query, b.task, b.purpose])),
+      ...(restricted && review
+        ? { usage: usageProof(chosen, t, review.usageKind) }
+        : {}),
+      input,
+      ...(requestContract ? { requestContract } : {}),
       receipt: "unknown",
       outcome: "unknown",
       artifacts: [],
@@ -1050,7 +1137,8 @@ export function backlogAlerts(s: State, now: number) {
   return Object.keys((s as Obj).backlog ?? {})
     .filter((product) => backlogged(s, product))
     .flatMap((product) => {
-      const event = "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
+      const event =
+        "backlog-alert:" + product + ":" + Math.floor(now / 3600000);
       return admins.map(({ id: owner }) => ({
         id: noticeId(owner, event, "backlog_alert", product),
         owner,
@@ -1068,15 +1156,15 @@ export function notice(
   object: string,
   now: number,
   topic?: string,
-  extra?: { recipientAgentProfileId?: string; need?: string; localOnly?: boolean },
+  extra?: {
+    recipientAgentProfileId?: string;
+    need?: string;
+    localOnly?: boolean;
+  },
 ) {
   const k = noticeId(owner, event, kind, object);
   if (s.notices[k]) {
-    if (
-      !extra?.localOnly &&
-      !s.outbox[k] &&
-      s.notices[k].state !== "seen"
-    )
+    if (!extra?.localOnly && !s.outbox[k] && s.notices[k].state !== "seen")
       put(s, "outbox", { ...s.notices[k], tries: 0, next: now });
     return;
   }
@@ -1085,11 +1173,10 @@ export function notice(
     (topic ? s.topics[topic]?.owner : s.claims[object]?.owner);
   const root = topic || s.claims[object]?.topic || object;
   if (!vital(kind) && !reserve(s, owner, root, sender, k, now)) return;
-  const alloc = (s as unknown as { __allocNoticeCursor?: (id: string) => number })
-    .__allocNoticeCursor;
-  const cursor = alloc
-    ? alloc(k)
-    : (s.policies.system.cursor += 1);
+  const alloc = (
+    s as unknown as { __allocNoticeCursor?: (id: string) => number }
+  ).__allocNoticeCursor;
+  const cursor = alloc ? alloc(k) : (s.policies.system.cursor += 1);
   const n = put(s, "notices", {
     chain: root,
     sender,
@@ -1108,8 +1195,7 @@ export function notice(
       : {}),
     ...(extra?.need ? { need: extra.need } : {}),
   });
-  if (!extra?.localOnly)
-    put(s, "outbox", { ...n, tries: 0, next: now });
+  if (!extra?.localOnly) put(s, "outbox", { ...n, tries: 0, next: now });
 }
 function walk(s: State, roots: string[]) {
   const children = new Map<string, string[]>();
@@ -1247,7 +1333,8 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
   // Success, pending and na still need a valid issuance. Only non-use and
   // corrective reports can be recorded after that issuance stops being valid.
   const correctiveReport =
-    op === "report_outcome" && ["unused", "counter", "failed"].includes(b.outcome);
+    op === "report_outcome" &&
+    ["unused", "counter", "failed"].includes(b.outcome);
   if (!correctiveReport) {
     need(
       decision(s, c, x, t, new Set(), {
@@ -1259,6 +1346,22 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
     );
     requireUsage(x, t, r, c.now);
   }
+  const gate: { contractCheck?: ContractCheckResult; blocked: boolean } =
+    op === "cite" || op === "bind_artifact"
+      ? metricGate(s, c, x, {
+          stage: op,
+          target: r.id,
+          request: r.requestContract,
+        })
+      : { blocked: false };
+  const contractCheck = gate.contractCheck;
+  if (gate.blocked)
+    need(
+      false,
+      "指标契约存在冲突或已废弃，请重新核对口径",
+      409,
+      "contract_conflict",
+    );
   if (op === "report_outcome") {
     if (b.outcome === "counter" || b.outcome === "failed") {
       const k = hash(r.id + "|" + b.reason);
@@ -1310,18 +1413,6 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
       r.verified = false;
     }
   }
-  const gate: { contractCheck?: ContractCheckResult; blocked: boolean } =
-    op === "cite" || op === "bind_artifact"
-      ? metricGate(s, c, x, { stage: op, target: r.id })
-      : { blocked: false };
-  const contractCheck = gate.contractCheck;
-  if (gate.blocked)
-    need(
-      false,
-      "指标契约存在冲突或已废弃，请重新核对口径",
-      409,
-      "contract_conflict",
-    );
   return {
     id: r.id,
     cited: r.cited,

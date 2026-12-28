@@ -6,7 +6,12 @@ import { requireUsage } from "./answer-scope.ts";
 import { discover, publicCounts } from "./discovery.ts";
 import { bitanStatus } from "./bitan-status.ts";
 import { suggestions } from "./suggestions.ts";
-import {publicationScope,canDirect,withinGrant,validateLinks} from "./commons.ts";
+import {
+  publicationScope,
+  canDirect,
+  withinGrant,
+  validateLinks,
+} from "./commons.ts";
 import { cardIssues, cardReadiness } from "../contracts/card.ts";
 import { cleanReportedModel } from "../contracts/model-families.ts";
 import {
@@ -41,9 +46,20 @@ import { envUiMode, isLightShare, shareModeOf } from "./share-mode.ts";
 import { directoryStatus } from "./directory-status.ts";
 import { govern, issuePacket } from "./governance.ts";
 import { govOps } from "../contracts/governance.ts";
-import { assist, collaborative, control, insertTaskRecord } from "./assistance.ts";
+import {
+  assist,
+  collaborative,
+  control,
+  insertTaskRecord,
+} from "./assistance.ts";
 import { setupAgentProfile } from "./community-map.ts";
-import { acting, authorize, closure, markUnreachable, shareKey } from "./access.ts";
+import {
+  acting,
+  authorize,
+  closure,
+  markUnreachable,
+  shareKey,
+} from "./access.ts";
 import { agentOps, schemas, reads } from "../contracts/actions.ts";
 import { type Store } from "../db/store.ts";
 import type { PoolClient } from "pg";
@@ -210,7 +226,7 @@ function publishCardFromInput(
         body: opts.delegated
           ? "本议题仅关联委托提交的个人锦囊，内容与有效状态请查看经验卡"
           : capsule
-            ? `场景：${capsule.symptom}${capsule.deadEnds.length?"；已排除："+capsule.deadEnds.join("、"):""}；验证：${opts.verify}`
+            ? `场景：${capsule.symptom}${capsule.deadEnds.length ? "；已排除：" + capsule.deadEnds.join("、") : ""}；验证：${opts.verify}`
             : `${opts.body}（核实方法：${opts.verify}）`,
         depts,
         functions,
@@ -251,7 +267,14 @@ function publishCardFromInput(
   return { prop, topicId, refs };
 }
 const WITHDRAW_CONFIRM_THRESHOLD = 20;
-function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () => void): any {
+function run(
+  s: State,
+  c: Ctx,
+  op: string,
+  b: Obj,
+  key: string,
+  markWrite: () => void,
+): any {
   const task = () => {
     const t = get(s, "tasks", b.task);
     need(allowedTask(c, t));
@@ -277,19 +300,24 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
     case "search_commons": {
       const out = discover(s, c, op, b);
       const items = Array.isArray(out) ? out : out.items;
-      const variant = (b.view || "full") + "-" + (b.mode === "browse" || b.cursor ? "browse" : "list");
+      const variant =
+        (b.view || "full") +
+        "-" +
+        (b.mode === "browse" || b.cursor ? "browse" : "list");
       observe("commons_search_calls");
       observe("commons_search_items", items.length);
       observe("commons_search_chars", JSON.stringify(out).length);
-      observe("commons_search_" + variant.replaceAll(/[^a-z]/g, "_") + "_calls");
+      observe(
+        "commons_search_" + variant.replaceAll(/[^a-z]/g, "_") + "_calls",
+      );
       return out;
     }
     case "search_open_questions":
-      return discover(s,c,op,b);
+      return discover(s, c, op, b);
     case "manage_suggestion":
     case "search_suggestions":
     case "submit_suggestion":
-      return suggestions(s,c,op,b);
+      return suggestions(s, c, op, b);
     case "home": {
       const tasks = values(s.tasks)
         .filter((x) => allowedTask(c, x))
@@ -352,8 +380,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
                   !!c.actions?.includes("register_need") && !!c.agentProfileId,
                 canAcceptDirect:
                   !!c.actions?.includes("take_part") && !!c.agentProfileId,
-                canCreateTask:
-                  !!c.actions?.includes("create_task") && !c.task,
+                canCreateTask: !!c.actions?.includes("create_task") && !c.task,
               },
             }
           : {}),
@@ -426,7 +453,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
                 tone: ap.tone || "indigo",
                 bio: ap.bio || "",
                 domains: ap.domains || [],
-                preferredModels: Array.isArray(ap.preferredModels) ? ap.preferredModels : [],
+                preferredModels: Array.isArray(ap.preferredModels)
+                  ? ap.preferredModels
+                  : [],
                 acceptCollab: ap.acceptCollab !== false,
                 active: ap.active !== false,
               }))
@@ -459,7 +488,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
               tone: ap.tone || "indigo",
               bio: ap.bio || "",
               domains: ap.domains || [],
-              preferredModels: Array.isArray(ap.preferredModels) ? ap.preferredModels : [],
+              preferredModels: Array.isArray(ap.preferredModels)
+                ? ap.preferredModels
+                : [],
               acceptCollab: ap.acceptCollab !== false,
               active: ap.active !== false,
             };
@@ -562,10 +593,17 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
       const spaces = listSpaces(s, c, b);
       if (!spaces.some((sp) => sp.spaceKind === "commons")) return spaces;
       const counts = c.countsUnavailable ? null : publicCounts(s, c);
-      return spaces.map((sp) => sp.spaceKind !== "commons" ? sp : {
-        ...sp,
-        stats: { ...sp.stats, discoverableClaims: counts ? (counts.get(sp.id) ?? 0) : null },
-      });
+      return spaces.map((sp) =>
+        sp.spaceKind !== "commons"
+          ? sp
+          : {
+              ...sp,
+              stats: {
+                ...sp.stats,
+                discoverableClaims: counts ? (counts.get(sp.id) ?? 0) : null,
+              },
+            },
+      );
     }
     case "configure_space":
       return configureSpace(s, c, b);
@@ -830,11 +868,12 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
         "资料已变更，请重新核验",
         409,
       );
-      requireUsage(x,t,r,c.now);
+      requireUsage(x, t, r, c.now);
       // 重验与正式取用共用同一指标契约闸门，口径废弃后旧凭证不能继续提示可引用。
       // revalidate 走只读事务，告警只随返回值下发，不再写审计。
       const gate = metricGate(s, c, x, {
         stage: "revalidate",
+        request: r.requestContract,
         target: r.id,
         audit: false,
       });
@@ -1046,8 +1085,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
             x.task === t.id &&
             x.state === "shared" &&
             (x.refs || []).some(
-              (ref: string) =>
-                s.evidence[ref]?.revision === "personal-" + b.id,
+              (ref: string) => s.evidence[ref]?.revision === "personal-" + b.id,
             ),
         );
         if (published)
@@ -1088,7 +1126,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
       );
       for (const step of f.checkGuide || [])
         validateCheckGuideStep(step, f.body);
-      validateLinks(s,c,t.product,f.capsule,op==="share_experience");
+      validateLinks(s, c, t.product, f.capsule, op === "share_experience");
       validateCommonsCapsule(s, t.product, f, { mode: "capture_draft" });
       if (op === "update_draft") {
         d.fields = f;
@@ -1102,7 +1140,8 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
         c.commonsOnly &&
           !c.autonomous &&
           !t.workState &&
-          canDirect(s,t.product) && withinGrant(c,t.product) &&
+          canDirect(s, t.product) &&
+          withinGrant(c, t.product) &&
           !t.group &&
           t.release !== "未知",
         "需有效的仅公共经验委托、未结束任务和允许直发的轻量公共空间，草稿已保留",
@@ -1381,7 +1420,10 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
       const e = get(s, "evidence", b.id);
       need(readable(c, e) && (e.owner === c.uid || reviewer(c, e)));
       const preview = previewWithdraw(s, e.source, e.revision);
-      if (preview.affectedClaims > WITHDRAW_CONFIRM_THRESHOLD && b.confirmCascade !== true)
+      if (
+        preview.affectedClaims > WITHDRAW_CONFIRM_THRESHOLD &&
+        b.confirmCascade !== true
+      )
         return {
           id: e.id,
           state: "needsConfirmation",
@@ -1406,7 +1448,12 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
             hasDispute,
             blockedReason,
           }) => {
-            const baseMeta = {...neutral(x),...(x.relatedSpaces?.includes(s.tasks[b.task]?.product) && !c.task ? {linkedFrom:s.tasks[b.task].product}: {})};
+            const baseMeta = {
+              ...neutral(x),
+              ...(x.relatedSpaces?.includes(s.tasks[b.task]?.product) && !c.task
+                ? { linkedFrom: s.tasks[b.task].product }
+                : {}),
+            };
             const lightDirect =
               isLightShare(s, x.product) &&
               ["active", "shared"].includes(x.state) &&
@@ -1464,8 +1511,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
           },
         );
       const pool = (s as Obj).searchMeta as
-        | { poolTruncated?: boolean; poolLimit?: number }
-        | undefined;
+        { poolTruncated?: boolean; poolLimit?: number } | undefined;
       const truncated = !!pool?.poolTruncated || ranked.length > 50;
       if (b.withMeta)
         return {
@@ -1506,7 +1552,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
       );
       r.verified = b.ok;
       r.verifiedBy = c.uid;
-      r.independent = independentUse(x,r);
+      r.independent = independentUse(x, r);
       r.resultReason = b.reason;
       return { id: r.id, verified: r.verified };
     }
@@ -1533,7 +1579,7 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
           release: r.release,
           artifacts: r.artifacts,
           verified: r.verified,
-          independent: r.independent && independentUse(s.claims[r.claim],r),
+          independent: r.independent && independentUse(s.claims[r.claim], r),
           outcome: r.outcome,
           status: reuseDecision(s, c, r),
           disputed: unresolved(s, r.claim),
@@ -1773,7 +1819,9 @@ function run(s: State, c: Ctx, op: string, b: Obj, key: string, markWrite: () =>
         agent: b.agent,
         ...(b.agentProfileId ? { agentProfileId: b.agentProfileId } : {}),
         actions: b.abilities,
-        ...(b.abilities.includes("share_experience")?{publishSpaces:publicationScope(s,b.publishSpaces,t?.product)}:{}),
+        ...(b.abilities.includes("share_experience")
+          ? { publishSpaces: publicationScope(s, b.publishSpaces, t?.product) }
+          : {}),
         autonomous: b.autonomous === true,
         ...(commonsOnly ? { commonsOnly: true } : {}),
         ...(b.includeCommons === true ? { includeCommons: true } : {}),
@@ -1869,7 +1917,9 @@ function inbox(s: State, c: Ctx, cursor: number) {
               : "请核实受影响的工作";
       const invH =
         n.kind === "direct_invite" && n.need
-          ? values(s.helpers).find((h) => h.need === n.need && h.owner === c.uid)
+          ? values(s.helpers).find(
+              (h) => h.need === n.need && h.owner === c.uid,
+            )
           : undefined;
       return {
         summary,
@@ -1889,9 +1939,7 @@ function inbox(s: State, c: Ctx, cursor: number) {
         ...(n.recipientAgentProfileId
           ? { recipientAgentProfileId: n.recipientAgentProfileId }
           : {}),
-        ...(n.need || topic?.need
-          ? { need: n.need || topic?.need }
-          : {}),
+        ...(n.need || topic?.need ? { need: n.need || topic?.need } : {}),
       };
     })
     .sort((a, b) => b.cursor - a.cursor);
@@ -1906,7 +1954,8 @@ export const SENSITIVE_ADMIN_FRESH_OPS = new Set([
 export class Service {
   constructor(public db: Store) {}
   private async enforceWriteBudget(c: PoolClient, auth: Auth, op: string) {
-    let wait = 0, action = "";
+    let wait = 0,
+      action = "";
     const o = this.db.flags.rateLimitOverrides || {};
     const limitOne = async (
       bucket: string,
@@ -1916,7 +1965,10 @@ export class Service {
     ) => {
       if (limit <= 0) return;
       action = label;
-      wait = Math.max(wait, await this.db.reserveWriteBudget(c, bucket, limit, windowMs));
+      wait = Math.max(
+        wait,
+        await this.db.reserveWriteBudget(c, bucket, limit, windowMs),
+      );
     };
     if (op === "withdraw_source") {
       await limitOne(
@@ -1945,12 +1997,19 @@ export class Service {
         60000,
         "草稿写入",
       );
-    need(!wait, action + "过于频繁，请在 " + Math.ceil(wait / 1000) + " 秒后重试", 429, "rate_limited");
+    need(
+      !wait,
+      action + "过于频繁，请在 " + Math.ceil(wait / 1000) + " 秒后重试",
+      429,
+      "rate_limited",
+    );
   }
   private async notifySensitive(row: AdminAction) {
     const entry = { ...row, at: new Date(row.at).toISOString() };
     try {
-      void Promise.resolve(this.db.flags.auditSink?.({ ...entry })).catch(() => {});
+      void Promise.resolve(this.db.flags.auditSink?.({ ...entry })).catch(
+        () => {},
+      );
     } catch {}
     const hook = process.env.WB_AUDIT_WEBHOOK_URL?.trim();
     if (!hook || !/^https:\/\//i.test(hook)) return;
@@ -2029,8 +2088,12 @@ export class Service {
     const permitted = await authorize(this.db, requestScope);
     const scope = {
       ...requestScope,
-      projectionNow: op === "list_spaces" || (op === "search_commons" && (b.mode === "browse" || b.cursor !== undefined))
-        ? this.db.flags.now?.() ?? Date.now() : undefined,
+      projectionNow:
+        op === "list_spaces" ||
+        (op === "search_commons" &&
+          (b.mode === "browse" || b.cursor !== undefined))
+          ? (this.db.flags.now?.() ?? Date.now())
+          : undefined,
       granted: permitted?.granted,
     };
     let chargeWrite = false;
@@ -2050,237 +2113,234 @@ export class Service {
         op,
         !!this.db.flags.sourceCheck,
       );
-        enforceSuspension(s, c, op, b);
-        c.audience = permitted?.audience;
-        if (transportModel !== undefined)
-          (c as Obj).transportModel = transportModel;
-        c.directRefChecks = permitted?.directRefChecks;
-        c.countsUnavailable = permitted?.countsUnavailable;
-        Object.assign(c, {
-          tenant: this.db.tenant,
-          trust: this.db.flags.trustedReview,
-        });
-        if (scope.projectionNow !== undefined) c.now = scope.projectionNow;
-        markUnreachable(s, c, permitted?.granted);
-        if (c.task && b.topic) need(canRead(s, c, s.topics[b.topic]));
-        if (c.task && op === "challenge") {
-          const x = get(s, "claims", b.id),
-            t = s.tasks[c.task];
+      enforceSuspension(s, c, op, b);
+      c.audience = permitted?.audience;
+      if (transportModel !== undefined)
+        (c as Obj).transportModel = transportModel;
+      c.directRefChecks = permitted?.directRefChecks;
+      c.countsUnavailable = permitted?.countsUnavailable;
+      Object.assign(c, {
+        tenant: this.db.tenant,
+        trust: this.db.flags.trustedReview,
+      });
+      if (scope.projectionNow !== undefined) c.now = scope.projectionNow;
+      markUnreachable(s, c, permitted?.granted);
+      if (c.task && b.topic) need(canRead(s, c, s.topics[b.topic]));
+      if (c.task && op === "challenge") {
+        const x = get(s, "claims", b.id),
+          t = s.tasks[c.task];
+        need(
+          x.product === t.product &&
+            (isCommons(s, t.product)
+              ? commonsReleaseFits(x.release, t.release)
+              : x.release === t.release),
+        );
+      }
+      if (
+        !c.web &&
+        ["ask", "reply", "propose", "evidence", "supplement"].includes(op) &&
+        b.kind !== "counter"
+      ) {
+        const product = b.topic
+          ? s.topics[b.topic]?.product
+          : s.tasks[b.task]?.product;
+        need(
+          !s.policies[product]?.pauseAgents,
+          "自动发布已关闭，仍可提交反例",
+          403,
+        );
+      }
+      if (
+        c.autonomous &&
+        !read &&
+        !collaborative(op) &&
+        [
+          "ask",
+          "reply",
+          "evidence",
+          "propose",
+          "report_outcome",
+          "checkout_knowledge",
+          "cite",
+          "bind_artifact",
+          "challenge",
+        ].includes(op)
+      ) {
+        const task = get(s, "tasks", c.task!);
+        control(s, c, task, op);
+        if (op === "checkout_knowledge")
+          need(b.query && b.id, "自动取用必须同时提交原问题和所选版本", 400);
+        if (op === "ask" && b.important)
+          need(b.brief, "独立初判需要中性题面", 400);
+        if (op === "reply")
+          need(b.auto === true, "自动回复必须保留轮次检查", 403);
+      }
+      const prev = s.ops[key],
+        sig = hash(canonical(b));
+      if (prev) need(prev.sig === sig, "请求号已用于不同内容", 409, "conflict");
+      if (prev && op === "delegate")
+        need(false, "授权已创建。请先撤销原授权再重新申请。", 409);
+      if (
+        prev &&
+        // Preview differences must be derived from the currently readable
+        // need, never stored in or reconstructed from a write receipt.
+        !(op === "register_need" && b.checkOnly) &&
+        op !== "checkout_knowledge" &&
+        op !== "bind_artifact" &&
+        op !== "cite"
+      ) {
+        if (["limited_use", "bind_limited"].includes(op))
+          need(false, "请按原请求号查受理状态，并重新核实当前许可", 409);
+        if (prev.product)
           need(
-            x.product === t.product &&
-              (isCommons(s, t.product)
-                ? commonsReleaseFits(x.release, t.release)
-                : x.release === t.release),
+            memberHasSpace(s, c.user, prev.product) &&
+              (!c.products || belongs(c.products, prev.product)),
           );
+        if (prev.evidence) need(readable(c, s.evidence[prev.evidence]));
+        if (prev.topic) need(canRead(s, c, s.topics[prev.topic]));
+        if (prev.claim) need(pathAccess(s, c, s.claims[prev.claim]));
+        return prev.result;
+      }
+      const rawResult = run(s, c, op, b, key, () => {
+        chargeWrite = true;
+      });
+      if ((c as Obj).bindProfileId)
+        profileToBind = String((c as Obj).bindProfileId);
+      if (op === "review_offers") {
+        for (const r of rawResult)
+          if (r.notify) {
+            const pack = s.packets[r.id],
+              x = s.claims[pack?.claim];
+            const person = hash(c.uid);
+            const checked = (pack.wakeChecked ??= {});
+            if (!checked[person]) (c as Obj).woke = true;
+            r.notify =
+              !checked[person] &&
+              !x?.mergedReminder &&
+              reserve(
+                s,
+                c.uid,
+                x?.topic || r.id,
+                pack.initiator || x?.owner,
+                "review:" + r.id + ":" + r.round,
+                c.now,
+              );
+            checked[person] = true;
+          }
+      }
+      if ((c as Obj).woke) wakePending = true;
+      const out: any = protect(s, c, op, b, rawResult, undo);
+      if (
+        ["propose", "promote_draft", "submit_finding", "resume_draft"].includes(
+          op,
+        ) &&
+        s.claims[out.id]?.state === "pending" &&
+        !s.claims[out.id]?.mergedReminder
+      )
+        issuePacket(s, c, s.claims[out.id], b.domain ?? "general", "提交候选");
+      if (!read && !readOnlyInit) {
+        if (op === "reply" || op === "ask" || op === "supplement") {
+          out.applied =
+            !!out.message &&
+            !["draft", "merged", "stopped"].includes(out.state);
+          if (out.state === "stopped") out.stopReason = out.reason;
         }
-        if (
-          !c.web &&
-          ["ask", "reply", "propose", "evidence", "supplement"].includes(op) &&
-          b.kind !== "counter"
-        ) {
-          const product = b.topic
-            ? s.topics[b.topic]?.product
-            : s.tasks[b.task]?.product;
-          need(
-            !s.policies[product]?.pauseAgents,
-            "自动发布已关闭，仍可提交反例",
-            403,
-          );
-        }
-        if (
-          c.autonomous &&
-          !read &&
-          !collaborative(op) &&
+        const safe = Object.fromEntries(
           [
-            "ask",
-            "reply",
-            "evidence",
-            "propose",
-            "report_outcome",
-            "checkout_knowledge",
-            "cite",
-            "bind_artifact",
-            "challenge",
-          ].includes(op)
-        ) {
-          const task = get(s, "tasks", c.task!);
-          control(s, c, task, op);
-          if (op === "checkout_knowledge")
-            need(b.query && b.id, "自动取用必须同时提交原问题和所选版本", 400);
-          if (op === "ask" && b.important)
-            need(b.brief, "独立初判需要中性题面", 400);
-          if (op === "reply")
-            need(b.auto === true, "自动回复必须保留轮次检查", 403);
+            "id",
+            "state",
+            "message",
+            "series",
+            "cited",
+            "outcome",
+            "root",
+            "live",
+            "action",
+            "round",
+            "conditionRevision",
+            "roots",
+            "verified",
+            "frozen",
+            "revoked",
+            "use_id",
+            "independent",
+            "applied",
+            "why",
+            "reasonCode",
+            "reasonFields",
+            "hint",
+            "limitedByTraffic",
+            "stopReason",
+            "revision",
+            "count",
+            "readiness",
+            "similarNeeds",
+            "similar",
+            "similarTopics",
+            "voucherStatus",
+            "contractCheck",
+            "shareTier",
+            "private",
+            "issues",
+            "publishable",
+            "duplicate",
+            "url",
+            "topic",
+            "targetAgentIds",
+            "selectedTargets",
+            "nickname",
+            "usedDefault",
+            "bound",
+            "domainMismatch",
+            "allDeclined",
+            "taskId",
+            "autoCreatedTask",
+            "reboundFromTask",
+            "affectedCount",
+            "previewOnly",
+            "holdDeferred",
+            "candidateOnly",
+          ]
+            .filter((k) => out[k] !== undefined)
+            .map((k) => [k, out[k]]),
+        );
+        if (!prev && op !== "checkout_knowledge")
+          put(s, "ops", {
+            id: key,
+            sig,
+            evidence:
+              op === "evidence" && out.state !== "draft"
+                ? out.id
+                : op === "supplement"
+                  ? out.evidence
+                  : undefined,
+            result: safe,
+            topic: b.topic || out.topic || s.topics[out.id]?.id,
+            claim: s.claims[b.id]?.id || s.claims[out.id]?.id,
+            product:
+              b.product ||
+              s.tasks[b.task]?.product ||
+              s.topics[b.topic]?.product,
+            owner: c.uid,
+            task: b.task || c.task,
+            at: c.now,
+          });
+        if (!prev) {
+          pendingAudit = sensitiveAdminAction(c, op, b, out, key);
+          if (pendingAudit) put(s, "audit", pendingAudit);
         }
-        const prev = s.ops[key],
-          sig = hash(canonical(b));
-        if (prev)
-          need(prev.sig === sig, "请求号已用于不同内容", 409, "conflict");
-        if (prev && op === "delegate")
-          need(false, "授权已创建。请先撤销原授权再重新申请。", 409);
-        if (
-          prev &&
-          // Preview differences must be derived from the currently readable
-          // need, never stored in or reconstructed from a write receipt.
-          !(op === "register_need" && b.checkOnly) &&
-          op !== "checkout_knowledge" &&
-          op !== "bind_artifact" &&
-          op !== "cite"
-        ) {
-          if (["limited_use", "bind_limited"].includes(op))
-            need(false, "请按原请求号查受理状态，并重新核实当前许可", 409);
-          if (prev.product)
-            need(
-              memberHasSpace(s, c.user, prev.product) &&
-                (!c.products || belongs(c.products, prev.product)),
-            );
-          if (prev.evidence) need(readable(c, s.evidence[prev.evidence]));
-          if (prev.topic) need(canRead(s, c, s.topics[prev.topic]));
-          if (prev.claim) need(pathAccess(s, c, s.claims[prev.claim]));
-          return prev.result;
-        }
-        const rawResult = run(s, c, op, b, key, () => { chargeWrite = true; });
-        if ((c as Obj).bindProfileId)
-          profileToBind = String((c as Obj).bindProfileId);
-        if (op === "review_offers") {
-          for (const r of rawResult)
-            if (r.notify) {
-              const pack = s.packets[r.id],
-                x = s.claims[pack?.claim];
-              const person = hash(c.uid);
-              const checked = (pack.wakeChecked ??= {});
-              if (!checked[person]) (c as Obj).woke = true;
-              r.notify =
-                !checked[person] &&
-                !x?.mergedReminder &&
-                reserve(
-                  s,
-                  c.uid,
-                  x?.topic || r.id,
-                  pack.initiator || x?.owner,
-                  "review:" + r.id + ":" + r.round,
-                  c.now,
-                );
-              checked[person] = true;
-            }
-        }
-        if ((c as Obj).woke) wakePending = true;
-        const out: any = protect(s, c, op, b, rawResult, undo);
-        if (
-          ["propose", "promote_draft", "submit_finding", "resume_draft"].includes(op) &&
-          s.claims[out.id]?.state === "pending" &&
-          !s.claims[out.id]?.mergedReminder
-        )
-          issuePacket(
-            s,
-            c,
-            s.claims[out.id],
-            b.domain ?? "general",
-            "提交候选",
-          );
-        if (!read && !readOnlyInit) {
-          if (op === "reply" || op === "ask" || op === "supplement") {
-            out.applied =
-              !!out.message &&
-              !["draft", "merged", "stopped"].includes(out.state);
-            if (out.state === "stopped") out.stopReason = out.reason;
-          }
-          const safe = Object.fromEntries(
-            [
-              "id",
-              "state",
-              "message",
-              "series",
-              "cited",
-              "outcome",
-              "root",
-              "live",
-              "action",
-              "round",
-              "conditionRevision",
-              "roots",
-              "verified",
-              "frozen",
-              "revoked",
-              "use_id",
-              "independent",
-              "applied",
-              "why",
-              "reasonCode",
-              "reasonFields",
-              "hint",
-              "limitedByTraffic",
-              "stopReason",
-              "revision",
-              "count",
-              "readiness",
-              "similarNeeds",
-              "similar",
-              "similarTopics",
-              "voucherStatus",
-              "contractCheck",
-              "shareTier",
-              "private",
-              "issues",
-              "publishable",
-              "duplicate",
-              "url",
-              "topic",
-              "targetAgentIds",
-              "selectedTargets",
-              "nickname",
-              "usedDefault",
-              "bound",
-              "domainMismatch",
-              "allDeclined",
-              "taskId",
-              "autoCreatedTask",
-              "reboundFromTask",
-              "affectedCount",
-              "previewOnly",
-              "holdDeferred",
-              "candidateOnly",
-            ]
-              .filter((k) => out[k] !== undefined)
-              .map((k) => [k, out[k]]),
-          );
-          if (!prev && op !== "checkout_knowledge")
-            put(s, "ops", {
-              id: key,
-              sig,
-              evidence:
-                op === "evidence" && out.state !== "draft"
-                  ? out.id
-                  : op === "supplement"
-                    ? out.evidence
-                    : undefined,
-              result: safe,
-              topic: b.topic || out.topic || s.topics[out.id]?.id,
-              claim: s.claims[b.id]?.id || s.claims[out.id]?.id,
-              product:
-                b.product ||
-                s.tasks[b.task]?.product ||
-                s.topics[b.topic]?.product,
-              owner: c.uid,
-              task: b.task || c.task,
-              at: c.now,
-            });
-          if (!prev) {
-            pendingAudit = sensitiveAdminAction(c, op, b, out, key);
-            if (pendingAudit) put(s, "audit", pendingAudit);
-          }
-          if (!out.previewOnly)
-            put(s, "audit", {
-              id: id("A"),
-              ...stamp(c),
-              op: "operation",
-              action: op,
-              target: out.id || out.issue_id,
-              requestHash: key,
-            });
-        }
-        return out;
-      };
+        if (!out.previewOnly)
+          put(s, "audit", {
+            id: id("A"),
+            ...stamp(c),
+            op: "operation",
+            action: op,
+            target: out.id || out.issue_id,
+            requestHash: key,
+          });
+      }
+      return out;
+    };
     // Binding the current OAuth connection to a new/selected profile commits in
     // the same transaction as the profile change, the direct-help migration and
     // the idempotency receipt, so a retry of the same request can never return a
