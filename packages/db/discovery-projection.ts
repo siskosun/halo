@@ -1,3 +1,4 @@
+import { pendingLegacy } from "../domain/source-key.ts";
 import type { QueryResult } from "pg";
 import { acting, markUnreachable } from "../domain/access.ts";
 import {
@@ -305,13 +306,7 @@ export async function projectDiscovery(
     ? `and e.body->>'restricted' is distinct from 'true'
        and translate(coalesce(e.body->>'body',''),'ſK','sk') collate "C" !~* ${bind(sensitiveSqlPattern)}`
     : "";
-  const withdrawn = Object.entries(s.policies.system.tombstones ?? {})
-    .filter(([, timestamp]) => timestamp)
-    .map(([digest]) => digest);
-  const liveSource = withdrawn.length
-    ? `and encode(sha256(convert_to((e.body->>'source') || '@' || (e.body->>'revision'),'UTF8')),
-                   'hex') not in (select unnest(${bind(withdrawn)}::text[]))`
-    : "";
+  const liveSource = liveSourceSql(s.policies.system, bind);
   // Check approved exceptions as one set. Repeatedly scanning a parameter
   // array inside the per-reference lookup becomes quadratic for large ACLs.
   const eligible = `with eligible as (
@@ -399,4 +394,24 @@ export async function projectDiscovery(
   };
   Object.defineProperty(s, "browsePage", { value: result });
   return ids;
+}
+
+export function liveSourceSql(system: Item, bind: (value: unknown) => string) {
+  const withdrawn = Object.entries(system.tombstones ?? {})
+    .filter(([digest]) => pendingLegacy(system, digest))
+    .map(([digest]) => digest);
+  const legacySource = withdrawn.length
+    ? `and encode(sha256(convert_to((e.body->>'source') || '@' || (e.body->>'revision'),'UTF8')),
+                   'hex') not in (select unnest(${bind(withdrawn)}::text[]))`
+    : "";
+  const exact = Object.keys(system.sourceTombstones ?? {});
+  return (
+    legacySource +
+    (exact.length
+      ? ` and ('v2:' || encode(sha256(convert_to(
+            encode(convert_to(e.body->>'source','UTF8'),'hex') || ':' ||
+            encode(convert_to(e.body->>'revision','UTF8'),'hex'),'UTF8')),'hex'))
+            not in (select unnest(${bind(exact)}::text[]))`
+      : "")
+  );
 }

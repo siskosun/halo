@@ -1,3 +1,4 @@
+import { sourceWithdrawn } from "./source-key.ts";
 import {
   check,
   need,
@@ -442,7 +443,7 @@ export function addEvidence(s: State, c: Ctx, t: Item, b: Obj) {
   if (b.group) need(belongs(c.user.groups, b.group));
   if (t.group) need(!b.group || b.group === t.group);
   check(
-    !s.policies.system.tombstones?.[hash(b.source + "@" + b.revision)],
+    !sourceWithdrawn(s.policies.system, b.source, b.revision),
     "原来源版本已撤回",
   );
   const parent = b.origin ? get(s, "evidence", b.origin) : null;
