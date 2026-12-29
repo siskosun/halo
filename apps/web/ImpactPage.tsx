@@ -130,7 +130,12 @@ export function ImpactPage({
           label(x.status),
           x.outcome,
           label(x.outcome),
-          ...x.artifacts.map((a) => a.artifact),
+          ...x.artifacts.flatMap((a) => [
+            a.artifact,
+            a.version,
+            `${a.artifact}@${a.version}`,
+            `编号 ${a.artifact} · 版本 ${a.version}`,
+          ]),
         ]
           .join(" ")
           .toLowerCase()
