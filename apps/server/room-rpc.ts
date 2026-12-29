@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { pauseRoom, refreshRoom } from "../../packages/db/room.ts";
+import { failJob, pauseRoom, refreshRoom } from "../../packages/db/room.ts";
 import { need } from "../../packages/domain/model.ts";
 import type { Device } from "./duet.ts";
 
@@ -153,7 +153,9 @@ export async function roomRpc(
     return { state, revision, job: job ?? null };
   }
   const conflict = "任务已失效或结果不一致";
-  need(state === "active" && revision === b.revision, conflict, 409);
+  // A failure pauses in the submission transaction. Allow only an
+  // identical retry while paused, fenced by the original revision.
+  need(revision === b.revision, conflict, 409);
   const text =
     b.status === "ok"
       ? "【" + m.slot + " · Codex】\n" + b.text
@@ -166,10 +168,14 @@ export async function roomRpc(
   } = await tx.query(
     `SELECT j.deadline,o.text FROM room_job j LEFT JOIN room_outbox o
  ON j.tenant=o.tenant AND j.room=o.room AND j.id=o.id AND j.revision=o.revision
- WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.state IN ('claimed','delivered')`,
+ WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.state IN ('claimed','delivered','failed')`,
     args,
   );
-  need(job, conflict, 409);
+  need(
+    job && (state === "active" || (b.status !== "ok" && !job.deadline)),
+    conflict,
+    409,
+  );
   if (!job.deadline) {
     need(job.text === text, conflict, 409);
     return ok;
@@ -186,6 +192,7 @@ export async function roomRpc(
     args.slice(0, 3),
   );
   need(allocated, conflict, 409);
+  if (b.status !== "ok") await failJob(tx, t, b.roomId, b.jobId);
   await tx.query(
     "INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid) VALUES($1,$2,$3,$4,$5,$6,$7)",
     [...key, b.jobId, revision, allocated.seq, text, randomUUID()],

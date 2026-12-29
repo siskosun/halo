@@ -277,6 +277,9 @@ try {
         ).length,
         2,
       );
+      assert.equal((await one("SELECT state FROM room")).state, "paused");
+      await bridge.tick();
+      await send("继续");
       await result();
       // A committed command during the final membership fetch must win over send.
       const beforePause = attempts.length;

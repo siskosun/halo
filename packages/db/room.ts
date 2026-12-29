@@ -16,6 +16,8 @@ type Room = {
   owner: string;
   state: string;
   revision: number;
+  remaining: number;
+  next_slot: Slot;
   members_snapshot: string[];
 };
 type Member = {
@@ -292,63 +294,108 @@ export class RoomQueue {
           [...key, ended ? "ended" : "paused"],
         );
         room.revision++;
-        await tx.query(
-          "UPDATE room_job SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
-          key,
-        );
-        await tx.query(
-          "UPDATE room_outbox SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state NOT IN ('delivered','cancelled')",
-          key,
-        );
+        await cancelWork(tx, key);
         return ended ? reply("ended", "已结束") : reply("paused", "已暂停");
       }
-      case "继续":
+      case "继续": {
         if (!owner || room.state !== "paused") return denied;
+        if (
+          room.remaining &&
+          !(await schedule(tx, tenant, room.id, room.next_slot))
+        )
+          return { code: "paused", roomId: room.id };
         await tx.query(
           "UPDATE room SET state='active' WHERE tenant=$1 AND id=$2",
           key,
         );
         return reply("resumed", "已继续");
+      }
+      case "discussion":
+      case "supplement":
       case "question": {
-        if (room.state !== "active") return reply("paused", "已暂停");
-        const { slot, question } = command;
-        const status = await readiness(slot);
-        if (status !== "就绪")
-          return reply(
-            status === "离线" ? "offline" : "unbound",
-            slot + " " + status,
+        // Commands can beat the timeout sweep. Under the room lock also
+        // recognize pending failure receipts from before the RPC upgrade.
+        const {
+          rows: [currentJob],
+        } = await tx.query(
+          `SELECT j.id,j.slot,j.deadline<=clock_timestamp() AS overdue,o.text
+           FROM room_job j LEFT JOIN room_outbox o USING(tenant,room,id,revision)
+           WHERE j.tenant=$1 AND j.room=$2 AND j.state IN ('pending','claimed')`,
+          key,
+        );
+        let busy = currentJob;
+        if (busy?.overdue) {
+          await pauseRoom(tx, tenant, room.id, "领取超时，已暂停");
+          room.state = "paused";
+          room.revision++;
+          busy = undefined;
+        } else if (
+          busy &&
+          ["答复已拦截", "已拒绝答复", "答复失败"].includes(busy.text)
+        ) {
+          await failJob(tx, tenant, room.id, busy.id);
+          room.state = "paused";
+          busy = undefined;
+        }
+        const supplement = command.kind === "supplement";
+        if (!supplement && room.state !== "active")
+          return reply("paused", "已暂停");
+        if (
+          busy &&
+          !supplement &&
+          (command.kind === "discussion" || !room.remaining)
+        )
+          return reply("busy", "正在回答，请稍后再问");
+        const slot: Slot =
+          command.kind === "question" ? command.slot : (busy?.slot ?? "A");
+        if (command.kind === "discussion" && players.length < 2)
+          return reply("unbound", "请先加入 B 并绑定双方设备");
+        if (command.kind === "question" && !busy) {
+          const status = await readiness(slot);
+          if (status !== "就绪")
+            return reply(
+              status === "离线" ? "offline" : "unbound",
+              slot + " " + status,
+            );
+        }
+        if (busy) {
+          await tx.query(
+            "UPDATE room SET revision=revision+1 WHERE tenant=$1 AND id=$2",
+            key,
           );
-        const busy = await tx.query(
-          "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
-          key,
+          room.revision++;
+          await cancelWork(tx, key);
+        }
+        const idle = supplement && !busy;
+        const result = await reply(
+          idle ? "recorded" : "queued",
+          idle ? "已记录补充" : "已点名 " + slot,
+          command.question,
         );
-        if (busy.rowCount) return reply("busy", "正在回答，请稍后再问");
-        const result = await reply("queued", "已点名 " + slot, question);
-        const events = await tx.query<PublicEvent>(
-          `SELECT seq,actor,text FROM room_event WHERE tenant=$1 AND room=$2
- AND kind IN ('question','answer') ORDER BY seq DESC LIMIT 8`,
-          key,
-        );
+        const starting = command.kind === "discussion";
         await tx.query(
-          `INSERT INTO room_job(tenant,room,id,revision,slot,events,device)
- VALUES($1,$2,$3,$4,$5,$6,$7)`,
+          `UPDATE room SET instruction_seq=$3,
+           topic_seq=CASE WHEN $4 THEN $3 ELSE topic_seq END,
+           remaining=$5,next_slot=coalesce($6,next_slot)
+           WHERE tenant=$1 AND id=$2`,
           [
             ...key,
-            randomUUID(),
-            room.revision,
-            slot,
-            JSON.stringify(roomContext(events.rows)),
-            players.find((p) => p.slot === slot)!.device,
+            result.seq,
+            starting || (!busy && !supplement),
+            starting ? command.rounds * 2 : room.remaining,
+            idle ? null : slot,
           ],
         );
+        if (!idle && !(await schedule(tx, tenant, room.id, slot)))
+          return { ...result, code: "paused" };
         return result;
       }
       case "invalid":
-        return reply("invalid", "问题请写 1–800 字");
+        return reply("invalid", "请写 1–800 字，讨论限 1–3 轮");
       case "help":
         return reply(
           "help",
-          "可用：加入、状态、A 问题、B 问题、暂停、继续、结束、退出",
+          "可用：加入、状态、A 问题、B 问题、讨论 [N轮] 主题、补充 内容、暂停、继续、结束、退出",
         );
     }
   }
@@ -356,7 +403,9 @@ export class RoomQueue {
   async cleanup() {
     const due = await this.db.pool.query(
       `SELECT r.id FROM room r WHERE r.tenant=$1 AND r.state<>'ended' AND r.expires>now()
-      AND (EXISTS (SELECT 1 FROM room_job j WHERE j.tenant=r.tenant AND j.room=r.id AND j.state='claimed' AND j.deadline<=now())
+      AND ((r.remaining>0 AND r.state='active' AND EXISTS (
+        SELECT 1 FROM room_member m WHERE m.tenant=r.tenant AND m.room=r.id AND m.seen<now()-interval '45 seconds'))
+        OR EXISTS (SELECT 1 FROM room_job j WHERE j.tenant=r.tenant AND j.room=r.id AND j.state='claimed' AND j.deadline<=now())
         OR EXISTS (SELECT 1 FROM room_member m WHERE m.tenant=r.tenant AND m.room=r.id AND m.device IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM duet_device d JOIN record p ON p.tenant=d.tenant AND p.kind='people' AND p.id=d.uid
           WHERE d.tenant=m.tenant AND d.id=m.device AND d.uid=m.uid AND d.epoch=m.epoch
@@ -412,14 +461,7 @@ export async function pauseRoom(
     key,
   );
   if (!r) return;
-  await tx.query(
-    "UPDATE room_job SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
-    key,
-  );
-  await tx.query(
-    "UPDATE room_outbox SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state NOT IN ('delivered','cancelled')",
-    key,
-  );
+  await cancelWork(tx, key);
   await tx.query(
     `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid)
  SELECT tenant,id,$3,$4,$5,$6,$7 FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
@@ -432,7 +474,7 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
   const {
     rows: [room],
   } = await tx.query(
-    "SELECT state,revision,expires<=clock_timestamp() AS expired FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' FOR UPDATE",
+    "SELECT state,revision,remaining,expires<=clock_timestamp() AS expired FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' FOR UPDATE",
     key,
   );
   if (!room) return;
@@ -462,7 +504,17 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
     "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state='claimed' AND deadline<=clock_timestamp()",
     key,
   );
+  const offline =
+    room.remaining &&
+    room.state === "active" &&
+    (
+      await tx.query(
+        "SELECT 1 FROM room_member WHERE tenant=$1 AND room=$2 AND seen<clock_timestamp()-interval '45 seconds'",
+        key,
+      )
+    ).rowCount;
   if (
+    offline ||
     lost.rowCount ||
     overdue.rowCount ||
     (room.expired && room.state === "active")
@@ -471,10 +523,122 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
       tx,
       tenant,
       id,
-      overdue.rowCount ? "领取超时，已暂停" : "授权失效，已暂停",
+      overdue.rowCount
+        ? "领取超时，已暂停"
+        : offline
+          ? "离线或未绑定，已暂停"
+          : "授权失效，已暂停",
     );
     room.state = "paused";
     room.revision++;
   }
   return room.expired ? undefined : room;
+}
+
+async function cancelWork(tx: PoolClient, key: string[]) {
+  await tx.query(
+    "UPDATE room_job SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
+    key,
+  );
+  await tx.query(
+    "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending'",
+    key,
+  );
+}
+
+// All callers hold the room row. Only group-confirmed answers advance the cursor.
+export async function advance(
+  tx: PoolClient,
+  tenant: string,
+  id: string,
+  slot: Slot,
+) {
+  const next = slot === "A" ? "B" : "A";
+  const {
+    rows: [cursor],
+  } = await tx.query(
+    `UPDATE room SET remaining=remaining-1,next_slot=$3
+     WHERE tenant=$1 AND id=$2 AND remaining>0 AND next_slot=$4 RETURNING remaining`,
+    [tenant, id, next, slot],
+  );
+  if (cursor?.remaining) await schedule(tx, tenant, id, next);
+}
+
+async function schedule(
+  tx: PoolClient,
+  tenant: string,
+  id: string,
+  slot: Slot,
+) {
+  const key = [tenant, id];
+  const {
+    rows: [room],
+  } = await tx.query(
+    `SELECT remaining,topic_seq,instruction_seq,
+       (SELECT count(*) FROM room_job WHERE tenant=$1 AND room=$2
+        AND scheduled_at>statement_timestamp()-interval '1 minute')>=12 AS limited
+     FROM room WHERE tenant=$1 AND id=$2`,
+    key,
+  );
+  const { rows: ready } = await tx.query(
+    `SELECT m.slot,m.device FROM room_member m
+     JOIN duet_device d ON d.tenant=m.tenant AND d.id=m.device AND d.uid=m.uid AND d.epoch=m.epoch
+     JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
+     WHERE m.tenant=$1 AND m.room=$2 AND m.consent AND NOT m.withdrawn
+     AND p.body->>'active'='true' AND (p.body->>'epoch')::int=m.epoch
+     AND NOT d.revoked AND d.expires>clock_timestamp()
+     AND m.seen BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()
+     ORDER BY d.id FOR SHARE OF p,d`,
+    key,
+  );
+  const target = ready.find((m) => m.slot === slot);
+  if (room.limited || !target || (room.remaining && ready.length !== 2)) {
+    await pauseRoom(
+      tx,
+      tenant,
+      id,
+      room.limited ? "调度过快，已暂停" : "离线或未绑定，已暂停",
+    );
+    return false;
+  }
+  const events = await tx.query<PublicEvent>(
+    `WITH public AS (
+       SELECT seq,actor,text,kind FROM room_event WHERE tenant=$1 AND room=$2 AND kind IN ('question','answer')
+     )
+     SELECT seq,actor,text FROM public ORDER BY CASE
+       WHEN seq IN ($3,$4) THEN 0
+       WHEN seq=(SELECT max(seq) FROM public WHERE kind='answer' AND actor<>$5) THEN 1
+       ELSE 2 END,seq DESC LIMIT 8`,
+    [...key, room.topic_seq, room.instruction_seq, slot],
+  );
+  await tx.query(
+    `INSERT INTO room_job(tenant,room,id,revision,slot,events,device)
+     SELECT tenant,id,$3,revision,$4,$5,$6 FROM room WHERE tenant=$1 AND id=$2`,
+    [
+      ...key,
+      randomUUID(),
+      slot,
+      JSON.stringify(roomContext(events.rows)),
+      target.device,
+    ],
+  );
+  return true;
+}
+
+// Release room_busy while leaving the fixed failure receipt deliverable.
+// The existing revision permits exact result retries until invalidation.
+export async function failJob(
+  tx: PoolClient,
+  tenant: string,
+  id: string,
+  job: string,
+) {
+  await tx.query(
+    "UPDATE room_job SET state='failed' WHERE tenant=$1 AND room=$2 AND id=$3",
+    [tenant, id, job],
+  );
+  await tx.query("UPDATE room SET state='paused' WHERE tenant=$1 AND id=$2", [
+    tenant,
+    id,
+  ]);
 }

@@ -12,6 +12,25 @@ export function parseRoom(text: string) {
     case "退出":
       return { kind: command } as const;
   }
+  const instruction = /^(讨论|补充)(?:\s+([\s\S]*))?$/.exec(command);
+  if (instruction) {
+    const discussion = instruction[1] === "讨论";
+    let question = instruction[2]?.trim() ?? "";
+    const count = discussion && /^([+-]?[\d.]+)轮(?=\s|$)/.exec(question);
+    if (count) {
+      if (!/^[123]$/.test(count[1])) return { kind: "invalid" } as const;
+      question = question.slice(count[0].length).trim();
+    }
+    if (!question || Array.from(question).length > 800)
+      return { kind: "invalid" } as const;
+    return discussion
+      ? ({
+          kind: "discussion",
+          question,
+          rounds: count ? Number(count[1]) : 1,
+        } as const)
+      : ({ kind: "supplement", question } as const);
+  }
   const match = /^([AB])(?:[ \t　]+([\s\S]*))?$/.exec(command);
   if (!match) return { kind: "help" } as const;
   const question = match[2]?.trim();
@@ -20,14 +39,17 @@ export function parseRoom(text: string) {
   return { kind: "question", slot: match[1] as Slot, question } as const;
 }
 
-// Keep a contiguous suffix. Never truncate a question or split a code point.
-export function roomContext(newestFirst: PublicEvent[]) {
+// Pinned public events come first in the budget, then recent history.
+export function roomContext(priority: PublicEvent[]) {
   let remaining = 4000;
-  const events: PublicEvent[] = [];
-  for (const event of newestFirst) {
-    remaining -= Array.from(event.text).length;
-    if (remaining < 0 || events.length === 8) break;
-    events.push(event);
+  const events = new Map<number, PublicEvent>();
+  for (const { seq, actor, text } of priority) {
+    if (events.size === 8 || !remaining) break;
+    if (events.has(seq)) continue;
+    const excerpt = Array.from(text).slice(0, remaining);
+    if (!excerpt.join("").trim()) continue;
+    remaining -= excerpt.length;
+    events.set(seq, { seq, actor, text: excerpt.join("") });
   }
-  return events.reverse();
+  return [...events.values()].sort((a, b) => a.seq - b.seq);
 }
