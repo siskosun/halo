@@ -437,7 +437,10 @@ export type AgentCard = AgentProfileSummary & {
 export type RecentDelta = {
   approved: number;
   reused: number;
+  /** @deprecated 旧聚合（新增求助 + 未被求助引用的新增开放议题）；新代码读取 newTopics / newPendingNeeds */
   newNeeds: number;
+  newTopics: number;
+  newPendingNeeds: number;
   alerts: number;
 };
 export type ImpactGraphNodeDetail = {
@@ -460,7 +463,10 @@ export type CommunityGalaxy = {
   knowledgeCount: number;
   totalClaimsCount: number;
   reuseCount: number;
+  /** @deprecated 旧聚合计数；请分别读取 openTopicsCount / pendingNeedsCount */
   openNeedsCount: number;
+  openTopicsCount: number;
+  pendingNeedsCount: number;
   alertCount: number;
   recent7d: RecentDelta;
   activeAgents: {
@@ -478,7 +484,10 @@ export type CommunityGalaxy = {
     fn?: string;
     knowledgeCount: number;
     reuseCount: number;
+    /** @deprecated 旧聚合计数；请分别读取 openTopicsCount / pendingNeedsCount */
     openNeedsCount: number;
+    openTopicsCount: number;
+    pendingNeedsCount: number;
     alertCount: number;
     recent7d: RecentDelta;
   }[];
@@ -558,6 +567,15 @@ export type HelpPlazaView = {
   nextCursor?: string | null;
   focus?: HelpPlazaFocus;
 };
+export type CommunityOpenTopic = {
+  id: string;
+  title: string;
+  product: string;
+  release: string;
+  depts: string[];
+  functions: string[];
+  at: number;
+};
 export type CommunityMapView = {
   dimension: "product" | "dept" | "function";
   windowDays: number;
@@ -566,7 +584,10 @@ export type CommunityMapView = {
     validKnowledge: number;
     reusedTasks: number;
     resolvedCount: number;
+    /** @deprecated 旧聚合计数；请分别读取 openTopicsCount / pendingNeedsCount */
     openGapsCount: number;
+    openTopicsCount: number;
+    pendingNeedsCount: number;
     alertsCount: number;
     recent7d: RecentDelta;
   };
@@ -587,6 +608,7 @@ export type CommunityMapView = {
     reuseCount: number;
   }[];
   openGaps: HelpPlazaGap[];
+  openTopics: CommunityOpenTopic[];
   catalog?: {
     knowledge?: {
       id: string;

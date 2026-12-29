@@ -25,6 +25,7 @@ type Props = {
     blockedOnly?: boolean,
     planet?: CommunityGalaxy["planets"][number],
   ) => void;
+  onDrillTopics?: (g: CommunityGalaxy) => void;
   onDrillPlaza: (g: CommunityGalaxy) => void;
   onOpenAgents: () => void;
   onExploreKnowledge?: () => void;
@@ -46,6 +47,8 @@ const ZERO_DELTA: RecentDelta = {
   approved: 0,
   reused: 0,
   newNeeds: 0,
+  newTopics: 0,
+  newPendingNeeds: 0,
   alerts: 0,
 };
 
@@ -87,21 +90,41 @@ function computeGalaxyLayout(
   const radiusFor = (g: CommunityGalaxy) => {
     const r7 = deltaOf(g.recent7d);
     if (timeWindow === "7d") {
-      const score = r7.approved * 1.4 + r7.reused * 1.6 + r7.newNeeds * 0.6 + r7.alerts * 0.8;
+      const score =
+        r7.approved * 1.4 +
+        r7.reused * 1.6 +
+        r7.newTopics * 0.6 +
+        r7.newPendingNeeds * 0.8 +
+        r7.alerts * 0.8;
       return Math.min(38, Math.max(24, 23 + Math.sqrt(score + 0.5) * 6.2));
     }
-    return Math.min(38, Math.max(26, 24 + Math.sqrt(g.knowledgeCount + 1) * 5.2));
+    return Math.min(
+      38,
+      Math.max(26, 24 + Math.sqrt(g.knowledgeCount + 1) * 5.2),
+    );
   };
 
   if (n === 1) {
-    positions.set(galaxies[0].id, { x: cx, y: cy - 4, r: radiusFor(galaxies[0]) });
+    positions.set(galaxies[0].id, {
+      x: cx,
+      y: cy - 4,
+      r: radiusFor(galaxies[0]),
+    });
     return { positions, cx, cy, rx: 280, ry: 102 };
   }
 
   if (n === 2) {
     const rx = 215;
-    positions.set(galaxies[0].id, { x: cx - rx, y: cy, r: radiusFor(galaxies[0]) });
-    positions.set(galaxies[1].id, { x: cx + rx, y: cy, r: radiusFor(galaxies[1]) });
+    positions.set(galaxies[0].id, {
+      x: cx - rx,
+      y: cy,
+      r: radiusFor(galaxies[0]),
+    });
+    positions.set(galaxies[1].id, {
+      x: cx + rx,
+      y: cy,
+      r: radiusFor(galaxies[1]),
+    });
     return { positions, cx, cy, rx, ry: 72 };
   }
 
@@ -186,14 +209,22 @@ function computePlanetLayout(planets: Planet[], width: number, height: number) {
     } else if (n === 3) {
       angle = [-Math.PI * 0.82, -Math.PI * 0.18, Math.PI * 0.5][idx];
     } else if (n === 4) {
-      angle = [-Math.PI * 0.78, -Math.PI * 0.22, Math.PI * 0.22, Math.PI * 0.78][idx];
+      angle = [
+        -Math.PI * 0.78,
+        -Math.PI * 0.22,
+        Math.PI * 0.22,
+        Math.PI * 0.78,
+      ][idx];
     } else {
       // Shift by PI/n so no planet sits directly at -PI/2 above the mother core
       angle = -Math.PI / 2 + Math.PI / n + (idx * 2 * Math.PI) / n;
     }
     const x = n === 1 ? cx + 210 : cx + Math.cos(angle) * rx;
     const y = n === 1 ? cy : cy + Math.sin(angle) * ry;
-    const r = Math.min(29, Math.max(21, 20 + Math.sqrt(pl.knowledgeCount + 1) * 4.4));
+    const r = Math.min(
+      29,
+      Math.max(21, 20 + Math.sqrt(pl.knowledgeCount + 1) * 4.4),
+    );
     positions.set(pl.id, { x, y, r });
   });
 
@@ -205,6 +236,7 @@ export function StarMap({
   dimension,
   onDimension,
   onDrillKnowledge,
+  onDrillTopics,
   onDrillPlaza,
   onOpenAgents,
   onExploreKnowledge,
@@ -224,7 +256,8 @@ export function StarMap({
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>("");
 
   const allGalaxies = map?.galaxies ?? [];
-  const galaxies = listMode && !expanded ? allGalaxies.slice(0, 2) : allGalaxies;
+  const galaxies =
+    listMode && !expanded ? allGalaxies.slice(0, 2) : allGalaxies;
   const links = map?.links ?? [];
   const selected =
     galaxies.find((g) => g.id === selectedId) ?? galaxies[0] ?? undefined;
@@ -232,8 +265,8 @@ export function StarMap({
     ? galaxies.find((g) => g.id === focusedGalaxyId)
     : undefined;
   const selectedPlanet = focusedGalaxy
-    ? focusedGalaxy.planets.find((p) => p.id === selectedPlanetId) ??
-      focusedGalaxy.planets[0]
+    ? (focusedGalaxy.planets.find((p) => p.id === selectedPlanetId) ??
+      focusedGalaxy.planets[0])
     : undefined;
 
   const width = 920;
@@ -257,16 +290,23 @@ export function StarMap({
 
   function moveFocus(
     event: React.KeyboardEvent<HTMLElement | SVGElement>,
-    items: {id: string}[], index: number, select: (id: string) => void,
+    items: { id: string }[],
+    index: number,
+    select: (id: string) => void,
   ) {
-    const step = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1
-      : ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 0;
+    const step = ["ArrowRight", "ArrowDown"].includes(event.key)
+      ? 1
+      : ["ArrowLeft", "ArrowUp"].includes(event.key)
+        ? -1
+        : 0;
     if (!step || !items.length) return;
     event.preventDefault();
     const next = (index + step + items.length) % items.length;
     select(items[next].id);
-    event.currentTarget.closest(".starmap")
-      ?.querySelector<HTMLElement | SVGElement>(`[data-orbit-index="${next}"]`)?.focus();
+    event.currentTarget
+      .closest(".starmap")
+      ?.querySelector<HTMLElement | SVGElement>(`[data-orbit-index="${next}"]`)
+      ?.focus();
   }
 
   const handleDimensionSwitch = (d: "product" | "dept" | "function") => {
@@ -307,7 +347,10 @@ export function StarMap({
     const titleW = visualUnits(shortTitle) * 12.6 + (opts.isCommons ? 52 : 0);
     const subFull = opts.warmText ? `${sub} · ${opts.warmText}` : sub;
     const subW = visualUnits(subFull) * 9.5;
-    const pillW = Math.min(214, Math.max(120, Math.ceil(Math.max(titleW, subW) + 28)));
+    const pillW = Math.min(
+      214,
+      Math.max(120, Math.ceil(Math.max(titleW, subW) + 28)),
+    );
     const pillH = 42;
     const left = Math.max(10, Math.min(width - pillW - 10, x - pillW / 2));
 
@@ -374,18 +417,24 @@ export function StarMap({
   };
 
   return (
-    <section className={expanded ? "starmap" : "starmap starCompact"} data-testid="community-starmap">
+    <section
+      className={expanded ? "starmap" : "starmap starCompact"}
+      data-testid="community-starmap"
+    >
       <div className="starmapHead">
         <div className="starmapHeadTitle">
-          <span className="starmapEyebrow">
-            协作星图
-          </span>
+          <span className="starmapEyebrow">协作星图</span>
           <h2>
             经验与协作
             {globalRecent.approved + globalRecent.reused > 0 && (
-              <span className="starHeaderDelta" title="近 7 天经核验的新增签认与独立复用">
+              <span
+                className="starHeaderDelta"
+                title="近 7 天经核验的新增签认与独立复用"
+              >
                 <TrendingUp size={13} /> 近 7 天 +{globalRecent.approved} 签认
-                {globalRecent.reused > 0 ? ` · +${globalRecent.reused} 复用` : ""}
+                {globalRecent.reused > 0
+                  ? ` · +${globalRecent.reused} 复用`
+                  : ""}
               </span>
             )}
           </h2>
@@ -428,8 +477,7 @@ export function StarMap({
               aria-pressed={timeWindow === "7d"}
               onClick={() => setTimeWindow("7d")}
             >
-              <Clock size={13} />
-              近 7 天动态
+              <Clock size={13} />近 7 天动态
             </button>
           </div>
 
@@ -437,16 +485,32 @@ export function StarMap({
             type="button"
             className={listMode ? "starBtn active" : "starBtn"}
             title={listMode ? "切换到星图视图" : "切换到列表视图"}
-            onClick={() => { exitSubmap(); setListMode((v) => !v); }}
+            onClick={() => {
+              exitSubmap();
+              setListMode((v) => !v);
+            }}
           >
             {listMode ? <Compass size={14} /> : <List size={14} />}
             {listMode ? "星图视图" : "列表视图"}
           </button>
-          <button className="starBtn" type="button" aria-expanded={expanded}
+          <button
+            className="starBtn"
+            type="button"
+            aria-expanded={expanded}
             onClick={() => {
-              if (expanded) { exitSubmap(); if (listMode && !allGalaxies.slice(0,2).some(g=>g.id===selectedId)) setSelectedId(""); }
+              if (expanded) {
+                exitSubmap();
+                if (
+                  listMode &&
+                  !allGalaxies.slice(0, 2).some((g) => g.id === selectedId)
+                )
+                  setSelectedId("");
+              }
               setExpanded(!expanded);
-            }}>{expanded ? "收起星图" : listMode ? "展开全部领域" : "展开完整星图"}</button>
+            }}
+          >
+            {expanded ? "收起星图" : listMode ? "展开全部领域" : "展开完整星图"}
+          </button>
         </div>
       </div>
 
@@ -473,7 +537,11 @@ export function StarMap({
                 </button>
               )}
               {onCreateTask && (
-                <button type="button" className="starBtn" onClick={onCreateTask}>
+                <button
+                  type="button"
+                  className="starBtn"
+                  onClick={onCreateTask}
+                >
                   新建任务
                 </button>
               )}
@@ -487,77 +555,126 @@ export function StarMap({
             const warm7d = r7.approved + r7.reused;
             return (
               <div className="starListItem" role="listitem" key={g.id}>
-              <article
-                tabIndex={selected?.id === g.id ? 0 : -1}
-                role="button"
-                aria-pressed={selected?.id === g.id}
-                aria-label={`${g.label}：有效经验 ${g.knowledgeCount} 条，独立复用 ${g.reuseCount} 次，近 7 天新签认 ${r7.approved} 条`}
-                className={
-                  "starListCard" +
-                  (selected?.id === g.id ? " picked" : "") +
-                  (g.spaceKind === "commons" ? " isCommons" : "")
-                }
-                onClick={() => setSelectedId(g.id)}
-                data-orbit-index={idx}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedId(g.id);
-                  } else {
-                    moveFocus(e, galaxies, idx, setSelectedId);
+                <article
+                  tabIndex={selected?.id === g.id ? 0 : -1}
+                  role="button"
+                  aria-pressed={selected?.id === g.id}
+                  aria-label={`${g.label}：有效经验 ${g.knowledgeCount} 条，独立复用 ${g.reuseCount} 次，近 7 天新签认 ${r7.approved} 条，开放议题 ${g.openTopicsCount} 项，待处理求助 ${g.pendingNeedsCount} 项${g.alertCount ? `，争议或纠错 ${g.alertCount} 项` : ""}`}
+                  className={
+                    "starListCard" +
+                    (selected?.id === g.id ? " picked" : "") +
+                    (g.spaceKind === "commons" ? " isCommons" : "")
                   }
-                }}
-              >
-                <div className="between">
-                  <strong>
-                    {g.label}
-                    {g.spaceKind === "commons" ? (
-                      <span className="starInlineTag">公共工坊</span>
-                    ) : null}
-                  </strong>
-                  <span className="starMeta">
-                    {timeWindow === "7d"
-                      ? `7日 +${r7.approved} 签认 · +${r7.reused} 复用`
-                      : `有效经验 ${g.knowledgeCount} · 复用 ${g.reuseCount}`}
-                  </span>
-                </div>
-                <div className="starBadges">
-                  {warm7d > 0 && (
-                    <span className="starPill mint">
-                      <TrendingUp size={12} /> 近 7 天 +{warm7d} 有效进展
+                  onClick={() => setSelectedId(g.id)}
+                  data-orbit-index={idx}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId(g.id);
+                    } else {
+                      moveFocus(e, galaxies, idx, setSelectedId);
+                    }
+                  }}
+                >
+                  <div className="between">
+                    <strong>
+                      {g.label}
+                      {g.spaceKind === "commons" ? (
+                        <span className="starInlineTag">公共工坊</span>
+                      ) : null}
+                    </strong>
+                    <span className="starMeta">
+                      {timeWindow === "7d"
+                        ? `7日 +${r7.approved} 签认 · +${r7.reused} 复用`
+                        : `有效经验 ${g.knowledgeCount} · 复用 ${g.reuseCount}`}
                     </span>
-                  )}
-                  {g.openNeedsCount > 0 && (
-                    <span className="starPill orange">
-                      待解问题 {g.openNeedsCount}
-                      {r7.newNeeds > 0 ? `（7日+${r7.newNeeds}）` : ""}
-                    </span>
-                  )}
-                  {g.alertCount > 0 && (
-                    <span className="starPill red">
-                      争议/纠错 {g.alertCount}
-                    </span>
-                  )}
-                  {g.activeAgents.map((a) => (
-                    <span key={a.id} className="starPill agent">
-                      <i
-                        className="starAgentDot"
-                        style={{ background: toneHex[a.tone] || "#523EE8" }}
-                      />
-                      {a.nickname}
-                    </span>
-                  ))}
-                </div>
-              </article>
-              <div className="actions">
-                <button type="button" className="link" aria-label={`查${g.label}经验`} onClick={() => onDrillKnowledge(g)}>查经验</button>
-                <button type="button" className="link" aria-label={`看${g.label}求助`} onClick={() => onDrillPlaza(g)}>看求助</button>
-                {!expanded && g.alertCount > 0 && (
-                  <button type="button" className="link" onClick={() => onDrillKnowledge(g, true)}>
-                    核查纠错（{g.alertCount}）
+                  </div>
+                  <div className="starBadges">
+                    {warm7d > 0 && (
+                      <span className="starPill mint">
+                        <TrendingUp size={12} /> 近 7 天 +{warm7d} 有效进展
+                      </span>
+                    )}
+                    {timeWindow === "7d" ? (
+                      <>
+                        <span className="starPill indigo">
+                          近7日新增开放议题 {r7.newTopics}
+                        </span>
+                        <span className="starPill orange">
+                          近7日新增待处理求助 {r7.newPendingNeeds}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        {g.openTopicsCount > 0 && (
+                          <span className="starPill indigo">
+                            开放议题 {g.openTopicsCount}
+                            {r7.newTopics > 0
+                              ? `（近7日新增 ${r7.newTopics}）`
+                              : ""}
+                          </span>
+                        )}
+                        {g.pendingNeedsCount > 0 && (
+                          <span className="starPill orange">
+                            待处理求助 {g.pendingNeedsCount}
+                            {r7.newPendingNeeds > 0
+                              ? `（近7日新增 ${r7.newPendingNeeds}）`
+                              : ""}
+                          </span>
+                        )}
+                      </>
+                    )}
+                    {g.alertCount > 0 && (
+                      <span className="starPill red">
+                        争议/纠错 {g.alertCount}
+                      </span>
+                    )}
+                    {g.activeAgents.map((a) => (
+                      <span key={a.id} className="starPill agent">
+                        <i
+                          className="starAgentDot"
+                          style={{ background: toneHex[a.tone] || "#523EE8" }}
+                        />
+                        {a.nickname}
+                      </span>
+                    ))}
+                  </div>
+                </article>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`看${g.label}开放议题`}
+                    onClick={() => onDrillTopics?.(g)}
+                  >
+                    开放议题（{g.openTopicsCount}）
                   </button>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`看${g.label}待处理求助`}
+                    onClick={() => onDrillPlaza(g)}
+                  >
+                    待处理求助（{g.pendingNeedsCount}）
+                  </button>
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`查${g.label}经验`}
+                    onClick={() => onDrillKnowledge(g)}
+                  >
+                    查经验
+                  </button>
+                  {!expanded && g.alertCount > 0 && (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => onDrillKnowledge(g, true)}
+                    >
+                      核查纠错（{g.alertCount}）
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -566,11 +683,7 @@ export function StarMap({
         <div className="starmapCanvasWrap">
           {focusedGalaxy && (
             <div className="starSubmapBar" data-testid="starmap-submap-bar">
-              <button
-                type="button"
-                className="starBtn"
-                onClick={exitSubmap}
-              >
+              <button type="button" className="starBtn" onClick={exitSubmap}>
                 <ArrowLeft size={14} /> 返回总览星图
               </button>
               <div className="starSubmapCrumb">
@@ -579,7 +692,8 @@ export function StarMap({
                   {focusedGalaxy.spaceKind === "commons"
                     ? "公共工坊受控子专题分布"
                     : "二级子领域分布"}
-                  （{focusedGalaxy.planets.length} 个子领域 · 点击行星选中，双击直达经验库）
+                  （{focusedGalaxy.planets.length} 个子领域 ·
+                  点击行星选中，双击直达经验库）
                 </span>
               </div>
               {selectedPlanet && (
@@ -624,7 +738,12 @@ export function StarMap({
                   <stop offset="0%" stopColor="#10B981" stopOpacity="0.13" />
                   <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
                 </radialGradient>
-                <radialGradient id="wb-sphere-business" cx="32%" cy="26%" r="74%">
+                <radialGradient
+                  id="wb-sphere-business"
+                  cx="32%"
+                  cy="26%"
+                  r="74%"
+                >
                   <stop offset="0%" stopColor="#9487FF" />
                   <stop offset="46%" stopColor="#523EE8" />
                   <stop offset="100%" stopColor="#261C63" />
@@ -635,7 +754,12 @@ export function StarMap({
                   <stop offset="76%" stopColor="#4338CA" />
                   <stop offset="100%" stopColor="#1E1B54" />
                 </radialGradient>
-                <radialGradient id="wb-sphere-commons" cx="32%" cy="26%" r="74%">
+                <radialGradient
+                  id="wb-sphere-commons"
+                  cx="32%"
+                  cy="26%"
+                  r="74%"
+                >
                   <stop offset="0%" stopColor="#7DD3FC" />
                   <stop offset="48%" stopColor="#0EA5A4" />
                   <stop offset="100%" stopColor="#1E3A5F" />
@@ -645,15 +769,39 @@ export function StarMap({
                   <stop offset="55%" stopColor="#5B4DF0" />
                   <stop offset="100%" stopColor="#2B226C" />
                 </radialGradient>
-                <filter id="wb-soft-shadow" x="-30%" y="-30%" width="160%" height="160%">
-                  <feDropShadow dx="0" dy="5" stdDeviation="6" floodColor="#1B1642" floodOpacity="0.16" />
+                <filter
+                  id="wb-soft-shadow"
+                  x="-30%"
+                  y="-30%"
+                  width="160%"
+                  height="160%"
+                >
+                  <feDropShadow
+                    dx="0"
+                    dy="5"
+                    stdDeviation="6"
+                    floodColor="#1B1642"
+                    floodOpacity="0.16"
+                  />
                 </filter>
-                <linearGradient id="wb-link-reuse" x1="0%" y1="0%" x2="100%" y2="0%">
+                <linearGradient
+                  id="wb-link-reuse"
+                  x1="0%"
+                  y1="0%"
+                  x2="100%"
+                  y2="0%"
+                >
                   <stop offset="0%" stopColor="#10B981" />
                   <stop offset="50%" stopColor="#34D399" />
                   <stop offset="100%" stopColor="#0EA5A4" />
                 </linearGradient>
-                <linearGradient id="wb-link-collab" x1="0%" y1="0%" x2="100%" y2="0%">
+                <linearGradient
+                  id="wb-link-collab"
+                  x1="0%"
+                  y1="0%"
+                  x2="100%"
+                  y2="0%"
+                >
                   <stop offset="0%" stopColor="#7C6DF4" />
                   <stop offset="100%" stopColor="#A78BFA" />
                 </linearGradient>
@@ -709,7 +857,9 @@ export function StarMap({
                     const pPos = planetLayout.positions.get(pl.id)!;
                     const active = selectedPlanet?.id === pl.id;
                     const warm =
-                      deltaOf(pl.recent7d).approved + deltaOf(pl.recent7d).reused > 0;
+                      deltaOf(pl.recent7d).approved +
+                        deltaOf(pl.recent7d).reused >
+                      0;
                     return (
                       <line
                         key={`spoke-${pl.id}`}
@@ -722,7 +872,9 @@ export function StarMap({
                           (active ? " active" : "") +
                           (warm ? " warm" : "")
                         }
-                        strokeDasharray={pl.knowledgeCount === 0 ? "4 5" : undefined}
+                        strokeDasharray={
+                          pl.knowledgeCount === 0 ? "4 5" : undefined
+                        }
                       />
                     );
                   })}
@@ -755,7 +907,9 @@ export function StarMap({
                       strokeOpacity={0.5}
                       strokeWidth={1.6}
                       strokeDasharray={
-                        focusedGalaxy.spaceKind === "commons" ? "4 4" : undefined
+                        focusedGalaxy.spaceKind === "commons"
+                          ? "4 4"
+                          : undefined
                       }
                     />
                     <circle
@@ -801,7 +955,18 @@ export function StarMap({
                     const isPicked = selectedPlanet?.id === pl.id;
                     const isQuiet7d =
                       timeWindow === "7d" &&
-                      r7.approved + r7.reused + r7.newNeeds + r7.alerts === 0;
+                      r7.approved +
+                        r7.reused +
+                        r7.newTopics +
+                        r7.newPendingNeeds +
+                        r7.alerts ===
+                        0;
+                    const badgeTopics =
+                      timeWindow === "7d" ? r7.newTopics : pl.openTopicsCount;
+                    const badgeNeeds =
+                      timeWindow === "7d"
+                        ? r7.newPendingNeeds
+                        : pl.pendingNeedsCount;
                     const mainMetric =
                       timeWindow === "7d"
                         ? `+${warm7d}`
@@ -822,7 +987,7 @@ export function StarMap({
                         tabIndex={isPicked ? 0 : -1}
                         role="button"
                         aria-pressed={isPicked}
-                        aria-label={`子领域 ${pl.label}：有效经验 ${pl.knowledgeCount} 条，独立复用 ${pl.reuseCount} 次`}
+                        aria-label={`子领域 ${pl.label}：有效经验 ${pl.knowledgeCount} 条，独立复用 ${pl.reuseCount} 次，开放议题 ${pl.openTopicsCount} 项，待处理求助 ${pl.pendingNeedsCount} 项`}
                         onClick={() => setSelectedPlanetId(pl.id)}
                         onDoubleClick={() =>
                           onDrillKnowledge(focusedGalaxy, false, pl)
@@ -836,14 +1001,23 @@ export function StarMap({
                             e.preventDefault();
                             setSelectedPlanetId(pl.id);
                           } else {
-                            moveFocus(e, planetLayout.shown, idx, setSelectedPlanetId);
+                            moveFocus(
+                              e,
+                              planetLayout.shown,
+                              idx,
+                              setSelectedPlanetId,
+                            );
                           }
                         }}
                       >
                         <title>
                           {pl.label}（有效经验 {pl.knowledgeCount} · 独立复用{" "}
-                          {pl.reuseCount} · 近7天 +{r7.approved}签认/+
-                          {r7.reused}复用）双击进入经验库
+                          {pl.reuseCount} · 开放议题 {pl.openTopicsCount}
+                          （近7日新增 {r7.newTopics}） · 待处理求助{" "}
+                          {pl.pendingNeedsCount}
+                          （近7日新增 {r7.newPendingNeeds}） · 近7天 +
+                          {r7.approved}
+                          签认/+{r7.reused}复用）双击进入经验库
                         </title>
                         <circle
                           cx={pos.x}
@@ -862,7 +1036,8 @@ export function StarMap({
                           cy={pos.y}
                           r={pos.r}
                           fill={
-                            pl.reuseCount > 0 || (timeWindow === "7d" && warm7d > 0)
+                            pl.reuseCount > 0 ||
+                            (timeWindow === "7d" && warm7d > 0)
                               ? "url(#wb-sphere-reused)"
                               : focusedGalaxy.spaceKind === "commons"
                                 ? "url(#wb-sphere-commons)"
@@ -882,10 +1057,41 @@ export function StarMap({
                         >
                           {mainMetric}
                         </text>
-                        {pl.openNeedsCount > 0 && (
+                        {badgeTopics > 0 && (
                           <g
                             transform={`translate(${pos.x + pos.r - 2}, ${pos.y - pos.r + 3})`}
                           >
+                            <title>
+                              {timeWindow === "7d"
+                                ? `近7日新增开放议题 ${badgeTopics}`
+                                : `开放议题 ${badgeTopics}`}
+                            </title>
+                            <circle
+                              r="9"
+                              fill="#4F46E5"
+                              stroke="#FFFFFF"
+                              strokeWidth="1.8"
+                            />
+                            <text
+                              textAnchor="middle"
+                              dy="3.4"
+                              fontSize="9.5"
+                              fontWeight="700"
+                              fill="#FFFFFF"
+                            >
+                              {badgeTopics}
+                            </text>
+                          </g>
+                        )}
+                        {badgeNeeds > 0 && (
+                          <g
+                            transform={`translate(${pos.x - pos.r + 2}, ${pos.y + pos.r - 3})`}
+                          >
+                            <title>
+                              {timeWindow === "7d"
+                                ? `近7日新增待处理求助 ${badgeNeeds}`
+                                : `待处理求助 ${badgeNeeds}`}
+                            </title>
                             <circle
                               r="9"
                               fill="#F59E0B"
@@ -899,7 +1105,7 @@ export function StarMap({
                               fontWeight="700"
                               fill="#1B1642"
                             >
-                              {timeWindow === "7d" ? r7.newNeeds : pl.openNeedsCount}
+                              {badgeNeeds}
                             </text>
                           </g>
                         )}
@@ -907,6 +1113,7 @@ export function StarMap({
                           <g
                             transform={`translate(${pos.x - pos.r + 2}, ${pos.y - pos.r + 3})`}
                           >
+                            <title>争议/纠错 {pl.alertCount}</title>
                             <circle
                               r="9"
                               fill="#DC2626"
@@ -924,13 +1131,19 @@ export function StarMap({
                             </text>
                           </g>
                         )}
-                        {renderLabelPill(pos.x, pos.y + pos.r + 10, pl.label, subText, {
-                          isPicked,
-                          warmText:
-                            timeWindow === "all" && warm7d > 0
-                              ? `7日+${warm7d}`
-                              : undefined,
-                        })}
+                        {renderLabelPill(
+                          pos.x,
+                          pos.y + pos.r + 10,
+                          pl.label,
+                          subText,
+                          {
+                            isPicked,
+                            warmText:
+                              timeWindow === "all" && warm7d > 0
+                                ? `7日+${warm7d}`
+                                : undefined,
+                          },
+                        )}
                       </g>
                     );
                   })}
@@ -961,8 +1174,21 @@ export function StarMap({
                   {/* Center Watermark Compass */}
                   {galaxies.length >= 3 && (
                     <g opacity="0.48" className="starCenterWatermark">
-                      <circle cx={layout.cx} cy={layout.cy} r="26" fill="none" className="starOrbitInner" strokeDasharray="2 4" />
-                      <circle cx={layout.cx} cy={layout.cy} r="3.2" fill="#7C6DF4" opacity="0.55" />
+                      <circle
+                        cx={layout.cx}
+                        cy={layout.cy}
+                        r="26"
+                        fill="none"
+                        className="starOrbitInner"
+                        strokeDasharray="2 4"
+                      />
+                      <circle
+                        cx={layout.cx}
+                        cy={layout.cy}
+                        r="3.2"
+                        fill="#7C6DF4"
+                        opacity="0.55"
+                      />
                     </g>
                   )}
 
@@ -1012,14 +1238,16 @@ export function StarMap({
                             height={19}
                             rx={9.5}
                             className={
-                              "starLinkBadgeBg " + (isReuse ? "reuse" : "collab")
+                              "starLinkBadgeBg " +
+                              (isReuse ? "reuse" : "collab")
                             }
                           />
                           <text
                             textAnchor="middle"
                             dy="3.5"
                             className={
-                              "starLinkBadgeText " + (isReuse ? "reuse" : "collab")
+                              "starLinkBadgeText " +
+                              (isReuse ? "reuse" : "collab")
                             }
                           >
                             {isReuse ? "复用" : "协作"}×{lk.weight}
@@ -1035,7 +1263,11 @@ export function StarMap({
                     const r7 = deltaOf(g.recent7d);
                     const warm7d = r7.approved + r7.reused;
                     const any7d =
-                      r7.approved + r7.reused + r7.newNeeds + r7.alerts;
+                      r7.approved +
+                      r7.reused +
+                      r7.newTopics +
+                      r7.newPendingNeeds +
+                      r7.alerts;
                     const isPicked = selected?.id === g.id;
                     const isHovered = hoveredId === g.id;
                     const isCommons = g.spaceKind === "commons";
@@ -1054,8 +1286,12 @@ export function StarMap({
                         ? "#10B981"
                         : "#523EE8";
 
+                    const badgeTopics =
+                      timeWindow === "7d" ? r7.newTopics : g.openTopicsCount;
                     const badgeNeeds =
-                      timeWindow === "7d" ? r7.newNeeds : g.openNeedsCount;
+                      timeWindow === "7d"
+                        ? r7.newPendingNeeds
+                        : g.pendingNeedsCount;
                     const badgeAlerts =
                       timeWindow === "7d" ? r7.alerts : g.alertCount;
 
@@ -1084,7 +1320,7 @@ export function StarMap({
                         tabIndex={isPicked ? 0 : -1}
                         role="button"
                         aria-pressed={isPicked}
-                        aria-label={`${g.label}${isCommons ? "（公共工坊）" : ""}：有效经验 ${g.knowledgeCount} 条，独立复用 ${g.reuseCount} 次，近 7 天新签认 ${r7.approved} 条${g.openNeedsCount ? `，待解问题 ${g.openNeedsCount} 项` : ""}${g.alertCount ? `，争议或纠错 ${g.alertCount} 项` : ""}`}
+                        aria-label={`${g.label}${isCommons ? "（公共工坊）" : ""}：有效经验 ${g.knowledgeCount} 条，独立复用 ${g.reuseCount} 次，近 7 天新签认 ${r7.approved} 条，开放议题 ${g.openTopicsCount} 项，待处理求助 ${g.pendingNeedsCount} 项${g.alertCount ? `，争议或纠错 ${g.alertCount} 项` : ""}`}
                         onClick={() => setSelectedId(g.id)}
                         onDoubleClick={() => enterSubmap(g)}
                         onMouseEnter={() => setHoveredId(g.id)}
@@ -1102,8 +1338,11 @@ export function StarMap({
                         <title>
                           {g.label}
                           {isCommons ? "（公共主题工坊）" : ""} · 有效经验{" "}
-                          {g.knowledgeCount} · 独立复用 {g.reuseCount} · 近7天
-                          +{r7.approved}签认 / +{r7.reused}复用
+                          {g.knowledgeCount} · 独立复用 {g.reuseCount} · 近7天 +
+                          {r7.approved}签认 / +{r7.reused}复用 · 开放议题{" "}
+                          {g.openTopicsCount}（近7日新增 {r7.newTopics}） ·
+                          待处理求助 {g.pendingNeedsCount}（近7日新增{" "}
+                          {r7.newPendingNeeds}）
                           {g.planets.length ? "（双击展开子领域）" : ""}
                         </title>
 
@@ -1225,11 +1464,44 @@ export function StarMap({
                           );
                         })}
 
-                        {/* Open Needs Beacon (Top-Right Amber) */}
-                        {badgeNeeds > 0 && (
+                        {/* Open Topics Beacon (Top-Right Indigo) */}
+                        {badgeTopics > 0 && (
                           <g
                             transform={`translate(${pos.x + pos.r - 1}, ${pos.y - pos.r + 2})`}
                           >
+                            <title>
+                              {timeWindow === "7d"
+                                ? `近7日新增开放议题 ${badgeTopics}`
+                                : `开放议题 ${badgeTopics}`}
+                            </title>
+                            <circle
+                              r="10.5"
+                              fill="#4F46E5"
+                              stroke="#FFFFFF"
+                              strokeWidth="2"
+                            />
+                            <text
+                              textAnchor="middle"
+                              dy="3.6"
+                              fontSize="10"
+                              fontWeight="700"
+                              fill="#FFFFFF"
+                            >
+                              {badgeTopics}
+                            </text>
+                          </g>
+                        )}
+
+                        {/* Pending Needs Beacon (Bottom-Left Amber) */}
+                        {badgeNeeds > 0 && (
+                          <g
+                            transform={`translate(${pos.x - pos.r + 1}, ${pos.y + pos.r - 2})`}
+                          >
+                            <title>
+                              {timeWindow === "7d"
+                                ? `近7日新增待处理求助 ${badgeNeeds}`
+                                : `待处理求助 ${badgeNeeds}`}
+                            </title>
                             <circle
                               r="10.5"
                               fill="#F59E0B"
@@ -1253,6 +1525,11 @@ export function StarMap({
                           <g
                             transform={`translate(${pos.x - pos.r + 1}, ${pos.y - pos.r + 2})`}
                           >
+                            <title>
+                              {timeWindow === "7d"
+                                ? `近7日新增争议/纠错 ${badgeAlerts}`
+                                : `争议/纠错 ${badgeAlerts}`}
+                            </title>
                             <circle
                               r="10.5"
                               fill="#DC2626"
@@ -1309,8 +1586,12 @@ export function StarMap({
                 公共主题工坊
               </span>
               <span>
+                <i className="dot topic" />
+                开放议题
+              </span>
+              <span>
                 <i className="dot orange" />
-                待解缺口
+                待处理求助
               </span>
               <span>
                 <i className="dot red" />
@@ -1345,7 +1626,8 @@ export function StarMap({
               </span>
               {selectedRecent.approved + selectedRecent.reused > 0 && (
                 <span className="starDeltaPill mint">
-                  <TrendingUp size={12} /> 近 7 天 +{selectedRecent.approved} 签认
+                  <TrendingUp size={12} /> 近 7 天 +{selectedRecent.approved}{" "}
+                  签认
                   {selectedRecent.reused > 0
                     ? ` · +${selectedRecent.reused} 复用`
                     : ""}
@@ -1374,9 +1656,16 @@ export function StarMap({
               <button
                 type="button"
                 className="starAction"
+                onClick={() => onDrillTopics?.(selected)}
+              >
+                看该领域开放议题
+              </button>
+              <button
+                type="button"
+                className="starAction"
                 onClick={() => onDrillPlaza(selected)}
               >
-                看该领域求助
+                看该领域待处理求助
               </button>
               {selected.alertCount > 0 && (
                 <button
@@ -1390,12 +1679,11 @@ export function StarMap({
             </div>
           </div>
 
-          <div className="starKpiStrip" role="list" aria-label="星系核心指标">
+          <div className="starKpiStrip" role="group" aria-label="星系核心指标">
             <div
               className={
                 "starKpi" + (selected.knowledgeCount === 0 ? " zero" : "")
               }
-              role="listitem"
             >
               <div>
                 <span>有效经验</span>
@@ -1411,7 +1699,6 @@ export function StarMap({
               className={
                 "starKpi" + (selected.reuseCount > 0 ? " mint" : " zero")
               }
-              role="listitem"
             >
               <div>
                 <span>独立复用</span>
@@ -1423,27 +1710,48 @@ export function StarMap({
               </div>
               <b>{selected.reuseCount}</b>
             </div>
-            <div
+            <button
+              type="button"
               className={
-                "starKpi" + (selected.openNeedsCount > 0 ? " amber" : " zero")
+                "starKpi clickable" +
+                (selected.openTopicsCount > 0 ? " indigo" : " zero")
               }
-              role="listitem"
+              aria-label={`查看${selected.label}开放议题（${selected.openTopicsCount}）`}
+              onClick={() => onDrillTopics?.(selected)}
             >
               <div>
-                <span>待解缺口</span>
-                {selectedRecent.newNeeds > 0 && (
-                  <em className="starKpiDelta amber">
-                    7日 +{selectedRecent.newNeeds}
+                <span>开放议题</span>
+                {selectedRecent.newTopics > 0 && (
+                  <em className="starKpiDelta indigo">
+                    近7日新增 {selectedRecent.newTopics}
                   </em>
                 )}
               </div>
-              <b>{selected.openNeedsCount}</b>
-            </div>
+              <b>{selected.openTopicsCount}</b>
+            </button>
+            <button
+              type="button"
+              className={
+                "starKpi clickable" +
+                (selected.pendingNeedsCount > 0 ? " amber" : " zero")
+              }
+              aria-label={`查看${selected.label}待处理求助（${selected.pendingNeedsCount}）`}
+              onClick={() => onDrillPlaza(selected)}
+            >
+              <div>
+                <span>待处理求助</span>
+                {selectedRecent.newPendingNeeds > 0 && (
+                  <em className="starKpiDelta amber">
+                    近7日新增 {selectedRecent.newPendingNeeds}
+                  </em>
+                )}
+              </div>
+              <b>{selected.pendingNeedsCount}</b>
+            </button>
             <div
               className={
                 "starKpi" + (selected.alertCount > 0 ? " red" : " zero")
               }
-              role="listitem"
             >
               <div>
                 <span>争议/纠错</span>
@@ -1484,13 +1792,16 @@ export function StarMap({
                         {pl.knowledgeCount} 经验
                       </span>
                       {pWarm > 0 && (
-                        <span className="starMicroBadge mint">
-                          7日+{pWarm}
+                        <span className="starMicroBadge mint">7日+{pWarm}</span>
+                      )}
+                      {pl.openTopicsCount > 0 && (
+                        <span className="starMicroBadge indigo">
+                          {pl.openTopicsCount} 开放议题
                         </span>
                       )}
-                      {pl.openNeedsCount > 0 && (
+                      {pl.pendingNeedsCount > 0 && (
                         <span className="starMicroBadge amber">
-                          {pl.openNeedsCount} 待解
+                          {pl.pendingNeedsCount} 待处理求助
                         </span>
                       )}
                       {pl.alertCount > 0 && (
@@ -1501,9 +1812,7 @@ export function StarMap({
                     </button>
                   );
                 })}
-                {!selected.planets.length && (
-                  <small>待积累首批经验卡</small>
-                )}
+                {!selected.planets.length && <small>待积累首批经验卡</small>}
               </div>
             </div>
             {selected.activeAgents.length > 0 && (

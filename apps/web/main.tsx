@@ -766,8 +766,15 @@ function useDesk() {
         apply(setPlaza)(
           await read("help_plaza", {
             sourceType: "need",
+            publicOnly: true,
             ...(filterValues.products?.[0]
               ? { product: filterValues.products[0] }
+              : {}),
+            ...(filterValues.depts?.length
+              ? { depts: filterValues.depts }
+              : {}),
+            ...(filterValues.functions?.length
+              ? { functions: filterValues.functions }
               : {}),
           }),
         );
@@ -3021,6 +3028,20 @@ function useDesk() {
               "recommendation",
               "summary",
             ].map((k) => [k, label(k)]),
+          ],
+        ] as [string, string, [string, string][], boolean?][])
+      : []),
+    ...(page === "topics"
+      ? ([
+          [
+            "status",
+            "全部状态",
+            [
+              ["open", "开放议题"],
+              ["resolved", "已解决"],
+              ["archived", "已归档"],
+            ],
+            true,
           ],
         ] as [string, string, [string, string][], boolean?][])
       : []),

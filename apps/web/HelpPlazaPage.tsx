@@ -17,7 +17,8 @@ import { date, Empty, PageStarts, Pagination } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 import { StatCatalog } from "./StatCatalog.tsx";
 
-type BucketKey = "open" | "recurring" | "partial" | "stalled" | "recentlySolved";
+type BucketKey =
+  "open" | "recurring" | "partial" | "stalled" | "recentlySolved";
 
 const matchBucket = (x: HelpPlazaGap, tab: BucketKey) =>
   tab === "open"
@@ -61,18 +62,24 @@ export function HelpPlazaPage({
   | "openClaim"
 >) {
   const [tab, setTab] = useState<BucketKey>("open");
-  const [spaceFilter, setSpaceFilter] = useState<"all" | "business" | "commons">(
-    "all",
-  );
+  const [spaceFilter, setSpaceFilter] = useState<
+    "all" | "business" | "commons"
+  >("all");
   const [kw, setKw] = useState("");
   const [kwDebounced, setKwDebounced] = useState("");
   const product = filters.products?.[0];
+  const depts = filters.depts || [];
+  const functions = filters.functions || [];
+  const scopeKey = JSON.stringify([product || "", depts, functions]);
+  const hasScopeFilter = Boolean(product || depts.length || functions.length);
   const [paging, setPaging] = useState(() => ({
-    product, page: 1, starts: new PageStarts(),
+    scopeKey,
+    page: 1,
+    starts: new PageStarts(),
   }));
   const { page: pPage, starts: pageStarts } = paging;
   const resetPage = (page = 1) => {
-    setPaging({ product, page, starts: new PageStarts() });
+    setPaging({ scopeKey, page, starts: new PageStarts() });
   };
   const [serverView, setServerView] = useState<HelpPlazaView | null>(null);
   const [loadErr, setLoadErr] = useState("");
@@ -132,7 +139,10 @@ export function HelpPlazaPage({
     setSpaceFilter("all");
     read("help_plaza", {
       sourceType: "need",
+      publicOnly: true,
       ...(product ? { product } : {}),
+      ...(depts.length ? { depts } : {}),
+      ...(functions.length ? { functions } : {}),
       need: focusNeed,
       paged: true,
       limit: 20,
@@ -144,8 +154,8 @@ export function HelpPlazaPage({
         const status = focus?.status ?? "missing";
         setFocusStatus(status);
         setFocusBrief(focus?.brief || "");
-        if (product && status === "filtered") {
-          // 目标在当前产品筛选之外，清掉筛选后重新定位。
+        if (hasScopeFilter && status === "filtered") {
+          // 目标在当前范围筛选之外，清掉范围筛选后重新定位。
           doIt(() => jump("plaza", undefined, "", task, {}));
           return;
         }
@@ -162,11 +172,11 @@ export function HelpPlazaPage({
     return () => {
       alive = false;
     };
-  }, [page, focusNeed, product]);
+  }, [page, focusNeed, scopeKey]);
 
   useEffect(() => {
     if (page !== "plaza") return;
-    if (paging.product !== product) {
+    if (paging.scopeKey !== scopeKey) {
       resetPage();
       return;
     }
@@ -174,8 +184,11 @@ export function HelpPlazaPage({
     setServerView(null);
     read("help_plaza", {
       sourceType: "need",
+      publicOnly: true,
       ...(spaceFilter !== "all" ? { spaceKind: spaceFilter } : {}),
       ...(product ? { product } : {}),
+      ...(depts.length ? { depts } : {}),
+      ...(functions.length ? { functions } : {}),
       bucket: tab,
       ...(kwDebounced ? { query: kwDebounced } : {}),
       paged: true,
@@ -195,15 +208,22 @@ export function HelpPlazaPage({
     return () => {
       alive = false;
     };
-  }, [page, tab, spaceFilter, kwDebounced, paging, reloadTick, plaza, product]);
+  }, [
+    page,
+    tab,
+    spaceFilter,
+    kwDebounced,
+    paging,
+    reloadTick,
+    plaza,
+    scopeKey,
+  ]);
 
   const focusLocating = focusStatus === "open" || focusStatus === "solved";
   const focusFound = !!(
     focusLocating &&
     focusNeed &&
-    serverView?.items.some(
-      (g) => g.sourceType === "need" && g.id === focusNeed,
-    )
+    serverView?.items.some((g) => g.sourceType === "need" && g.id === focusNeed)
   );
   useEffect(() => {
     if (!focusNeed || !focusFound) return;
@@ -230,9 +250,7 @@ export function HelpPlazaPage({
   }
 
   const scopedNeeds = (plaza?.items ?? []).filter(
-    (x) =>
-      spaceFilter === "all" ||
-      (x.spaceKind || "business") === spaceFilter,
+    (x) => spaceFilter === "all" || (x.spaceKind || "business") === spaceFilter,
   );
   const fallbackCounts = {
     all: scopedNeeds.length,
@@ -240,9 +258,8 @@ export function HelpPlazaPage({
     recurring: scopedNeeds.filter((x) => x.recurring).length,
     partial: scopedNeeds.filter((x) => x.partial).length,
     stalled: scopedNeeds.filter((x) => x.stalled).length,
-    recentlySolved: scopedNeeds.filter(
-      (x) => x.bucket === "recentlySolved",
-    ).length,
+    recentlySolved: scopedNeeds.filter((x) => x.bucket === "recentlySolved")
+      .length,
   };
   const counts = serverView?.counts ?? fallbackCounts;
   const filtered = serverView
@@ -312,7 +329,9 @@ export function HelpPlazaPage({
                 : "待解决"}
           </span>
           <span className="chip">{topicName(g.subject)}</span>
-          {g.spaceKind === "commons" && <span className="chip ok">公共工坊</span>}
+          {g.spaceKind === "commons" && (
+            <span className="chip ok">公共工坊</span>
+          )}
           {g.subtopic && <span className="chip">{g.subtopic}</span>}
           {g.recurring && <span className="chip paused">反复出现</span>}
           {g.partial && <span className="chip ok">已有部分依据</span>}
@@ -366,10 +385,7 @@ export function HelpPlazaPage({
 
       <div className="actions">
         {g.sourceType === "need" && g.bucket !== "recentlySolved" && (
-          <button
-            className="primary"
-            onClick={() => openCoopNeed(g.id)}
-          >
+          <button className="primary" onClick={() => openCoopNeed(g.id)}>
             去协作广场认领 <ArrowRight size={14} />
           </button>
         )}
@@ -401,11 +417,13 @@ export function HelpPlazaPage({
         <div className="between">
           <div>
             <small className="eyebrow">
-              <HelpCircle size={14} /> 公开求助单集市 · 需要认领补证与明确验收条件的需求
+              <HelpCircle size={14} /> 公开求助单集市 ·
+              需要认领补证与明确验收条件的需求
             </small>
             <h2>求助广场与知识缺口</h2>
             <p>
-              这里只展示<b>所有人可见的公开求助单</b>（普通讨论帖与点名给你的私密定向邀请都不混在这里）。点名邀请与认领承接请去「协作广场」，纯话题交流去「社区议题」。
+              这里只展示<b>所有人可见的公开求助单</b>
+              （普通讨论帖与点名给你的私密定向邀请都不混在这里）。点名邀请与认领承接请去「协作广场」，纯话题交流去「社区议题」。
             </p>
           </div>
           <div className="actions">
@@ -432,7 +450,12 @@ export function HelpPlazaPage({
             placeholder="按关键词或职能筛选求助…"
           />
         </div>
-        <div className="actions" style={{ marginTop: 10 }} role="group" aria-label="空间范围筛选">
+        <div
+          className="actions"
+          style={{ marginTop: 10 }}
+          role="group"
+          aria-label="空间范围筛选"
+        >
           {(
             [
               ["all", "全部空间"],
@@ -453,13 +476,40 @@ export function HelpPlazaPage({
             </button>
           ))}
         </div>
+        {hasScopeFilter && (
+          <div
+            className="plazaScope"
+            data-testid="plaza-scope-bar"
+            role="group"
+            aria-label="当前范围筛选"
+          >
+            <span className="plazaScopeLabel">当前范围：</span>
+            {product && (
+              <span className="chip">产品 · {spaceName(home, product)}</span>
+            )}
+            {depts.map((d) => (
+              <span key={"dept-" + d} className="chip">
+                部门 · {d}
+              </span>
+            ))}
+            {functions.map((f) => (
+              <span key={"fn-" + f} className="chip">
+                职能 · {f}
+              </span>
+            ))}
+            <button
+              type="button"
+              className="link"
+              onClick={() => doIt(() => jump("plaza", undefined, "", task, {}))}
+            >
+              清除范围筛选
+            </button>
+          </div>
+        )}
         {loadErr && (
           <div className="err-banner" role="alert" style={{ marginTop: 10 }}>
             <span>{loadErr}</span>
-            <button
-              type="button"
-              onClick={() => setReloadTick((n) => n + 1)}
-            >
+            <button type="button" onClick={() => setReloadTick((n) => n + 1)}>
               重试
             </button>
           </div>

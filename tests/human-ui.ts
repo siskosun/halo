@@ -32,11 +32,15 @@ try {
     if (width > 760) {
       const dots = map.locator(".starmapLegend .dot");
       await dots.first().waitFor();
-      assert.equal(await dots.count(), 5);
+      assert.equal(await dots.count(), 6);
       assert.ok((await dots.first().boundingBox())!.width >= 15);
+      const legendText = await map.locator(".starmapLegend").innerText();
+      assert.ok(
+        legendText.includes("开放议题") && legendText.includes("待处理求助"),
+      );
       assert.doesNotMatch(
-        await map.locator(".starmapLegend").innerText(),
-        /薄荷绿|星环紫|暖珀金|珊瑚红|青靛/,
+        legendText,
+        /薄荷绿|星环紫|暖珀金|珊瑚红|青靛|待解缺口/,
       );
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page

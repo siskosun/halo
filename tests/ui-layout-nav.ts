@@ -814,6 +814,408 @@ try {
       }
     },
   );
+  await run(
+    "UIN-08 星图开放议题/待处理求助口径拆分：390px 与桌面文案、aria、计数键盘点击、筛选落地与空态、无横向溢出",
+    async () => {
+      await s.reset();
+      const demoMap: any = await s.api(
+        "ops",
+        "community_map",
+        { dimension: "product" },
+        true,
+      );
+      const demoA = demoMap.galaxies.find((g: any) => g.id === "A");
+      assert.equal(demoA.openTopicsCount, 4);
+      assert.equal(demoA.pendingNeedsCount, 0);
+      const topicsMeta: any = await s.api(
+        "ops",
+        "list_topics",
+        { paged: true, limit: 100, status: "open", products: ["A"] },
+        true,
+      );
+      assert.equal(topicsMeta.total, 4);
+      for (const [width, height, tag] of [
+        [1440, 900, "desktop"],
+        [390, 844, "mobile"],
+      ] as const) {
+        const page = await s.login("ops", width);
+        try {
+          await page.setViewportSize({ width, height });
+          const map = page.getByTestId("community-starmap");
+          await map.waitFor({ timeout: 15000 });
+          const goHome = async () => {
+            await page.evaluate(() => {
+              history.pushState(null, "", "#home");
+              window.dispatchEvent(new PopStateEvent("popstate"));
+            });
+            await page
+              .getByTestId("community-starmap")
+              .waitFor({ timeout: 15000 });
+          };
+          const main = page.locator("main#main-content");
+          const homeText = await main.innerText();
+          assert.ok(
+            homeText.includes("开放议题") && homeText.includes("待处理求助"),
+            tag + " 首页应分别展示开放议题与待处理求助",
+          );
+          assert.doesNotMatch(homeText, /待解问题|待解缺口/);
+          const topicsSection = page.getByTestId("home-open-topics");
+          await topicsSection.waitFor();
+          assert.ok(
+            (await topicsSection.innerText()).includes(
+              `（${demoMap.stats.openTopicsCount}）`,
+            ),
+            tag + " 首页开放议题与统计一致",
+          );
+          assert.ok(
+            (await page.getByTestId("home-open-gaps").innerText()).includes(
+              "暂无公开求助",
+            ),
+            tag + " 演示态无公开求助应写明暂无公开求助",
+          );
+          assert.match(
+            await page
+              .getByRole("button", { name: "查看开放议题" })
+              .innerText(),
+            new RegExp(String(demoMap.stats.openTopicsCount)),
+          );
+          assert.match(
+            await page
+              .getByRole("button", { name: "查看待处理求助" })
+              .innerText(),
+            /0/,
+          );
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+            tag + " 首页无横向溢出",
+          );
+          await s.shot(page, "uin08-home-" + tag);
+
+          if (width > 760) {
+            // 桌面星图检查器 KPI 计数是真实按钮，键盘 Enter 下钻
+            await map.getByRole("button", { name: "展开完整星图" }).click();
+            const inspector = map.getByTestId("starmap-inspector");
+            await inspector.waitFor({ timeout: 10000 });
+            const kpiTopics = inspector
+              .getByRole("button", { name: /查看.*开放议题/ })
+              .first();
+            assert.match(
+              (await kpiTopics.getAttribute("aria-label")) || "",
+              /开放议题/,
+            );
+            await kpiTopics.focus();
+            await page.keyboard.press("Enter");
+            await page.waitForFunction(() =>
+              location.hash.includes("status=open"),
+            );
+            const p = new URLSearchParams(
+              new URL(page.url()).hash.split("?")[1] || "",
+            );
+            assert.equal(p.get("status"), "open");
+            assert.ok(
+              p.get("products") || p.get("depts") || p.get("functions"),
+              "检查器下钻应带维度筛选",
+            );
+            await page
+              .getByRole("heading", { name: /社区议题/ })
+              .waitFor({ timeout: 10000 });
+            assert.ok(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth + 1,
+              ),
+              "桌面议题落地页无横向溢出",
+            );
+            await goHome();
+          }
+
+          const star = page.getByTestId("community-starmap");
+          const listToggle = star.getByRole("button", { name: "列表视图" });
+          if (await listToggle.count()) await listToggle.click();
+          const listA = star
+            .locator(".starListItem")
+            .filter({ hasText: "产品A" })
+            .first();
+          await listA.waitFor({ timeout: 10000 });
+          const aText = await listA.innerText();
+          assert.match(aText, /开放议题\s*4/, tag + " 列表卡片显示开放议题 4");
+          assert.doesNotMatch(aText, /待解问题|待解缺口/);
+          const cardAria = await listA
+            .locator(".starListCard")
+            .getAttribute("aria-label");
+          assert.match(cardAria || "", /开放议题 4 项/);
+          assert.match(cardAria || "", /待处理求助 0 项/);
+          assert.ok(
+            await listA
+              .getByRole("button", { name: /看产品A开放议题/ })
+              .isVisible(),
+          );
+          assert.ok(
+            await listA
+              .getByRole("button", { name: /看产品A待处理求助/ })
+              .isVisible(),
+          );
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+            tag + " 星图列表无横向溢出",
+          );
+          await s.shot(page, "uin08-list-" + tag);
+
+          // 键盘 Enter 打开开放议题计数 -> 同范围开放议题列表
+          const topicsBtn = listA.getByRole("button", {
+            name: /看产品A开放议题/,
+          });
+          await topicsBtn.focus();
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(
+            () =>
+              location.hash.includes("status=open") &&
+              location.hash.includes("products=A"),
+          );
+          await page
+            .getByRole("heading", { name: /社区议题/ })
+            .waitFor({ timeout: 10000 });
+          await page.waitForFunction(
+            () =>
+              document.querySelectorAll("main#main-content .row.topic")
+                .length === 4,
+          );
+          assert.equal(
+            await page.getByLabel("全部状态", { exact: true }).inputValue(),
+            "open",
+          );
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+            tag + " 议题筛选落地页无横向溢出",
+          );
+          await s.shot(page, "uin08-topics-" + tag);
+          await page.getByRole("button", { name: /清空筛选/ }).click();
+          await page.waitForFunction(() => !location.hash.includes("status="));
+          await page.waitForFunction(
+            () =>
+              document.querySelectorAll("main#main-content .row.topic").length >
+              4,
+          );
+
+          // 键盘 Enter 打开待处理求助计数 -> 同范围求助广场 + 空态 + 可清除范围
+          await goHome();
+          const star2 = page.getByTestId("community-starmap");
+          await star2.waitFor({ timeout: 15000 });
+          if (await star2.getByRole("button", { name: "列表视图" }).count())
+            await star2.getByRole("button", { name: "列表视图" }).click();
+          const listA2 = star2
+            .locator(".starListItem")
+            .filter({ hasText: "产品A" })
+            .first();
+          await listA2.waitFor({ timeout: 10000 });
+          const needsBtn = listA2.getByRole("button", {
+            name: /看产品A待处理求助/,
+          });
+          await needsBtn.focus();
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(
+            () =>
+              location.hash.startsWith("#plaza") &&
+              location.hash.includes("products=A"),
+          );
+          await page
+            .getByRole("heading", { name: "求助广场与知识缺口" })
+            .waitFor({ timeout: 10000 });
+          const scope = page.getByTestId("plaza-scope-bar");
+          await scope.waitFor({ timeout: 10000 });
+          assert.ok((await scope.innerText()).includes("产品A"));
+          await page
+            .getByText(/该分类下暂无公开求助单/)
+            .waitFor({ timeout: 10000 });
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+            tag + " 求助广场空态无横向溢出",
+          );
+          await s.shot(page, "uin08-plaza-empty-" + tag);
+          await page.getByRole("button", { name: "清除范围筛选" }).click();
+          await page.waitForFunction(() => location.hash === "#plaza");
+          await scope.waitFor({ state: "detached", timeout: 10000 });
+        } finally {
+          await page.close();
+        }
+      }
+
+      // 761–1024px（含 iPad 竖屏 768/820）今日工作四入口不得越出按钮边框或抢占相邻按钮命中区
+      const geoPage = await s.login("ops", 1440);
+      try {
+        await geoPage
+          .getByTestId("community-starmap")
+          .waitFor({ timeout: 15000 });
+        const measureQueue = () =>
+          geoPage.evaluate(() => {
+            const queue = document.querySelector(".homeQueue") as HTMLElement;
+            const buttons = [...queue.querySelectorAll("button")].map((b) => {
+              const br = b.getBoundingClientRect();
+              const outside = [...b.querySelectorAll("*")]
+                .filter((el) => {
+                  const r = el.getBoundingClientRect();
+                  return (
+                    r.width > 0 &&
+                    r.height > 0 &&
+                    (r.right > br.right + 0.5 || r.left < br.left - 0.5)
+                  );
+                })
+                .map((el) => {
+                  const r = el.getBoundingClientRect();
+                  return {
+                    tag: el.tagName.toLowerCase(),
+                    overRight: +(r.right - br.right).toFixed(1),
+                    overLeft: +(br.left - r.left).toFixed(1),
+                  };
+                });
+              return {
+                left: br.left,
+                right: br.right,
+                top: br.top,
+                midY: br.top + br.height / 2,
+                scrollOverflow: b.scrollWidth - b.clientWidth,
+                outside,
+              };
+            });
+            const gapHits: string[] = [];
+            for (const a of buttons) {
+              const next = buttons
+                .filter(
+                  (b) =>
+                    b !== a && Math.abs(a.top - b.top) <= 2 && b.left > a.right,
+                )
+                .sort((x, y) => x.left - y.left)[0];
+              if (!next) continue;
+              const x = (a.right + next.left) / 2;
+              const hit = document.elementFromPoint(x, a.midY);
+              if (!hit) continue;
+              const owner = hit.closest(".homeQueue button");
+              if (owner || hit.closest("svg"))
+                gapHits.push(
+                  `${x.toFixed(1)}:${owner ? "button" : hit.tagName}`,
+                );
+            }
+            return {
+              columns: getComputedStyle(queue)
+                .gridTemplateColumns.split(" ")
+                .filter(Boolean).length,
+              buttons,
+              gapHits,
+              docOverflow:
+                document.documentElement.scrollWidth -
+                document.documentElement.clientWidth,
+            };
+          });
+        const assertQueueFits = (
+          geo: Awaited<ReturnType<typeof measureQueue>>,
+          label: string,
+        ) => {
+          assert.equal(geo.docOverflow, 0, label + " 首页无横向溢出");
+          for (const [i, b] of geo.buttons.entries()) {
+            assert.equal(
+              b.scrollOverflow,
+              0,
+              `${label} 第 ${i + 1} 个入口内容不得超出按钮: ${JSON.stringify(b.outside)}`,
+            );
+            assert.deepEqual(
+              b.outside,
+              [],
+              `${label} 第 ${i + 1} 个入口子元素不得越出按钮边界`,
+            );
+          }
+          assert.deepEqual(
+            geo.gapHits,
+            [],
+            `${label} 按钮间隙不得命中按钮或箭头: ${geo.gapHits.join(";")}`,
+          );
+        };
+        for (const width of [761, 768, 820, 900, 960, 1024, 1025, 1280]) {
+          await geoPage.setViewportSize({ width, height: 900 });
+          await geoPage.waitForTimeout(60);
+          const geo = await measureQueue();
+          assertQueueFits(geo, width + "px");
+          assert.equal(
+            geo.columns,
+            width <= 1024 ? 2 : 4,
+            `${width}px 今日工作列数`,
+          );
+        }
+        // 最宽角标（99+）下，平板宽度与 4 列切换点仍不得越界
+        await geoPage.evaluate(() => {
+          const buttons = [...document.querySelectorAll(".homeQueue button")];
+          for (const b of buttons.slice(0, 2)) {
+            const strong = b.querySelector("strong");
+            if (strong) strong.textContent = "99+";
+          }
+        });
+        for (const width of [768, 820, 1024, 1025, 1280]) {
+          await geoPage.setViewportSize({ width, height: 900 });
+          await geoPage.waitForTimeout(60);
+          const geo = await measureQueue();
+          assertQueueFits(geo, `${width}px 99+ 角标`);
+        }
+        await geoPage.setViewportSize({ width: 820, height: 900 });
+        await geoPage.waitForTimeout(60);
+        await s.shot(geoPage, "uin08-home-820");
+      } finally {
+        await geoPage.close();
+      }
+
+      // 加入公开求助后首页预览非空且入口可达
+      const need = (await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R7",
+          brief: "UIN08公开求助样本",
+          decision: "验证求助入口可达",
+          missing: "尚缺验证",
+          conditions: ["求助卡片在广场可达"],
+          subject: "数据分析",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      )) as any;
+      assert.ok(need.id);
+      const page2 = await s.login("ops", 390);
+      try {
+        await page2.getByTestId("home-open-topics").waitFor({ timeout: 15000 });
+        const gaps = page2.getByTestId("home-open-gaps");
+        await gaps.getByText("UIN08公开求助样本").waitFor({ timeout: 10000 });
+        assert.ok(!(await gaps.innerText()).includes("暂无公开求助"));
+        assert.match(
+          await page2
+            .getByRole("button", { name: "查看待处理求助" })
+            .innerText(),
+          /1/,
+        );
+        await page2.getByRole("button", { name: "查看待处理求助" }).click();
+        await page2.waitForFunction(() => location.hash.startsWith("#plaza"));
+        await page2
+          .getByTestId("plaza-gap-card")
+          .filter({ hasText: "UIN08公开求助样本" })
+          .first()
+          .waitFor({ timeout: 10000 });
+        assert.ok(
+          await page2.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+        );
+        await s.shot(page2, "uin08-plaza-need-mobile");
+      } finally {
+        await page2.close();
+      }
+    },
+  );
   console.log(`ui-layout-nav checked ${results.length} passed`);
 } finally {
   await s.stop();
