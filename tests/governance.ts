@@ -436,6 +436,177 @@ try {
       );
     },
   );
+  const reports = [
+    { artifact: "report@web", version: "v1" },
+    { artifact: "report", version: "web@v1" },
+    { artifact: "report", version: "v2" },
+  ];
+  const bind = (id: string, index: number) =>
+    a("ops", "bind_artifact", { task, id, ...reports[index] });
+  const fullSweep = async () => {
+    await db.pool.query("update upkeep set dirty=true where tenant=$1", [
+      db.tenant,
+    ]);
+    await tick(db);
+  };
+  await check(
+    "WB-041 不同报告版本独立送达和处理，重复关联及扫描不增发",
+    async () => {
+      const { issue_id: id } = await get();
+      for (const index of [0, 1, 0, 2]) await bind(id, index);
+      const other = await get();
+      await bind(other.issue_id, 0);
+      await withdraw();
+      await tick(db);
+      await tick(db);
+      const effects = async () => (await a("ops", "impact")).effects as Obj[];
+      const items = await effects();
+      assert.equal(items.length, 3);
+      const first = items.find(
+        (x) => x.targetDetails.artifact === reports[0].artifact,
+      )!;
+      const second = items.find(
+        (x) => x.targetDetails.version === reports[1].version,
+      )!;
+      assert.notEqual(first.id, second.id);
+      const sent: string[] = [];
+      await tick(db, async (_, event) => {
+        sent.push(event);
+      });
+      const notices = () =>
+        read((st) =>
+          values(st.notices)
+            .filter((n) => n.kind === "correction")
+            .map((n) => n.id)
+            .sort(),
+        );
+      const ids = await notices();
+      assert.equal(ids.length, 3);
+      assert.ok(ids.every((key) => sent.includes(key)));
+      assert.ok(
+        (await effects()).every(
+          (x) => x.delivery === "delivered" && x.action === "pending",
+        ),
+      );
+      await a("ops", "acknowledge", {
+        id: first.id,
+        action: "fixed",
+        reason,
+        proof: "回执甲",
+      });
+      await fullSweep();
+      assert.deepEqual(await notices(), ids);
+      const after = await effects();
+      assert.equal(after.length, 3);
+      assert.equal(after.find((x) => x.id === first.id)?.proof, "回执甲");
+      assert.equal(after.find((x) => x.id === second.id)?.action, "pending");
+      const page = await s.login("ops", 390);
+      try {
+        await page.goto(s.origin + "/#impact");
+        const item = page
+          .locator("section")
+          .filter({ has: page.getByText("回执甲", { exact: true }) });
+        await item.getByText("report@web", { exact: true }).waitFor();
+        await item.getByText("v1", { exact: true }).waitFor();
+        await page.getByText("web@v1", { exact: true }).first().waitFor();
+        await s.shot(page, "correction-targets");
+      } finally {
+        await page.close();
+      }
+      await change((st) => {
+        st.evidence[e1].access = false;
+      });
+      const masked = await effects();
+      assert.equal(masked.length, 3);
+      for (const x of masked)
+        assert.deepEqual(x, { id: x.id, action: x.action, redacted: true });
+    },
+  );
+  await check("WB-041 同名任务、交付物及不同负责人互不覆盖", async () => {
+    const { issue_id: id } = await get();
+    await bind(id, 0);
+    await change((st) => {
+      const original = st.issues[id];
+      st.issues.taskOnly = {
+        ...structuredClone(original),
+        id: "taskOnly",
+        key: "taskOnly",
+        task: "report@web@v1",
+        artifacts: [],
+      };
+      st.issues.otherOwner = {
+        ...structuredClone(original),
+        id: "otherOwner",
+        key: "otherOwner",
+        owner: "lead",
+      };
+    });
+    await withdraw();
+    await tick(db);
+    await fullSweep();
+    const { effects } = await a("ops", "impact");
+    assert.deepEqual(effects.map((x: Obj) => x.targetDetails.kind).sort(), [
+      "artifact",
+      "task",
+    ]);
+    assert.equal((await a("lead", "impact")).effects.length, 1);
+  });
+  await check(
+    "WB-041 全量核对沿用唯一旧回执，歧义回执保留原件且不向子项复制",
+    async () => {
+      const { issue_id: id } = await get();
+      for (const index of [0, 1, 2]) await bind(id, index);
+      await withdraw();
+      const legacy = await read((st) =>
+        values(st.events).find((e) => e.kind === "invalidation")!,
+      );
+      const targets = ["report@web@v1", "report@v2"];
+      const [ambiguous, unique] = targets.map((target) =>
+        hash([legacy.id, "ops", target].join("|")),
+      );
+      await change((st) => {
+        st.events[legacy.id].state = "done";
+        for (const [i, key] of [ambiguous, unique].entries()) {
+          st.effects[key] = {
+            id: key,
+            issue: id,
+            incident: legacy.id,
+            product: "A",
+            target: targets[i],
+            owner: i ? "lead" : "ops",
+            action: "fixed",
+            delivery: "seen",
+            proof: "旧凭据",
+            at: legacy.at,
+            due: legacy.at + 86400000,
+          };
+        }
+      });
+      await fullSweep();
+      await fullSweep();
+      await read((st) => {
+        assert.equal(values(st.effects).length, 4);
+        assert.equal(st.effects[ambiguous].ambiguousTarget, true);
+        assert.equal(st.effects[ambiguous].proof, "旧凭据");
+        assert.equal(st.effects[unique].owner, "lead");
+        assert.equal(st.effects[unique].proof, "旧凭据");
+        assert.equal(st.effects[unique].delivery, "seen");
+        assert.deepEqual(st.effects[unique].targetDetails, {
+          kind: "artifact",
+          ...reports[2],
+        });
+        assert.equal(
+          values(st.effects).filter((e) => e.action === "pending" && !e.proof)
+            .length,
+          2,
+        );
+        assert.equal(
+          values(st.notices).filter((n) => n.kind === "correction").length,
+          2,
+        );
+      });
+    },
+  );
   await check(
     "撤回后修复已完成事件的缺失影响、站内信与外发队列，重复取用不掩盖已引用",
     async () => {

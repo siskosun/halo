@@ -127,6 +127,9 @@ export function ImpactPage({
             {info.contested.length} 次取用涉及争议，已从合格复用中排除。
           </p>
         )}
+        {info.effects.length > 0 && (
+          <p>仅追踪已登记的任务和交付物。通知送达后，仍需核对更正结果。</p>
+        )}
         {info.effects.map((x) => (
           <section key={x.id} className="sheet pad">
             <State v={x.action} />
@@ -140,7 +143,31 @@ export function ImpactPage({
                 {label(x.delivery)} · 期限 {date(x.due)}
               </small>
             )}
-            <p>{x.target || "请联系责任岗位复核。"}</p>
+            {x.redacted ? (
+              <p>请联系责任岗位复核。</p>
+            ) : x.ambiguousTarget ? (
+              <p className="warn">
+                历史目标「{x.target}
+                」对应多个对象，请核对原回执。各对象的更正进度单独记录。
+              </p>
+            ) : x.targetDetails?.kind === "artifact" ? (
+              <p>
+                交付物编号 <bdi>{x.targetDetails.artifact}</bdi>
+                <br />
+                版本 <bdi>{x.targetDetails.version}</bdi>
+              </p>
+            ) : x.targetDetails?.kind === "task" ? (
+              <p>
+                任务 <bdi>{x.targetDetails.task}</bdi>
+              </p>
+            ) : (
+              <p>{x.target || "请联系责任岗位复核。"}</p>
+            )}
+            {!x.redacted && x.proof && (
+              <p>
+                修正依据 <bdi>{x.proof}</bdi>
+              </p>
+            )}
             {!x.redacted && !["fixed", "unneeded"].includes(x.action) && (
               <button
                 onClick={() =>
@@ -215,7 +242,7 @@ export function ImpactPage({
                 {x.artifacts.length > 0 &&
                   " · " +
                     x.artifacts
-                      .map((o) => o.artifact + "@" + o.version)
+                      .map((o) => "编号 " + o.artifact + " · 版本 " + o.version)
                       .join(" / ")}
               </small>
               {!!x.reviewHistory?.length && (
@@ -226,7 +253,9 @@ export function ImpactPage({
                       第 {record.revision} 版 ·{" "}
                       {record.verified ? "通过" : "未通过"} ·{" "}
                       {record.artifacts
-                        .map((a) => a.artifact + "@" + a.version)
+                        .map(
+                          (a) => "编号 " + a.artifact + " · 版本 " + a.version,
+                        )
                         .join(" / ")}{" "}
                       · {record.resultReason}
                     </p>
