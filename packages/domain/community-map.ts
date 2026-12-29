@@ -22,6 +22,7 @@ import {
 import {
   decision,
   claimMetricGate,
+  contains,
   effectiveReuse,
   isBlindIsolated,
   createBlindChecker,
@@ -34,7 +35,7 @@ import {
 } from "./knowledge.ts";
 import { assertProfileNickname } from "./names.ts";
 import { rankedPage, plazaRank, type PlazaRank } from "./ranked-page.ts";
-import { canRead, preview } from "./community.ts";
+import { canRead, preview, publicTopicVisible } from "./community.ts";
 import { readableNeed } from "./board.ts";
 import {
   localDay,
@@ -1095,8 +1096,59 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     approved: 0,
     reused: 0,
     newNeeds: 0,
+    newTopics: 0,
+    newPendingNeeds: 0,
     alerts: 0,
   });
+
+  // 公开统计集合：开放议题与待处理求助分别去重，均只含公开可见对象。
+  const openState = (n: Item) => {
+    const st = notifyState(s, n, c.now);
+    return !["solved", "cancelled"].includes(st);
+  };
+  const publicOpenTopics = topics.filter(
+    (q) => q.state === "open" && publicTopicVisible(s, c, q),
+  );
+  const publicPendingNeeds = needs.filter(
+    (n) => n.visibility === "open" && openState(n),
+  );
+  const publicOpenTopicIdSet = new Set(publicOpenTopics.map((q) => q.id));
+  const publicPendingNeedIdSet = new Set(publicPendingNeeds.map((n) => n.id));
+  const topicMatchesGalaxy = (q: Item, gid: string) => {
+    if (dimension === "product") return q.product === gid;
+    if (dimension === "dept")
+      return contains(Array.isArray(q.depts) ? q.depts : [], [gid]);
+    return contains(Array.isArray(q.functions) ? q.functions : [], [gid]);
+  };
+  const needMatchesGalaxy = (n: Item, gid: string) => {
+    if (dimension === "product") return n.product === gid;
+    if (dimension === "dept") {
+      const dept = s.people[n.owner]?.dept;
+      return !!dept && dept === gid;
+    }
+    return !!n.subject && n.subject === gid;
+  };
+  type PlanetAcc = {
+    id: string;
+    label: string;
+    product?: string;
+    dept?: string;
+    fn?: string;
+    knowledgeCount: number;
+    reuseCount: number;
+    openNeedsCount: number;
+    openTopicsCount: number;
+    pendingNeedsCount: number;
+    alertCount: number;
+    recent7d: RecentDelta;
+    legacyOpenNeeds: Item[];
+    legacyRecentOpenNeeds: Item[];
+    legacyOpenTopics: Item[];
+    legacyRecentOpenTopics: Item[];
+  };
+  const uniqueById = (items: Item[]) => [
+    ...new Map(items.map((x) => [x.id, x])).values(),
+  ];
 
   // Build galaxy keys strictly from visible entities (zero leakage of invisible products/depts)
   const galaxyMap = new Map<
@@ -1108,21 +1160,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       topics: Item[];
       needs: Item[];
       agents: AgentCard[];
-      planets: Map<
-        string,
-        {
-          id: string;
-          label: string;
-          product?: string;
-          dept?: string;
-          fn?: string;
-          knowledgeCount: number;
-          reuseCount: number;
-          openNeedsCount: number;
-          alertCount: number;
-          recent7d: RecentDelta;
-        }
-      >;
+      planets: Map<string, PlanetAcc>;
     }
   >();
 
@@ -1153,8 +1191,14 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
         knowledgeCount: 0,
         reuseCount: 0,
         openNeedsCount: 0,
+        openTopicsCount: 0,
+        pendingNeedsCount: 0,
         alertCount: 0,
         recent7d: emptyDelta(),
+        legacyOpenNeeds: [],
+        legacyRecentOpenNeeds: [],
+        legacyOpenTopics: [],
+        legacyRecentOpenTopics: [],
       });
     return g.planets.get(key)!;
   };
@@ -1232,6 +1276,8 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   for (const q of topics) {
     const isOpen = openTopicStates.has(q.state);
     const isRecentOpen = isOpen && Number(q.at || 0) >= recentCutoff;
+    const isPublicOpen =
+      isOpen && publicOpenTopicIdSet.has(q.id) ? true : false;
     const gkeys: [string, string][] =
       dimension === "product"
         ? [[q.product, s.policies[q.product]?.name || "产品 " + q.product]]
@@ -1254,8 +1300,12 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
           dept: dimension === "dept" ? gk : q.depts?.[0],
           fn: dimension === "product" ? sub : q.functions?.[0],
         });
-        pl.openNeedsCount++;
-        if (isRecentOpen) pl.recent7d.newNeeds++;
+        pl.legacyOpenTopics.push(q);
+        if (isRecentOpen) pl.legacyRecentOpenTopics.push(q);
+        if (isPublicOpen && topicMatchesGalaxy(q, gk)) {
+          pl.openTopicsCount++;
+          if (isRecentOpen) pl.recent7d.newTopics++;
+        }
       }
     }
   }
@@ -1264,6 +1314,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     const st = notifyState(s, n, c.now);
     const isOpen = !["solved", "cancelled"].includes(st);
     const isRecentOpen = isOpen && Number(n.at || 0) >= recentCutoff;
+    const isPendingPublic = n.visibility === "open" && isOpen;
     const gkeys: [string, string][] =
       dimension === "product"
         ? [[n.product, s.policies[n.product]?.name || "产品 " + n.product]]
@@ -1287,8 +1338,12 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
           product: n.product,
           fn: n.subject,
         });
-        pl.openNeedsCount++;
-        if (isRecentOpen) pl.recent7d.newNeeds++;
+        pl.legacyOpenNeeds.push(n);
+        if (isRecentOpen) pl.legacyRecentOpenNeeds.push(n);
+        if (isPendingPublic && needMatchesGalaxy(n, gk)) {
+          pl.pendingNeedsCount++;
+          if (isRecentOpen) pl.recent7d.newPendingNeeds++;
+        }
       }
     }
   }
@@ -1355,58 +1410,128 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     }
   }
 
-  const galaxies: CommunityGalaxy[] = [...galaxyMap.values()].map((g) => ({
-    id: g.id,
-    label: g.label,
-    ...(dimension === "product" ? { spaceKind: spaceKindOf(s, g.id) } : {}),
-    dimension,
-    knowledgeCount: g.claims.filter((x) => healthyOf(x)).length,
-    totalClaimsCount: g.claims.length,
-    reuseCount: g.claims.reduce(
-      (sum, x) => sum + (reuseByClaim.get(x.id)?.size ?? 0),
-      0,
-    ),
-    openNeedsCount:
-      g.topics.filter((q) => q.state === "open").length +
+  const finalizePlanet = (pl: PlanetAcc) => {
+    const legacyOpenNeeds = uniqueById(pl.legacyOpenNeeds);
+    const legacyOpenNeedTopics = new Set(
+      legacyOpenNeeds.map((n) => n.topic).filter(Boolean),
+    );
+    const legacyOpenTopics = uniqueById(pl.legacyOpenTopics).filter(
+      (q) => !legacyOpenNeedTopics.has(q.id),
+    );
+    const legacyRecentNeeds = uniqueById(pl.legacyRecentOpenNeeds);
+    const legacyRecentNeedTopics = new Set(
+      legacyRecentNeeds.map((n) => n.topic).filter(Boolean),
+    );
+    const legacyRecentTopics = uniqueById(pl.legacyRecentOpenTopics).filter(
+      (q) => !legacyRecentNeedTopics.has(q.id),
+    );
+    return {
+      id: pl.id,
+      label: pl.label,
+      ...(pl.product !== undefined ? { product: pl.product } : {}),
+      ...(pl.dept !== undefined ? { dept: pl.dept } : {}),
+      ...(pl.fn !== undefined ? { fn: pl.fn } : {}),
+      knowledgeCount: pl.knowledgeCount,
+      reuseCount: pl.reuseCount,
+      openNeedsCount: legacyOpenNeeds.length + legacyOpenTopics.length,
+      openTopicsCount: pl.openTopicsCount,
+      pendingNeedsCount: pl.pendingNeedsCount,
+      alertCount: pl.alertCount,
+      recent7d: {
+        ...pl.recent7d,
+        newNeeds: legacyRecentNeeds.length + legacyRecentTopics.length,
+      },
+    };
+  };
+
+  const galaxies: CommunityGalaxy[] = [...galaxyMap.values()].map((g) => {
+    const gOpenTopics = publicOpenTopics.filter((q) =>
+      topicMatchesGalaxy(q, g.id),
+    );
+    const gPendingNeeds = publicPendingNeeds.filter((n) =>
+      needMatchesGalaxy(n, g.id),
+    );
+    const legacyNeeds = uniqueById(
       g.needs.filter(
         (n) => !["solved", "cancelled"].includes(notifyState(s, n, c.now)),
-      ).length,
-    alertCount: g.claims.filter(isAlertClaim).length,
-    recent7d: {
-      approved: g.claims.filter(
-        (x) =>
-          healthyOf(x) && Number(x.reviewedAt || x.at || 0) >= recentCutoff,
-      ).length,
-      reused: g.claims.reduce(
-        (sum, x) => sum + (recentReuseByClaim.get(x.id)?.size ?? 0),
+      ),
+    );
+    const legacyNeedTopics = new Set(
+      legacyNeeds.map((n) => n.topic).filter(Boolean),
+    );
+    const legacyTopics = uniqueById(
+      g.topics.filter((q) => q.state === "open" && !legacyNeedTopics.has(q.id)),
+    );
+    const legacyRecentNeeds = legacyNeeds.filter(
+      (n) => Number(n.at || 0) >= recentCutoff,
+    );
+    const legacyRecentNeedTopics = new Set(
+      legacyRecentNeeds.map((n) => n.topic).filter(Boolean),
+    );
+    const legacyRecentTopics = uniqueById(
+      g.topics.filter(
+        (q) =>
+          q.state === "open" &&
+          Number(q.at || 0) >= recentCutoff &&
+          !legacyRecentNeedTopics.has(q.id),
+      ),
+    );
+    return {
+      id: g.id,
+      label: g.label,
+      ...(dimension === "product" ? { spaceKind: spaceKindOf(s, g.id) } : {}),
+      dimension,
+      knowledgeCount: g.claims.filter((x) => healthyOf(x)).length,
+      totalClaimsCount: g.claims.length,
+      reuseCount: g.claims.reduce(
+        (sum, x) => sum + (reuseByClaim.get(x.id)?.size ?? 0),
         0,
       ),
-      newNeeds:
-        g.topics.filter(
-          (q) => q.state === "open" && Number(q.at || 0) >= recentCutoff,
-        ).length +
-        g.needs.filter(
-          (n) =>
-            !["solved", "cancelled"].includes(notifyState(s, n, c.now)) &&
-            Number(n.at || 0) >= recentCutoff,
+      openNeedsCount: legacyNeeds.length + legacyTopics.length,
+      openTopicsCount: gOpenTopics.length,
+      pendingNeedsCount: gPendingNeeds.length,
+      alertCount: g.claims.filter(isAlertClaim).length,
+      recent7d: {
+        approved: g.claims.filter(
+          (x) =>
+            healthyOf(x) && Number(x.reviewedAt || x.at || 0) >= recentCutoff,
         ).length,
-      alerts: g.claims.filter(isRecentAlertClaim).length,
-    },
-    activeAgents: g.agents.slice(0, 8).map((a) => ({
-      id: a.id,
-      nickname: a.nickname,
-      ownerName: a.ownerName,
-      tone: a.tone,
-      acceptCollab: a.acceptCollab,
-    })),
-    planets: [...g.planets.values()].sort(
-      (a, b) =>
-        b.knowledgeCount +
-        b.openNeedsCount +
-        b.alertCount -
-        (a.knowledgeCount + a.openNeedsCount + a.alertCount),
-    ),
-  }));
+        reused: g.claims.reduce(
+          (sum, x) => sum + (recentReuseByClaim.get(x.id)?.size ?? 0),
+          0,
+        ),
+        newNeeds: legacyRecentNeeds.length + legacyRecentTopics.length,
+        newTopics: gOpenTopics.filter((q) => Number(q.at || 0) >= recentCutoff)
+          .length,
+        newPendingNeeds: gPendingNeeds.filter(
+          (n) => Number(n.at || 0) >= recentCutoff,
+        ).length,
+        alerts: g.claims.filter(isRecentAlertClaim).length,
+      },
+      activeAgents: g.agents.slice(0, 8).map((a) => ({
+        id: a.id,
+        nickname: a.nickname,
+        ownerName: a.ownerName,
+        tone: a.tone,
+        acceptCollab: a.acceptCollab,
+      })),
+      planets: [...g.planets.values()]
+        .map(finalizePlanet)
+        .sort(
+          (a, b) =>
+            b.knowledgeCount +
+            b.openNeedsCount +
+            b.openTopicsCount +
+            b.pendingNeedsCount +
+            b.alertCount -
+            (a.knowledgeCount +
+              a.openNeedsCount +
+              a.openTopicsCount +
+              a.pendingNeedsCount +
+              a.alertCount),
+        ),
+    };
+  });
 
   // High-value effective activity feed ONLY (zero body leakage, zero raw chat noise)
   const feed: CommunityFeedItem[] = [];
@@ -1512,9 +1637,60 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   const openGaps = buildHelpPlaza(s, c, {
     product: b.product,
     sourceType: "need",
+    publicOnly: true,
   })
     .items.filter((g) => g.bucket !== "recentlySolved")
     .slice(0, 5);
+
+  const openTopics = [...publicOpenTopics]
+    .sort(
+      (a, b) =>
+        Number(b.at || 0) - Number(a.at || 0) ||
+        String(a.id).localeCompare(String(b.id)),
+    )
+    .slice(0, 5)
+    .map((q) => {
+      const pv = preview(s, c, q);
+      return {
+        id: q.id,
+        title: pv.title,
+        product: q.product as string,
+        release: q.release as string,
+        depts: Array.isArray(q.depts) ? (q.depts as string[]) : [],
+        functions: Array.isArray(q.functions) ? (q.functions as string[]) : [],
+        at: Number(q.at || 0),
+      };
+    });
+
+  const legacyOpenNeeds = uniqueById(needs.filter(openState));
+  const legacyOpenNeedTopics = new Set(
+    legacyOpenNeeds.map((n) => n.topic).filter(Boolean),
+  );
+  const legacyOpenTopics = [
+    ...new Map(
+      topics
+        .filter((q) => q.state === "open" && !legacyOpenNeedTopics.has(q.id))
+        .map((q) => [q.id, q]),
+    ).values(),
+  ];
+  const legacyRecentOpenNeeds = legacyOpenNeeds.filter(
+    (n) => Number(n.at || 0) >= recentCutoff,
+  );
+  const legacyRecentNeedTopics = new Set(
+    legacyRecentOpenNeeds.map((n) => n.topic).filter(Boolean),
+  );
+  const legacyRecentOpenTopics = [
+    ...new Map(
+      topics
+        .filter(
+          (q) =>
+            q.state === "open" &&
+            Number(q.at || 0) >= recentCutoff &&
+            !legacyRecentNeedTopics.has(q.id),
+        )
+        .map((q) => [q.id, q]),
+    ).values(),
+  ];
 
   const resolvedTopicsCount = topics.filter(
     (q) => q.state === "resolved",
@@ -1631,22 +1807,22 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
       validKnowledge: healthyClaims.length,
       reusedTasks: verifiedRowByTask.size,
       resolvedCount: resolvedTopicsCount + solvedNeedsCount,
-      openGapsCount: galaxies.reduce((sum, g) => sum + g.openNeedsCount, 0),
+      openGapsCount: legacyOpenNeeds.length + legacyOpenTopics.length,
+      openTopicsCount: publicOpenTopicIdSet.size,
+      pendingNeedsCount: publicPendingNeedIdSet.size,
       alertsCount: claims.filter(isAlertClaim).length,
       recent7d: {
         approved: healthyClaims.filter(
           (x) => Number(x.reviewedAt || x.at || 0) >= recentCutoff,
         ).length,
         reused: recentReuseTasks.size,
-        newNeeds:
-          topics.filter(
-            (q) => q.state === "open" && Number(q.at || 0) >= recentCutoff,
-          ).length +
-          needs.filter(
-            (n) =>
-              !["solved", "cancelled"].includes(notifyState(s, n, c.now)) &&
-              Number(n.at || 0) >= recentCutoff,
-          ).length,
+        newNeeds: legacyRecentOpenNeeds.length + legacyRecentOpenTopics.length,
+        newTopics: publicOpenTopics.filter(
+          (q) => Number(q.at || 0) >= recentCutoff,
+        ).length,
+        newPendingNeeds: publicPendingNeeds.filter(
+          (n) => Number(n.at || 0) >= recentCutoff,
+        ).length,
         alerts: claims.filter(isRecentAlertClaim).length,
       },
     },
@@ -1655,6 +1831,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     feed: feed.slice(0, 12),
     topKnowledge,
     openGaps,
+    openTopics,
     ...(catalog ? { catalog } : {}),
   };
 }
@@ -1662,6 +1839,13 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
 export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
   const spaceKindFilter = b.spaceKind as "business" | "commons" | undefined;
   const subtopicFilter = b.subtopic ? String(b.subtopic) : undefined;
+  const deptsFilter = Array.isArray(b.depts)
+    ? (b.depts as unknown[]).map(String).filter(Boolean)
+    : [];
+  const functionsFilter = Array.isArray(b.functions)
+    ? (b.functions as unknown[]).map(String).filter(Boolean)
+    : [];
+  const publicOnly = b.publicOnly === true;
   const viewerProducts = visibleSpacesFor(s, c, {
     includeBusiness: !spaceKindFilter || spaceKindFilter === "business",
     includeCommons: !spaceKindFilter || spaceKindFilter === "commons",
@@ -1679,6 +1863,11 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     (n) =>
       viewerProductSet.has(n.product) &&
       n.visibility !== "direct" &&
+      (!publicOnly || n.visibility === "open") &&
+      (!deptsFilter.length ||
+        contains([s.people[n.owner]?.dept].filter(Boolean), deptsFilter)) &&
+      (!functionsFilter.length ||
+        contains([n.subject].filter(Boolean), functionsFilter)) &&
       (!b.release || n.release === b.release) &&
       (!subtopicFilter || n.subtopic === subtopicFilter) &&
       visibleNeedFor(s, c, n, tNeeds),
@@ -1687,6 +1876,14 @@ export function buildHelpPlaza(s: State, c: Ctx, b: Obj = {}): HelpPlazaView {
     (q) =>
       viewerProducts.includes(q.product) &&
       q.visibility !== "direct" &&
+      (!publicOnly || publicTopicVisible(s, c, q)) &&
+      (!deptsFilter.length ||
+        contains(Array.isArray(q.depts) ? q.depts : [], deptsFilter)) &&
+      (!functionsFilter.length ||
+        contains(
+          Array.isArray(q.functions) ? q.functions : [],
+          functionsFilter,
+        )) &&
       (!b.release || q.release === b.release) &&
       (!subtopicFilter || q.subtopic === subtopicFilter) &&
       canRead(s, c, q),

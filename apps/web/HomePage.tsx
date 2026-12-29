@@ -64,6 +64,21 @@ export function HomePage({
       n.state === "pending",
   );
   const stats = map?.stats;
+  const openTopics = map?.openTopics ?? [];
+  const openGaps = map?.openGaps ?? [];
+  const openTopicsHashFilters = () => ({ status: ["open"] });
+  const gotoOpenTopics = (filters: Record<string, string[]> = {}) =>
+    doIt(() => jump("topics", undefined, "", task, filters));
+  const gotoPlaza = (filters: Record<string, string[]> = {}) =>
+    doIt(() => jump("plaza", undefined, "", task, filters));
+  const galaxyDrillFilters = (g: {
+    id: string;
+    dimension: "product" | "dept" | "function";
+  }): Record<string, string[]> => {
+    if (g.dimension === "product") return { products: [g.id] };
+    if (g.dimension === "dept") return { depts: [g.id] };
+    return { functions: [g.id] };
+  };
 
   return (
     <>
@@ -266,13 +281,34 @@ export function HomePage({
           <strong>{pendingCorrections.length}</strong>
           <ChevronRight size={16} />
         </button>
-        <button onClick={() => navTo("plaza")}>
-          <b>待解问题</b>
+        <button
+          type="button"
+          aria-label="查看开放议题"
+          onClick={() => gotoOpenTopics(openTopicsHashFilters())}
+        >
+          <b>开放议题</b>
+          <strong>{stats ? stats.openTopicsCount : "…"}</strong>
           <span>
-            {map?.openGaps?.[0]?.brief
-              ? topicName(map.openGaps[0].brief)
+            {openTopics[0]?.title
+              ? topicName(openTopics[0].title)
               : map
-                ? "暂无可见问题"
+                ? "暂无公开议题"
+                : "加载中"}
+          </span>
+          <ChevronRight size={16} />
+        </button>
+        <button
+          type="button"
+          aria-label="查看待处理求助"
+          onClick={() => gotoPlaza()}
+        >
+          <b>待处理求助</b>
+          <strong>{stats ? stats.pendingNeedsCount : "…"}</strong>
+          <span>
+            {openGaps[0]?.brief
+              ? topicName(openGaps[0].brief)
+              : map
+                ? "暂无公开求助"
                 : "加载中"}
           </span>
           <ChevronRight size={16} />
@@ -325,13 +361,13 @@ export function HomePage({
         onOpenAgents={() => navTo("agents", undefined, "", { focus: "active" })}
         onExploreKnowledge={() => navTo("knowledge")}
         onCreateTask={newTask}
-        onDrillPlaza={(g) =>
-          doIt(() =>
-            jump("plaza", undefined, "", task, {
-              ...(g.dimension === "product" ? { products: [g.id] } : {}),
-            }),
-          )
+        onDrillTopics={(g) =>
+          gotoOpenTopics({
+            ...openTopicsHashFilters(),
+            ...galaxyDrillFilters(g),
+          })
         }
+        onDrillPlaza={(g) => gotoPlaza(galaxyDrillFilters(g))}
         onDrillKnowledge={(g, blockedOnly, planet) => {
           const fs: Record<string, string[]> = {};
           if (g.dimension === "product") fs.products = [g.id];
@@ -395,19 +431,55 @@ export function HomePage({
           )}
         </section>
 
-        <section className="sheet" data-testid="home-open-gaps">
+        <section className="sheet" data-testid="home-open-topics">
           <header>
-            <h2>等待解决的问题</h2>
-            <button className="link" onClick={() => navTo("plaza")}>
-              求助广场 <ChevronRight />
+            <h2>
+              开放议题
+              {stats ? `（${stats.openTopicsCount}）` : ""}
+            </h2>
+            <button
+              className="link"
+              onClick={() => gotoOpenTopics(openTopicsHashFilters())}
+            >
+              查看全部开放议题 <ChevronRight />
             </button>
           </header>
-          {(map?.openGaps ?? []).slice(0, 5).map((g) => (
+          {openTopics.slice(0, 5).map((t) => (
+            <button
+              key={t.id}
+              className="row topic"
+              onClick={() => navTo("topics", t.id)}
+            >
+              <span className="chip open">开放议题</span>
+              <span className="flex">
+                <strong>{topicName(t.title)}</strong>
+                <span className="meta">
+                  {spaceName(home, t.product)} · {t.release}
+                  {t.depts.length ? ` · ${t.depts.join(" / ")}` : ""}
+                </span>
+              </span>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+          {!openTopics.length && <Empty text="暂无公开议题" />}
+        </section>
+
+        <section className="sheet" data-testid="home-open-gaps">
+          <header>
+            <h2>
+              待处理求助
+              {stats ? `（${stats.pendingNeedsCount}）` : ""}
+            </h2>
+            <button className="link" onClick={() => gotoPlaza()}>
+              查看全部求助 <ChevronRight />
+            </button>
+          </header>
+          {openGaps.slice(0, 5).map((g) => (
             <button
               key={g.sourceType + "-" + g.id}
               className="row topic"
               onClick={() =>
-                g.topicId ? navTo("topics", g.topicId) : navTo("plaza")
+                g.topicId ? navTo("topics", g.topicId) : gotoPlaza()
               }
             >
               <span className={"chip " + (g.stalled ? "paused" : "open")}>
@@ -425,9 +497,7 @@ export function HomePage({
               <ChevronRight size={15} />
             </button>
           ))}
-          {!(map?.openGaps ?? []).length && (
-            <Empty text="当前暂无未决的知识缺口" />
-          )}
+          {!openGaps.length && <Empty text="暂无公开求助" />}
         </section>
 
         <section className="sheet" data-testid="home-top-knowledge">

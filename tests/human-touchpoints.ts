@@ -2320,6 +2320,426 @@ try {
       }
     },
   );
+  await check(
+    "HT-100A",
+    "开放议题与待处理求助统计口径拆分：演示空求助、仅求助、并存、已解决与定向私有回归，各维度与目的页筛选一致",
+    async () => {
+      const listTopics = async (b: Obj = {}) =>
+        (await s.api(
+          "ops",
+          "list_topics",
+          { paged: true, limit: 100, ...b },
+          true,
+        )) as any;
+      const publicPlaza = async (b: Obj = {}) =>
+        (await s.api(
+          "ops",
+          "help_plaza",
+          { sourceType: "need", publicOnly: true, limit: 100, ...b },
+          true,
+        )) as any;
+      const galaxyFilter = (
+        dimension: "product" | "dept" | "function",
+        id: string,
+      ) => {
+        if (dimension === "product") return { products: [id] };
+        if (dimension === "dept") return { depts: [id] };
+        return { functions: [id] };
+      };
+      const assertDimensions = async (tag: string) => {
+        for (const dimension of ["product", "dept", "function"] as const) {
+          const map: any = await s.api(
+            "ops",
+            "community_map",
+            { dimension },
+            true,
+          );
+          for (const g of map.galaxies) {
+            const f = galaxyFilter(dimension, g.id);
+            const lt = await listTopics({ status: "open", ...f });
+            assert.equal(
+              g.openTopicsCount,
+              lt.total,
+              `${tag} ${dimension}/${g.id} 开放议题计数应与 list_topics(status=open) 一致`,
+            );
+            const hp = await publicPlaza(
+              dimension === "product" ? { product: g.id } : f,
+            );
+            assert.equal(
+              g.pendingNeedsCount,
+              hp.counts.open,
+              `${tag} ${dimension}/${g.id} 待处理求助计数应与 help_plaza(publicOnly) counts.open 一致`,
+            );
+          }
+          const allTopics = await listTopics({ status: "open" });
+          assert.equal(
+            map.stats.openTopicsCount,
+            allTopics.total,
+            `${tag} ${dimension} stats.openTopicsCount 应按唯一议题去重`,
+          );
+          const allNeeds = await publicPlaza({});
+          assert.equal(
+            map.stats.pendingNeedsCount,
+            allNeeds.counts.open,
+            `${tag} ${dimension} stats.pendingNeedsCount 应按唯一求助去重`,
+          );
+        }
+      };
+
+      // 演示态：有开放讨论、没有公开求助
+      const demoMap: any = await s.api(
+        "ops",
+        "community_map",
+        { dimension: "product" },
+        true,
+      );
+      const demoA = demoMap.galaxies.find((g: any) => g.id === "A");
+      assert.equal(demoA.openTopicsCount, 4, "演示案例产品 A 有 4 条开放议题");
+      assert.equal(demoA.pendingNeedsCount, 0, "演示案例没有公开求助");
+      assert.equal(demoMap.stats.pendingNeedsCount, 0);
+      assert.equal(demoMap.stats.recent7d.newPendingNeeds, 0);
+      assert.equal(demoMap.openGaps.length, 0, "首页求助预览为空");
+      assert.ok(demoMap.openTopics.length > 0, "首页开放议题预览非空");
+      assert.ok(
+        demoMap.openTopics.every(
+          (t: any) =>
+            t.id &&
+            t.title &&
+            t.product &&
+            t.release &&
+            Array.isArray(t.depts) &&
+            Array.isArray(t.functions) &&
+            typeof t.at === "number",
+        ),
+        "开放议题预览仅包含 id/标题/product/release/depts/functions/at",
+      );
+      await assertDimensions("演示基础");
+
+      // 仅求助
+      const n1 = (await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R7",
+          brief: "仅公开求助回归单",
+          decision: "核对仅求助状态",
+          missing: "尚缺认领",
+          conditions: ["进入待处理求助"],
+          subject: "数据分析",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      )) as any;
+      let m: any = await s.api(
+        "ops",
+        "community_map",
+        { dimension: "product" },
+        true,
+      );
+      let mA = m.galaxies.find((g: any) => g.id === "A");
+      assert.equal(mA.openTopicsCount, 4, "仅加入求助不改变开放议题数");
+      assert.equal(mA.pendingNeedsCount, 1);
+      assert.equal(m.stats.pendingNeedsCount, 1);
+      assert.ok(
+        m.openGaps.some((g: any) => g.id === n1.id),
+        "首页求助预览包含公开求助",
+      );
+      assert.ok(
+        m.stats.recent7d.newPendingNeeds >= 1,
+        "七日新增待处理求助计数",
+      );
+      await assertDimensions("仅求助");
+
+      // 旧聚合字段按「求助 id + 未被已计数求助引用的议题 id」去重
+      const openTopicA = (await s.read((st: any) =>
+        Object.values(st.topics).find(
+          (q: any) =>
+            q.product === "A" &&
+            q.state === "open" &&
+            q.visibility !== "direct" &&
+            !q.mergedInto &&
+            !String(q.title || "").startsWith("个人锦囊 · "),
+        ),
+      )) as any;
+      assert.ok(openTopicA);
+      await s.change((st: any) => {
+        st.needs[n1.id].topic = openTopicA.id;
+      });
+      m = await s.api("ops", "community_map", { dimension: "product" }, true);
+      mA = m.galaxies.find((g: any) => g.id === "A");
+      assert.equal(
+        mA.openNeedsCount,
+        4,
+        "旧聚合按 1 条求助 + 3 条未被引用开放议题去重，不再重复计数",
+      );
+
+      // 两类并存后一条求助已解决
+      const n2 = (await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R7",
+          brief: "并存求助回归单",
+          decision: "核对两类并存",
+          missing: "尚缺验证",
+          conditions: ["与开放议题并存"],
+          subject: "运营",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      )) as any;
+      m = await s.api("ops", "community_map", { dimension: "product" }, true);
+      mA = m.galaxies.find((g: any) => g.id === "A");
+      assert.equal(mA.pendingNeedsCount, 2, "两类并存时待处理求助为 2");
+      await s.change((st: any) => {
+        st.needs[n2.id].state = "solved";
+      });
+      m = await s.api("ops", "community_map", { dimension: "product" }, true);
+      mA = m.galaxies.find((g: any) => g.id === "A");
+      assert.equal(mA.pendingNeedsCount, 1, "已解决求助不进入待处理计数");
+
+      // 已解决议题不进入开放议题计数
+      const openTopic2 = (await s.read((st: any) =>
+        Object.values(st.topics).find(
+          (q: any) =>
+            q.product === "A" &&
+            q.state === "open" &&
+            q.id !== openTopicA.id &&
+            q.visibility !== "direct" &&
+            !q.mergedInto &&
+            !String(q.title || "").startsWith("个人锦囊 · "),
+        ),
+      )) as any;
+      assert.ok(openTopic2);
+      await s.change((st: any) => {
+        st.topics[openTopic2.id].state = "resolved";
+      });
+      m = await s.api("ops", "community_map", { dimension: "product" }, true);
+      mA = m.galaxies.find((g: any) => g.id === "A");
+      assert.equal(mA.openTopicsCount, 3, "已解决议题不进入开放议题计数");
+      assert.ok(
+        !m.openTopics.some((t: any) => t.id === openTopic2.id),
+        "已解决议题不进入首页预览",
+      );
+      await assertDimensions("已解决回归");
+
+      // 定向/私有求助，以及定向/个人锦囊占位/已归并议题不进入公开计数与预览
+      await s.change((st: any) => {
+        const baseNeed = st.needs[n1.id];
+        for (const suffix of ["private", "targeted", "direct"]) {
+          const nid = "N-HT100-" + suffix;
+          st.needs[nid] = {
+            ...structuredClone(baseNeed),
+            id: nid,
+            visibility: suffix,
+            topic: undefined,
+            brief: "非公开求助_" + suffix,
+          };
+        }
+        const baseTopic = st.topics[openTopicA.id];
+        st.topics["Q-HT100-direct"] = {
+          ...structuredClone(baseTopic),
+          id: "Q-HT100-direct",
+          visibility: "direct",
+          title: "定向议题不应进入公开计数",
+          state: "open",
+          mergedInto: undefined,
+        };
+        st.topics["Q-HT100-personal"] = {
+          ...structuredClone(baseTopic),
+          id: "Q-HT100-personal",
+          visibility: "open",
+          title: "个人锦囊 · 隐藏占位",
+          state: "open",
+          mergedInto: undefined,
+        };
+        st.topics["Q-HT100-merged"] = {
+          ...structuredClone(baseTopic),
+          id: "Q-HT100-merged",
+          visibility: "open",
+          title: "已归并议题不应重复计数",
+          state: "open",
+          mergedInto: openTopicA.id,
+        };
+      });
+      m = await s.api("ops", "community_map", { dimension: "product" }, true);
+      mA = m.galaxies.find((g: any) => g.id === "A");
+      assert.equal(mA.pendingNeedsCount, 1, "私有/定向求助不进入公开计数");
+      assert.equal(mA.openTopicsCount, 3, "定向/占位/归并议题不进入公开计数");
+      assert.ok(
+        !JSON.stringify(m).includes("非公开求助_"),
+        "星图响应不得泄露非公开求助",
+      );
+      assert.ok(
+        !m.openTopics.some(
+          (t: any) =>
+            t.title.includes("定向议题") ||
+            t.title.includes("个人锦囊") ||
+            t.title.includes("已归并议题"),
+        ),
+        "首页预览不得泄露非公开或占位议题",
+      );
+      await assertDimensions("定向私有排除");
+    },
+  );
+
+  await check(
+    "HT-100B",
+    "首页开放议题与待处理求助分开展示：演示空求助、加入公开求助后的非空预览与可达入口（390px）",
+    async () => {
+      const page = await loginWeb("ops", { width: 390, height: 844 });
+      const goHome = async () => {
+        await page.evaluate(() => {
+          history.pushState(null, "", "#home");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+        await page.getByTestId("home-open-topics").waitFor({ timeout: 15000 });
+      };
+      try {
+        await page.getByTestId("home-open-topics").waitFor({ timeout: 15000 });
+        const main = page.locator("main#main-content");
+        const homeText = await main.innerText();
+        assert.ok(homeText.includes("开放议题"), "首页应展示开放议题");
+        assert.ok(homeText.includes("待处理求助"), "首页应展示待处理求助");
+        assert.doesNotMatch(homeText, /待解问题|待解缺口/);
+        const starList = page.getByTestId("community-starmap");
+        const cardA = starList
+          .locator(".starListItem")
+          .filter({ hasText: "产品A" })
+          .first();
+        await cardA.waitFor({ timeout: 10000 });
+        assert.match(await cardA.innerText(), /开放议题\s*4/);
+        assert.doesNotMatch(await cardA.innerText(), /待解问题/);
+        assert.match(
+          (await cardA.locator(".starListCard").getAttribute("aria-label")) ||
+            "",
+          /开放议题 4 项.*待处理求助 0 项/,
+        );
+        const gaps = page.getByTestId("home-open-gaps");
+        assert.ok(
+          (await gaps.innerText()).includes("暂无公开求助"),
+          "演示态无公开求助时应写明暂无公开求助",
+        );
+        assert.match(
+          await page
+            .getByRole("button", { name: "查看待处理求助" })
+            .innerText(),
+          /0/,
+        );
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+          "390px 首页无横向溢出",
+        );
+        await page.getByRole("button", { name: /看产品A开放议题/ }).click();
+        await page.waitForFunction(
+          () =>
+            location.hash.includes("status=open") &&
+            location.hash.includes("products=A"),
+        );
+        await page.getByRole("heading", { name: /社区议题/ }).waitFor();
+        await page.waitForFunction(
+          () =>
+            document.querySelectorAll("main#main-content .row.topic").length ===
+            4,
+        );
+        assert.equal(
+          await page.getByLabel("全部状态", { exact: true }).inputValue(),
+          "open",
+        );
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+          "390px 议题落地页无横向溢出",
+        );
+        await goHome();
+        await page
+          .getByTestId("home-open-gaps")
+          .getByText("暂无公开求助")
+          .waitFor();
+        const need = (await s.api(
+          "ops",
+          "register_need",
+          {
+            task: "ops-A-R7",
+            brief: "HT100 公开求助",
+            decision: "验证预览可达",
+            missing: "尚缺验证",
+            conditions: ["出现在首页待处理求助"],
+            subject: "运营",
+            kind: "single",
+            visibility: "open",
+            necessary: true,
+          },
+          true,
+        )) as any;
+        await goHome();
+        await page
+          .getByTestId("home-open-gaps")
+          .getByText("HT100 公开求助")
+          .waitFor({ timeout: 10000 });
+        const gapsText = await page.getByTestId("home-open-gaps").innerText();
+        assert.ok(gapsText.includes("待处理求助"));
+        assert.ok(!gapsText.includes("暂无公开求助"));
+        assert.match(
+          await page
+            .getByRole("button", { name: "查看待处理求助" })
+            .innerText(),
+          /1/,
+        );
+        await page.getByRole("button", { name: "查看待处理求助" }).click();
+        await page
+          .getByTestId("plaza-gap-card")
+          .filter({ hasText: "HT100 公开求助" })
+          .first()
+          .waitFor({ timeout: 10000 });
+        await goHome();
+        const cardA2 = page
+          .getByTestId("community-starmap")
+          .locator(".starListItem")
+          .filter({ hasText: "产品A" })
+          .first();
+        await cardA2.getByRole("button", { name: /看产品A待处理求助/ }).click();
+        await page.waitForFunction(
+          () =>
+            location.hash.startsWith("#plaza") &&
+            location.hash.includes("products=A"),
+        );
+        await page.getByTestId("plaza-scope-bar").waitFor({ timeout: 10000 });
+        assert.ok(
+          (await page.getByTestId("plaza-scope-bar").innerText()).includes(
+            "产品A",
+          ),
+        );
+        await page
+          .getByTestId("plaza-gap-card")
+          .filter({ hasText: "HT100 公开求助" })
+          .first()
+          .waitFor({ timeout: 10000 });
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+          "390px 求助广场落地页无横向溢出",
+        );
+        await s.shot(page, "ht100-plaza-390");
+        await page.getByRole("button", { name: "清除范围筛选" }).click();
+        await page.waitForFunction(() => location.hash === "#plaza");
+        await page
+          .getByTestId("plaza-scope-bar")
+          .waitFor({ state: "detached", timeout: 10000 });
+        assert.ok(need.id);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 } finally {
   await s.stop();
 }

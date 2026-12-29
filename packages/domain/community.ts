@@ -199,6 +199,15 @@ export function readThread(s: State, c: Ctx, q: Item) {
     }),
   };
 }
+// 公开议题可见性：与 list_topics(paged) 保持一致，排除归并、定向与个人锦囊占位帖。
+export function publicTopicVisible(s: State, c: Ctx, q: Item) {
+  return (
+    !q.mergedInto &&
+    q.visibility !== "direct" &&
+    !q.title?.startsWith("个人锦囊 · ") &&
+    canRead(s, c, q)
+  );
+}
 export function list(
   s: State,
   c: Ctx,
@@ -217,10 +226,11 @@ export function list(s: State, c: Ctx, b: Obj = {}): any {
   const rows = values(s.topics)
     .filter(
       (q) =>
-        !q.mergedInto &&
-        (!b.paged || q.visibility !== "direct") &&
-        !q.title?.startsWith("个人锦囊 · ") &&
-        canRead(s, c, q) &&
+        (b.paged
+          ? publicTopicVisible(s, c, q)
+          : !q.mergedInto &&
+            !q.title?.startsWith("个人锦囊 · ") &&
+            canRead(s, c, q)) &&
         matches(q, b) &&
         (!b.status || b.status === q.state) &&
         queryFitsContext(b.query, q.product, q.release, s.policies),

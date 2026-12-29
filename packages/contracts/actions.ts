@@ -706,6 +706,9 @@ const definitions: Record<string, z.ZodRawShape> = {
     bucket: z
       .enum(["open", "recurring", "partial", "stalled", "recentlySolved"])
       .optional(),
+    depts: opts,
+    functions: labelOpts,
+    publicOnly: z.boolean().optional(),
     need: opt,
     cursor: z.string().max(1024).optional(),
     limit: z.number().int().min(1).max(100).optional(),

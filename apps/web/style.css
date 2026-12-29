@@ -2062,6 +2062,7 @@ input[type="checkbox"] {
   border: 2px dashed #0EA5A4;
 }
 .starmapLegend .dot.orange { background: var(--hc-amber); }
+.starmapLegend .dot.topic { background: #4F46E5; }
 .starmapLegend .dot.red { background: #DC2626; }
 .starmapHonestNote {
   font-size: 12px;
@@ -2128,6 +2129,10 @@ input[type="checkbox"] {
 .starKpiDelta.amber {
   background: var(--hc-amber-bg);
   color: var(--hc-amber-ink);
+}
+.starKpiDelta.indigo {
+  background: #EEF0FF;
+  color: #3730A3;
 }
 .starKpiDelta.red {
   background: var(--hc-red-bg);
@@ -2310,6 +2315,11 @@ input[type="checkbox"] {
   color: var(--hc-amber-ink);
   border-color: #F6D28B;
 }
+.starPill.indigo {
+  background: #EEF0FF;
+  color: #3730A3;
+  border-color: #C7D2FE;
+}
 .starPill.red {
   background: var(--hc-red-bg);
   color: var(--hc-red-ink);
@@ -2350,7 +2360,7 @@ input[type="checkbox"] {
 }
 .starKpiStrip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   background: #F7F8FC;
   border: 1px solid #E5E9F5;
   border-radius: 11px;
@@ -2363,6 +2373,22 @@ input[type="checkbox"] {
   justify-content: space-between;
   gap: 8px;
   border-right: 1px solid #E5E9F5;
+}
+button.starKpi {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid #E5E9F5;
+  cursor: pointer;
+}
+.starKpi.clickable:hover {
+  filter: brightness(0.97);
+}
+.starKpi.clickable:focus-visible {
+  outline: 2px solid #4F46E5;
+  outline-offset: -2px;
 }
 .starKpi:last-child {
   border-right: 0;
@@ -2394,6 +2420,15 @@ input[type="checkbox"] {
 }
 .starKpi.amber b {
   color: var(--hc-amber-ink);
+}
+.starKpi.indigo {
+  background: #F3F4FF;
+}
+.starKpi.indigo span {
+  color: #3730A3;
+}
+.starKpi.indigo b {
+  color: #3730A3;
 }
 .starKpi.red {
   background: #FFF6F5;
@@ -2490,6 +2525,10 @@ input[type="checkbox"] {
 .starMicroBadge.amber {
   background: var(--hc-amber-bg);
   color: var(--hc-amber-ink);
+}
+.starMicroBadge.indigo {
+  background: #EEF0FF;
+  color: #3730A3;
 }
 .starMicroBadge.red {
   background: var(--hc-red-bg);
@@ -2660,6 +2699,19 @@ input[type="checkbox"] {
   display: grid;
   gap: 14px;
 }
+.plazaScope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--hc-ink-body);
+}
+.plazaScopeLabel {
+  font-weight: 600;
+  color: var(--hc-ink-strong);
+}
 .gapCard {
   background: var(--hc-bg-surface);
   border: 1px solid var(--hc-border-subtle);
@@ -2729,6 +2781,10 @@ input[type="checkbox"] {
   }
   .starKpi:last-child {
     border-bottom: 0;
+  }
+  button.starKpi {
+    border-right: 0;
+    border-bottom: 1px solid #E5E9F5;
   }
   .starDetailLine {
     grid-template-columns: 1fr;
@@ -3417,12 +3473,16 @@ fieldset.field-invalid {
   .top .icon { flex-shrink: 0; width: 34px; }
 }
 
-.homeQueue { display:grid; grid-template-columns:1fr 1fr 2fr; gap:12px; }
-.homeQueue button { min-width:0; display:flex; justify-content:flex-start; padding:13px 16px; text-align:left; border-radius:14px; }
+.homeQueue { display:grid; grid-template-columns:auto auto minmax(0, 1fr) minmax(0, 1fr); gap:12px; }
+.homeQueue button { min-width:0; display:flex; justify-content:flex-start; padding:13px 16px; text-align:left; border-radius:14px; overflow:hidden; }
 .homeQueue button svg { flex-shrink:0; margin-left:auto; }
 .homeQueue b { white-space:nowrap; }
-.homeQueue span { font-weight:400; white-space:nowrap; min-width:0; text-overflow:ellipsis; overflow:hidden; color:var(--hc-ink-muted); }
-.homeQueue strong { color:var(--hc-secondary-text); }
+.homeQueue span { font-weight:400; white-space:nowrap; min-width:0; flex:1 1 0; text-overflow:ellipsis; overflow:hidden; color:var(--hc-ink-muted); }
+.homeQueue strong { color:var(--hc-secondary-text); flex-shrink:0; }
+/* 四入口并排在 ≤1024px（含 768/820 平板）会把计数按钮内容挤出边框，窄于桌面时改 2×2。 */
+@media (max-width:1024px) {
+  .homeQueue { grid-template-columns:1fr 1fr; }
+}
 .starCompact .starDetailGrid,.starCompact .starKpiStrip,.starCompact .starmapEyebrow {display:none;}
 .starCompact {gap:10px; padding:16px 20px;}
 .starCompact .starmapSvg {max-height:284px;}
@@ -3438,7 +3498,7 @@ fieldset.field-invalid {
  .top .topShareBtn {display:inline-flex;}
  .homeQueue {grid-template-columns:1fr 1fr;gap:8px;}
  .homeQueue button {padding:10px 12px;}
- .homeQueue button:last-child {grid-column:1/-1;}
+ .homeQueue button:last-child {grid-column:auto;}
  .homeStats .statBtn {padding:7px;}
  .homeStats .statBtn h1 {font-size:21px;}
  .starmap, .starCompact {padding:14px;}
