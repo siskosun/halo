@@ -113,6 +113,7 @@ export class Store {
       "013_projection_indexes.sql",
       "014_source_keys.sql",
       "duet_v1.sql",
+      "room_v1.sql",
     ])
       await c.query(
         await readFile(
