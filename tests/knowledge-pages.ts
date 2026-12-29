@@ -1494,6 +1494,176 @@ try {
       }
     },
   );
+  await check(
+    "KP-010",
+    "交付前引用检查与固化版页面一致：可用/失效结论一致、授权内链接可打开、未登记与不可见零泄露",
+    async () => {
+      const task = "ops-A-R7";
+      const seedClaim = seedData.claim as string;
+      const cite = async (
+        claimId: string,
+        artifact: string,
+        version: string,
+      ) => {
+        const r = await a("ops", "checkout_knowledge", { task, id: claimId });
+        eq(r.can_cite, true);
+        await a("ops", "cite", { task, id: r.issue_id });
+        await a("ops", "bind_artifact", {
+          task,
+          id: r.issue_id,
+          artifact,
+          version,
+        });
+        return r.issue_id as string;
+      };
+      const SECRET_BODY = "私有交付结论正文不得外泄_PAGES";
+      const SECRET_TITLE = "私有交付核对标题_PAGES";
+      const ev = await a("dev", "evidence", {
+        task: "dev-A-R7",
+        source: "PAGES-1",
+        revision: "1",
+        run: "run-pages-1",
+        locator: "页面核对记录第一行",
+        body: "页面核对原始记录。",
+      });
+      const proposal = await a("dev", "propose", {
+        ...common,
+        refs: [ev.id],
+        body: SECRET_BODY,
+      });
+      await a("lead", "review", {
+        id: proposal.id,
+        decision: "approve",
+        reason,
+        neutralTitle: SECRET_TITLE,
+        scenario: "交付前页面核对",
+      });
+      const secretClaim = proposal.id as string;
+      // 可用：种子已批准经验；已撤回：新批准后绑定再撤回；不可见：限定到本人不在的组
+      const iUsable = await cite(seedClaim, "PAGES", "v1");
+      const evGone = await a("dev", "evidence", {
+        task: "dev-A-R7",
+        source: "PAGES-2",
+        revision: "1",
+        run: "run-pages-2",
+        locator: "页面核对记录第二行",
+        body: "页面核对第二份原始记录。",
+      });
+      const gone = await a("dev", "propose", {
+        ...common,
+        refs: [evGone.id],
+        body: "页面核对第二份结论主体需要独立核对后才能引用。",
+      });
+      await a("lead", "review", {
+        id: gone.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "页面核对第二份标题",
+        scenario: "交付前页面核对",
+      });
+      const goneClaim = gone.id as string;
+      const iGone = await cite(goneClaim, "PAGES", "v1");
+      const iSecret = await cite(secretClaim, "PAGES", "v1");
+      await a("lead", "review", {
+        id: goneClaim,
+        decision: "withdraw",
+        reason: "复测发现口径已变化，撤回该版本。",
+      });
+      await s.change((st: any) => {
+        st.claims[secretClaim].group = "测试组";
+      });
+      const res = await a("ops", "delivery_check", {
+        artifact: "PAGES",
+        version: "v1",
+      });
+      const items = Object.fromEntries(res.items.map((x: Obj) => [x.issue, x]));
+      eq(res.registered, 2);
+      eq(res.items.length, 2);
+      eq(items[iUsable].state, "usable");
+      eq(items[iGone].state, "invalid");
+      eq(items[iSecret], undefined);
+      const resText = JSON.stringify(res);
+      for (const secret of [secretClaim, SECRET_BODY, SECRET_TITLE, iSecret])
+        ok(!resText.includes(secret), "交付检查泄露：" + secret);
+      const versionOf = (id: string) => {
+        const m = /^(.+)@v(\d+)$/.exec(id)!;
+        return { series: m[1], rev: Number(m[2]) };
+      };
+      // 固化版页面/接口结论一致，且链接为授权内版本地址
+      const pageOf = async (id: string, row: Obj) => {
+        const { series, rev } = versionOf(id);
+        eq(row.link, "#k/" + encodeURIComponent(series) + "/revisions/" + rev);
+        const view = await http("ops", "inspect_knowledge", {
+          series,
+          rev,
+          task,
+        });
+        eq(view.status, 200);
+        eq(view.body.usable, row.state === "usable");
+        return view.body;
+      };
+      const usableView = await pageOf(seedClaim, items[iUsable]);
+      eq(usableView.usable, true);
+      eq(usableView.taskCheck?.canCheckout, true);
+      const goneView = await pageOf(goneClaim, items[iGone]);
+      eq(goneView.usable, false);
+      ok(/已撤回/.test(goneView.statusLabel), goneView.statusLabel);
+      // 清单里的 link 可打开对应固化版
+      const opened = await fetchPage(
+        "/" + items[iUsable].link.slice(1) + "?format=json",
+        "ops",
+      );
+      eq(opened.status, 200);
+      eq(JSON.parse(opened.text).id, seedClaim);
+      const openedGone = await fetchPage(
+        "/" + items[iGone].link.slice(1) + "?format=json",
+        "ops",
+      );
+      eq(openedGone.status, 200);
+      eq(JSON.parse(openedGone.text).usable, false);
+      // 不可见记录在页面与接口都不泄露标题与正文
+      const secretSeries = versionOf(secretClaim).series;
+      const hiddenPage = await fetchPage(
+        "/k/" + encodeURIComponent(secretSeries) + "/revisions/1?format=json",
+        "ops",
+      );
+      eq(hiddenPage.status, 404);
+      ok(!hiddenPage.text.includes(SECRET_BODY));
+      ok(!hiddenPage.text.includes(SECRET_TITLE));
+      const hiddenApi = await http("ops", "inspect_knowledge", {
+        series: secretSeries,
+        rev: 1,
+        task,
+      });
+      eq(hiddenApi.status, 404);
+      ok(!JSON.stringify(hiddenApi.body).includes(SECRET_BODY));
+      // 作用域是本人记录：他人检查同一报告得到与未登记同形的空结果
+      const lead = await a("lead", "delivery_check", {
+        artifact: "PAGES",
+        version: "v1",
+      });
+      eq(lead.registered, 0);
+      eq(lead.items.length, 0);
+      eq(lead.allUsable, false);
+      const unknown = await a("ops", "delivery_check", {
+        artifact: "PAGES-未登记",
+        version: "v1",
+      });
+      eq(unknown.registered, 0);
+      eq(unknown.items.length, 0);
+      eq(unknown.allUsable, false);
+      const shape = (x: Obj) => ({ ...x, checkedAt: 0, report: null });
+      eq(JSON.stringify(shape(lead)), JSON.stringify(shape(unknown)));
+      // 列表模式只列出本人可见的已登记报告
+      const list = await a("ops", "delivery_check", {});
+      const report = list.reports.find(
+        (x: Obj) => x.artifact === "PAGES" && x.version === "v1",
+      );
+      ok(report.registered === 2 && report.needsAction === 1);
+      ok(!JSON.stringify(list).includes(secretClaim));
+      ok(!JSON.stringify(list).includes(SECRET_TITLE));
+    },
+  );
 } finally {
   await s.stop();
 }

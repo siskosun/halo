@@ -19,7 +19,12 @@ import {
   stamp,
   sensitive,
   reasonsOverlap,
+  human,
 } from "./model.ts";
+import type {
+  DeliveryCheck,
+  DeliveryCheckItem,
+} from "../contracts/responses.ts";
 import { independentUse } from "./reuse.ts";
 import {
   liveObservation,
@@ -424,6 +429,388 @@ function blockedReasonFor(
   if (status === "missing") return "当前任务缺少适用维度";
   if (status === "broken") return "上游依赖结论已失效或暂停";
   return "当前不可取用，请查看状态说明";
+}
+
+// 交付前检查：把本人已登记到某报告版本的发放记录逐条按现时规则复核。
+// 只读、无写入；资料不可见或信息不足时不报通过，结果模板不拼接正文或标题。
+export type DeliveryCheckVerdict = {
+  state: "usable" | "verify" | "invalid" | "unknown";
+  reason: string;
+  next: string;
+};
+export const DELIVERY_CHECK_ITEM_LIMIT = 200;
+export const DELIVERY_CHECK_REPORT_LIMIT = 50;
+const deliveryVerdict = (
+  state: DeliveryCheckVerdict["state"],
+  reason: string,
+  next: string,
+): DeliveryCheckVerdict => ({ state, reason, next });
+const deliveryLink = (claim: string) => {
+  const m = /^(.+)@v(\d+)$/.exec(claim);
+  return m
+    ? "#k/" + encodeURIComponent(m[1]) + "/revisions/" + m[2]
+    : "#k/" + encodeURIComponent(claim);
+};
+// 与 impact/acknowledge 的 canHandle 同口径：本人可见、本人可处理的纠错事项。
+function deliveryCanHandle(s: State, c: Ctx, e: Item | undefined) {
+  if (!e || e.owner !== c.uid || !sees(c, e)) return false;
+  const issue = s.issues[e.issue];
+  return (
+    !!issue &&
+    (!c.task || issue.task === c.task) &&
+    (c.web ||
+      (issue.owner === c.uid &&
+        issue.client === c.client &&
+        issue.agent === (c.agent ?? null)))
+  );
+}
+// 只按结构化的报告编号与版本匹配纠错事项，不解析历史拼接目标文本。
+function deliveryEffects(s: State, r: Item, artifact: string, version: string) {
+  return values(s.effects)
+    .filter(
+      (e) =>
+        e.issue === r.id &&
+        e.targetDetails?.kind === "artifact" &&
+        e.targetDetails.artifact === artifact &&
+        e.targetDetails.version === version,
+    )
+    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id));
+}
+function deliveryBase(
+  s: State,
+  c: Ctx,
+  x: Item,
+  t: Item,
+  r: Item,
+  blind: BlindChecker,
+): DeliveryCheckVerdict | "hidden" {
+  const d = decision(s, c, x, t, new Set(), {
+    allowCommons: r.crossCommons === true,
+    detailedMetricGate: true,
+    blind,
+  });
+  if (d === "hidden") return "hidden";
+  if (d === "ok") {
+    if (!validUsage(x, t, r, c.now))
+      return deliveryVerdict(
+        "verify",
+        "用途、时点或取用凭证已变化，需重新核验",
+        "打开固化版重新核验后再引用",
+      );
+    // 严格模式冲突/废弃口径阻断；影子模式仅告警，但检查也不报通过。
+    const gate = metricGate(s, c, x, {
+      stage: "delivery_check",
+      target: r.id,
+      request: r.requestContract,
+      audit: false,
+    });
+    if (
+      gate.blocked ||
+      (gate.contractCheck && gate.contractCheck.status !== "consistent")
+    )
+      return deliveryVerdict(
+        "verify",
+        contractConflictReason,
+        "按当前口径重新核对后再取用",
+      );
+    if (unresolved(s, r.claim) || x.counter)
+      return deliveryVerdict(
+        "verify",
+        "存在未解决争议或反例，需核对",
+        "核对争议与反例后再引用",
+      );
+    return deliveryVerdict("usable", "当前依据有效", "可继续使用，无需处理");
+  }
+  if (d === "missing")
+    return deliveryVerdict(
+      "unknown",
+      "当前任务缺少适用维度",
+      "补充任务维度后重查",
+    );
+  if (d === "outside")
+    return deliveryVerdict(
+      "invalid",
+      "适用版本或范围与当前任务不符",
+      "停止在交付中引用，按当前任务范围重新取用",
+    );
+  if (d === "broken")
+    return deliveryVerdict(
+      "invalid",
+      "上游依赖结论已失效或暂停",
+      "停止在交付中引用，核对上游依赖或重新取用",
+    );
+  if (d === "contract_conflict")
+    return deliveryVerdict(
+      "verify",
+      contractConflictReason,
+      "按当前口径重新核对后再取用",
+    );
+  // d === "stopped"：按与 blockedReasonFor 一致的优先级归因，无法归因时不报通过。
+  const hold = values(s.disputes).some(
+    (p) => p.claim === x.id && p.state === "hold",
+  );
+  if (x.state === "redacted")
+    return deliveryVerdict(
+      "invalid",
+      "已按合规要求擦除正文（保留追溯编号，不可引用）",
+      "停止在交付中引用，核对合规处置记录",
+    );
+  if (x.state === "deprecated")
+    return deliveryVerdict(
+      "invalid",
+      "该系列已废弃（请手动查看替代系列，不可引用）",
+      "停止在交付中引用，改用替代系列或重新取用",
+    );
+  if (x.state === "withdrawn")
+    return deliveryVerdict(
+      "invalid",
+      "已撤回（不可引用）",
+      "停止在交付中引用，重新取用当前有效版本",
+    );
+  if (x.state === "superseded")
+    return deliveryVerdict(
+      "invalid",
+      "已被新版替代（不可引用）",
+      "停止在交付中引用，改用新版并重新取用",
+    );
+  if (hold)
+    return deliveryVerdict(
+      "verify",
+      "存在可复现反例争议（已暂停发放）",
+      "跟进反例争议处理，处理完成前不要作为交付依据",
+    );
+  if (
+    !x.refs.length ||
+    x.refs.some(
+      (k: string) =>
+        !sourceLive(s, s.evidence[k]) ||
+        s.evidence[k]?.voucherStatus === "mismatch",
+    ) ||
+    x.voucherStatus === "mismatch"
+  )
+    return deliveryVerdict(
+      "invalid",
+      "原始依据已撤回或凭证不符（已暂停发放）",
+      "停止在交付中引用，核对原始依据或重新取用",
+    );
+  if (x.state === "paused")
+    return deliveryVerdict(
+      "verify",
+      "已暂停待重核（不可引用）",
+      "等待重核通过后再引用",
+    );
+  if (s.policies[x.product]?.frozen)
+    return deliveryVerdict(
+      "verify",
+      "产品交接冻结期（暂停发放）",
+      "交接冻结解除并重核后再引用",
+    );
+  if ((x.until ?? Infinity) <= c.now)
+    return deliveryVerdict(
+      "invalid",
+      "已过有效时段（需复查）",
+      "停止在交付中引用，复查有效期后重新取用",
+    );
+  if ((x.from ?? 0) > c.now)
+    return deliveryVerdict("verify", "尚未到生效时间", "生效后重查再引用");
+  if (
+    x.state !== "active" ||
+    !x.reviewedBy ||
+    x.limitedInputs?.length ||
+    x.promote
+  )
+    return deliveryVerdict(
+      "verify",
+      "尚未完成复核签认（不可引用）",
+      "等待复核签认完成后再引用",
+    );
+  return deliveryVerdict(
+    "unknown",
+    "当前不可取用，请查看状态说明",
+    "打开固化版核对状态后重查",
+  );
+}
+// 逐条判定；不可见返回 null（不计数、不披露）。任何异常都按无法确认处理。
+function deliveryItem(
+  s: State,
+  c: Ctx,
+  r: Item,
+  artifact: string,
+  version: string,
+  blind: BlindChecker,
+): DeliveryCheckItem | null {
+  const x = s.claims[r.claim];
+  const t = s.tasks[r.task];
+  if (!x || !t || !sees(c, t) || !pathAccess(s, c, x)) return null;
+  let base: DeliveryCheckVerdict | "hidden";
+  try {
+    base = deliveryBase(s, c, x, t, r, blind);
+  } catch {
+    base = deliveryVerdict(
+      "unknown",
+      "检查时资料不足或读取异常",
+      "稍后重查或打开固化版核对",
+    );
+  }
+  if (base === "hidden") return null;
+  let { state, reason, next } = base;
+  const matched = deliveryEffects(s, r, artifact, version);
+  const pending = matched.filter(
+    (e) => !["fixed", "unneeded"].includes(e.action),
+  );
+  const chosen = pending[0] ?? matched[0];
+  if (pending.length && state === "usable") {
+    state = "verify";
+    reason = "已生成纠错事项，等待处理";
+    next = "跟进纠错事项处理结果后再引用";
+  }
+  const handleable = deliveryCanHandle(s, c, chosen);
+  const item: DeliveryCheckItem = {
+    issue: r.id,
+    claim: r.claim,
+    product: r.product,
+    release: r.release,
+    state,
+    reason,
+    next,
+    link: deliveryLink(r.claim),
+    correctionPending: pending.length > 0,
+  };
+  if (chosen && handleable)
+    item.correction = {
+      id: chosen.id,
+      action: chosen.action,
+      ...(chosen.delivery ? { delivery: chosen.delivery } : {}),
+      handled: ["fixed", "unneeded"].includes(chosen.action),
+      ownerName: s.people[chosen.owner]?.name || c.user.name || "责任岗位",
+    };
+  else if (pending.length) {
+    // 由他人处理的未结纠错只给责任岗位姓名，不返回编号、举证或原因。
+    const name = s.people[pending[0].owner]?.name;
+    if (name) item.correctionOwnerName = name;
+  }
+  return item;
+}
+export function deliveryCheck(s: State, c: Ctx, b: Obj): DeliveryCheck {
+  human(c);
+  const artifact = typeof b.artifact === "string" ? b.artifact : "";
+  const version = typeof b.version === "string" ? b.version : "";
+  const onlyIssue = typeof b.issue === "string" ? b.issue : "";
+  need(
+    Boolean(artifact) === Boolean(version),
+    "报告编号与版本必须同时提供或同时省略",
+    400,
+    "schema",
+  );
+  need(
+    !onlyIssue || (Boolean(artifact) && Boolean(version)),
+    "单条重查必须同时提供报告编号与版本",
+    400,
+    "schema",
+  );
+  const blind = createBlindChecker(s, c);
+  // 只覆盖本人当前可查看、且本人登记的发放记录；按结构化字段分组，不解析拼接文本。
+  const records = values(s.issues).filter(
+    (r) =>
+      r.owner === c.uid &&
+      (!c.task || r.task === c.task) &&
+      sees(c, r) &&
+      Array.isArray(r.artifacts),
+  );
+  const inspect = (a: string, v: string, only?: string) => {
+    const matched = records
+      .filter((r) =>
+        r.artifacts.some((x: Obj) => x.artifact === a && x.version === v),
+      )
+      .sort(
+        (x, y) =>
+          String(x.claim).localeCompare(String(y.claim)) ||
+          String(x.id).localeCompare(String(y.id)),
+      );
+    const items: DeliveryCheckItem[] = [];
+    let registered = 0;
+    let truncated = false;
+    if (only) {
+      const one = matched.find((r) => r.id === only);
+      const item = one ? deliveryItem(s, c, one, a, v, blind) : null;
+      if (item) {
+        items.push(item);
+        registered = 1;
+      }
+    } else {
+      for (const r of matched) {
+        const item = deliveryItem(s, c, r, a, v, blind);
+        if (!item) continue;
+        registered += 1;
+        if (items.length < DELIVERY_CHECK_ITEM_LIMIT) items.push(item);
+        else truncated = true;
+      }
+    }
+    return {
+      items,
+      registered,
+      needsAction: items.filter((i) => i.state !== "usable").length,
+      truncated,
+    };
+  };
+  if (artifact && version) {
+    const res = inspect(artifact, version, onlyIssue || undefined);
+    return {
+      checkedAt: c.now,
+      report: { artifact, version },
+      reports: [],
+      registered: res.registered,
+      needsAction: res.needsAction,
+      allUsable:
+        !res.truncated &&
+        res.items.length > 0 &&
+        res.items.every((i) => i.state === "usable"),
+      truncated: res.truncated,
+      coverage: "visible_registered_only",
+      items: res.items,
+    };
+  }
+  const groups = new Map<
+    string,
+    { artifact: string; version: string; at: number }
+  >();
+  for (const r of records)
+    for (const ref of r.artifacts as Obj[]) {
+      const at = Number(ref.at ?? r.at ?? 0);
+      const key = JSON.stringify([ref.artifact, ref.version]);
+      const prev = groups.get(key);
+      groups.set(key, {
+        artifact: ref.artifact,
+        version: ref.version,
+        at: Math.max(prev?.at ?? 0, at),
+      });
+    }
+  const sorted = [...groups.values()].sort(
+    (x, y) =>
+      y.at - x.at ||
+      x.artifact.localeCompare(y.artifact) ||
+      x.version.localeCompare(y.version),
+  );
+  // 逐条复核后只列出确有可见已登记引用的报告版本；全部不可见与未登记同样不出现。
+  const visible = sorted
+    .map((g) => ({ ...g, ...inspect(g.artifact, g.version) }))
+    .filter((g) => g.registered > 0);
+  return {
+    checkedAt: c.now,
+    report: null,
+    reports: visible.slice(0, DELIVERY_CHECK_REPORT_LIMIT).map((g) => ({
+      artifact: g.artifact,
+      version: g.version,
+      registered: g.registered,
+      needsAction: g.needsAction,
+    })),
+    registered: 0,
+    needsAction: 0,
+    allUsable: false,
+    truncated: visible.length > DELIVERY_CHECK_REPORT_LIMIT,
+    coverage: "visible_registered_only",
+    items: [],
+  };
 }
 
 // A linked domain is a discovery route only. It never authorizes checkout.

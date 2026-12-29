@@ -997,7 +997,14 @@ async function loadProjection(
     "moderate",
     "topic_state",
   ];
-  const personal = ["home", "inbox", "inbox_page", "acknowledge", "impact"];
+  const personal = [
+    "home",
+    "inbox",
+    "inbox_page",
+    "acknowledge",
+    "impact",
+    "delivery_check",
+  ];
   const fetch = [
     "checkout_knowledge",
     "search_knowledge",
@@ -1242,13 +1249,32 @@ async function loadProjection(
             countOnly: true,
           };
       }
-    } else if (op !== "impact")
+    } else if (op !== "impact" && op !== "delivery_check")
       await read("kind='notices' and body->>'owner'=$2", [auth.uid]);
     if (op === "inbox" || op === "inbox_page" || op === "home")
       await read("kind='helpers' and body->>'owner'=$2", [auth.uid]);
     await read("kind='effects' and body->>'owner'=$2", [auth.uid]);
-    if (op === "impact")
+    if (op === "impact" || op === "delivery_check")
       await read("kind='issues' and body->>'owner'=$2", [auth.uid]);
+    if (op === "delivery_check") {
+      // 本人发放记录关联的纠错可能由复核岗负责，按记录编号定向读取并补齐任务与责任人。
+      const ownIssues = values(s.issues);
+      const issueIds = ownIssues.map((x) => x.id);
+      if (issueIds.length)
+        await read("kind='effects' and body->>'issue' = any($2::text[])", [
+          issueIds,
+        ]);
+      await getIds(
+        "tasks",
+        ownIssues.map((x) => x.task),
+      );
+      await getIds(
+        "people",
+        values(s.effects)
+          .map((x) => x.owner)
+          .filter((k) => k && k !== "unassigned"),
+      );
+    }
     await getIds(
       "issues",
       values(s.effects).map((x) => x.issue),

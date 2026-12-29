@@ -12,6 +12,7 @@ import { parseClaimId } from "./client.ts";
 import { pick, f } from "./forms.tsx";
 import type { Desk } from "./main.tsx";
 import { StatCatalog } from "./StatCatalog.tsx";
+import { DeliveryCheckPanel } from "./DeliveryCheckPanel.tsx";
 export function ImpactPage({
   home,
   page,
@@ -28,6 +29,7 @@ export function ImpactPage({
   pageFocus,
   filters,
   navTo,
+  copyText,
 }: Pick<
   Desk,
   | "home"
@@ -45,12 +47,57 @@ export function ImpactPage({
   | "pageFocus"
   | "filters"
   | "navTo"
+  | "copyText"
 >) {
   const [kw, setKw] = useState("");
   const [listPage, setListPage] = useState(1);
+  const [located, setLocated] = useState("");
+  const [pendingLocate, setPendingLocate] = useState("");
   useEffect(() => {
     setListPage(1);
   }, [kw, info?.rows.length]);
+  // 进入已有纠错事项：当前已加载的纠错卡片优先，其次刷新后再定位。
+  const locateCorrection = (effectId: string) => {
+    if (info?.effects?.some((x) => x.id === effectId)) {
+      setPendingLocate("");
+      setLocated("");
+      setLocated(effectId);
+    } else {
+      setPendingLocate(effectId);
+      navTo("impact");
+    }
+  };
+  useEffect(() => {
+    if (!pendingLocate) return;
+    if (info?.effects?.some((x) => x.id === pendingLocate)) {
+      setLocated(pendingLocate);
+      setPendingLocate("");
+    }
+  }, [pendingLocate, info]);
+  useEffect(() => {
+    if (!located) return;
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-effect-id]"),
+    );
+    const target = cards.find((x) => x.dataset.effectId === located);
+    if (target && typeof target.scrollIntoView === "function")
+      target.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => setLocated(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [located, info]);
+  useEffect(() => {
+    if (!pendingLocate) return;
+    // 刷新后仍未找到可处理的纠错卡片时退回纠错列表位置。
+    const timer = window.setTimeout(() => {
+      const cards = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-effect-id]"),
+      );
+      if (!cards.some((x) => x.dataset.effectId === pendingLocate))
+        cards[0]?.scrollIntoView({ block: "start" });
+      setPendingLocate("");
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [pendingLocate, info]);
   if (page !== "impact") return null;
   if (!info)
     return (
@@ -131,7 +178,11 @@ export function ImpactPage({
           <p>仅追踪已登记的任务和交付物。通知送达后，仍需核对更正结果。</p>
         )}
         {info.effects.map((x) => (
-          <section key={x.id} className="sheet pad">
+          <section
+            key={x.id}
+            className={"sheet pad" + (located === x.id ? " dcLocated" : "")}
+            data-effect-id={x.id}
+          >
             <State v={x.action} />
             <h3>
               {["fixed", "unneeded"].includes(x.action)
@@ -200,6 +251,13 @@ export function ImpactPage({
             )}
           </section>
         ))}
+        <DeliveryCheckPanel
+          home={home}
+          read={read}
+          openClaim={openClaim}
+          copyText={copyText}
+          onLocateCorrection={locateCorrection}
+        />
         <section className="sheet">
           <header>
             <h2>
