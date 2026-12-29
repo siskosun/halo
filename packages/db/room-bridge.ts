@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { Store } from "./store.ts";
-import { RoomQueue } from "./room.ts";
+import { advance, pauseRoom, RoomQueue } from "./room.ts";
 import type { RoomInput } from "../contracts/room.ts";
 import { RoomFeishuError } from "../adapters/room-feishu.ts";
 
@@ -9,6 +9,7 @@ type Delivery = {
   room: string;
   revision: number;
   attempts: number;
+  remote_id: string | null;
   text: string;
   uuid: string;
   seq: number;
@@ -32,6 +33,8 @@ type Member = {
 };
 const safe = new Set([
   "已暂停",
+  "调度过快，已暂停",
+  "离线或未绑定，已暂停",
   "领取超时，已暂停",
   "授权失效，已暂停",
   "已结束",
@@ -49,7 +52,7 @@ async function pause(tx: PoolClient, tenant: string, room: Room) {
     key,
   );
   await tx.query(
-    "UPDATE room_outbox SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state='pending'",
+    "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending'",
     key,
   );
 }
@@ -192,14 +195,12 @@ export class BridgeQueue {
       await this.lock(tx, chat);
       // Snapshot under the chat lock, but never let a pending command
       // mask a failed authorization check observed on this delivery.
-      const pending =
-        action !== "finish" &&
-        (
-          await tx.query(
-            "SELECT 1 FROM room_inbox WHERE tenant=$1 AND chat_id=$2 AND state='pending' LIMIT 1",
-            [tenant, chat],
-          )
-        ).rowCount;
+      const pending = (
+        await tx.query(
+          "SELECT 1 FROM room_inbox WHERE tenant=$1 AND chat_id=$2 AND state='pending' LIMIT 1",
+          [tenant, chat],
+        )
+      ).rowCount;
       const {
         rows: [room],
       } = await tx.query<Room>(
@@ -207,6 +208,15 @@ export class BridgeQueue {
         [...key, chat],
       );
       if (!room) return;
+      // Record the receipt even when an intervention won the race. A pending
+      // inbox may defer finalization until a later tick (including restart).
+      if (action === "finish" && typeof outcome === "string") {
+        await tx.query(
+          `UPDATE room_outbox SET remote_id=$5,retry_at=NULL
+           WHERE tenant=$1 AND room=$2 AND id=$3 AND attempts=$4 AND state IN ('pending','cancelled','uncertain')`,
+          [...key, ref.id, attempt, outcome],
+        );
+      }
       const { members, valid } = await this.verify(tx, room, ids);
       if (
         !valid &&
@@ -258,9 +268,10 @@ export class BridgeQueue {
         job && o.text.startsWith(prefix)
           ? o.text.slice(prefix.length)
           : undefined;
+      const failure = job?.state === "failed" && failures.has(o.text);
       const deviceOk =
         !job ||
-        (job.state === "claimed" &&
+        ((job.state === "claimed" || failure) &&
           job.deadline === null &&
           job.revision === o.revision &&
           member?.consent &&
@@ -273,7 +284,10 @@ export class BridgeQueue {
               d.epoch === member.epoch,
           ) &&
           (answer || failures.has(o.text)));
-      if (!fixed && (!valid || room.state !== "active" || !deviceOk)) {
+      if (
+        !fixed &&
+        (!valid || (room.state !== "active" && !failure) || !deviceOk)
+      ) {
         if (room.state === "paused" && valid && !job)
           await tx.query(
             "UPDATE room_outbox SET state='cancelled' WHERE tenant=$1 AND id=$2",
@@ -282,7 +296,7 @@ export class BridgeQueue {
         else await pause(tx, tenant, room);
         return;
       }
-      if (pending) {
+      if (pending && (action !== "finish" || typeof outcome === "string")) {
         // The final check can yield to a command committed during member lookup.
         // Release only our reservation. No send occurred, so no retry was spent.
         if (action === "check")
@@ -295,6 +309,11 @@ export class BridgeQueue {
             [...key, ref.id, attempt],
           );
         return;
+      }
+      // Never resend a successful attempt held behind a human command.
+      if (o.remote_id && action === "claim") {
+        action = "finish";
+        outcome = o.remote_id;
       }
       const uncertain = async () => {
         await tx.query(
@@ -344,11 +363,16 @@ export class BridgeQueue {
           "UPDATE room_job SET state='delivered' WHERE tenant=$1 AND id=$2",
           id,
         );
-        if (answer)
+        if (answer) {
           await tx.query(
             "INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision) VALUES($1,$2,$3,$4,'answer',$5,$6)",
             [...key, o.seq, job.slot, answer, o.revision],
           );
+          await advance(tx, tenant, room.id, job.slot);
+        } else if (!failure) {
+          // A legacy failure submitted before this version has not paused yet.
+          await pauseRoom(tx, tenant, room.id, "已暂停");
+        }
       }
     });
   }
