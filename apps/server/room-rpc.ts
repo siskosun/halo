@@ -146,6 +146,8 @@ export async function roomRpc(
       `UPDATE room_job SET state='claimed',deadline=CASE WHEN state='pending' THEN clock_timestamp()+interval '5 minutes' ELSE deadline END
  WHERE tenant=$1 AND room=$2 AND revision=$3 AND slot=$4 AND device=$5
  AND (state='pending' OR (state='claimed' AND deadline>clock_timestamp()))
+ AND NOT EXISTS(SELECT 1 FROM room_outbox o JOIN room_event e USING(tenant,room,seq)
+ WHERE o.tenant=$1 AND o.room=$2 AND e.source='web' AND o.state<>'delivered')
  AND EXISTS(SELECT 1 FROM room WHERE tenant=$1 AND id=$2 AND state='active' AND expires>clock_timestamp())
  RETURNING room AS "roomId",id AS "jobId",revision,slot,events`,
       [...key, revision, m.slot, me.id],

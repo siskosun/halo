@@ -128,11 +128,12 @@ export class RoomQueue {
     return result;
   }
 
-  private async execute(
+  async execute(
     tx: PoolClient,
     input: RoomInput,
     sender: VerifiedSender,
     members: VerifiedMembers,
+    webRoom?: string,
   ): Promise<RoomResult> {
     const tenant = this.db.tenant;
     const { chatId, senderId } = input;
@@ -153,6 +154,7 @@ export class RoomQueue {
       `SELECT * FROM room WHERE tenant=$1 AND chat_id=$2 AND state<>'ended' FOR UPDATE`,
       chat,
     );
+    if (webRoom && current?.id !== webRoom) return denied;
     // Lock the directory rows until the command and any job have committed.
     const people = await tx.query<{ id: string; epoch: number }>(
       `SELECT p.id,(p.body->>'epoch')::int AS epoch
@@ -203,7 +205,13 @@ export class RoomQueue {
     )
       return denied;
 
-    const reply = async (code: string, text: string, question?: string) => {
+    const reply = async (
+      code: string,
+      text: string,
+      question?: string,
+    ): Promise<RoomResult> => {
+      if (webRoom && !question && !stopping && code !== "resumed")
+        return { code, roomId: room.id };
       const {
         rows: [allocated],
       } = await tx.query(
@@ -214,7 +222,7 @@ export class RoomQueue {
       if (!allocated) throw new Error("room expired during command, retry");
       const seq: number = allocated.seq;
       await tx.query(
-        `INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        `INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision,source,public_text) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [
           ...key,
           seq,
@@ -222,11 +230,27 @@ export class RoomQueue {
           question ? "question" : code,
           question ?? text,
           room.revision,
+          webRoom ? "web" : "feishu",
+          question ||
+          stopping ||
+          code === "resumed" ||
+          code === "joined" ||
+          code === "opened" ||
+          code === "status"
+            ? input.text
+            : text,
         ],
       );
       await tx.query(
         `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-        [...key, randomUUID(), room.revision, seq, text, randomUUID()],
+        [
+          ...key,
+          randomUUID(),
+          room.revision,
+          seq,
+          webRoom ? "【" + me!.slot + " · 网页用户】\n" + input.text : text,
+          randomUUID(),
+        ],
       );
       return { code, roomId: room.id, seq };
     };
@@ -463,6 +487,12 @@ export async function pauseRoom(
   if (!r) return;
   await cancelWork(tx, key);
   await tx.query(
+    `INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision,source)
+     SELECT tenant,id,$3,'system','paused',$4,revision,'system' FROM room
+     WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
+    [...key, r.seq, notice],
+  );
+  await tx.query(
     `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid)
  SELECT tenant,id,$3,$4,$5,$6,$7 FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
     [...key, randomUUID(), r.revision, r.seq, notice, randomUUID()],
@@ -536,12 +566,21 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
 }
 
 async function cancelWork(tx: PoolClient, key: string[]) {
+  // Human messages survive interventions. They still need fresh roster verification.
+  await tx.query(
+    `UPDATE room_outbox o SET revision=r.revision FROM room r,room_event e
+     WHERE o.tenant=$1 AND o.room=$2 AND o.state='pending'
+     AND r.tenant=o.tenant AND r.id=o.room AND e.tenant=o.tenant AND e.room=o.room
+     AND e.seq=o.seq AND e.source='web'`,
+    key,
+  );
+
   await tx.query(
     "UPDATE room_job SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
     key,
   );
   await tx.query(
-    "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending'",
+    "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending' AND NOT EXISTS (SELECT 1 FROM room_event e WHERE e.tenant=$1 AND e.room=$2 AND e.seq=room_outbox.seq AND e.source='web')",
     key,
   );
 }
