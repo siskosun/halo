@@ -145,7 +145,8 @@ try {
     assert.equal(
       (await rows("SELECT text FROM room_outbox ORDER BY seq DESC LIMIT 1"))[0]
         .text,
-      "A 就绪，B 未绑定",
+      (await rows("SELECT left(id,8) AS label FROM room"))[0].label +
+        " A 就绪，B 未绑定",
     );
     await db.pool.query("UPDATE room_member SET seen=now()");
     assert.equal(await send("A " + question), "queued");

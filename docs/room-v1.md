@@ -42,4 +42,18 @@ active / paused / ended ──开房满 24 小时──> 清除
 
 后续桥接服务每分钟调用 `await queue.cleanup()`。按群持锁，在同一事务内以旧开放房间截止时间为界，将截止前及当时接收的待处理命令清空并记为 expired，保留之后收到的新命令。过期房间级联删除成员、事件、任务及发件箱。接收原件处理后立即置空，未处理原件随所在开放房间过期或接收满 24 小时清除。无正文去重结果自接收起保留 48 小时。领取和发送仍须重新校验授权、revision、状态和有效期。清理不撤回外部已投递内容。
 
-使用 Node ≥22.13 和锁文件依赖运行 `node node_modules/tsx/dist/cli.mjs tests/room-domain.ts`，只使用隔离 PostgreSQL 和模拟绑定。本阶段不启动监听、设备 RPC 或投递循环。回退时停用调用方并回退代码，保留历史表。
+使用 Node ≥22.13 和锁文件依赖运行 `node node_modules/tsx/dist/cli.mjs tests/room-domain.ts`，只使用隔离 PostgreSQL 和模拟绑定。该测试不启动监听、设备 RPC 或投递循环。回退时停用调用方并回退代码，保留历史表。
+
+## 设备接口
+
+仅在服务端设置 `WB_ROOM_ENABLED=true` 并启用 Duet 后，已授权设备才能通过 HTTPS 的 `POST /duet/rpc` 使用以下操作。沿用 Duet Bearer 令牌，JSON 严格拒绝额外字段。不得上传线程 ID、私人历史、凭据或工具原文。[示例请求与响应](../tests/fixtures/room-v1.json) 中的多种结果是互斥示例。
+
+- `room_list` 返回本人已加入且未退出、未结束、未过期的房间。用开房和群状态显示的前八位短码 label 核对，操作使用完整 roomId。boundHere 表示本人当前设备已绑定。
+- `room_bind` 必须给本人 slot、consent=true 和 mode。review 表示逐条确认，auto 表示本房间自动答复，由客户端执行确认策略。另一设备不能覆盖绑定。绑定和轮询更新心跳，建议每 15 秒轮询一次，45 秒未见心跳将影响新点名。
+- `room_poll` 返回 state、revision 和 job。空闲或暂停时 job 为 null。同一设备重试取回同一 jobId，首次领取起五分钟内提交，重试不续期。超时暂停并通知，不再派发该题。
+- `room_result` 携带 roomId、jobId、revision 和 status。仅 ok 必须给非空白 text，1–1200 个 Unicode 码点，禁止 NUL 和孤立代理码。服务端加上 `【A · Codex】` 或 B 前缀及换行。blocked、declined、failed 禁传正文，分别只发「答复已拦截」「已拒绝答复」「答复失败」。响应丢失可原样重试。成功回执只确认入库，待发 job 保持 claimed、deadline 为空，outbox 沿用 job.id，固定 uuid 并预留 seq。仅桥接确认投递后写 delivered 和成功的 answer。
+- `room_unbind` 由绑定设备解绑本人并暂停。也可通过网页撤销设备。断开、撤销、设备或员工授权失效均清除对应绑定并暂停。超时与失效在房间操作及每分钟的桥接清理中检查。暂停递增 revision，取消未完成任务及待发内容，无法撤回在途请求。
+
+400 检查字段，401 重新授权，403 核对设备与槽位，404 检查开关和本人列表，409 刷新状态并停止旧任务，429 退避后重试。不要靠重绑绕过冲突。
+
+先执行锁文件安装和 `npm run build`，再运行 `npm run typecheck` 与 `node node_modules/tsx/dist/cli.mjs tests/room-rpc.ts`、同入口的 `tests/duet.ts` 和 `tests/room-domain.ts`。停用时关闭开关并停止桥接，回退代码，保留追加迁移及历史表。

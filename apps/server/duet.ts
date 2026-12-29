@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { hash, need, type Auth } from "../../packages/domain/model.ts";
+import { roomCommand, roomRpc, revokeBindings } from "./room-rpc.ts";
+import { hash, need, Problem, type Auth } from "../../packages/domain/model.ts";
 import type { Store } from "../../packages/db/store.ts";
 import { devicePage, deviceScript } from "./duet-page.ts";
 
@@ -134,13 +135,14 @@ export async function identify(
   c: Tx,
   t: string,
   fingerprint: string,
+  lock: "update" | "share" | "probe" = "update",
 ): Promise<Device> {
   const res = await c.query<Device>(
     `SELECT d.tenant,d.id,d.pub,d.uid,d.epoch,d.expires,p.body->>'name' AS name,p.body->>'dept' AS dept
  FROM duet_device d JOIN record p ON p.tenant=d.tenant AND p.kind='people' AND p.id=d.uid
  JOIN workspace w ON w.tenant=d.tenant AND w.ready
- WHERE d.tenant=$1 AND d.token_hash=$2 AND ${live} AND ${current}
- FOR UPDATE OF d FOR SHARE OF p`,
+ WHERE d.tenant=$1 AND d.token_hash=$2 AND NOT d.revoked AND d.expires>clock_timestamp() AND ${current}
+ ${lock === "update" ? "FOR UPDATE OF d FOR SHARE OF p" : lock === "share" ? "FOR SHARE OF d,p,w" : ""}`,
     [t, fingerprint],
   );
   need(res.rows[0], "设备未授权或已失效，请重新连接", 401);
@@ -517,16 +519,40 @@ export function registerDuet(
   });
   app.post("/duet/revoke", async (r, out) => {
     const a = await browser(r, out, true);
-    return transaction(db, (c) =>
-      revoke(c, t, a.uid, validate(z.strictObject({ id }), r.body).id),
-    );
+    const device = validate(z.strictObject({ id }), r.body).id;
+    return transaction(db, async (c) => {
+      await revokeBindings(c, t, a.uid, device);
+      return revoke(c, t, a.uid, device);
+    });
   });
   app.post("/duet/rpc", async (r) => {
-    const digest = token(r),
-      b = validate(command, r.body);
-    return transaction(db, async (c) =>
-      run(c, await identify(c, t, digest), b),
-    );
+    const digest = token(r);
+    const op = (r.body as { op?: unknown } | null)?.op;
+    if (typeof op === "string" && op.startsWith("room_")) {
+      need(process.env.WB_ROOM_ENABLED === "true");
+      const b = validate(roomCommand, r.body);
+      const result = await transaction(db, async (c) => {
+        try {
+          return await roomRpc(c, t, digest, b, () =>
+            identify(c, t, digest, "share"),
+          );
+        } catch (e) {
+          // A rejected request must still commit timeout and revocation cleanup.
+          if (e instanceof Problem) return e;
+          throw e;
+        }
+      });
+      if (result instanceof Problem) throw result;
+      return result;
+    }
+    const b = validate(command, r.body);
+    return transaction(db, async (c) => {
+      if (b.op === "disconnect") {
+        const me = await identify(c, t, digest, "probe");
+        await revokeBindings(c, t, me.uid, me.id);
+      }
+      return run(c, await identify(c, t, digest), b);
+    });
   });
   const sweep = setInterval(() => {
     void transaction(db, async (c) => {
