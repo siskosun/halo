@@ -273,6 +273,7 @@ const definitions: Record<string, z.ZodRawShape> = {
   request_status: { action: key, requestId: key },
   list_topics: {
     ...filter,
+    sort: z.enum(["recent", "title"]).optional(),
     cursor: z.string().max(1024).optional(),
     limit: z.number().int().min(1).max(100).optional(),
     offset: z.number().int().min(0).max(1000000).optional(),
@@ -890,7 +891,8 @@ export const descriptions: Record<string, string> = {
   list_spaces:
     "查业务产品、公共经验域与受控子专题。公共域 stats.discoverableClaims 含关联锦囊，按当前可见范围统计，null 表示未知。目标域为零时直接报告当前可见零条，勿重复试词。不可用 canWrite 判断检索权限。注意 spaces[].canDirect（同 canShareDirectly）只表示能否直发个人分享（share_experience），与 register_need(visibility='direct') 定向求助无关；work_board 的 canConfigure 是空间策略管理权限，也不是发单权限。判断本连接能否发/收定向求助请读 home.authorization 与 agent_directory.canRequestDirect。",
   create_task: "新建工作任务并返回任务号",
-  list_topics: "按条件筛选可参与议题",
+  list_topics:
+    "按条件筛选可参与议题；可选 sort=title 按标题稳定排序（同名按编号），游标与排序方式绑定",
   read_thread:
     "读取议题讨论与依据（无正式引用权）；direct 定向线程仅参与者及绑定身份可读",
   ask: "在「社区议题」发布公开讨论帖（生成 topic 议题，不是求助邀请单：不创建 needs、不进协作广场邀请流、不给指定同事发接受/拒绝邀请）。向指定同事发可接受/拒绝的求助邀请请用 register_need(visibility='direct', targetNames=...)，公开征集方案请用 register_need(visibility='open')。同题同正文（含跨员工公开未结同题）自动返回 state=merged 不重复发帖；返回 similarTopics / similar 列出相近未结议题时，优先用 reply 去原议题补充依据而非另发新帖。ask 通过检查后公开（空间开启 moderate 时进 pending 审核，否则 open），request 建议用 UUID 或 req- 前缀。若返回 state=draft：已存为本人私有草稿、未公开，不会出现在 list_topics / search_open_questions；Agent 无确认或删除发帖私稿权限，需本人到网页「待确认私有草稿」核对提交或删除。重发先看返回的 reasonCode 与 hint（sensitive_request_id 表示仅 request 号误伤，换新 UUID request 即可公开；sensitive_content 需先脱敏正文），切勿传 existing 或把草稿号当 request 重试",

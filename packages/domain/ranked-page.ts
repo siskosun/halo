@@ -10,7 +10,14 @@ export const plazaRank = topicRank.extend({
   stalled: z.boolean(),
   sourceType: z.enum(["need", "topic"]),
 });
+export const topicTitleRank = z.strictObject({
+  score: z.number().nonnegative(),
+  at: z.number().nonnegative(),
+  id: z.string().min(1).max(200),
+  title: z.string().min(1).max(200),
+});
 export type TopicRank = z.infer<typeof topicRank>;
+export type TopicTitleRank = z.infer<typeof topicTitleRank>;
 export type PlazaRank = z.infer<typeof plazaRank>;
 
 function decode<K>(raw: string, schema: z.ZodType<K>): K {
@@ -46,7 +53,9 @@ export function rankedPage<T, K>(
     total: rows.length,
     nextOffset: more ? next : null,
     nextCursor: more
-      ? Buffer.from(JSON.stringify(rank(items[items.length - 1]))).toString("base64url")
+      ? Buffer.from(JSON.stringify(rank(items[items.length - 1]))).toString(
+          "base64url",
+        )
       : null,
   };
 }

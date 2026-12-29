@@ -4,7 +4,6 @@ import {
   sourceName,
   SourceDetails,
 } from "./presentation.tsx";
-import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import {
   avatarTone,
@@ -43,7 +42,9 @@ export function TopicsPage({
   topicTotal,
   topicPage,
   topicNextCursor,
+  topicSort,
   changeTopicPage,
+  changeTopicSort,
 }: Pick<
   Desk,
   | "home"
@@ -71,19 +72,13 @@ export function TopicsPage({
   | "topicTotal"
   | "topicPage"
   | "topicNextCursor"
+  | "topicSort"
   | "changeTopicPage"
+  | "changeTopicSort"
 >) {
-  const [sortBy, setSortBy] = useState<"recent" | "title">("recent");
   if (page === "topics" && !topic) {
-    const publicRows = rows;
-    const sorted =
-      sortBy === "title"
-        ? [...publicRows].sort((a, b) =>
-            a.title.localeCompare(b.title, "zh-CN"),
-          )
-        : publicRows;
+    const slice = rows;
     const pageSize = 20;
-    const slice = sorted;
     return (
       <>
         <section className="sheet pad">
@@ -115,8 +110,10 @@ export function TopicsPage({
               className="sort-select"
               aria-label="议题排序方式"
               title="切换排序方式"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "recent" | "title")}
+              value={topicSort}
+              onChange={(e) =>
+                changeTopicSort(e.target.value as "recent" | "title")
+              }
             >
               <option value="recent">按最新活跃排序</option>
               <option value="title">按标题排序</option>
@@ -127,7 +124,7 @@ export function TopicsPage({
           ) : (
             slice.map(showTopic)
           )}
-          {!loading && !publicRows.length && <Empty text="未找到可见议题" />}
+          {!loading && !rows.length && <Empty text="未找到可见议题" />}
           <Pagination
             total={topicTotal}
             page={topicPage}
