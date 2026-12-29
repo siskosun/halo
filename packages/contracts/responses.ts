@@ -743,6 +743,11 @@ export type Impact = {
     due: number;
     redacted?: boolean;
     target?: string;
+    targetDetails?:
+      | { kind: "task"; task: string }
+      | { kind: "artifact"; artifact: string; version: string };
+    ambiguousTarget?: boolean;
+    proof?: string;
   }[];
 };
 export type Operations = {

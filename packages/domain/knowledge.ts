@@ -1287,65 +1287,121 @@ export function reconcile(s: State, now: number, full = true) {
   for (const e of values(s.events).filter(
     (x) => x.kind === "invalidation" && (full || x.state !== "done"),
   )) {
+    // Collect all candidates before assigning a legacy receipt. Different
+    // field pairs (or a task) can have exactly the same old display text.
+    const candidates = new Map<
+      string,
+      {
+        u: Item;
+        target: string;
+        details:
+          | { kind: "task"; task: string }
+          | { kind: "artifact"; artifact: string; version: string };
+        legacy: string;
+      }
+    >();
+    const identities = new Map<string, Set<string>>();
     for (const key of e.affected)
       for (const u of byClaim.get(key) ?? []) {
-        if (
-          u.at > e.at ||
-          u.outcome === "unused" ||
-          (!u.artifacts.length && !u.cited && closed.has(group(u)))
-        )
-          continue;
+        if (u.at > e.at) continue;
         for (const ref of u.artifacts.length ? u.artifacts : [null]) {
           const target = ref ? ref.artifact + "@" + ref.version : u.task;
-          const k = hash([e.id, u.owner, target].join("|"));
-          if (s.effects[k]) {
-            const effect = s.effects[k];
-            if (effect.delivery === "queued" && effect.action === "pending")
-              notice(
-                s,
-                effect.owner,
-                effect.notificationEvent || e.id,
-                "correction",
-                k,
-                now,
-              );
+          const legacy = hash([e.id, u.owner, target].join("|"));
+          const details = ref
+            ? {
+                kind: "artifact" as const,
+                artifact: ref.artifact,
+                version: ref.version,
+              }
+            : { kind: "task" as const, task: u.task };
+          const id = hash(
+            JSON.stringify([
+              "effect-v2",
+              e.id,
+              u.owner,
+              details.kind,
+              ...(ref ? [ref.artifact, ref.version] : [u.task]),
+            ]),
+          );
+          // Even if a later report made a receipt ineligible, it may have
+          // contributed to an earlier ambiguous correction.
+          if (s.effects[legacy]) {
+            const keys = identities.get(legacy) ?? new Set<string>();
+            keys.add(id);
+            identities.set(legacy, keys);
+          }
+          if (
+            u.outcome === "unused" ||
+            (!ref && !u.cited && closed.has(group(u)))
+          )
             continue;
-          }
-          let responsible = u.owner;
-          const qualifies = (p: Item) =>
-            p?.active &&
-            pathAccess(
-              s,
-              {
-                user: p,
-                commonsSpaces: new Set(
-                  commonsSpaceIdsForMember(s, p, { includeArchived: true }),
-                ),
-              } as Ctx,
-              s.claims[u.claim],
-            );
-          if (!qualifies(s.people[responsible])) {
-            responsible =
-              values(s.people).find(
-                (x) => qualifies(x) && memberCanReviewSpace(s, x, u.product),
-              )?.id || "unassigned";
-          }
-          put(s, "effects", {
-            id: k,
-            incident: e.id,
-            owner: responsible,
-            issue: u.id,
-            product: u.product,
-            target,
-            at: now,
-            delivery: "queued",
-            action: "pending",
-            due: now + 86400000,
-          });
-          notice(s, responsible, e.id, "correction", k, now);
-          count++;
+          if (!candidates.has(id))
+            candidates.set(id, { u, target, details, legacy });
         }
       }
+    for (const [id, { u, target, details, legacy }] of candidates) {
+      const previous = s.effects[legacy];
+      let k = id;
+      if (previous && previous.incident === e.id) {
+        if (identities.get(legacy)?.size !== 1) previous.ambiguousTarget = true;
+        if (
+          !previous.ambiguousTarget &&
+          previous.target === target &&
+          s.issues[previous.issue]?.owner === u.owner &&
+          !s.effects[id]
+        ) {
+          previous.targetDetails = details;
+          k = legacy;
+        }
+      }
+      if (s.effects[k]) {
+        const effect = s.effects[k];
+        if (effect.delivery === "queued" && effect.action === "pending")
+          notice(
+            s,
+            effect.owner,
+            effect.notificationEvent || e.id,
+            "correction",
+            k,
+            now,
+          );
+        continue;
+      }
+      let responsible = u.owner;
+      const qualifies = (p: Item) =>
+        p?.active &&
+        pathAccess(
+          s,
+          {
+            user: p,
+            commonsSpaces: new Set(
+              commonsSpaceIdsForMember(s, p, { includeArchived: true }),
+            ),
+          } as Ctx,
+          s.claims[u.claim],
+        );
+      if (!qualifies(s.people[responsible])) {
+        responsible =
+          values(s.people).find(
+            (x) => qualifies(x) && memberCanReviewSpace(s, x, u.product),
+          )?.id || "unassigned";
+      }
+      put(s, "effects", {
+        id: k,
+        incident: e.id,
+        owner: responsible,
+        issue: u.id,
+        product: u.product,
+        target,
+        targetDetails: details,
+        at: now,
+        delivery: "queued",
+        action: "pending",
+        due: now + 86400000,
+      });
+      notice(s, responsible, e.id, "correction", k, now);
+      count++;
+    }
     e.state = "done";
   }
   return count;
