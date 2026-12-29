@@ -188,7 +188,13 @@ export function KnowledgePage({
       </>
     );
   }
+  const topicMismatch =
+    !commonsView &&
+    knowledgeTopic &&
+    (t?.product !== knowledgeTopic.product ||
+      t?.release !== knowledgeTopic.release);
   const isLightMode =
+    !knowledgeTopic &&
     ((t && home.config?.productShareModes?.[t.product]) ||
       home.config?.shareMode) === "light";
 
@@ -1219,7 +1225,7 @@ export function KnowledgePage({
                 : isLightMode
                   ? "跨部门流程与口径经验"
                   : "经验候选"}{" "}
-              <em>{found.length}</em>
+              {!topicMismatch && <em>{found.length}</em>}
             </h2>
             {commonsView ? (
               <span className="chip shared">免任务浏览 · 引用前需核验</span>
@@ -1267,8 +1273,9 @@ export function KnowledgePage({
             data-testid="knowledge-topic-filter"
           >
             <span>
-              仅显示关联议题「{topicName(knowledgeTopic.title)}」的经验（
-              {found.length} 条）
+              {topicMismatch
+                ? `请选择与议题匹配的任务（${spaceName(home, knowledgeTopic.product)} · ${knowledgeTopic.release}）。`
+                : `仅显示关联议题「${topicName(knowledgeTopic.title)}」的经验（${found.length} 条）`}
             </span>
             <button
               type="button"
@@ -1287,7 +1294,7 @@ export function KnowledgePage({
             </button>
           </div>
         )}
-        {!commonsView && !task ? (
+        {topicMismatch ? null : !commonsView && !task ? (
           <div className="pad emptyGuide">
             <p>
               公共经验无需任务即可浏览；只有正式引用业务经验时才需要绑定任务。
@@ -1519,12 +1526,23 @@ export function KnowledgePage({
                   className={"row" + (blocked ? " blockedRow" : "")}
                   key={x.id}
                   data-testid={
-                    blocked ? "candidate-blocked" : "candidate-usable"
+                    blocked
+                      ? "candidate-blocked"
+                      : isSharedCard
+                        ? "candidate-shared"
+                        : "candidate-usable"
                   }
                 >
-                  <span className={"avatar " + (blocked ? "gold" : "sage")}>
+                  <span
+                    className={
+                      "avatar " +
+                      (blocked ? "gold" : isSharedCard ? "mist" : "sage")
+                    }
+                  >
                     {blocked ? (
                       <AlertTriangle size={20} />
+                    ) : isSharedCard ? (
+                      <Sparkles size={20} />
                     ) : (
                       <FileCheck2 size={20} />
                     )}
@@ -1537,7 +1555,9 @@ export function KnowledgePage({
                             ? "暂不可用"
                             : pageStateNames[x.state || ""] ||
                               label(x.state || "stopped")
-                          : "现行可用"}
+                          : isSharedCard
+                            ? "个人分享 · 请在本地自验"
+                            : "现行可用"}
                       </span>
                       <span className={"chip " + x.kind}>{label(x.kind)}</span>
                       {x.hasDispute && (
@@ -1555,7 +1575,10 @@ export function KnowledgePage({
                         <span>部门 {x.depts.join(" / ")}</span>
                       )}
                       {x.reviewedAt ? (
-                        <span>最后核验 {fmtKnowledgeTime(x.reviewedAt)}</span>
+                        <span>
+                          {isSharedCard ? "分享时间" : "最后核验"}{" "}
+                          {fmtKnowledgeTime(x.reviewedAt)}
+                        </span>
                       ) : null}
                       <span className="metaMuted">
                         {x.reason}
@@ -1569,11 +1592,11 @@ export function KnowledgePage({
                   <button onClick={() => openClaim(seriesKey, parsed.rev)}>
                     {blocked
                       ? "查看状态"
-                      : commonsView
+                      : commonsView || isSharedCard
                         ? "查看详情"
                         : "范围与状态"}
                   </button>
-                  {!blocked && !x.linkedFrom && (
+                  {!blocked && !isSharedCard && !x.linkedFrom && (
                     <button onClick={() => take(x.id)}>
                       核验取用 <ArrowRight aria-hidden="true" />
                     </button>
@@ -1583,14 +1606,15 @@ export function KnowledgePage({
             })}
           </ul>
         )}
-        {!searchError &&
+        {!topicMismatch &&
+          !searchError &&
           !loading &&
           found.length === 0 &&
           (commonsView || task) && (
             <Empty
               text={
                 knowledgeTopic
-                  ? "该议题暂未关联可见的经验卡，可点击上方「清除议题筛选」浏览全部公共经验。"
+                  ? "该议题暂未关联可见的经验卡，可点击上方「清除议题筛选」浏览当前范围的经验。"
                   : commonsView
                     ? "当前主题域或筛选条件下暂无可见公共经验，可清空筛选、留空搜索词浏览全部，或切换主题域。"
                     : `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`

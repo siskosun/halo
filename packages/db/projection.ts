@@ -1351,7 +1351,14 @@ async function loadProjection(
         .filter((p) => p.id !== "system" && p.spaceKind === "commons")
         .map((p) => p.id);
       const lightProd = isLightShare(s, t.product);
-      if (wantExtraStates) {
+      if (op === "search_knowledge" && b.topic) {
+        // Topic scope precedes both the text shortlist and the final result limit.
+        topics.push(b.topic);
+        await read(
+          "kind='claims' and body->>'product'=$2 and body->>'topic'=$3 and body->>'release' in ($4,'*')",
+          [t.product, b.topic, t.release],
+        );
+      } else if (wantExtraStates) {
         const statesSql = lightProd
           ? "('active','shared','paused','withdrawn','superseded','deprecated','redacted')"
           : "('active','paused','withdrawn','superseded','deprecated','redacted')";
@@ -1441,7 +1448,12 @@ async function loadProjection(
           [commonsProds, t.product],
         );
       }
-      if (b.includeCommons === true && !isCommonsTask && commonsProds.length) {
+      if (
+        !b.topic &&
+        b.includeCommons === true &&
+        !isCommonsTask &&
+        commonsProds.length
+      ) {
         if (op === "checkout_knowledge" || !b.query) {
           await read(
             op === "search_knowledge" &&

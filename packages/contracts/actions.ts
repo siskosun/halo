@@ -539,7 +539,12 @@ const definitions: Record<string, z.ZodRawShape> = {
     ...reason,
     confirmCascade: z.boolean().optional(),
   },
-  search_knowledge: { ...task, ...filter, withMeta: z.boolean().optional() },
+  search_knowledge: {
+    ...task,
+    ...filter,
+    topic: opt,
+    withMeta: z.boolean().optional(),
+  },
   inspect_knowledge: {
     series: opt,
     rev: z.number().int().positive().max(10000).optional(),

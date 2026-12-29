@@ -58,6 +58,7 @@ import { setupAgentProfile } from "./community-map.ts";
 import {
   acting,
   authorize,
+  requireTaskTopic,
   closure,
   markUnreachable,
   shareKey,
@@ -1470,7 +1471,9 @@ function run(
       return { id: e.id, live: false, affectedCount: preview.affectedClaims };
     }
     case "search_knowledge": {
-      const ranked = search(s, c, task(), b);
+      const current = task();
+      if (b.topic) requireTaskTopic(s, c, current, b.topic);
+      const ranked = search(s, c, current, b);
       const items = ranked
         .slice(0, 50)
         .map(
@@ -1490,6 +1493,7 @@ function run(
                 : {}),
             };
             const lightDirect =
+              !b.topic &&
               isLightShare(s, x.product) &&
               ["active", "shared"].includes(x.state) &&
               (!c.external || !x.restricted);
