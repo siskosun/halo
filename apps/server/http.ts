@@ -1,3 +1,4 @@
+import { registerDuet } from "./duet.ts";
 import { legacyPublicRead } from "../../packages/adapters/legacy-public-read.ts";
 import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
 import cookies from "@fastify/cookie";
@@ -5,7 +6,12 @@ import serveStatic from "@fastify/static";
 import { fileURLToPath } from "node:url";
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
-import { auditHookFailures, observe, measuresText, report } from "../../packages/db/telemetry.ts";
+import {
+  auditHookFailures,
+  observe,
+  measuresText,
+  report,
+} from "../../packages/db/telemetry.ts";
 import { z } from "zod";
 const equal = (a: unknown, b: string) =>
   typeof a === "string" &&
@@ -23,7 +29,10 @@ import {
   get,
   check,
 } from "../../packages/domain/model.ts";
-import { agentOps, JSON_BODY_LIMIT_BYTES } from "../../packages/contracts/actions.ts";
+import {
+  agentOps,
+  JSON_BODY_LIMIT_BYTES,
+} from "../../packages/contracts/actions.ts";
 import { Service } from "../../packages/domain/service.ts";
 import { Store } from "../../packages/db/store.ts";
 import {
@@ -103,7 +112,10 @@ export async function application({
         .split(",")
         .map((k) => k.trim())
         .filter(Boolean);
-  check(!lan || (!proxies.length && effectiveRateMode !== "gateway"), "内网 HTTP 仅支持直连");
+  check(
+    !lan || (!proxies.length && effectiveRateMode !== "gateway"),
+    "内网 HTTP 仅支持直连",
+  );
   check(
     proxies.every((p) => {
       const [ip, width, ...rest] = p.split("/");
@@ -147,11 +159,12 @@ export async function application({
   const sessionName = lan ? "wb_lan_" + (base.port || 80) : "wb_session";
   const stateName = lan ? "oidc_lan_" + (base.port || 80) : "oidc_state";
   // Keep LAN credentials out of the HTTPS session namespace, including after a switch.
-  const storeKey = (token: string) =>
-    lan ? `lan|${origin}|${token}` : token;
+  const storeKey = (token: string) => (lan ? `lan|${origin}|${token}` : token);
   const sessionKey = (r: FastifyRequest) => {
     const token = r.cookies[sessionName];
-    return token && /^[A-Za-z0-9_-]+$/.test(token) ? storeKey(token) : undefined;
+    return token && /^[A-Za-z0-9_-]+$/.test(token)
+      ? storeKey(token)
+      : undefined;
   };
   const cookie = {
     path: "/",
@@ -205,10 +218,7 @@ export async function application({
     else reply.clearCookie(sessionName, cookie);
     return { name: u.name, uid, csrf: csrf(storeKey(token)) };
   }
-  const loginErrorPage = (
-    reply: FastifyReply,
-    status?: DirectoryStatus,
-  ) => {
+  const loginErrorPage = (reply: FastifyReply, status?: DirectoryStatus) => {
     const last = status?.lastResult;
     const formatTime = (at: number) =>
       new Date(at).toLocaleString("zh-CN", {
@@ -241,7 +251,9 @@ export async function application({
     const raw = req.headers["x-request-id"];
     const incoming = Array.isArray(raw) ? raw[0] : raw;
     const idVal =
-      typeof incoming === "string" && /^[A-Za-z0-9._-]{4,64}$/.test(incoming.trim())
+      typeof incoming === "string" &&
+      !/xd_[A-Za-z0-9_-]{43}/.test(incoming) &&
+      /^[A-Za-z0-9._-]{4,64}$/.test(incoming.trim())
         ? incoming.trim()
         : "req_" + randomKey().slice(0, 12);
     reqIds.set(req, idVal);
@@ -250,9 +262,15 @@ export async function application({
   const scrubText = (input: unknown) =>
     String(input || "")
       .replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]")
-      .replace(/\b(?:wb|wbo_at|wbo_rt|wbc|oar)_[A-Za-z0-9_-]{6,}\b/g, "[redacted_token]")
+      .replace(
+        /\b(?:wb|wbo_at|wbo_rt|wbc|oar|xd)_[A-Za-z0-9_-]{6,}/g,
+        "[redacted_token]",
+      )
       .replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, "postgresql://[redacted]")
-      .replace(/(?:password|secret|token|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi, "[redacted_kv]")
+      .replace(
+        /(?:password|secret|token|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi,
+        "[redacted_kv]",
+      )
       .replace(/[A-Za-z]:\\[^\s:)]+[/\\]/g, "")
       .replace(/\/(?:Users|home)\/[^\s:)]+\//g, "")
       .replace(/\s+/g, " ")
@@ -260,7 +278,10 @@ export async function application({
       .slice(0, 160);
   const topFrame = (e: any) => {
     const stack = typeof e?.stack === "string" ? e.stack.split("\n") : [];
-    const hit = stack.slice(1).find((line: string) => !line.includes("node:internal")) || stack[1] || "";
+    const hit =
+      stack.slice(1).find((line: string) => !line.includes("node:internal")) ||
+      stack[1] ||
+      "";
     return scrubText(hit);
   };
   const rates = new Map<string, { at: number; n: number }>();
@@ -278,7 +299,10 @@ export async function application({
     if (!demo) {
       const rawPath = req.url.split("?")[0];
       const opName = rawPath.startsWith("/api/")
-        ? rawPath.slice(5).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 48)
+        ? rawPath
+            .slice(5)
+            .replace(/[^a-zA-Z0-9_]/g, "")
+            .slice(0, 48)
         : "";
       report("request", {
         requestId: getRequestId(req),
@@ -301,6 +325,9 @@ export async function application({
         "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
     });
     const path = (lan && req.routeOptions.url) || req.url.split("?")[0];
+    const duetRoute = req.routeOptions.url?.startsWith("/duet/")
+      ? req.routeOptions.url
+      : undefined;
     if (lan) {
       need(privateIPv4(req.raw.socket.remoteAddress), "仅限内网访问", 403);
       // No bearer credentials or agent authorization over plaintext. Existing
@@ -331,7 +358,8 @@ export async function application({
       need(req.headers.origin === origin, "来源不允许", 403);
     if (req.method === "POST" && !req.headers.authorization && !oauthPublicPost)
       need(req.headers.origin === origin, "来源不允许", 403);
-    const k = req.ip;
+    // Desktop heartbeat traffic has a separate per-IP bucket from the web and MCP.
+    const k = duetRoute === "/duet/rpc" ? "duet:rpc:" + req.ip : req.ip;
     if (effectiveRateMode === "memory") {
       let x = rates.get(k);
       if (!x || Date.now() - x.at > 60000) {
@@ -348,7 +376,8 @@ export async function application({
     if (
       !demo &&
       db.flags.sourceCheck &&
-      ["/mcp", "/tools", "/api/", "/admin/"].some((p) => path.startsWith(p))
+      (duetRoute ||
+        ["/mcp", "/tools", "/api/", "/admin/"].some((p) => path.startsWith(p)))
     ) {
       const sync = (await db.point("policies", "system"))?.lastSync;
       need(sync > Date.now() - 60000, "目录状态不可核实", 503);
@@ -415,6 +444,8 @@ export async function application({
     if (value) {
       need(/^Bearer [^\s]+$/.test(value), "请重新授权", 401);
       const raw = value.slice(7);
+      // A desktop token is local to Duet. Never forward it to an identity provider.
+      need(!raw.startsWith("xd_"), "请重新授权", 401);
       if (tokens?.has(raw)) return tokens.get(raw)!;
       if (raw.startsWith("wb_") && !remote) {
         const digest = hash(raw);
@@ -468,7 +499,8 @@ export async function application({
   ) {
     const key = sessionKey(r);
     need(key, "请登录", 401);
-    if (requireCsrf) need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
+    if (requireCsrf)
+      need(equal(r.headers["x-wb-csrf"], csrf(key)), "请登录", 401);
     const user = await db.loadSession(key);
     touchSessionCookie(r, reply, user);
     need(user, "请登录", 401);
@@ -484,7 +516,10 @@ export async function application({
   function oauthBody(r: FastifyRequest): Record<string, unknown> {
     const body =
       r.body && typeof r.body === "object"
-        ? ({ ...(r.body as Record<string, unknown>) } as Record<string, unknown>)
+        ? ({ ...(r.body as Record<string, unknown>) } as Record<
+            string,
+            unknown
+          >)
         : {};
     if (!body.client_id && typeof r.headers.authorization === "string") {
       const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(r.headers.authorization);
@@ -525,11 +560,19 @@ export async function application({
     );
     return reply.type("text/plain; version=0.0.4").send(measuresText());
   });
-  const auditFilter = z.string().trim().min(1).max(128).regex(/^[^\u0000-\u001f]+$/);
+  const auditFilter = z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[^\u0000-\u001f]+$/);
   const auditQuery = z.strictObject({
     uid: auditFilter.optional(),
     target: auditFilter.optional(),
-    cursor: z.string().regex(/^\d{1,15}:sa-[0-9a-f]{64}$/).optional(),
+    cursor: z
+      .string()
+      .regex(/^\d{1,15}:sa-[0-9a-f]{64}$/)
+      .optional(),
   });
   app.get("/admin/sensitive-audit", async (r, reply) => {
     await sessionUser(r, false, reply, "admin");
@@ -540,6 +583,11 @@ export async function application({
       failures: auditHookFailures(db.tenant),
     };
   });
+  if (
+    (demo || base.protocol === "https:") &&
+    process.env.WB_DUET_DISABLED !== "true"
+  )
+    registerDuet(app, db, sessionUser);
   app.get("/auth/session", async (r, reply) => {
     const key = sessionKey(r),
       u = key ? await db.loadSession(key) : undefined;
@@ -608,8 +656,7 @@ export async function application({
     });
   }
   app.get("/login", async (r, reply) => {
-    if ((r.query as any)?.error !== "unprovisioned")
-      return reply.redirect("/");
+    if ((r.query as any)?.error !== "unprovisioned") return reply.redirect("/");
     const status = await db.tx(
       "login_directory_status",
       (s) => directoryStatus(s, Date.now()),
@@ -629,8 +676,7 @@ export async function application({
     );
   app.post("/oauth/register", async (r, reply) => {
     const limit =
-      db.flags.rateLimitOverrides?.oauthRegisterPerHour ??
-      (demo ? 200 : 30);
+      db.flags.rateLimitOverrides?.oauthRegisterPerHour ?? (demo ? 200 : 30);
     if (!(await db.checkRateLimit("oauth-reg-ip:" + r.ip, limit, 3600000)))
       throw new OAuthError(
         429,
@@ -674,7 +720,7 @@ export async function application({
       task: typeof b.task === "string" ? b.task : undefined,
       autonomous: b.autonomous === true,
       commonsOnly: b.commonsOnly === true,
-      publishSpaces:b.publishSpaces,
+      publishSpaces: b.publishSpaces,
       includeCommons: b.includeCommons === true,
       durationHours:
         b.durationHours !== undefined ? Number(b.durationHours) : undefined,
