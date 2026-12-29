@@ -11,6 +11,7 @@ import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { pageTitles, navSections } from "./navConfig.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { mapCommonsToCandidates, errorHint } from "./mapCandidates.ts";
+import { loadOpenRelated } from "./similarOpen.ts";
 import { renderInboxItem } from "./inboxItem.tsx";
 import { createRoot } from "react-dom/client";
 import {
@@ -346,6 +347,9 @@ function useDesk() {
   const activeSearch = useRef<KnowledgeScope | undefined>(undefined);
   const [scope, setScope] = useState<KnowledgeScope>();
   const [searchError, setSearchError] = useState("");
+  // 知识列表请求本身失败或被截断时，空态不能当作知识缺口来引导求助。
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [searchTruncated, setSearchTruncated] = useState(false);
   const [paging, setPaging] = useState(false);
   const commonsCursorRef = useRef<string | null>(null);
   const currentSearch = () =>
@@ -705,6 +709,8 @@ function useDesk() {
     results([]);
     setSearchHint("");
     setSearchError("");
+    setSearchFailed(false);
+    setSearchTruncated(false);
     setPaging(false);
     commonsCursorRef.current = null;
     setCommonsNextCursor(null);
@@ -908,6 +914,9 @@ function useDesk() {
             apply(setSearchHint)(
               Array.isArray(foundRes) ? "" : String(foundRes.hint || ""),
             );
+            apply(setSearchTruncated)(
+              !Array.isArray(foundRes) && foundRes.truncated === true,
+            );
           }
         }
       }
@@ -999,6 +1008,9 @@ function useDesk() {
         );
         return;
       }
+      // 本次知识列表请求失败：保留原错误与重试入口，但不把它当成知识缺口。
+      if (target === "knowledge" && !refTarget && search && n === seq.current)
+        setSearchFailed(true);
       if (
         !search ||
         activeSearch.current === search ||
@@ -1910,6 +1922,7 @@ function useDesk() {
   function openNeedForm(opts?: {
     visibility?: "open" | "direct";
     taskId?: string;
+    prefill?: { brief?: string };
   }) {
     const taskId = opts?.taskId || task;
     const taskObj = home?.tasks.find((x) => x.id === taskId);
@@ -1936,8 +1949,12 @@ function useDesk() {
       )
       .slice(0, 30)
       .map((x) => [x.id, topicName(x.title)] as [string, string]);
+    // 只带入本人已提交的搜索词并截到求助题面字段上限（100 字），仍是可编辑默认值。
+    const briefPrefill = String(opts?.prefill?.brief || "")
+      .trim()
+      .slice(0, 100);
     const needFields: Field[] = [
-      f("brief", "一句话求助题面"),
+      f("brief", "一句话求助题面", briefPrefill || undefined),
       ...(isCommonsTask && commonsSubtopics.length
         ? [
             pick(
@@ -3457,6 +3474,28 @@ function useDesk() {
     }
     doIt(() => jump("knowledge", undefined, "", task, {}, true, undefined));
   };
+  // 从「看看谁也在问」进入已有议题/求助：记下原查询地址与层级，供目标页「返回原查询」。
+  const openGapItem = (item: {
+    kind: "need" | "topic";
+    id: string;
+    topicId?: string;
+  }) => {
+    const topicId = item.kind === "topic" ? item.topicId || item.id : "";
+    const next = topicId
+      ? "#topics?topic=" + encodeURIComponent(topicId)
+      : "#plaza?need=" + encodeURIComponent(item.id);
+    const returnHash = knowledgeListHash({
+      source: knowledgeSourceRef.current,
+      topic: knowledgeTopicRef.current,
+      topicShareable: knowledgeTopicShareableRef.current,
+      task,
+      q: scope?.query ?? "",
+      filters,
+    });
+    history.pushState({ wbReturnHash: returnHash, wbDepth: 1 }, "", next);
+    if (topicId) doIt(() => jump("topics", topicId, "", task, {}, false));
+    else doIt(() => jump("plaza", undefined, "", task, {}, false));
+  };
   const loadMoreCommons = async () => {
     const cursor = commonsCursorRef.current;
     if (
@@ -3509,6 +3548,10 @@ function useDesk() {
     loadMoreCommons,
     currentSearch,
     searchError,
+    searchFailed,
+    searchTruncated,
+    committedQuery: currentSearch() ? scope!.query : "",
+    openGapItem,
     retrySearch: () => {
       if (!scope || scope !== activeSearch.current) return;
       if (commonsNextCursor) void loadMoreCommons();
@@ -4190,34 +4233,12 @@ function App() {
           }
           loadPrecheck={
             modal.op === "ask" || modal.op === "register_need"
-              ? async (query) => {
-                  const pz = await read("help_plaza", {
+              ? (query) =>
+                  loadOpenRelated(
+                    read,
                     query,
-                    ...(modal.product ? { product: modal.product } : {}),
-                  });
-                  return (pz.items || [])
-                    .filter(
-                      (g) =>
-                        g.bucket !== "recentlySolved" &&
-                        ![
-                          "solved",
-                          "resolved",
-                          "archived",
-                          "cancelled",
-                        ].includes(String(g.state || "")),
-                    )
-                    .map((g): PrecheckItem => ({
-                      id: g.id,
-                      kind: g.sourceType === "need" ? "need" : "topic",
-                      title: g.brief,
-                      topicId:
-                        g.sourceType === "topic"
-                          ? g.topicId || g.id
-                          : undefined,
-                      state: g.state,
-                      bucket: g.bucket,
-                    }));
-                }
+                    modal.product ? { product: modal.product } : {},
+                  )
               : undefined
           }
         />

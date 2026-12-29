@@ -29,6 +29,7 @@ import { parseClaimId, type Filters } from "./client.ts";
 import { label, date, Empty, Pagination, SkeletonList } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
 import { StatCatalog } from "./StatCatalog.tsx";
+import { KnowledgeGapHelp } from "./KnowledgeGapHelp.tsx";
 
 export function KnowledgePage({
   home,
@@ -63,7 +64,12 @@ export function KnowledgePage({
   commonsNextCursor,
   loadMoreCommons,
   searchError,
+  searchFailed,
+  searchTruncated,
+  committedQuery,
   retrySearch,
+  openNeedForm,
+  openGapItem,
   currentSearch,
   jump,
   q,
@@ -110,7 +116,12 @@ export function KnowledgePage({
   | "commonsNextCursor"
   | "loadMoreCommons"
   | "searchError"
+  | "searchFailed"
+  | "searchTruncated"
+  | "committedQuery"
   | "retrySearch"
+  | "openNeedForm"
+  | "openGapItem"
   | "currentSearch"
   | "jump"
   | "q"
@@ -1101,6 +1112,20 @@ export function KnowledgePage({
   const pageSlice = commonsView
     ? sortedFound
     : sortedFound.slice((listPage - 1) * pageSize, listPage * pageSize);
+  // 只有本人已提交的非空搜索、且确无当前可用结论时才提供下一步；
+  // 未提交的输入、请求失败、结果截断与议题/路由提示都不算知识缺口。
+  const committed = committedQuery.trim();
+  const gapHelpVisible =
+    !loading &&
+    !searchFailed &&
+    !searchError &&
+    !searchTruncated &&
+    !topicMismatch &&
+    !knowledgeNotice &&
+    (commonsView || !!t) &&
+    !!committed &&
+    q.trim() === committed &&
+    (found.length === 0 || found.every((x) => x.usable === false));
 
   const commonsSpaces = (home.spaces || []).filter(
     (sp) =>
@@ -1629,7 +1654,18 @@ export function KnowledgePage({
           !searchError &&
           !loading &&
           found.length === 0 &&
-          (commonsView || task) && (
+          (commonsView || task) &&
+          (searchTruncated ? (
+            <div
+              className="pad"
+              role="status"
+              data-testid="knowledge-search-truncated"
+            >
+              <p>
+                结果已截断，请先缩小关键词或减少筛选后再查；未返回不代表库里没有。
+              </p>
+            </div>
+          ) : (
             <Empty
               text={
                 knowledgeTopic
@@ -1639,7 +1675,29 @@ export function KnowledgePage({
                     : `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
               }
             />
-          )}
+          ))}
+        {searchTruncated && found.length > 0 && (
+          <div
+            className="pad"
+            role="status"
+            data-testid="knowledge-search-truncated"
+          >
+            <p>
+              结果已截断，请先缩小关键词或减少筛选后再查；未返回不代表库里没有。
+            </p>
+          </div>
+        )}
+        {gapHelpVisible && (
+          <KnowledgeGapHelp
+            knowledgeSource={knowledgeSource}
+            t={t}
+            filters={filters}
+            committedQuery={committed}
+            read={read}
+            openGapItem={openGapItem}
+            openNeedForm={openNeedForm}
+          />
+        )}
         {commonsView ? (
           found.length > 0 && (
             <div className="loadMoreBar">

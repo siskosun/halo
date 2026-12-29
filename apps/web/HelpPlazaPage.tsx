@@ -14,6 +14,7 @@ import type {
   HelpPlazaView,
 } from "../../packages/contracts/responses.ts";
 import { date, Empty, PageStarts, Pagination } from "./shared.tsx";
+import { knowledgeReturn, returnToKnowledge } from "./client.ts";
 import type { Desk } from "./main.tsx";
 import { StatCatalog } from "./StatCatalog.tsx";
 
@@ -526,16 +527,28 @@ export function HelpPlazaPage({
         >
           <div className="between">
             <span>{focusNote}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setFocusNeed("");
-                setFocusStatus("");
-                setFocusBrief("");
-              }}
-            >
-              关闭提示
-            </button>
+            <div className="actions" style={{ marginTop: 0 }}>
+              {knowledgeReturn() && (
+                <button
+                  type="button"
+                  className="primary"
+                  data-testid="return-to-knowledge"
+                  onClick={() => returnToKnowledge()}
+                >
+                  返回原查询
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusNeed("");
+                  setFocusStatus("");
+                  setFocusBrief("");
+                }}
+              >
+                关闭提示
+              </button>
+            </div>
           </div>
         </section>
       )}

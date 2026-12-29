@@ -6,6 +6,7 @@ import {
   mergeSimilarIndexTopics,
 } from "../packages/domain/community.ts";
 import { safeReturnTo } from "../packages/adapters/identity.ts";
+import { reads } from "../packages/contracts/actions.ts";
 
 process.env.WB_SHARE_MODE = "light";
 const s = await sandbox({ shareMode: "light" });
@@ -2737,6 +2738,970 @@ try {
         assert.ok(need.id);
       } finally {
         await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-102A",
+    "经验库已提交搜索零命中：保留原结果，只读查看同范围最多 3 条未结讨论/求助并返回原查询，全程零写入零通知（390px）",
+    async () => {
+      await s.api(
+        "ops",
+        "ask",
+        {
+          task: "ops-A-R7",
+          title: "薄荷苏打配方怎么定",
+          body: "想确认薄荷苏打配方的口径。",
+          depts: ["产品运营"],
+          functions: ["运营"],
+        },
+        true,
+      );
+      await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R7",
+          brief: "薄荷苏打缺口请协助核对",
+          decision: "确认薄荷苏打配方",
+          missing: "缺少薄荷苏打样本核对",
+          conditions: ["给出核对结论"],
+          subject: "运营",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      );
+      const page = await loginWeb("ops", { width: 390, height: 844 });
+      page.setDefaultTimeout(10000);
+      const apiOps: string[] = [];
+      let plazaCalls = 0;
+      page.on("request", (r) => {
+        if (!r.url().includes("/api/")) return;
+        const op = new URL(r.url()).pathname.slice("/api/".length);
+        if (op === "help_plaza") plazaCalls += 1;
+        if (!reads.includes(op)) apiOps.push(op);
+      });
+      try {
+        await page.evaluate(() => {
+          history.pushState(null, "", "#knowledge");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+        await page.waitForFunction(
+          () => location.hash.startsWith("#knowledge"),
+          undefined,
+          { timeout: 15000 },
+        );
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page.waitForTimeout(700);
+        const before = await s.read((st: any) => ({
+          needs: Object.keys(st.needs).length,
+          topics: Object.keys(st.topics).length,
+          notices: Object.keys(st.notices).length,
+        }));
+        const input = page.locator("main#main-content form.search input");
+        await input.fill("薄荷苏打");
+        await page.waitForTimeout(300);
+        assert.equal(
+          await page.getByTestId("knowledge-gap-help").count(),
+          0,
+          "输入框只打字不提交时不得出现经验缺口帮助区块",
+        );
+        await input.press("Enter");
+        await page
+          .getByText("暂无匹配记录", { exact: false })
+          .waitFor({ timeout: 10000 });
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        const panel = page.locator("main#main-content");
+        assert.ok(
+          (await panel.innerText()).includes("暂无匹配记录"),
+          "原空态文案应保留",
+        );
+        assert.equal(
+          await input.inputValue(),
+          "薄荷苏打",
+          "已提交的搜索词应保留在搜索框",
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "看看谁也在问", exact: true })
+            .count(),
+          1,
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "发起求助", exact: true })
+            .count(),
+          1,
+        );
+        assert.equal(
+          plazaCalls,
+          0,
+          "未点击「看看谁也在问」前不得自动请求 help_plaza",
+        );
+
+        await page.getByTestId("gap-look-who").click();
+        await page
+          .getByTestId("gap-related-item")
+          .first()
+          .waitFor({ timeout: 10000 });
+        const items = page.getByTestId("gap-related-item");
+        const count = await items.count();
+        assert.ok(
+          count >= 1 && count <= 3,
+          `相关条目应为 1～3 条，实际 ${count}`,
+        );
+        assert.equal(count, 2, "仅应返回当前任务范围内相关的公开议题与求助");
+        const topicRow = items.filter({ hasText: "参与讨论" });
+        const needRow = items.filter({ hasText: "查看求助" });
+        assert.equal(await topicRow.count(), 1, "议题条目动作应为「参与讨论」");
+        assert.equal(await needRow.count(), 1, "求助条目动作应为「查看求助」");
+        assert.ok(
+          (await topicRow.innerText()).includes("议题"),
+          "议题条目应显示类型标签",
+        );
+        assert.ok(
+          (await needRow.innerText()).includes("求助"),
+          "求助条目应显示类型标签",
+        );
+        assert.ok((await topicRow.innerText()).includes("薄荷苏打配方怎么定"));
+        assert.ok(
+          (await needRow.innerText()).includes("薄荷苏打缺口请协助核对"),
+        );
+        assert.ok(
+          (await page.getByTestId("knowledge-gap-help").innerText()).includes(
+            "不会自动建单或通知他人",
+          ),
+          "区块应说明只读且不会自动建单或通知",
+        );
+
+        await topicRow.getByRole("button", { name: "参与讨论" }).click();
+        await page.waitForFunction(
+          () => location.hash.startsWith("#topics?topic="),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page
+          .locator("h1")
+          .filter({ hasText: "薄荷苏打配方怎么定" })
+          .waitFor({ timeout: 10000 });
+        await page
+          .getByTestId("return-to-knowledge")
+          .waitFor({ timeout: 10000 });
+        await page.getByTestId("return-to-knowledge").click();
+        await page.waitForFunction(
+          () =>
+            location.hash.startsWith("#knowledge") &&
+            location.hash.includes("q="),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        assert.equal(
+          await input.inputValue(),
+          "薄荷苏打",
+          "返回原查询后搜索词恢复",
+        );
+        assert.ok(
+          (await panel.innerText()).includes("暂无匹配记录"),
+          "返回原查询后原结果恢复",
+        );
+
+        await page.getByTestId("gap-look-who").click();
+        await page
+          .getByTestId("gap-related-item")
+          .first()
+          .waitFor({ timeout: 10000 });
+        await page.getByRole("button", { name: "查看求助" }).click();
+        await page.waitForFunction(
+          () => location.hash.startsWith("#plaza?need="),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page.getByTestId("plaza-focus-note").waitFor({ timeout: 10000 });
+        assert.match(
+          await page.getByTestId("plaza-focus-note").innerText(),
+          /薄荷苏打缺口请协助核对/,
+          "查看求助应定位到对应求助单",
+        );
+        await page
+          .getByTestId("return-to-knowledge")
+          .waitFor({ timeout: 10000 });
+        await page.getByTestId("return-to-knowledge").click();
+        await page.waitForFunction(
+          () =>
+            location.hash.startsWith("#knowledge") &&
+            location.hash.includes("q="),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        assert.equal(
+          await input.inputValue(),
+          "薄荷苏打",
+          "从求助返回后恢复原搜索词",
+        );
+        assert.ok(
+          (await panel.innerText()).includes("暂无匹配记录"),
+          "从求助返回后恢复原结果",
+        );
+
+        assert.deepEqual(
+          apiOps,
+          [],
+          "查看相关讨论、进入条目与返回全程不得发起写请求: " + apiOps.join(","),
+        );
+        const after = await s.read((st: any) => ({
+          needs: Object.keys(st.needs).length,
+          topics: Object.keys(st.topics).length,
+          notices: Object.keys(st.notices).length,
+        }));
+        assert.deepEqual(after, before, "需求、议题与通知数量必须保持不变");
+        await s.shot(page, "ht102-gap-help-390");
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-102B",
+    "经验缺口发起求助：初始无默认可见性，公开/定向各自说明范围，题面预填已提交关键词且可编辑，已有草稿优先，取消零写入",
+    async () => {
+      const page = await loginWeb("ops");
+      page.setDefaultTimeout(10000);
+      const apiOps: string[] = [];
+      let registerNeedCalls = 0;
+      page.on("request", (r) => {
+        if (!r.url().includes("/api/")) return;
+        const op = new URL(r.url()).pathname.slice("/api/".length);
+        if (op === "register_need") registerNeedCalls += 1;
+        if (!reads.includes(op)) apiOps.push(op);
+      });
+      try {
+        await page.locator('button[aria-label="经验库"]').first().click();
+        await page.waitForFunction(
+          () => location.hash.startsWith("#knowledge"),
+          undefined,
+          { timeout: 15000 },
+        );
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page.waitForTimeout(700);
+        const before = await s.read((st: any) => ({
+          needs: Object.keys(st.needs).length,
+          tasks: Object.keys(st.tasks).length,
+        }));
+        const input = page.locator("main#main-content form.search input");
+        await input.fill("薄荷苏打");
+        await input.press("Enter");
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+
+        await page.getByTestId("gap-ask-help").click();
+        const opts = page.getByTestId("gap-ask-options");
+        await opts.waitFor({ timeout: 5000 });
+        assert.equal(
+          await opts
+            .locator("button.primary, button[aria-pressed=true]")
+            .count(),
+          0,
+          "初始不得预选公开或定向",
+        );
+        assert.equal(await opts.getByTestId("gap-ask-open").count(), 1);
+        assert.equal(await opts.getByTestId("gap-ask-direct").count(), 1);
+        const optsText = await opts.innerText();
+        assert.ok(
+          optsText.includes("求助广场"),
+          "公开求助应说明展示在求助广场",
+        );
+        assert.ok(
+          optsText.includes("不进求助广场") && optsText.includes("不转为公开"),
+          "定向应说明不进广场且不转为公开",
+        );
+
+        await page.getByTestId("gap-ask-open").click();
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor({ timeout: 8000 });
+        assert.equal(await dialog.locator("h2").innerText(), "登记公开求助");
+        const brief = dialog.getByLabel(/一句话求助题面/);
+        assert.equal(
+          await brief.inputValue(),
+          "薄荷苏打",
+          "公开求助题面应预填已提交的搜索词",
+        );
+        await brief.fill("薄荷苏打调整后的题面");
+        assert.equal(
+          await brief.inputValue(),
+          "薄荷苏打调整后的题面",
+          "预填题面必须可编辑",
+        );
+        assert.equal(
+          await dialog.getByLabel(/要支撑的决定或用途/).inputValue(),
+          "",
+        );
+        assert.equal(await dialog.getByLabel(/具体缺什么/).inputValue(), "");
+        const dialogText = await dialog.innerText();
+        const fieldValues = await dialog
+          .locator("input, textarea")
+          .evaluateAll((els) =>
+            els.map((el) => (el as HTMLInputElement).value),
+          );
+        for (const leaked of [
+          "退出事件尚未通过端到端验收",
+          "复测退出流程",
+          "检查接收端事件",
+        ]) {
+          assert.ok(
+            !dialogText.includes(leaked),
+            "对话框不得带入候选卡正文/证据/核实文本: " + leaked,
+          );
+          assert.ok(
+            fieldValues.every((v) => !v.includes(leaked)),
+            "字段值不得带入候选卡正文/证据/核实文本: " + leaked,
+          );
+        }
+        await dialog.getByRole("button", { name: "取消" }).click();
+        const discard = page.getByRole("button", { name: "确认放弃" });
+        if (await discard.count()) await discard.click();
+        await dialog.waitFor({ state: "hidden", timeout: 5000 });
+        assert.deepEqual(apiOps, [], "取消表单不得产生任何写请求");
+
+        // 已有草稿优先于预填关键词，且清空草稿后回到当前预填。
+        await page.getByTestId("gap-ask-open").click();
+        const draftDialog = page.getByRole("dialog");
+        await draftDialog.waitFor({ timeout: 8000 });
+        await draftDialog.getByLabel(/一句话求助题面/).fill("已保存的草稿题面");
+        await page.waitForTimeout(400);
+        await page.reload();
+        await page.locator("main#main-content").waitFor({ timeout: 20000 });
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 15000 });
+        const input2 = page.locator("main#main-content form.search input");
+        await input2.fill("薄荷拿铁");
+        await input2.press("Enter");
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        await page.getByTestId("gap-ask-help").click();
+        await page.getByTestId("gap-ask-open").click();
+        const restored = page.getByRole("dialog");
+        await restored.waitFor({ timeout: 8000 });
+        await restored.locator(".draft-restore").waitFor({ timeout: 5000 });
+        assert.equal(
+          await restored.getByLabel(/一句话求助题面/).inputValue(),
+          "已保存的草稿题面",
+          "已有表单草稿应优先于新的搜索词预填",
+        );
+        await restored.getByRole("button", { name: "清空草稿" }).click();
+        assert.equal(
+          await restored.getByLabel(/一句话求助题面/).inputValue(),
+          "薄荷拿铁",
+          "清空草稿后才显示当前搜索词预填",
+        );
+        await restored.getByRole("button", { name: "取消" }).click();
+        const discard2 = page.getByRole("button", { name: "确认放弃" });
+        if (await discard2.count()) await discard2.click();
+        await restored.waitFor({ state: "hidden", timeout: 5000 });
+
+        await page.getByTestId("gap-ask-direct").click();
+        const direct = page.getByRole("dialog");
+        await direct.waitFor({ timeout: 8000 });
+        assert.equal(
+          await direct.locator("h2").innerText(),
+          "发起定向求助（指定同事）",
+        );
+        assert.equal(
+          await direct.getByLabel(/一句话求助题面/).inputValue(),
+          "薄荷拿铁",
+        );
+        const directText = await direct.innerText();
+        assert.ok(
+          !/转为公开|公开求助单会展示/.test(directText),
+          "定向求助不得出现转为公开的入口或说明",
+        );
+        assert.equal(
+          await direct
+            .locator('[name="visibility"], input[type="radio"]')
+            .count(),
+          0,
+        );
+        assert.ok(
+          directText.includes("定向邀请只发给指定同事"),
+          "定向表单应说明可见范围",
+        );
+        await direct.getByLabel(/要支撑的决定或用途/).fill("确认薄荷拿铁配方");
+        await direct.getByLabel(/具体缺什么/).fill("缺少薄荷拿铁样本核对");
+        await direct.getByLabel(/验收条件/).fill("给出核对结论");
+        await direct.getByRole("button", { name: "提交求助" }).click();
+        await direct
+          .getByText("请填写求助对象（飞书姓名或名片昵称）", { exact: false })
+          .first()
+          .waitFor({ timeout: 5000 });
+        assert.equal(
+          registerNeedCalls,
+          0,
+          "未填指定对象时不得发出定向求助请求",
+        );
+        await direct.getByRole("button", { name: "取消" }).click();
+        const discard3 = page.getByRole("button", { name: "确认放弃" });
+        if (await discard3.count()) await discard3.click();
+        await direct.waitFor({ state: "hidden", timeout: 5000 });
+        assert.deepEqual(apiOps, [], "取消定向表单不得产生任何写请求");
+        const after = await s.read((st: any) => ({
+          needs: Object.keys(st.needs).length,
+          tasks: Object.keys(st.tasks).length,
+        }));
+        assert.deepEqual(after, before, "浏览与取消不得创建求助或任务");
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-102C",
+    "经验库请求失败只给重试、结果截断只提示缩小范围，仅受限记录保留原因并提供帮助区块，相关讨论失败有独立重试且不泄露受限条目",
+    async () => {
+      await s.api(
+        "ops",
+        "ask",
+        {
+          task: "ops-A-R7",
+          title: "薄荷苏打配方怎么定",
+          body: "想确认薄荷苏打配方的口径。",
+          depts: ["产品运营"],
+          functions: ["运营"],
+        },
+        true,
+      );
+      await s.api(
+        "qa",
+        "register_need",
+        {
+          task: "qa-A-R7",
+          brief: "薄荷苏打私有求助不该出现",
+          decision: "确认私有",
+          missing: "缺少样本",
+          conditions: ["给出结论"],
+          subject: "测试",
+          kind: "single",
+          visibility: "private",
+          necessary: true,
+        },
+        true,
+      );
+      await s.api(
+        "qa",
+        "register_need",
+        {
+          task: "qa-A-R7",
+          brief: "薄荷苏打定向求助不该出现",
+          decision: "确认定向",
+          missing: "缺少样本",
+          conditions: ["给出结论"],
+          subject: "测试",
+          kind: "single",
+          visibility: "direct",
+          targetNames: ["许言"],
+          necessary: false,
+        },
+        true,
+      );
+      const page = await loginWeb("ops");
+      page.setDefaultTimeout(10000);
+      try {
+        await page.locator('button[aria-label="经验库"]').first().click();
+        await page.waitForFunction(
+          () => location.hash.startsWith("#knowledge"),
+          undefined,
+          { timeout: 15000 },
+        );
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page.waitForTimeout(700);
+        const input = page.locator("main#main-content form.search input");
+
+        let failSearch = true;
+        await page.route("**/api/search_knowledge", async (route) => {
+          if (failSearch) {
+            failSearch = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ message: "查询暂时不可用" }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await input.fill("薄荷苏打");
+        await input.press("Enter");
+        await page.getByText("经验查询失败").waitFor({ timeout: 10000 });
+        assert.equal(
+          await page.getByTestId("knowledge-gap-help").count(),
+          0,
+          "请求失败时不得当作知识缺口",
+        );
+        assert.equal(
+          await page.getByRole("button", { name: "重试", exact: true }).count(),
+          1,
+          "失败时应显示重试",
+        );
+        await page.getByRole("button", { name: "重试", exact: true }).click();
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        await page.unroute("**/api/search_knowledge");
+
+        let truncate = true;
+        await page.route("**/api/search_knowledge", async (route) => {
+          if (truncate) {
+            truncate = false;
+            await route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                items: [],
+                truncated: true,
+                returned: 0,
+                limit: 50,
+                hint: "结果已截断，请缩小 query 关键词或补充产品、版本、子专题后再查。未返回不表示库里没有。",
+              }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await input.fill("薄荷拿铁");
+        await input.press("Enter");
+        await page
+          .getByTestId("knowledge-search-truncated")
+          .waitFor({ timeout: 10000 });
+        const truncatedText = await page
+          .locator("main#main-content")
+          .innerText();
+        assert.ok(
+          truncatedText.includes("请先缩小关键词"),
+          "截断时应提示缩小范围",
+        );
+        assert.ok(
+          !truncatedText.includes("暂无匹配记录"),
+          "截断时不得显示知识缺口文案",
+        );
+        assert.equal(
+          await page.getByTestId("knowledge-gap-help").count(),
+          0,
+          "截断时不得出现帮助区块",
+        );
+        await page.unroute("**/api/search_knowledge");
+
+        let blocked = true;
+        await page.route("**/api/search_knowledge", async (route) => {
+          if (blocked) {
+            blocked = false;
+            await route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                items: [
+                  {
+                    id: "CL-HT102@v1",
+                    product: "A",
+                    release: "R7",
+                    kind: "fact",
+                    subject: "青柚受限记录标题",
+                    scenario: "",
+                    depts: [],
+                    functions: [],
+                    reason: "受限范围核对",
+                    state: "paused",
+                    usable: false,
+                    blockedReason: "受限原因：证据正文词青柚蜜露",
+                  },
+                ],
+                truncated: false,
+                returned: 1,
+                limit: 50,
+              }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await input.fill("薄荷美式");
+        await input.press("Enter");
+        await page.getByTestId("candidate-blocked").waitFor({ timeout: 10000 });
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        assert.ok(
+          (await page.getByTestId("candidate-blocked").innerText()).includes(
+            "受限原因：证据正文词青柚蜜露",
+          ),
+          "仅存在受限记录时应保留原受限原因",
+        );
+        await page.getByTestId("gap-ask-help").click();
+        await page.getByTestId("gap-ask-open").click();
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor({ timeout: 8000 });
+        assert.equal(
+          await dialog.getByLabel(/一句话求助题面/).inputValue(),
+          "薄荷美式",
+        );
+        const dialogText = await dialog.innerText();
+        assert.ok(
+          !dialogText.includes("青柚受限记录标题"),
+          "不得把受限记录标题带进求助表单",
+        );
+        assert.ok(
+          !dialogText.includes("青柚蜜露"),
+          "不得把受限记录内容带进求助表单",
+        );
+        await dialog.getByRole("button", { name: "取消" }).click();
+        const discard = page.getByRole("button", { name: "确认放弃" });
+        if (await discard.count()) await discard.click();
+        await dialog.waitFor({ state: "hidden", timeout: 5000 });
+        await page.unroute("**/api/search_knowledge");
+
+        await input.fill("薄荷苏打");
+        await input.press("Enter");
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        let failPlaza = true;
+        await page.route("**/api/help_plaza", async (route) => {
+          if (failPlaza) {
+            failPlaza = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ message: "相关讨论暂时不可用" }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await page.getByTestId("gap-look-who").click();
+        await page.getByTestId("gap-related-error").waitFor({ timeout: 10000 });
+        const errText = await page.getByTestId("gap-related").innerText();
+        assert.ok(
+          !errText.includes("没有相关的未结"),
+          "相关讨论请求失败时不得显示没有相关讨论",
+        );
+        await page
+          .getByTestId("gap-related-error")
+          .getByRole("button", { name: "重试" })
+          .click();
+        await page
+          .getByTestId("gap-related-item")
+          .first()
+          .waitFor({ timeout: 10000 });
+        const related = await page.getByTestId("gap-related").innerText();
+        assert.ok(
+          related.includes("薄荷苏打配方怎么定"),
+          "重试后应显示当前可见的未结议题",
+        );
+        assert.ok(
+          !related.includes("薄荷苏打私有求助不该出现"),
+          "私有求助不得出现在相关讨论中",
+        );
+        assert.ok(
+          !related.includes("薄荷苏打定向求助不该出现"),
+          "定向求助不得出现在相关讨论中",
+        );
+        await page.unroute("**/api/help_plaza");
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await check(
+    "HT-102D",
+    "任务切换与无任务公共库：相关讨论按任务产品版本与公共空间可见范围隔离，无任务时发起求助只提示先选任务并打开新建任务表单，过期响应不覆盖新搜索",
+    async () => {
+      const r7 = (await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R7",
+          brief: "薄荷苏打R7缺口",
+          decision: "确认R7",
+          missing: "缺少R7样本",
+          conditions: ["给出R7结论"],
+          subject: "运营",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      )) as any;
+      const r8 = (await s.api(
+        "ops",
+        "register_need",
+        {
+          task: "ops-A-R8",
+          brief: "薄荷苏打R8缺口",
+          decision: "确认R8",
+          missing: "缺少R8样本",
+          conditions: ["给出R8结论"],
+          subject: "运营",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      )) as any;
+      const commonTask = (await s.api(
+        "ops",
+        "create_task",
+        { product: "GAME-DEV", release: "通用", title: "薄荷公共工坊任务" },
+        true,
+      )) as any;
+      const commonNeed = (await s.api(
+        "ops",
+        "register_need",
+        {
+          task: commonTask.id,
+          brief: "薄荷苏打公共工坊缺口",
+          decision: "确认公共口径",
+          missing: "缺少公共样本",
+          conditions: ["给出公共结论"],
+          subject: "研发",
+          subtopic: "引擎工具链",
+          kind: "single",
+          visibility: "open",
+          necessary: true,
+        },
+        true,
+      )) as any;
+      assert.ok(r7.id && r8.id && commonNeed.id);
+
+      const page = await loginWeb("ops");
+      page.setDefaultTimeout(10000);
+      try {
+        await page.locator('button[aria-label="经验库"]').first().click();
+        await page.waitForFunction(
+          () => location.hash.startsWith("#knowledge"),
+          undefined,
+          { timeout: 15000 },
+        );
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page.waitForTimeout(700);
+        const input = page.locator("main#main-content form.search input");
+        await input.fill("薄荷苏打");
+        await input.press("Enter");
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        await page.getByTestId("gap-look-who").click();
+        await page
+          .getByTestId("gap-related-item")
+          .first()
+          .waitFor({ timeout: 10000 });
+        const t7 = await page.getByTestId("gap-related").innerText();
+        assert.ok(t7.includes("薄荷苏打R7缺口"), "任务 A·R7 应显示同版本求助");
+        assert.ok(
+          !t7.includes("薄荷苏打R8缺口"),
+          "任务切换前不得混入其他版本求助",
+        );
+        assert.ok(
+          !t7.includes("薄荷苏打公共工坊缺口"),
+          "任务来源不得混入公共工坊求助",
+        );
+
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R8");
+        await page.waitForTimeout(900);
+        assert.equal(
+          await page.getByTestId("knowledge-gap-help").count(),
+          0,
+          "切换任务清空查询后不显示旧查询的帮助区块",
+        );
+        await input.fill("薄荷苏打");
+        await input.press("Enter");
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        await page.getByTestId("gap-look-who").click();
+        await page
+          .getByTestId("gap-related-item")
+          .first()
+          .waitFor({ timeout: 10000 });
+        const t8 = await page.getByTestId("gap-related").innerText();
+        assert.ok(t8.includes("薄荷苏打R8缺口"), "任务 A·R8 应显示同版本求助");
+        assert.ok(
+          !t8.includes("薄荷苏打R7缺口"),
+          "切换任务后不得残留旧版本求助",
+        );
+
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page.waitForTimeout(900);
+        await input.fill("薄荷苏打");
+        await input.press("Enter");
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        let held: any = null;
+        await page.route("**/api/help_plaza", async (route) => {
+          if (!held) {
+            held = route;
+            return;
+          }
+          await route.continue();
+        });
+        await page.getByTestId("gap-look-who").click();
+        await page
+          .getByTestId("gap-related")
+          .getByText("正在查看当前可见范围内的未结讨论与求助")
+          .waitFor({ timeout: 5000 });
+        await input.fill("薄荷拿铁");
+        await input.press("Enter");
+        await page.waitForFunction(
+          () =>
+            location.hash.includes("q=%E8%96%84%E8%8D%B7%E6%8B%BF%E9%93%81"),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page.waitForFunction(
+          () => !document.querySelector("span.progress"),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        assert.equal(
+          await page.getByTestId("gap-related").count(),
+          0,
+          "新搜索后区块应重置为空闲态",
+        );
+        assert.ok(held, "旧请求应处于等待状态");
+        await held.continue();
+        await page.waitForTimeout(600);
+        assert.equal(
+          await page.getByTestId("gap-related-item").count(),
+          0,
+          "过期响应不得落到新问题下",
+        );
+        assert.ok(
+          !(await page.getByTestId("knowledge-gap-help").innerText()).includes(
+            "薄荷苏打R7缺口",
+          ),
+          "过期响应内容不得显示到新搜索的区块",
+        );
+        await page.unroute("**/api/help_plaza");
+      } finally {
+        await page.close();
+      }
+
+      const page2 = await s.browser.newPage({
+        viewport: { width: 1280, height: 900 },
+      });
+      page2.setDefaultTimeout(10000);
+      await page2.route("**/api/home", async (route) => {
+        const res = await route.fetch();
+        const body = (await res.json()) as Obj;
+        body.tasks = [];
+        await route.fulfill({
+          response: res,
+          body: JSON.stringify(body),
+          contentType: "application/json",
+        });
+      });
+      try {
+        await page2.goto(s.origin + "/");
+        await page2
+          .getByRole("button", {
+            name: new RegExp(s.base.people.qa.name as string),
+          })
+          .first()
+          .click();
+        await page2.locator("main#main-content").waitFor({ timeout: 20000 });
+        await page2.locator('button[aria-label="经验库"]').first().click();
+        await page2.waitForFunction(
+          () => location.hash.startsWith("#knowledge"),
+          undefined,
+          { timeout: 15000 },
+        );
+        await page2.getByTestId("knowledge-commons-source").click();
+        await page2.waitForFunction(
+          () => location.hash.includes("source=commons"),
+          undefined,
+          { timeout: 15000 },
+        );
+        await page2.waitForTimeout(800);
+        assert.equal(
+          await page2.getByLabel("当前任务", { exact: true }).inputValue(),
+          "",
+        );
+        const cinput = page2.locator("main#main-content form.search input");
+        await cinput.fill("薄荷苏打");
+        await cinput.press("Enter");
+        await page2
+          .getByTestId("knowledge-gap-help")
+          .waitFor({ timeout: 10000 });
+        await page2.getByTestId("gap-look-who").click();
+        await page2
+          .getByTestId("gap-related-item")
+          .first()
+          .waitFor({ timeout: 10000 });
+        const tc = await page2.getByTestId("gap-related").innerText();
+        assert.ok(
+          tc.includes("薄荷苏打公共工坊缺口"),
+          "无任务公共经验库应显示公共工坊求助",
+        );
+        assert.ok(
+          !tc.includes("薄荷苏打R7缺口"),
+          "公共经验库不得显示业务空间求助",
+        );
+        const before = await s.read((st: any) => ({
+          needs: Object.keys(st.needs).length,
+          tasks: Object.keys(st.tasks).length,
+        }));
+        await page2.getByTestId("gap-ask-help").click();
+        await page2.getByTestId("gap-ask-open").click();
+        await page2
+          .getByText("请先选择或创建一个本人工作任务，再登记求助")
+          .waitFor({ timeout: 5000 });
+        const newTaskDialog = page2.getByRole("dialog");
+        await newTaskDialog.waitFor({ timeout: 5000 });
+        assert.equal(await newTaskDialog.locator("h2").innerText(), "新建任务");
+        const after = await s.read((st: any) => ({
+          needs: Object.keys(st.needs).length,
+          tasks: Object.keys(st.tasks).length,
+        }));
+        assert.deepEqual(
+          after,
+          before,
+          "无任务时点发起求助只提示并打开新建任务表单，不得自动建单或建任务",
+        );
+        await newTaskDialog.getByRole("button", { name: "取消" }).click();
+        const discard = page2.getByRole("button", { name: "确认放弃" });
+        if (await discard.count()) await discard.click();
+        await newTaskDialog.waitFor({ state: "hidden", timeout: 5000 });
+      } finally {
+        await page2.close();
       }
     },
   );

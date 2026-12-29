@@ -1,8 +1,21 @@
-import { spaceName, topicName, sourceName, SourceDetails } from "./presentation.tsx";
+import {
+  spaceName,
+  topicName,
+  sourceName,
+  SourceDetails,
+} from "./presentation.tsx";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { avatarTone, date, State, Empty, Pagination, SkeletonList } from "./shared.tsx";
+import {
+  avatarTone,
+  date,
+  State,
+  Empty,
+  Pagination,
+  SkeletonList,
+} from "./shared.tsx";
 import { pick } from "./forms.tsx";
+import { knowledgeReturn, returnToKnowledge } from "./client.ts";
 import type { Desk } from "./main.tsx";
 export function TopicsPage({
   home,
@@ -65,7 +78,9 @@ export function TopicsPage({
     const publicRows = rows;
     const sorted =
       sortBy === "title"
-        ? [...publicRows].sort((a, b) => a.title.localeCompare(b.title, "zh-CN"))
+        ? [...publicRows].sort((a, b) =>
+            a.title.localeCompare(b.title, "zh-CN"),
+          )
         : publicRows;
     const pageSize = 20;
     const slice = sorted;
@@ -101,9 +116,7 @@ export function TopicsPage({
               aria-label="议题排序方式"
               title="切换排序方式"
               value={sortBy}
-              onChange={(e) =>
-                setSortBy(e.target.value as "recent" | "title")
-              }
+              onChange={(e) => setSortBy(e.target.value as "recent" | "title")}
             >
               <option value="recent">按最新活跃排序</option>
               <option value="title">按标题排序</option>
@@ -133,9 +146,21 @@ export function TopicsPage({
   if (page === "topics" && topic)
     return (
       <>
-        <button className="link back" onClick={() => navTo("topics")}>
-          ← 全部议题
-        </button>
+        <div className="backRow">
+          <button className="link back" onClick={() => navTo("topics")}>
+            ← 全部议题
+          </button>
+          {knowledgeReturn() && (
+            <button
+              type="button"
+              className="link back"
+              data-testid="return-to-knowledge"
+              onClick={() => returnToKnowledge()}
+            >
+              返回原查询
+            </button>
+          )}
+        </div>
         <section className="sheet pad">
           <div className="line">
             <State v={topic.state} />
@@ -143,13 +168,19 @@ export function TopicsPage({
               <span className="chip">定向求助 · 仅参与者可见</span>
             )}
             <small>
-              {spaceName(home, topic.product)} · {topic.release}　{topic.depts.join(" / ")}
+              {spaceName(home, topic.product)} · {topic.release}　
+              {topic.depts.join(" / ")}
             </small>
           </div>
           <h1>{topicName(topic.title)}</h1>
           {topic.mergedInto && (
-            <div className="warn topicMergedBanner" data-testid="topic-merged-banner">
-              <span>本议题已与同类话题归并，完整讨论与关联经验请前往归并后的主题帖。</span>
+            <div
+              className="warn topicMergedBanner"
+              data-testid="topic-merged-banner"
+            >
+              <span>
+                本议题已与同类话题归并，完整讨论与关联经验请前往归并后的主题帖。
+              </span>
               <button
                 type="button"
                 className="primary"
@@ -159,10 +190,7 @@ export function TopicsPage({
               </button>
             </div>
           )}
-          <button
-            className="link"
-            onClick={() => openTopicKnowledge(topic)}
-          >
+          <button className="link" onClick={() => openTopicKnowledge(topic)}>
             查看关联经验 <ArrowRight size={15} />
           </button>
           {topic.blind && (
@@ -180,32 +208,35 @@ export function TopicsPage({
             {topic.visibility !== "direct" &&
               (topic.owner === home.user.id ||
                 home.user.review.includes(topic.product)) && (
-              <button
-                onClick={() =>
-                  form(
-                    "管理议题",
-                    "topic_state",
-                    [
-                      pick("state", "状态", [
-                        ["open", "重开"],
-                        ["resolved", "已解决"],
-                        ["archived", "归档"],
-                      ]),
-                      pick(
-                        "accepted",
-                        "采纳回复",
-                        topic.messages.map((m) => [m.id, m.body.slice(0, 30)]),
-                        undefined,
-                        true,
-                      ),
-                    ],
-                    { topic: topic.id },
-                  )
-                }
-              >
-                管理议题
-              </button>
-            )}
+                <button
+                  onClick={() =>
+                    form(
+                      "管理议题",
+                      "topic_state",
+                      [
+                        pick("state", "状态", [
+                          ["open", "重开"],
+                          ["resolved", "已解决"],
+                          ["archived", "归档"],
+                        ]),
+                        pick(
+                          "accepted",
+                          "采纳回复",
+                          topic.messages.map((m) => [
+                            m.id,
+                            m.body.slice(0, 30),
+                          ]),
+                          undefined,
+                          true,
+                        ),
+                      ],
+                      { topic: topic.id },
+                    )
+                  }
+                >
+                  管理议题
+                </button>
+              )}
           </div>
         </section>
         <div className="columns">
@@ -221,38 +252,40 @@ export function TopicsPage({
               const authorRole =
                 home.directory.find((p) => p.id === m.owner)?.role || "";
               return (
-              <article key={m.id}>
-                <div className="line">
-                  <span
-                    className={
-                      "avatar " +
-                      (ap ? "tone-" + ap.tone : avatarTone(authorRole))
-                    }
-                  >
-                    {ap ? ap.avatar : who(m.owner).slice(-1)}
-                  </span>
-                  <b>{ap ? `${ap.nickname}（${who(m.owner)}）` : who(m.owner)}</b>
-                  <small>
-                    {m.agent || "本人"} · {date(m.at)}
-                  </small>
-                  <State v={m.kind} />
-                </div>
-                <p>{m.body}</p>
-                {topic.accepted === m.id && (
-                  <small>已采纳 · 仍需正式复核</small>
-                )}
-                {m.hasAttachment && (
-                  <button
-                    onClick={() =>
-                      doIt(async () =>
-                        setView(await read("attachment", { id: m.id })),
-                      )
-                    }
-                  >
-                    查看文本附件
-                  </button>
-                )}
-              </article>
+                <article key={m.id}>
+                  <div className="line">
+                    <span
+                      className={
+                        "avatar " +
+                        (ap ? "tone-" + ap.tone : avatarTone(authorRole))
+                      }
+                    >
+                      {ap ? ap.avatar : who(m.owner).slice(-1)}
+                    </span>
+                    <b>
+                      {ap ? `${ap.nickname}（${who(m.owner)}）` : who(m.owner)}
+                    </b>
+                    <small>
+                      {m.agent || "本人"} · {date(m.at)}
+                    </small>
+                    <State v={m.kind} />
+                  </div>
+                  <p>{m.body}</p>
+                  {topic.accepted === m.id && (
+                    <small>已采纳 · 仍需正式复核</small>
+                  )}
+                  {m.hasAttachment && (
+                    <button
+                      onClick={() =>
+                        doIt(async () =>
+                          setView(await read("attachment", { id: m.id })),
+                        )
+                      }
+                    >
+                      查看文本附件
+                    </button>
+                  )}
+                </article>
               );
             })}
             {!topic.messages.length && (
