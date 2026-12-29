@@ -2054,6 +2054,272 @@ try {
       }
     },
   );
+  await check(
+    "HT-96",
+    "经验列表来源、公开议题与已提交筛选入路由：刷新、详情返回与重新登录同源恢复，跨账号不静默换无关结果",
+    async () => {
+      const seedTopic = s.seedData.topic;
+      const topicTitle = s.base.topics[seedTopic].title as string;
+      const claimTitle = "退出事件统计口径";
+      const hashState = (p: any) => {
+        const hash = new URL(p.url()).hash;
+        return { hash, params: new URLSearchParams(hash.split("?")[1] || "") };
+      };
+      const allowed = new Set([
+        "source",
+        "ktopic",
+        "task",
+        "q",
+        "products",
+        "releases",
+        "depts",
+        "functions",
+        "kinds",
+        "status",
+        "subtopic",
+        "includeCommons",
+      ]);
+      const assertSafeLink = (p: any) => {
+        const { hash, params } = hashState(p);
+        for (const key of params.keys())
+          assert.ok(allowed.has(key), "经验列表链接出现白名单外字段: " + key);
+        const decoded = decodeURIComponent(hash);
+        assert.ok(
+          !decoded.includes("WB-") && !decoded.includes("EXCERPT"),
+          "经验列表链接不得包含凭证、私稿或正文: " + decoded,
+        );
+      };
+      const page = await loginWeb("ops");
+      try {
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await page
+          .getByRole("button", { name: "社区议题", exact: true })
+          .click();
+        await page
+          .locator(".topic", { hasText: topicTitle })
+          .first()
+          .waitFor({ timeout: 15000 });
+        await page.locator(".topic", { hasText: topicTitle }).first().click();
+        await page.getByRole("button", { name: /查看关联经验/ }).click();
+        const list = page.locator(".knowledgeList");
+        await list
+          .getByText(claimTitle, { exact: true })
+          .waitFor({ timeout: 15000 });
+        await page.locator(".progress").waitFor({ state: "hidden" });
+        const opened = hashState(page);
+        assert.equal(opened.params.get("ktopic"), seedTopic);
+        assert.equal(opened.params.get("task"), "ops-A-R7");
+        assert.equal(opened.params.get("source"), null);
+        assertSafeLink(page);
+        await page
+          .getByTestId("knowledge-topic-filter")
+          .filter({ hasText: topicTitle })
+          .waitFor({ timeout: 10000 });
+
+        const searchBodies: any[] = [];
+        page.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            searchBodies.push(r.postDataJSON());
+        });
+        await page
+          .getByLabel("全部状态", { exact: true })
+          .selectOption("active");
+        await page.waitForFunction(
+          () => location.hash.includes("status=active"),
+          undefined,
+          { timeout: 10000 },
+        );
+        await page.locator(".progress").waitFor({ state: "hidden" });
+        await list
+          .getByText(claimTitle, { exact: true })
+          .waitFor({ timeout: 10000 });
+        const filtered = searchBodies[searchBodies.length - 1];
+        assert.equal(filtered.task, "ops-A-R7");
+        assert.equal(filtered.topic, seedTopic);
+        assert.equal(filtered.status, "active");
+        assert.equal(hashState(page).params.get("ktopic"), seedTopic);
+        assert.equal(hashState(page).params.get("task"), "ops-A-R7");
+        assert.equal(hashState(page).params.get("status"), "active");
+
+        // 刷新恢复来源、议题定位与已提交筛选
+        const reloadBodies: any[] = [];
+        page.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            reloadBodies.push(r.postDataJSON());
+        });
+        await page.reload();
+        await page
+          .getByTestId("knowledge-topic-filter")
+          .filter({ hasText: topicTitle })
+          .waitFor({ timeout: 15000 });
+        await list
+          .getByText(claimTitle, { exact: true })
+          .waitFor({ timeout: 15000 });
+        await page.locator(".progress").waitFor({ state: "hidden" });
+        const reloaded = reloadBodies[reloadBodies.length - 1];
+        assert.equal(reloaded.task, "ops-A-R7");
+        assert.equal(reloaded.topic, seedTopic);
+        assert.equal(reloaded.status, "active");
+        assert.equal(hashState(page).params.get("ktopic"), seedTopic);
+        assert.equal(hashState(page).params.get("task"), "ops-A-R7");
+        assert.equal(hashState(page).params.get("status"), "active");
+        assert.equal(
+          await page.getByLabel("全部状态", { exact: true }).inputValue(),
+          "active",
+        );
+
+        // 取用后进入详情再返回：恢复筛选与议题，但不沿用旧的可引用状态
+        await list
+          .getByRole("button", { name: /核验取用/ })
+          .first()
+          .click();
+        await page.getByTestId("checkout").waitFor({ timeout: 15000 });
+        assertSafeLink(page);
+        await list
+          .locator("li", { hasText: claimTitle })
+          .first()
+          .getByRole("button", { name: /范围与状态|查看详情/ })
+          .click();
+        await page.getByTestId("knowledge-landing").waitFor({ timeout: 15000 });
+        assert.ok(page.url().includes("#k/"));
+        await page.getByRole("button", { name: "返回经验库" }).click();
+        await page.waitForFunction(
+          () => location.hash.startsWith("#knowledge"),
+          undefined,
+          { timeout: 10000 },
+        );
+        await list
+          .getByText(claimTitle, { exact: true })
+          .waitFor({ timeout: 15000 });
+        await page.locator(".progress").waitFor({ state: "hidden" });
+        assert.equal(hashState(page).params.get("ktopic"), seedTopic);
+        assert.equal(hashState(page).params.get("task"), "ops-A-R7");
+        assert.equal(hashState(page).params.get("status"), "active");
+        assert.equal(
+          await page.getByLabel("全部状态", { exact: true }).inputValue(),
+          "active",
+        );
+        assert.equal(
+          await page.getByTestId("checkout").count(),
+          0,
+          "返回列表不得沿用旧的可引用状态",
+        );
+        assert.equal(await page.getByTestId("knowledge-landing").count(), 0);
+        assertSafeLink(page);
+
+        // 复制链接（直接深链）：未登录时经登录回跳走同一恢复逻辑
+        const deepLink = hashState(page).hash;
+        const freshCtx = await s.browser.newContext({
+          viewport: { width: 1280, height: 900 },
+        });
+        const fresh = await freshCtx.newPage();
+        const freshBodies: any[] = [];
+        fresh.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            freshBodies.push(r.postDataJSON());
+        });
+        try {
+          await fresh.goto(s.origin + "/" + deepLink);
+          await fresh
+            .locator('[data-testid="login-quick-links"]')
+            .waitFor({ timeout: 15000 });
+          await fresh
+            .getByRole("button", {
+              name: new RegExp(s.base.people.ops.name as string),
+            })
+            .first()
+            .click();
+          await fresh.locator("main#main-content").waitFor({ timeout: 20000 });
+          await fresh
+            .getByTestId("knowledge-topic-filter")
+            .filter({ hasText: topicTitle })
+            .waitFor({ timeout: 15000 });
+          await fresh
+            .locator(".knowledgeList")
+            .getByText(claimTitle, { exact: true })
+            .waitFor({ timeout: 15000 });
+          await fresh.locator(".progress").waitFor({ state: "hidden" });
+          assert.equal(new URL(fresh.url()).hash, deepLink);
+          const body = freshBodies[freshBodies.length - 1];
+          assert.equal(body.task, "ops-A-R7");
+          assert.equal(body.topic, seedTopic);
+          assert.equal(body.status, "active");
+          assert.equal(
+            await fresh.getByLabel("全部状态", { exact: true }).inputValue(),
+            "active",
+          );
+        } finally {
+          await freshCtx.close();
+        }
+
+        // 跨账号打开同一链接：原任务不可用时不静默展示无关结果，给出安全退路
+        const outsiderCtx = await s.browser.newContext({
+          viewport: { width: 1280, height: 900 },
+        });
+        const outsider = await outsiderCtx.newPage();
+        const outsiderBodies: any[] = [];
+        outsider.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            outsiderBodies.push(r.postDataJSON());
+        });
+        try {
+          await outsider.goto(s.origin + "/" + deepLink);
+          await outsider
+            .locator('[data-testid="login-quick-links"]')
+            .waitFor({ timeout: 15000 });
+          await outsider
+            .getByRole("button", {
+              name: new RegExp(s.base.people.qa.name as string),
+            })
+            .first()
+            .click();
+          await outsider
+            .locator("main#main-content")
+            .waitFor({ timeout: 20000 });
+          await outsider
+            .getByTestId("knowledge-route-notice")
+            .filter({ hasText: /原任务不可用/ })
+            .waitFor({ timeout: 15000 });
+          await outsider.locator(".progress").waitFor({ state: "hidden" });
+          assert.equal(
+            outsiderBodies.length,
+            0,
+            "跨账号打开无权列表时不得静默取数展示无关结果",
+          );
+          assert.equal(
+            await outsider.locator(".knowledgeList > li").count(),
+            0,
+          );
+          await outsider
+            .getByTestId("knowledge-route-notice")
+            .getByRole("button", { name: "重置为默认经验库" })
+            .click();
+          await outsider.waitForFunction(
+            () => location.hash === "#knowledge",
+            undefined,
+            { timeout: 10000 },
+          );
+          await outsider.locator(".progress").waitFor({ state: "hidden" });
+          assert.equal(
+            await outsider.getByTestId("knowledge-route-notice").count(),
+            0,
+            "明确重置后清除安全提示",
+          );
+          assert.equal(
+            await outsider.getByTestId("knowledge-topic-filter").count(),
+            0,
+            "重置后不再保留无权议题筛选",
+          );
+        } finally {
+          await outsiderCtx.close();
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
 } finally {
   await s.stop();
 }

@@ -55,6 +55,7 @@ import {
   go,
   hashReturnPath,
   isUnprovisionedAuthError,
+  knowledgeHash,
   loginEntryUrl,
   loginReturnPath,
   newId,
@@ -163,6 +164,39 @@ type KnowledgeScope = {
   query: string;
   filters: Filters;
 };
+// 定向/非公开议题关联只在本标签页按原账号恢复，绝不写入可复制的链接。
+const LOCAL_TOPIC_KEY = "wb-knowledge-local-topic";
+type LocalKnowledgeTopic = KnowledgeTopic & { uid: string };
+function saveLocalTopic(value: LocalKnowledgeTopic | null) {
+  try {
+    if (value) sessionStorage.setItem(LOCAL_TOPIC_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(LOCAL_TOPIC_KEY);
+  } catch {}
+}
+function readLocalTopic(uid: string): KnowledgeTopic | undefined {
+  if (!uid) return undefined;
+  try {
+    const raw = sessionStorage.getItem(LOCAL_TOPIC_KEY);
+    if (!raw) return undefined;
+    const saved = JSON.parse(raw) as Partial<LocalKnowledgeTopic>;
+    if (
+      saved?.uid !== uid ||
+      typeof saved.id !== "string" ||
+      typeof saved.title !== "string" ||
+      typeof saved.product !== "string" ||
+      typeof saved.release !== "string"
+    )
+      return undefined;
+    return {
+      id: saved.id,
+      title: saved.title,
+      product: saved.product,
+      release: saved.release,
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 function commonsParams(scope: KnowledgeScope, home: Home) {
   const product = scope.filters.products?.find((id) =>
@@ -299,6 +333,15 @@ function useDesk() {
   const [knowledgeTopic, setKnowledgeTopic] = useState<KnowledgeTopic | null>(
     null,
   );
+  // 议题是否可写进链接（公开讨论可分享；定向议题只留本地标记）。
+  const knowledgeTopicShareableRef = useRef(true);
+  // 路由/历史要求恢复的议题定位：#95 的议题筛选与 #96 的列表路由共用这一份状态。
+  const knowledgeTopicRequestRef = useRef<
+    { kind: "public"; id: string } | { kind: "local" } | null
+  >(null);
+  // 路由固定的任务：仅在当前账号可见任务里命中才取数，否则提示重新选择而不换默认任务。
+  const knowledgeTaskPinRef = useRef("");
+  const [knowledgeNotice, setKnowledgeNotice] = useState("");
   // 每次提交都分配新的对象，即使查询条件相同也能区分两次请求。
   const activeSearch = useRef<KnowledgeScope | undefined>(undefined);
   const [scope, setScope] = useState<KnowledgeScope>();
@@ -640,10 +683,17 @@ function useDesk() {
     revalidating = false,
   ) {
     const n = ++seq.current;
+    const pinnedTask =
+      target === "knowledge" &&
+      !refTarget &&
+      knowledgeSourceRef.current === "task"
+        ? knowledgeTaskPinRef.current
+        : "";
+    const requestedTask = pinnedTask || chosen;
     const search =
       target === "knowledge" && !refTarget
         ? {
-            task: chosen,
+            task: requestedTask,
             source: knowledgeSourceRef.current,
             topic: knowledgeTopicRef.current?.id,
             query,
@@ -664,7 +714,7 @@ function useDesk() {
         force ||
         !home ||
         ["home", "inbox", "settings", "agents"].includes(target) ||
-        !home.tasks.some((t) => t.id === chosen);
+        !home.tasks.some((t) => t.id === requestedTask);
       const [h, initialMap] =
         target === "home"
           ? await Promise.all([
@@ -691,11 +741,17 @@ function useDesk() {
           });
         }
       }
-      const k = h.tasks.some((t) => t.id === chosen)
-        ? chosen
-        : search?.source === "task" && search.topic
-          ? ""
-          : h.tasks.find((t) => !t.workState)?.id || h.tasks[0]?.id;
+      const pinnedMissing =
+        Boolean(pinnedTask) && !h.tasks.some((t) => t.id === pinnedTask);
+      const k = pinnedMissing
+        ? ""
+        : pinnedTask
+          ? pinnedTask
+          : h.tasks.some((t) => t.id === chosen)
+            ? chosen
+            : search?.source === "task" && search.topic
+              ? ""
+              : h.tasks.find((t) => !t.workState)?.id || h.tasks[0]?.id;
       if (target === "home" && initialMap) setMap(initialMap);
       setHome(h);
       setTask(k || "");
@@ -727,7 +783,72 @@ function useDesk() {
             }),
           );
         } else if (search) {
-          const owner = { ...search, task: k || "" };
+          // 统一恢复流程：先按当前账号复核任务与议题可见范围，再发起列表请求。
+          if (pinnedMissing) {
+            activeSearch.current = undefined;
+            setScope(undefined);
+            setKnowledgeNotice(
+              knowledgeTopicRef.current || knowledgeTopicRequestRef.current
+                ? "原任务不可用，请选择与议题匹配的任务，或重置为默认经验库。"
+                : "原任务不可用，请在右上角选择当前任务，或重置为默认经验库。",
+            );
+            return h;
+          }
+          const request = knowledgeTopicRequestRef.current;
+          if (request) {
+            knowledgeTopicRequestRef.current = null;
+            if (request.kind === "public") {
+              if (knowledgeTopicRef.current?.id !== request.id) {
+                let thread: Thread | undefined;
+                try {
+                  thread = await read("read_thread", { topic: request.id });
+                } catch (error) {
+                  const status = (error as { status?: number })?.status;
+                  if (!status || status === 401 || status >= 500) throw error;
+                }
+                if (n !== seq.current) return h;
+                knowledgeTopicRef.current = null;
+                setKnowledgeTopic(null);
+                if (!thread || thread.blind) {
+                  activeSearch.current = undefined;
+                  setScope(undefined);
+                  setKnowledgeNotice(
+                    thread?.blind
+                      ? "该议题需先完成独立初判，已暂停按议题筛选；请选择匹配任务，或重置为默认经验库。"
+                      : "关联议题不可访问或已变化，请重新选择匹配任务，或重置为默认经验库。",
+                  );
+                  return h;
+                }
+                const item: KnowledgeTopic = {
+                  id: thread.id,
+                  title: topicName(thread.title),
+                  product: thread.product,
+                  release: thread.release,
+                };
+                knowledgeTopicRef.current = item;
+                setKnowledgeTopic(item);
+              }
+            } else {
+              // 非公开关联只在原账号本地历史恢复；缺失时提示重选，绝不扩大检索范围。
+              const saved = readLocalTopic(session.identity?.uid || "");
+              knowledgeTopicRef.current = saved || null;
+              setKnowledgeTopic(saved || null);
+              if (!saved) {
+                activeSearch.current = undefined;
+                setScope(undefined);
+                setKnowledgeNotice(
+                  "原关联议题仅限原账号在本标签页恢复，请重新选择匹配任务，或重置为默认经验库。",
+                );
+                return h;
+              }
+            }
+          }
+          setKnowledgeNotice("");
+          const owner = {
+            ...search,
+            task: k || "",
+            topic: knowledgeTopicRef.current?.id,
+          };
           activeSearch.current = owner;
           setScope(owner);
           if (owner.source === "commons") {
@@ -853,17 +974,81 @@ function useDesk() {
       return h;
     } catch (error) {
       if (target === "knowledge" && n !== seq.current) return;
+      const status = (error as { status?: number }).status ?? 0;
+      if (
+        target === "knowledge" &&
+        !refTarget &&
+        search &&
+        knowledgeTopicRef.current &&
+        (status === 403 || status === 404) &&
+        !revalidating
+      ) {
+        // 议题已不可访问：清空旧结果并提示重新选择，不退化成无关列表。
+        activeSearch.current = undefined;
+        setScope(undefined);
+        setSearchError("");
+        setKnowledgeNotice(
+          "关联议题不可访问或已变化，请重新选择匹配任务，或重置为默认经验库。",
+        );
+        return;
+      }
       if (
         !search ||
         activeSearch.current === search ||
         revalidating ||
-        [401, 403].includes((error as { status?: number }).status ?? 0)
+        [401, 403].includes(status)
       )
         throw error;
       setSearchError(error instanceof Error ? error.message : "连接中断");
     } finally {
       if (n === seq.current) wait(false);
     }
+  }
+  function knowledgeListHash(opts: {
+    source: "task" | "commons";
+    topic: KnowledgeTopic | null;
+    topicShareable: boolean;
+    task: string;
+    q: string;
+    filters: Filters;
+  }) {
+    const pending = knowledgeTopicRequestRef.current;
+    const local =
+      (Boolean(opts.topic) && !opts.topicShareable) ||
+      (!opts.topic && pending?.kind === "local");
+    const topicId = opts.topic
+      ? opts.topicShareable
+        ? opts.topic.id
+        : ""
+      : pending?.kind === "public"
+        ? pending.id
+        : "";
+    const defaultTask = home
+      ? home.tasks.find((x) => !x.workState)?.id || home.tasks[0]?.id || ""
+      : "";
+    // 任务定位只在需要时写入：带议题关联或非默认任务，避免干扰无参数 #knowledge。
+    const pinTask =
+      opts.source === "task" &&
+      opts.task &&
+      (local || topicId || opts.task !== defaultTask)
+        ? opts.task
+        : undefined;
+    return knowledgeHash({
+      source: opts.source,
+      ...(topicId ? { topic: topicId } : {}),
+      ...(local ? { localTopic: true } : {}),
+      ...(pinTask ? { task: pinTask } : {}),
+      q: opts.q,
+      filters: opts.filters,
+    });
+  }
+  function pushKnowledgeHash(next: string) {
+    if (location.hash !== next) history.pushState(null, "", next);
+  }
+  function clearLocalTopic() {
+    knowledgeTopicShareableRef.current = true;
+    knowledgeTopicRequestRef.current = null;
+    saveLocalTopic(null);
   }
   async function jump(
     p: string,
@@ -875,10 +1060,20 @@ function useDesk() {
     nextRef?: ClaimRef,
     extras?: { focus?: string; tab?: string },
   ) {
-    if (p !== "knowledge" && knowledgeTopicRef.current) {
-      knowledgeTopicRef.current = null;
-      setKnowledgeTopic(null);
+    if (p !== "knowledge") {
+      if (knowledgeTopicRef.current) {
+        knowledgeTopicRef.current = null;
+        setKnowledgeTopic(null);
+      }
+      clearLocalTopic();
+      knowledgeTaskPinRef.current = "";
+    } else if (nextRef) {
+      knowledgeTaskPinRef.current = "";
     }
+    const chosenTask =
+      p === "knowledge" && !nextRef && knowledgeTaskPinRef.current
+        ? knowledgeTaskPinRef.current
+        : newTask;
     const samePage = p === page;
     const sameTopic = id === topic?.id;
     const sameRef =
@@ -908,13 +1103,36 @@ function useDesk() {
       window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     }
     if (link) {
-      if (p === "knowledge" && nextRef)
-        navigateKnowledge(nextRef.series, nextRef.rev);
-      else navigate(p, id, query, newFilters, panel, nextFocus, nextTab);
+      if (p === "knowledge" && nextRef) {
+        // 从列表进入详情：把当前列表地址与层级存入详情条目，供页面返回恢复。
+        const returnHash =
+          page === "knowledge" && !claimRef
+            ? knowledgeListHash({
+                source: knowledgeSourceRef.current,
+                topic: knowledgeTopicRef.current,
+                topicShareable: knowledgeTopicShareableRef.current,
+                task,
+                q: committedQuery,
+                filters,
+              })
+            : undefined;
+        navigateKnowledge(nextRef.series, nextRef.rev, returnHash);
+      } else if (p === "knowledge") {
+        pushKnowledgeHash(
+          knowledgeListHash({
+            source: knowledgeSourceRef.current,
+            topic: knowledgeTopicRef.current,
+            topicShareable: knowledgeTopicShareableRef.current,
+            task: chosenTask,
+            q: query,
+            filters: newFilters,
+          }),
+        );
+      } else navigate(p, id, query, newFilters, panel, nextFocus, nextTab);
     }
     await load(
       p,
-      newTask,
+      chosenTask,
       id,
       query,
       newFilters,
@@ -923,12 +1141,54 @@ function useDesk() {
       1,
     );
   }
+  function applyKnowledgeRoute(r: ReturnType<typeof route>) {
+    // 首次进入、登录回跳、popstate 与页面返回共用这一条恢复流程。
+    const k = r.knowledge;
+    knowledgeSourceRef.current = k.source;
+    setKnowledgeSourceState(k.source);
+    knowledgeTaskPinRef.current = k.source === "task" ? k.task || "" : "";
+    if (k.topic) {
+      if (knowledgeTopicRef.current?.id !== k.topic) {
+        knowledgeTopicRef.current = null;
+        setKnowledgeTopic(null);
+      }
+      knowledgeTopicShareableRef.current = true;
+      knowledgeTopicRequestRef.current = { kind: "public", id: k.topic };
+    } else if (k.localTopic) {
+      knowledgeTopicRef.current = null;
+      setKnowledgeTopic(null);
+      knowledgeTopicShareableRef.current = false;
+      knowledgeTopicRequestRef.current = { kind: "local" };
+    } else {
+      knowledgeTopicRef.current = null;
+      setKnowledgeTopic(null);
+      knowledgeTopicShareableRef.current = true;
+      knowledgeTopicRequestRef.current = null;
+    }
+    setKnowledgeNotice("");
+    doIt(() =>
+      jump(
+        "knowledge",
+        undefined,
+        r.q,
+        currentTask.current,
+        r.filters,
+        false,
+        undefined,
+        { focus: r.focus, tab: r.tab },
+      ),
+    );
+  }
   const navTo = (
     p: string,
     id?: string,
     query = "",
     extras?: { focus?: string; tab?: string },
-  ) => doIt(() => jump(p, id, query, task, {}, true, undefined, extras));
+  ) => {
+    // 显式进入经验库是回到默认列表，不再沿用上一次被阻断的任务定位。
+    if (p === "knowledge") knowledgeTaskPinRef.current = "";
+    doIt(() => jump(p, id, query, task, {}, true, undefined, extras));
+  };
   const changeTopicPage = (n: number) => {
     doIt(() =>
       load("topics", task, undefined, q, filters, false, undefined, n),
@@ -1000,6 +1260,11 @@ function useDesk() {
       const r = route();
       setOauthReq(r.req);
       updatePanel(r.panel);
+      if (r.page === "knowledge" && !r.claimRef) {
+        applyKnowledgeRoute(r);
+        return;
+      }
+      if (r.page !== "knowledge") knowledgeTaskPinRef.current = "";
       doIt(() =>
         jump(
           webOnly && r.page === "authorize" ? "settings" : r.page,
@@ -2680,6 +2945,7 @@ function useDesk() {
       knowledgeTopicRef.current = null;
       setKnowledgeTopic(null);
     }
+    if (page === "knowledge") clearLocalTopic();
     doIt(() =>
       jump(
         page === "topics" ? "topics" : "knowledge",
@@ -3082,8 +3348,10 @@ function useDesk() {
   const switchKnowledgeSource = (next: "task" | "commons") => {
     knowledgeTopicRef.current = null;
     setKnowledgeTopic(null);
+    clearLocalTopic();
     knowledgeSourceRef.current = next;
     setKnowledgeSourceState(next);
+    knowledgeTaskPinRef.current = next === "task" ? task : "";
     doIt(() =>
       jump("knowledge", undefined, q, task, next === "commons" ? {} : filters),
     );
@@ -3101,16 +3369,72 @@ function useDesk() {
       product: t.product,
       release: t.release,
     };
+    // 定向讨论只在原账号本地历史恢复；公开议题才把标识写进可分享链接。
+    const shareable = t.visibility !== "direct";
     knowledgeTopicRef.current = item;
     setKnowledgeTopic(item);
+    knowledgeTopicShareableRef.current = shareable;
+    knowledgeTopicRequestRef.current = null;
     knowledgeSourceRef.current = source;
     setKnowledgeSourceState(source);
+    knowledgeTaskPinRef.current = source === "task" ? task : "";
+    saveLocalTopic(
+      shareable ? null : { uid: session.identity?.uid || "", ...item },
+    );
     doIt(() => jump("knowledge", undefined, "", task, {}));
   };
   const clearKnowledgeTopic = () => {
     knowledgeTopicRef.current = null;
     setKnowledgeTopic(null);
+    clearLocalTopic();
     doIt(() => jump("knowledge", undefined, q, task, {}));
+  };
+  const resetKnowledgeList = () => {
+    knowledgeTopicRef.current = null;
+    setKnowledgeTopic(null);
+    clearLocalTopic();
+    knowledgeTaskPinRef.current = "";
+    knowledgeSourceRef.current = "task";
+    setKnowledgeSourceState("task");
+    setQ("");
+    doIt(() => jump("knowledge", undefined, "", task, {}));
+  };
+  const selectTask = (k: string) => {
+    if (page === "knowledge" && !claimRef) {
+      knowledgeTaskPinRef.current = k;
+      const next = knowledgeListHash({
+        source: knowledgeSourceRef.current,
+        topic: knowledgeTopicRef.current,
+        topicShareable: knowledgeTopicShareableRef.current,
+        task: k,
+        q: "",
+        filters: {},
+      });
+      if (location.hash !== next) history.replaceState(history.state, "", next);
+      doIt(() => jump("knowledge", undefined, "", k, {}, false, undefined));
+      return;
+    }
+    doIt(() => jump(page, undefined, "", k, {}, false, claimRef));
+  };
+  const backToKnowledgeList = () => {
+    const state = history.state as {
+      wbReturnHash?: unknown;
+      wbDepth?: unknown;
+    } | null;
+    // 有站内列表历史时回到原条目（由 popstate 恢复条件），深链则保留默认安全返回。
+    if (
+      page === "knowledge" &&
+      claimRef &&
+      state &&
+      typeof state.wbReturnHash === "string" &&
+      state.wbReturnHash.startsWith("#knowledge") &&
+      typeof state.wbDepth === "number" &&
+      state.wbDepth > 0
+    ) {
+      history.go(-state.wbDepth);
+      return;
+    }
+    doIt(() => jump("knowledge", undefined, "", task, {}, true, undefined));
   };
   const loadMoreCommons = async () => {
     const cursor = commonsCursorRef.current;
@@ -3156,6 +3480,10 @@ function useDesk() {
     knowledgeTopic,
     openTopicKnowledge,
     clearKnowledgeTopic,
+    knowledgeNotice,
+    resetKnowledgeList,
+    backToKnowledgeList,
+    selectTask,
     commonsNextCursor,
     loadMoreCommons,
     currentSearch,
@@ -3404,6 +3732,7 @@ function App() {
     recheck,
     retry,
     loading,
+    selectTask,
   } = desk;
   const Page =
     (
@@ -3651,8 +3980,7 @@ function App() {
               onChange={(e) => {
                 const k = e.target.value;
                 if (k === "new") newTask();
-                else
-                  doIt(() => jump(page, undefined, "", k, {}, false, claimRef));
+                else selectTask(k);
               }}
             >
               {!task && <option value="">选择任务</option>}
