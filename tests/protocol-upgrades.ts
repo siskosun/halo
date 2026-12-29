@@ -3,12 +3,7 @@ import { createHash as packageHash } from "node:crypto";
 import { readFileSync as skillFile } from "node:fs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import {
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { companionFixture } from "./companion-fixture.ts";
 import { join, resolve } from "node:path";
 import { sandbox } from "./sandbox.ts";
@@ -213,25 +208,45 @@ try {
         ok(Buffer.from(bytes).equals(skillFile("skills/" + path)));
       const skillText = Buffer.from(files["bitan/SKILL.md"]).toString();
       ok(skillText.startsWith("---"));
-      ok(Number.isInteger(manifest.skillRevision) && skillText.includes('version: "' + manifest.skillRevision + '"'));
-      ok(skillText.includes("discoverableClaims") && skillText.includes("bitanRevision"));
-      ok(skillText.includes("home.bitan.userNotice") && skillText.includes("reportedRevision") && skillText.includes("版本与权限独立") && skillText.includes("不在该域试词"));
+      ok(
+        Number.isInteger(manifest.skillRevision) &&
+          skillText.includes('version: "' + manifest.skillRevision + '"'),
+      );
+      ok(
+        skillText.includes("discoverableClaims") &&
+          skillText.includes("bitanRevision"),
+      );
+      ok(
+        skillText.includes("home.bitan.userNotice") &&
+          skillText.includes("reportedRevision") &&
+          skillText.includes("版本与权限独立") &&
+          skillText.includes("不在该域试词"),
+      );
       eq((await fetch(url + "old")).status, 404);
       for (const path of ["/skill.md", "/.well-known/skill.md"]) {
         const res = await fetchRaw(path);
         eq(res.status, 200);
         ok(res.contentType.includes("text/markdown"));
         ok(res.text.startsWith("---"), path + " 必须以 YAML frontmatter 开头");
-        assert.equal(res.text, skillText, path + " 必须与技能包内 SKILL.md 字节一致");
+        assert.equal(
+          res.text,
+          skillText,
+          path + " 必须与技能包内 SKILL.md 字节一致",
+        );
       }
       {
         const headRes = await fetch(origin + "/skill.md");
         const etag = headRes.headers.get("etag") || "";
         assert.ok(etag.length > 0, "skill.md 应返回 ETag");
-        ok((headRes.headers.get("cache-control") || "").includes("no-cache"), "skill.md 缓存必须协商校验而非陈旧 max-age");
-        const notModified = await fetch(origin + "/skill.md", { headers: { "if-none-match": etag } });
+        ok(
+          (headRes.headers.get("cache-control") || "").includes("no-cache"),
+          "skill.md 缓存必须协商校验而非陈旧 max-age",
+        );
+        const notModified = await fetch(origin + "/skill.md", {
+          headers: { "if-none-match": etag },
+        });
         eq(notModified.status, 304);
-        eq((notModified.headers.get("etag") || ""), etag);
+        eq(notModified.headers.get("etag") || "", etag);
       }
       for (const path of ["/skill.md", "/.well-known/skill.md"]) {
         const res = await fetchRaw(path);
@@ -930,6 +945,225 @@ try {
           );
         } finally {
           await mob.close();
+        }
+
+        // 7) Skip link focuses and scrolls to the existing main container without
+        //    changing page title/content/URL/history on a filtered list, a topic
+        //    detail and a fixed revision page (keyboard Enter and mouse click).
+        const revSeries = (await read((st) => st.claims[seedData.claim]))
+          .series as string;
+        type SkipContext = {
+          label: string;
+          hash: string;
+          ready: () => Promise<void>;
+        };
+        const skipContexts: SkipContext[] = [
+          {
+            label: "带筛选的经验列表",
+            hash: "#knowledge?kinds=fact",
+            ready: async () => {
+              await page.waitForFunction(
+                () =>
+                  document.title.includes("经验库") &&
+                  location.hash.includes("kinds=fact"),
+                undefined,
+                { timeout: 10000 },
+              );
+              await page
+                .getByRole("button", { name: "移除筛选 事实" })
+                .waitFor({ timeout: 10000 });
+              await page
+                .locator('main#main-content [aria-label="经验候选列表"]')
+                .waitFor({ timeout: 10000 });
+            },
+          },
+          {
+            label: "议题详情",
+            hash: "#topics?topic=" + encodeURIComponent(seedData.topic),
+            ready: async () => {
+              await page.waitForFunction(
+                () => document.title.includes("· 议题 ·"),
+                undefined,
+                { timeout: 10000 },
+              );
+              await page
+                .locator("main#main-content h1")
+                .waitFor({ timeout: 10000 });
+            },
+          },
+          {
+            label: "固定版本经验页",
+            hash: "#k/" + encodeURIComponent(revSeries) + "/revisions/1",
+            ready: async () => {
+              await page.waitForFunction(
+                () => document.title.includes("· 经验 ·"),
+                undefined,
+                { timeout: 10000 },
+              );
+              await page
+                .getByTestId("knowledge-landing")
+                .waitFor({ timeout: 10000 });
+            },
+          },
+        ];
+        const skipSnapshot = () =>
+          page.evaluate(() => {
+            const main = document.getElementById("main-content")!;
+            const active = document.activeElement as HTMLElement | null;
+            return {
+              href: location.href,
+              hash: location.hash,
+              path: location.pathname,
+              title: document.title,
+              history: history.length,
+              heading: main.querySelector("h1, h2")?.textContent?.trim() || "",
+              text: main.innerText,
+              mainTop: main.getBoundingClientRect().top,
+              activeId: active?.id || "",
+              activeTag: active?.tagName || "",
+              activeClass: active?.className || "",
+              activeInMain:
+                !!active && active !== main && main.contains(active),
+              activeInteractive:
+                !!active &&
+                (["BUTTON", "A", "INPUT", "SELECT", "TEXTAREA"].includes(
+                  active.tagName,
+                ) ||
+                  active.getAttribute("tabindex") === "0"),
+            };
+          });
+        const openSkipContext = async (ctx: SkipContext) => {
+          await page.goto(s.origin + "/" + ctx.hash);
+          await page.reload();
+          await ctx.ready();
+          await page.locator(".progress").waitFor({ state: "hidden" });
+        };
+        const expectSkipLanded = async (
+          ctx: SkipContext,
+          mode: string,
+          before: Awaited<ReturnType<typeof skipSnapshot>>,
+        ) => {
+          await page.waitForFunction(
+            () => document.activeElement?.id === "main-content",
+            undefined,
+            { timeout: 3000 },
+          );
+          const after = await skipSnapshot();
+          eq(
+            after.activeId,
+            "main-content",
+            `${ctx.label}（${mode}）应聚焦正文容器`,
+          );
+          eq(
+            after.activeTag,
+            "MAIN",
+            `${ctx.label}（${mode}）焦点应为正文容器`,
+          );
+          eq(after.href, before.href, `${ctx.label}（${mode}）URL 不得改变`);
+          eq(after.path, before.path, `${ctx.label}（${mode}）路径不得改变`);
+          eq(
+            after.hash,
+            before.hash,
+            `${ctx.label}（${mode}）地址片段不得改变`,
+          );
+          ok(
+            after.hash !== "#main-content" &&
+              !after.hash.includes("main-content"),
+            `${ctx.label}（${mode}）不得写入 #main-content 片段`,
+          );
+          eq(
+            after.title,
+            before.title,
+            `${ctx.label}（${mode}）页面标题不得改变`,
+          );
+          ok(after.title.length > 0, `${ctx.label}（${mode}）标题应保持有效`);
+          eq(
+            after.heading,
+            before.heading,
+            `${ctx.label}（${mode}）页面标题文本不得改变`,
+          );
+          eq(
+            after.text,
+            before.text,
+            `${ctx.label}（${mode}）正文内容不得改变`,
+          );
+          eq(
+            after.history,
+            before.history,
+            `${ctx.label}（${mode}）不得新增历史记录`,
+          );
+          ok(
+            after.mainTop <= 80,
+            `${ctx.label}（${mode}）正文容器应滚动到视口`,
+          );
+          await page.keyboard.press("Tab");
+          const tabbed = await skipSnapshot();
+          ok(
+            tabbed.activeInMain && tabbed.activeInteractive,
+            `${ctx.label}（${mode}）下一次 Tab 应进入正文内可交互元素，实际为 ${tabbed.activeTag}.${tabbed.activeClass}`,
+          );
+        };
+        for (const ctx of skipContexts) {
+          // Keyboard: first Tab reaches the skip link (visible while focused), Enter activates it.
+          await openSkipContext(ctx);
+          await page.evaluate(() => {
+            (document.activeElement as HTMLElement | null)?.blur();
+            window.scrollTo(0, document.documentElement.scrollHeight);
+          });
+          await page.keyboard.press("Tab");
+          const focused = await page.evaluate(() => {
+            const el = document.activeElement as HTMLElement | null;
+            return {
+              skip: !!el && el.classList.contains("skip-link"),
+              top: el ? el.getBoundingClientRect().top : -1,
+            };
+          });
+          ok(focused.skip, `${ctx.label}：Tab 应首先聚焦「跳到正文内容」`);
+          const visibleTop = await page
+            .waitForFunction(
+              () => {
+                const el = document.activeElement as HTMLElement | null;
+                return (
+                  !!el &&
+                  el.classList.contains("skip-link") &&
+                  el.getBoundingClientRect().top >= 0
+                );
+              },
+              undefined,
+              { timeout: 2000 },
+            )
+            .then(() =>
+              page.evaluate(
+                () =>
+                  (
+                    document.activeElement as HTMLElement
+                  ).getBoundingClientRect().top,
+              ),
+            );
+          ok(
+            visibleTop >= 0,
+            `${ctx.label}：键盘聚焦时跳转链接应可见（保留原焦点可见样式）`,
+          );
+          const keyboardBefore = await skipSnapshot();
+          await page.keyboard.press("Enter");
+          await expectSkipLanded(ctx, "键盘 Enter", keyboardBefore);
+
+          // Mouse: clicking the visible skip link follows the same path.
+          await openSkipContext(ctx);
+          await page.keyboard.press("Tab");
+          const skipLink = page.locator("a.skip-link");
+          ok(
+            await skipLink.evaluate(
+              (el) =>
+                el.classList.contains("skip-link") &&
+                el.matches(":focus-visible") &&
+                getComputedStyle(el).pointerEvents !== "none",
+            ),
+            `${ctx.label}：可见状态下跳转链接应可点击`,
+          );
+          const mouseBefore = await skipSnapshot();
+          await skipLink.click();
+          await expectSkipLanded(ctx, "鼠标点击", mouseBefore);
         }
       } finally {
         await page.close();

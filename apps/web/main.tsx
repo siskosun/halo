@@ -3938,7 +3938,21 @@ function App() {
   );
   return (
     <>
-      <a href="#main-content" className="skip-link" inert={checking}>
+      <a
+        href="#main-content"
+        className="skip-link"
+        inert={checking}
+        onClick={(event) => {
+          // 锚点与应用哈希路由共用地址片段：阻止原生片段导航改写 URL 与历史，
+          // 直接聚焦并滚动到已有正文容器，保留当前页面与路由。
+          event.preventDefault();
+          if (checking) return;
+          const content = document.getElementById("main-content");
+          if (!content) return;
+          content.focus({ preventScroll: true });
+          content.scrollIntoView({ block: "start" });
+        }}
+      >
         跳到正文内容
       </a>
       <div inert={checking} className={"shell" + (drawer ? " expanded" : "")}>
