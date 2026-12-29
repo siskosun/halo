@@ -584,6 +584,12 @@ const definitions: Record<string, z.ZodRawShape> = {
     materialRevision: z.number().int().positive().optional(),
   },
   impact: {},
+  // 只读交付前检查：报告编号与版本必须同时给出（明细）或同时省略（列出可选报告）。
+  delivery_check: {
+    artifact: ref.optional(),
+    version: key.optional(),
+    issue: key.optional(),
+  },
   inbox_page: {
     query: z.string().max(120).optional(),
     ceiling: z.number().int().nonnegative().optional(),
@@ -779,6 +785,7 @@ export const reads = [
   "search_knowledge",
   "inspect_knowledge",
   "impact",
+  "delivery_check",
   "patrol_health",
   "impact_graph",
   "agent_directory",
@@ -909,6 +916,8 @@ export const descriptions: Record<string, string> = {
   bind_artifact: "绑定下游报告/产物版本并重核引用",
   report_outcome: "反馈采用有效、失败或反例结果",
   impact: "查个人发放记录与纠错待办",
+  delivery_check:
+    "交付前按报告编号与版本只读检查本人已登记引用的现时可用性，逐条给出可继续使用/需核对/已失效/无法确认与下一步；只覆盖当前可查的已登记引用，不新建发放、不登记引用、不写复核或通知。不传 artifact/version 时列出本人可检查的已登记报告版本；同时传入二者并可选 issue 时只重查该条记录",
   patrol_health: "只读健康巡检断源、环路与有效期重叠",
   impact_graph: "按权限查经验上下游影响图",
   agent_directory:

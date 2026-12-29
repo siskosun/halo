@@ -772,6 +772,41 @@ export type Impact = {
     proof?: string;
   }[];
 };
+export type DeliveryCheckItem = {
+  issue: string;
+  claim: string;
+  product: string;
+  release: string;
+  state: "usable" | "verify" | "invalid" | "unknown";
+  reason: string;
+  next: string;
+  link: string;
+  correction?: {
+    id: string;
+    action: string;
+    delivery?: string;
+    handled: boolean;
+    ownerName: string;
+  };
+  correctionPending: boolean;
+  correctionOwnerName?: string;
+};
+export type DeliveryCheck = {
+  checkedAt: number;
+  report: { artifact: string; version: string } | null;
+  reports: {
+    artifact: string;
+    version: string;
+    registered: number;
+    needsAction: number;
+  }[];
+  registered: number;
+  needsAction: number;
+  allUsable: boolean;
+  truncated: boolean;
+  coverage: "visible_registered_only";
+  items: DeliveryCheckItem[];
+};
 export type Operations = {
   minutesToClear: number;
   capacity: { waiting: number };
@@ -897,6 +932,7 @@ export type Responses = {
   checkout_knowledge: Checkout;
   review_queue: ReviewQueue;
   impact: Impact;
+  delivery_check: DeliveryCheck;
   agent_directory: AgentCard[];
   community_map: CommunityMapView;
   help_plaza: HelpPlazaView;

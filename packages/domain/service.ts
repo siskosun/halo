@@ -107,6 +107,7 @@ import {
   contractConflictReason,
   unresolved,
   reuseDecision,
+  deliveryCheck,
   notice,
   invalidate,
   withdrawEvidence,
@@ -1672,6 +1673,9 @@ function run(
         contested: rows.filter((r) => r.disputed).map((r) => r.id),
       };
     }
+    // 只读交付前检查：不新建发放、不登记引用、不写复核/审计/通知。
+    case "delivery_check":
+      return deliveryCheck(s, c, b);
     case "inbox_page": {
       human(c);
       const all = visibleNotices(s, c, 0);

@@ -324,6 +324,7 @@ function select(s: State, c: Ctx, p: Scope) {
       "inbox",
       "inbox_page",
       "impact",
+      "delivery_check",
       "acknowledge",
       "history",
       "inspect_knowledge",

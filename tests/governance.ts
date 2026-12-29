@@ -1,5 +1,6 @@
 import { liveSourceSql } from "../packages/db/discovery-projection.ts";
 import { previewWithdraw, sourceLive } from "../packages/domain/knowledge.ts";
+import { agentOps, reads } from "../packages/contracts/actions.ts";
 import { hash } from "../packages/domain/model.ts";
 import { sourceKey, sourceWithdrawn } from "../packages/domain/source-key.ts";
 import { writeFileSync, readdirSync } from "node:fs";
@@ -881,6 +882,943 @@ try {
       await p.waitForURL(community);
       assert.equal(await read((st) => values(st.issues).length), 1);
       await p.close();
+    },
+  );
+  // ---- 交付前引用检查 delivery_check（#101） ----
+  const dcCatalog = {
+    product: "A",
+    metricId: "demo.d1",
+    version: "v1",
+    unit: "ratio",
+    formula: "back / total",
+    requiredRoles: [
+      {
+        role: "back",
+        allowedAggregations: ["count_distinct"],
+        dedupKey: "user_id",
+        filterDimensions: ["app"],
+      },
+      {
+        role: "total",
+        allowedAggregations: ["count_distinct"],
+        dedupKey: "user_id",
+        filterDimensions: ["app"],
+      },
+    ],
+    requiredWindowDays: 7,
+    reason,
+  };
+  const dcContract = {
+    metricRef: "demo.d1@v1",
+    unit: "ratio",
+    formula: "back / total",
+    inputs: [
+      {
+        role: "back",
+        aggregation: "count_distinct",
+        dedupKey: "user_id",
+        filters: { app: "wanba" },
+      },
+      {
+        role: "total",
+        aggregation: "count_distinct",
+        dedupKey: "user_id",
+        filters: { app: "wanba" },
+      },
+    ],
+    window: { mature: true, observedDays: 7 },
+  };
+  let dcSeq = 0;
+  const dcEvidence = async (label: string) => {
+    dcSeq += 1;
+    const ev = await a("dev", "evidence", {
+      task: "dev-A-R7",
+      source: "DC-" + dcSeq,
+      revision: "1",
+      run: "run-dc-" + dcSeq,
+      locator: "交付检查记录第" + dcSeq + "行",
+      body: "第" + dcSeq + "号独立核对记录：" + label + "。",
+    });
+    return ev.id as string;
+  };
+  const dcClaim = async (label: string, extra: Obj = {}) => {
+    dcSeq += 1;
+    const p = await a("dev", "propose", {
+      ...common,
+      body: `交付检查夹具${dcSeq}号：${label}的结论主体需要独立核对后才能引用。`,
+      ...extra,
+    });
+    await a("lead", "review", {
+      id: p.id,
+      decision: "approve",
+      reason,
+      neutralTitle: "交付核对" + dcSeq + "号",
+      scenario: "交付前引用核对",
+    });
+    return p.id as string;
+  };
+  const dcBind = async (
+    claimId: string,
+    artifact: string,
+    version: string,
+    extra: Obj = {},
+  ) => {
+    const r = await a("ops", "checkout_knowledge", {
+      task,
+      id: claimId,
+      ...extra,
+    });
+    assert.ok(r.can_cite, "checkout should be usable for " + claimId);
+    await a("ops", "cite", { task, id: r.issue_id });
+    await a("ops", "bind_artifact", {
+      task,
+      id: r.issue_id,
+      artifact,
+      version,
+    });
+    return r.issue_id as string;
+  };
+  const dcStamp = (at: number) => {
+    const d = new Date(at);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return (
+      d.getFullYear() +
+      "-" +
+      p(d.getMonth() + 1) +
+      "-" +
+      p(d.getDate()) +
+      " " +
+      p(d.getHours()) +
+      ":" +
+      p(d.getMinutes()) +
+      ":" +
+      p(d.getSeconds())
+    );
+  };
+  await check(
+    "交付检查：同一报告两个版本分别核对，逐条与单条重验一致",
+    async () => {
+      const configure = (deprecated: boolean, contractMode = "strict") =>
+        a("lead", "configure_metric", {
+          ...dcCatalog,
+          deprecated,
+          contractMode,
+        });
+      await configure(false, "strict");
+      const cOk = await dcClaim("有效");
+      const cWithdrawn = await dcClaim("已撤回");
+      const cSuperseded = await dcClaim("已替代");
+      const cHold = await dcClaim("反例");
+      const cQuestion = await dcClaim("未决争议");
+      const cCounter = await dcClaim("存在反例", {
+        counter: "存在已复现的反例，需核对适用边界。",
+      });
+      const cDeprecated = await dcClaim("废弃口径", {
+        metricContract: dcContract,
+      });
+      const cV2Ok = await dcClaim("第二版有效");
+      const cV2Hold = await dcClaim("第二版反例");
+      const iOk = await dcBind(cOk, "WEEKLY", "v1");
+      const iWithdrawn = await dcBind(cWithdrawn, "WEEKLY", "v1");
+      const iSuperseded = await dcBind(cSuperseded, "WEEKLY", "v1");
+      const iHold = await dcBind(cHold, "WEEKLY", "v1");
+      const iQuestion = await dcBind(cQuestion, "WEEKLY", "v1");
+      const iCounter = await dcBind(cCounter, "WEEKLY", "v1");
+      const iDeprecated = await dcBind(cDeprecated, "WEEKLY", "v1", {
+        metricContract: dcContract,
+      });
+      const iV2Ok = await dcBind(cV2Ok, "WEEKLY", "v2");
+      const iV2Hold = await dcBind(cV2Hold, "WEEKLY", "v2");
+      await configure(true, "strict");
+      const at = Date.now();
+      await change((st) => {
+        st.claims[cWithdrawn].state = "withdrawn";
+        st.claims[cSuperseded].state = "superseded";
+        st.disputes["D-dc-hold"] = {
+          id: "D-dc-hold",
+          claim: cHold,
+          reason: "可复现反例",
+          state: "hold",
+          owner: "qa",
+          at,
+        };
+        st.disputes["D-dc-q"] = {
+          id: "D-dc-q",
+          claim: cQuestion,
+          reason: "口径待核实",
+          state: "question",
+          owner: "qa",
+          at,
+        };
+        st.disputes["D-dc-v2"] = {
+          id: "D-dc-v2",
+          claim: cV2Hold,
+          reason: "可复现反例",
+          state: "hold",
+          owner: "qa",
+          at,
+        };
+      });
+      const v1 = await a("ops", "delivery_check", {
+        artifact: "WEEKLY",
+        version: "v1",
+      });
+      const v2 = await a("ops", "delivery_check", {
+        artifact: "WEEKLY",
+        version: "v2",
+      });
+      assert.deepEqual(v1.report, { artifact: "WEEKLY", version: "v1" });
+      assert.equal(v1.coverage, "visible_registered_only");
+      assert.equal(v1.registered, 7);
+      assert.equal(v1.needsAction, 6);
+      assert.equal(v1.allUsable, false);
+      assert.equal(v1.truncated, false);
+      assert.deepEqual(
+        v1.items.map((x: Obj) => x.issue).sort(),
+        [
+          iOk,
+          iWithdrawn,
+          iSuperseded,
+          iHold,
+          iQuestion,
+          iCounter,
+          iDeprecated,
+        ].sort(),
+      );
+      const by = (res: Obj) =>
+        Object.fromEntries(res.items.map((x: Obj) => [x.issue, x]));
+      const row1 = by(v1);
+      assert.equal(row1[iOk].state, "usable");
+      assert.equal(
+        row1[iOk].link,
+        "#k/" + encodeURIComponent(cOk.split("@")[0]) + "/revisions/1",
+      );
+      assert.equal(row1[iWithdrawn].state, "invalid");
+      assert.match(row1[iWithdrawn].reason, /已撤回/);
+      assert.equal(row1[iSuperseded].state, "invalid");
+      assert.match(row1[iSuperseded].reason, /已被新版替代/);
+      assert.equal(row1[iHold].state, "verify");
+      assert.match(row1[iHold].reason, /反例/);
+      assert.equal(row1[iQuestion].state, "verify");
+      assert.match(row1[iQuestion].reason, /未解决争议/);
+      assert.equal(row1[iCounter].state, "verify");
+      assert.match(row1[iCounter].reason, /未解决争议或反例/);
+      assert.equal(row1[iDeprecated].state, "verify");
+      assert.match(row1[iDeprecated].reason, /指标契约/);
+      for (const row of v1.items) {
+        assert.ok(row.reason && row.next);
+        assert.equal(row.product, "A");
+        assert.equal(row.release, "R7");
+      }
+      // 版本间不串记录
+      assert.equal(v2.registered, 2);
+      assert.equal(v2.needsAction, 1);
+      assert.equal(v2.allUsable, false);
+      assert.deepEqual(
+        v2.items.map((x: Obj) => x.issue).sort(),
+        [iV2Ok, iV2Hold].sort(),
+      );
+      const row2 = by(v2);
+      assert.equal(row2[iV2Ok].state, "usable");
+      assert.equal(row2[iV2Hold].state, "verify");
+      // 逐条结果与单条重验一致
+      const revalidate = async (issueId: string) => {
+        try {
+          return {
+            ok: true,
+            ...(await a("ops", "revalidate", { task, id: issueId })),
+          };
+        } catch (e) {
+          return { ok: false, status: (e as { status?: number }).status };
+        }
+      };
+      const rOk = await revalidate(iOk);
+      assert.equal(rOk.ok, true);
+      assert.equal(rOk.can_cite, true);
+      assert.equal(rOk.decision, "usable");
+      assert.equal((await revalidate(iWithdrawn)).ok, false);
+      assert.equal((await revalidate(iWithdrawn)).status, 409);
+      assert.equal((await revalidate(iSuperseded)).status, 409);
+      assert.equal((await revalidate(iHold)).status, 409);
+      // 非 hold 未决争议：重验仍可引用，交付检查按更严格的需核对处理，并与 impact 的争议标记一致
+      const rQuestion = await revalidate(iQuestion);
+      assert.equal(rQuestion.ok, true);
+      assert.equal(rQuestion.can_cite, true);
+      const impact = await a("ops", "impact");
+      assert.ok(impact.contested.includes(iQuestion));
+      // 记录自带反例：重验仍放行，交付检查按需核对处理
+      const rCounter = await revalidate(iCounter);
+      assert.equal(rCounter.ok, true);
+      assert.equal(rCounter.can_cite, true);
+      const rDeprecated = await revalidate(iDeprecated);
+      assert.equal(rDeprecated.ok, true);
+      assert.equal(rDeprecated.can_cite, false);
+      assert.equal(rDeprecated.decision, "needs_evidence");
+      // 列表模式：按最近绑定倒序给出每组数量，不返回明细
+      const list = await a("ops", "delivery_check", {});
+      assert.equal(list.report, null);
+      assert.deepEqual(list.items, []);
+      assert.equal(list.allUsable, false);
+      assert.equal(list.truncated, false);
+      assert.equal(list.coverage, "visible_registered_only");
+      const reports = Object.fromEntries(
+        list.reports.map((x: Obj) => [
+          JSON.stringify([x.artifact, x.version]),
+          x,
+        ]),
+      );
+      assert.deepEqual(reports[JSON.stringify(["WEEKLY", "v1"])], {
+        artifact: "WEEKLY",
+        version: "v1",
+        registered: 7,
+        needsAction: 6,
+      });
+      assert.deepEqual(reports[JSON.stringify(["WEEKLY", "v2"])], {
+        artifact: "WEEKLY",
+        version: "v2",
+        registered: 2,
+        needsAction: 1,
+      });
+    },
+  );
+  await check(
+    "交付检查：结构化报告标识不串号，旧拼接目标与错配版本不归属",
+    async () => {
+      const c1 = await dcClaim("碰撞甲");
+      const c2 = await dcClaim("碰撞乙");
+      const c3 = await dcClaim("双绑定");
+      const i1 = await dcBind(c1, "report@web", "v1");
+      const i2 = await dcBind(c2, "report", "web@v1");
+      const i3 = await dcBind(c3, "report@web", "v1");
+      await a("ops", "bind_artifact", {
+        task,
+        id: i3,
+        artifact: "report",
+        version: "web@v1",
+      });
+      const at = Date.now();
+      await change((st) => {
+        // 旧版拼接目标（report@web@v1）与错配版本的结构化目标都不应归属到任何一方
+        st.effects["legacy-dc-ambig"] = {
+          id: "legacy-dc-ambig",
+          issue: i1,
+          incident: "INC-dc-legacy",
+          product: "A",
+          target: "report@web@v1",
+          ambiguousTarget: true,
+          owner: "ops",
+          action: "pending",
+          delivery: "seen",
+          at,
+          due: at + 86400000,
+        };
+        st.effects["legacy-dc-other"] = {
+          id: "legacy-dc-other",
+          issue: i1,
+          incident: "INC-dc-other",
+          product: "A",
+          target: "其他@v9",
+          owner: "ops",
+          action: "pending",
+          delivery: "seen",
+          targetDetails: { kind: "artifact", artifact: "其他", version: "v9" },
+          at,
+          due: at + 86400000,
+        };
+      });
+      const first = await a("ops", "delivery_check", {
+        artifact: "report@web",
+        version: "v1",
+      });
+      const second = await a("ops", "delivery_check", {
+        artifact: "report",
+        version: "web@v1",
+      });
+      assert.equal(first.registered, 2);
+      assert.equal(second.registered, 2);
+      assert.deepEqual(
+        first.items.map((x: Obj) => x.issue).sort(),
+        [i1, i3].sort(),
+      );
+      assert.deepEqual(
+        second.items.map((x: Obj) => x.issue).sort(),
+        [i2, i3].sort(),
+      );
+      assert.equal(
+        first.items.some((x: Obj) => x.issue === i2),
+        false,
+      );
+      assert.equal(
+        second.items.some((x: Obj) => x.issue === i1),
+        false,
+      );
+      for (const res of [first, second])
+        for (const row of res.items) {
+          assert.equal(row.state, "usable");
+          assert.equal(Boolean(row.correction), false);
+          assert.equal(row.correctionPending, false);
+          assert.equal(row.correctionOwnerName, undefined);
+        }
+    },
+  );
+  await check("交付检查：部分无法确认时单独重查，不显示整体通过", async () => {
+    const cUnknown = await dcClaim("缺少维度");
+    const cOk = await dcClaim("正常");
+    const iUnknown = await dcBind(cUnknown, "PARTIAL", "v1");
+    const iOk = await dcBind(cOk, "PARTIAL", "v1");
+    await change((st) => {
+      st.claims[cUnknown].metric = "退出率口径";
+    });
+    const full = await a("ops", "delivery_check", {
+      artifact: "PARTIAL",
+      version: "v1",
+    });
+    assert.equal(full.registered, 2);
+    assert.equal(full.needsAction, 1);
+    assert.equal(full.allUsable, false);
+    const by = (res: Obj) =>
+      Object.fromEntries(res.items.map((x: Obj) => [x.issue, x]));
+    assert.equal(by(full)[iUnknown].state, "unknown");
+    assert.match(by(full)[iUnknown].reason, /缺少适用维度/);
+    assert.equal(by(full)[iOk].state, "usable");
+    // 未修复时单条重查仍为无法确认，不报通过
+    const still = await a("ops", "delivery_check", {
+      artifact: "PARTIAL",
+      version: "v1",
+      issue: iUnknown,
+    });
+    assert.equal(still.items.length, 1);
+    assert.equal(still.items[0].state, "unknown");
+    assert.equal(still.allUsable, false);
+    await change((st) => {
+      delete st.claims[cUnknown].metric;
+    });
+    const single = await a("ops", "delivery_check", {
+      artifact: "PARTIAL",
+      version: "v1",
+      issue: iUnknown,
+    });
+    assert.equal(single.registered, 1);
+    assert.equal(single.truncated, false);
+    assert.equal(single.items.length, 1);
+    assert.equal(single.items[0].issue, iUnknown);
+    assert.equal(single.items[0].state, "usable");
+    // 不在可见候选集内的记录与未登记同形，不泄露存在性
+    const absent = await a("ops", "delivery_check", {
+      artifact: "PARTIAL",
+      version: "v1",
+      issue: "I-not-mine",
+    });
+    assert.equal(absent.registered, 0);
+    assert.equal(absent.needsAction, 0);
+    assert.equal(absent.allUsable, false);
+    assert.deepEqual(absent.items, []);
+    const repaired = await a("ops", "delivery_check", {
+      artifact: "PARTIAL",
+      version: "v1",
+    });
+    assert.equal(repaired.registered, 2);
+    assert.equal(repaired.needsAction, 0);
+    assert.equal(repaired.allUsable, true);
+    assert.deepEqual(
+      repaired.items.map((x: Obj) => x.issue).sort(),
+      [iOk, iUnknown].sort(),
+    );
+  });
+  await check(
+    "交付检查：未登记、全部不可见与部分不可见均不暴露数量或标题",
+    async () => {
+      const cAll = await dcClaim("全部不可见");
+      const cMix = await dcClaim("部分隐藏");
+      const cVisible = await dcClaim("部分可见");
+      const iAll = await dcBind(cAll, "HIDE", "v1");
+      const iMixHidden = await dcBind(cMix, "MIX", "v1");
+      const iMixVisible = await dcBind(cVisible, "MIX", "v1");
+      const rowAll = await read((st) => st.claims[cAll]);
+      const rowMix = await read((st) => st.claims[cMix]);
+      await change((st) => {
+        st.claims[cAll].group = "测试组";
+        st.claims[cMix].group = "测试组";
+      });
+      const hidden = await a("ops", "delivery_check", {
+        artifact: "HIDE",
+        version: "v1",
+      });
+      const nope = await a("ops", "delivery_check", {
+        artifact: "未登记报告",
+        version: "v0",
+      });
+      const shape = (x: Obj) => ({ ...x, checkedAt: 0, report: null });
+      assert.deepEqual(shape(hidden), shape(nope));
+      assert.equal(hidden.registered, 0);
+      assert.equal(hidden.needsAction, 0);
+      assert.equal(hidden.allUsable, false);
+      assert.deepEqual(hidden.items, []);
+      const hiddenText = JSON.stringify(hidden);
+      for (const secret of [
+        cAll,
+        rowAll.neutralTitle,
+        rowAll.body,
+        rowAll.limits,
+        rowAll.refs[0],
+        iAll,
+      ].filter((x): x is string => !!x))
+        assert.ok(
+          !hiddenText.includes(secret),
+          "全部不可见记录泄露：" + secret,
+        );
+      const mix = await a("ops", "delivery_check", {
+        artifact: "MIX",
+        version: "v1",
+      });
+      assert.equal(mix.registered, 1);
+      assert.equal(mix.needsAction, 0);
+      assert.equal(mix.items.length, 1);
+      assert.equal(mix.items[0].issue, iMixVisible);
+      const mixText = JSON.stringify(mix);
+      for (const secret of [
+        cMix,
+        rowMix.neutralTitle,
+        rowMix.body,
+        rowMix.limits,
+        iMixHidden,
+      ].filter((x): x is string => !!x))
+        assert.ok(!mixText.includes(secret), "部分不可见记录泄露：" + secret);
+      // 作用域是本人记录：其他人检查同一报告得不到别人的记录
+      const leadHeld = await a("lead", "delivery_check", {
+        artifact: "MIX",
+        version: "v1",
+      });
+      assert.equal(leadHeld.registered, 0);
+      assert.deepEqual(leadHeld.items, []);
+      assert.equal(leadHeld.allUsable, false);
+      const list = await a("ops", "delivery_check", {});
+      const reports = Object.fromEntries(
+        list.reports.map((x: Obj) => [
+          JSON.stringify([x.artifact, x.version]),
+          x,
+        ]),
+      );
+      assert.deepEqual(reports[JSON.stringify(["MIX", "v1"])], {
+        artifact: "MIX",
+        version: "v1",
+        registered: 1,
+        needsAction: 0,
+      });
+      assert.equal(reports[JSON.stringify(["HIDE", "v1"])], undefined);
+    },
+  );
+  await check(
+    "交付检查：只读不变，网页会话专属，影子口径不写审计",
+    async () => {
+      assert.ok(reads.includes("delivery_check"));
+      assert.ok(!agentOps.includes("delivery_check"));
+      await assert.rejects(
+        a("ops", "delivery_check", {}, false, "client"),
+        (e: { status?: number }) => e.status === 403,
+      );
+      await assert.rejects(
+        a("ops", "delivery_check", { artifact: "X" }),
+        (e: { status?: number }) => e.status === 400,
+      );
+      await assert.rejects(
+        a("ops", "delivery_check", { version: "v1" }),
+        (e: { status?: number }) => e.status === 400,
+      );
+      await assert.rejects(
+        a("ops", "delivery_check", { issue: "I-x" }),
+        (e: { status?: number }) => e.status === 400,
+      );
+      const configure = (deprecated: boolean, contractMode: string) =>
+        a("lead", "configure_metric", {
+          ...dcCatalog,
+          deprecated,
+          contractMode,
+        });
+      await configure(false, "strict");
+      const cContract = await dcClaim("废弃口径", {
+        metricContract: dcContract,
+      });
+      const cPlain = await dcClaim("普通");
+      const iContract = await dcBind(cContract, "LEDGER", "v1", {
+        metricContract: dcContract,
+      });
+      const iPlain = await dcBind(cPlain, "LEDGER", "v1");
+      await configure(true, "strict");
+      const at = Date.now();
+      await change((st) => {
+        st.disputes["D-dc-ledger"] = {
+          id: "D-dc-ledger",
+          claim: cPlain,
+          reason: "可复现反例",
+          state: "hold",
+          owner: "qa",
+          at,
+        };
+      });
+      const snapshot = () =>
+        read((st) => ({
+          issues: values(st.issues)
+            .map((r: Obj) => ({
+              id: r.id,
+              cited: r.cited,
+              artifacts: r.artifacts,
+              outcome: r.outcome,
+              verified: r.verified,
+              citedAt: r.citedAt,
+            }))
+            .sort((x, y) => x.id.localeCompare(y.id)),
+          effects: values(st.effects).length,
+          notices: values(st.notices).length,
+          audit: values(st.audit).length,
+          ops: values(st.ops).length,
+        }));
+      const before = await snapshot();
+      const impactBefore = await a("ops", "impact");
+      const list = await a("ops", "delivery_check", {});
+      const detail = await a("ops", "delivery_check", {
+        artifact: "LEDGER",
+        version: "v1",
+      });
+      assert.ok(list.reports.length >= 1);
+      assert.equal(detail.items.length, 2);
+      const by = (res: Obj) =>
+        Object.fromEntries(res.items.map((x: Obj) => [x.issue, x]));
+      assert.equal(by(detail)[iContract].state, "verify");
+      assert.match(by(detail)[iContract].reason, /指标契约/);
+      assert.equal(by(detail)[iPlain].state, "verify");
+      assert.match(by(detail)[iPlain].reason, /反例/);
+      const single = await a("ops", "delivery_check", {
+        artifact: "LEDGER",
+        version: "v1",
+        issue: iContract,
+      });
+      assert.equal(single.items.length, 1);
+      assert.deepEqual(await snapshot(), before);
+      assert.deepEqual(await a("ops", "impact"), impactBefore);
+      // 影子模式：口径冲突不阻断取用，但交付检查仍要求核对，且只读检查不写影子审计
+      await a("lead", "configure_metric", {
+        ...dcCatalog,
+        deprecated: true,
+        contractMode: "shadow",
+      });
+      const auditBefore = await read((st) => values(st.audit).length);
+      const shadow = await a("ops", "delivery_check", {
+        artifact: "LEDGER",
+        version: "v1",
+      });
+      assert.equal(
+        shadow.items.find((x: Obj) => x.issue === iContract).state,
+        "verify",
+      );
+      assert.equal(shadow.allUsable, false);
+      assert.equal(await read((st) => values(st.audit).length), auditBefore);
+    },
+  );
+  await check(
+    "交付检查：外部来源 ACL 核对本人记录引用，不可用时不报通过",
+    async () => {
+      const evA = await dcEvidence("ACL甲");
+      const evB = await dcEvidence("ACL乙");
+      const cA = await dcClaim("ACL甲", { refs: [evA] });
+      const cB = await dcClaim("ACL乙", { refs: [evB] });
+      const iA = await dcBind(cA, "ACLREP", "v1");
+      const iB = await dcBind(cB, "ACLREP", "v1");
+      await synced();
+      const asked: string[][] = [];
+      flags.sourceCheck = async (_u, refs) => {
+        asked.push(refs.map((x) => x.id));
+        return Object.fromEntries(refs.map((x) => [x.id, true]));
+      };
+      const ok = await a("ops", "delivery_check", {
+        artifact: "ACLREP",
+        version: "v1",
+      });
+      assert.equal(ok.allUsable, true);
+      assert.ok(asked.flat().includes(evA));
+      assert.ok(asked.flat().includes(evB));
+      flags.sourceCheck = async () => {
+        throw Error("offline");
+      };
+      await assert.rejects(
+        a("ops", "delivery_check", { artifact: "ACLREP", version: "v1" }),
+        (e: { status?: number }) => e.status === 503,
+      );
+      // ACL 拒绝时按不可见略去，不暴露数量，也不把其余记录当作整体通过
+      flags.sourceCheck = async (_u, refs) =>
+        Object.fromEntries(refs.map((x) => [x.id, x.id !== evA]));
+      const denied = await a("ops", "delivery_check", {
+        artifact: "ACLREP",
+        version: "v1",
+      });
+      assert.equal(denied.registered, 1);
+      assert.equal(denied.items.length, 1);
+      assert.equal(denied.items[0].issue, iB);
+      assert.equal(denied.items[0].state, "usable");
+      assert.equal(
+        denied.items.some((x: Obj) => x.issue === iA),
+        false,
+      );
+      assert.equal(JSON.stringify(denied).includes(cA), false);
+    },
+  );
+  await check(
+    "交付检查页面（390）：四类状态、打开固化版、进入纠错、复制清单、单条重查与失败重试",
+    async () => {
+      const evU = await dcEvidence("可用");
+      const evH = await dcEvidence("反例");
+      const evB = await dcEvidence("撤回");
+      const evM = await dcEvidence("缺维度");
+      const cU = await dcClaim("可用", { refs: [evU] });
+      const cH = await dcClaim("反例", { refs: [evH] });
+      const cB = await dcClaim("撤回", { refs: [evB] });
+      const cM = await dcClaim("缺维度", { refs: [evM] });
+      const iU = await dcBind(cU, "BROWSER", "v1");
+      const iH = await dcBind(cH, "BROWSER", "v1");
+      const iB = await dcBind(cB, "BROWSER", "v1");
+      const iM = await dcBind(cM, "BROWSER", "v1");
+      const at = Date.now();
+      await change((st) => {
+        st.disputes["D-dc-browser"] = {
+          id: "D-dc-browser",
+          claim: cH,
+          reason: "可复现反例",
+          state: "hold",
+          owner: "qa",
+          at,
+        };
+        st.claims[cM].metric = "退出率口径";
+      });
+      await a("dev", "withdraw_source", {
+        id: evB,
+        reason: "原件撤回核对",
+        confirmCascade: true,
+      });
+      await tick(db);
+      await tick(db);
+      const { effects } = await a("ops", "impact");
+      assert.equal(effects.length, 1);
+      const effect = effects[0];
+      assert.deepEqual(effect.targetDetails, {
+        kind: "artifact",
+        artifact: "BROWSER",
+        version: "v1",
+      });
+      await change((st) => {
+        st.effects[effect.id].proof = "纠错凭据甲";
+      });
+      const claimRows = await read((st) =>
+        [cU, cH, cB, cM].map((k) => ({
+          id: k,
+          body: st.claims[k].body,
+          limits: st.claims[k].limits,
+          title: st.claims[k].neutralTitle,
+        })),
+      );
+      const page = await s.login("ops", 390);
+      try {
+        await page.goto(s.origin + "/#impact");
+        const panel = page.getByRole("region", { name: "按交付物检查" });
+        await panel.waitFor();
+        await panel
+          .getByText(
+            "只覆盖当前可查的已登记引用；只读检查，不修改报告、引用、纠错或通知。",
+            { exact: true },
+          )
+          .waitFor();
+        const report = panel.getByRole("button", { name: /编号：\s*BROWSER/ });
+        await report.waitFor();
+        await report
+          .getByText("已登记 4 · 需处理 3", { exact: true })
+          .waitFor();
+        await report.click();
+        const target = panel.getByTestId("delivery-target");
+        await target
+          .getByText("已登记的关联数 4 · 需处理数 3", { exact: true })
+          .waitFor();
+        await target
+          .getByText("上次检查时间：尚未检查", { exact: true })
+          .waitFor();
+        const responsePromise = page.waitForResponse(
+          (r) =>
+            r.url().endsWith("/api/delivery_check") &&
+            r.status() === 200 &&
+            (r.request().postDataJSON() as Obj)?.artifact === "BROWSER",
+        );
+        await panel.getByRole("button", { name: "检查", exact: true }).click();
+        const result = await (await responsePromise).json();
+        const resultBox = panel.getByTestId("delivery-result");
+        await resultBox.waitFor();
+        await resultBox
+          .getByText("可继续使用 1 · 需核对 1 · 已失效 1 · 无法确认 1", {
+            exact: true,
+          })
+          .waitFor();
+        await resultBox
+          .getByText("有 3 条需处理/核对，未通过检查", { exact: true })
+          .waitFor();
+        await resultBox
+          .getByText("未全部核对，不能视为通过", { exact: true })
+          .waitFor();
+        assert.equal(
+          await panel.getByText("全部可继续使用", { exact: true }).count(),
+          0,
+        );
+        const card = (k: string) =>
+          resultBox.locator('article[data-check-issue="' + k + '"]');
+        for (const [k, state, chip, reason, next] of [
+          [cU, "usable", "可继续使用", "当前依据有效", "可继续使用，无需处理"],
+          [
+            cH,
+            "verify",
+            "需核对",
+            "存在可复现反例争议（已暂停发放）",
+            "跟进反例争议处理，处理完成前不要作为交付依据",
+          ],
+          [
+            cB,
+            "invalid",
+            "已失效",
+            "原始依据已撤回或凭证不符（已暂停发放）",
+            "停止在交付中引用，核对原始依据或重新取用",
+          ],
+          [
+            cM,
+            "unknown",
+            "无法确认",
+            "当前任务缺少适用维度",
+            "补充任务维度后重查",
+          ],
+        ] as [string, string, string, string, string][]) {
+          const box = card(k);
+          assert.equal(await box.getAttribute("data-check-state"), state);
+          await box.getByText(chip, { exact: true }).waitFor();
+          await box.getByText(reason, { exact: true }).waitFor();
+          await box.getByText("下一步：" + next, { exact: true }).waitFor();
+          await box.getByText("完整版本编号", { exact: true }).waitFor();
+          assert.ok((await box.textContent())!.includes(k));
+        }
+        // 复制清单：授权内链接与固定模板，不含正文、限制、发放记录编号或纠错凭据
+        await page.evaluate(
+          'window.__copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: function (t) { window.__copied = t; return Promise.resolve(); } } });',
+        );
+        await resultBox
+          .getByRole("button", { name: "复制清单", exact: true })
+          .click();
+        await page.waitForFunction(
+          'typeof window.__copied === "string" && window.__copied.length > 0',
+        );
+        const copied = (await page.evaluate("window.__copied")) as string;
+        assert.ok(copied.includes("交付前引用检查清单"));
+        assert.ok(copied.includes("检查时间：" + dcStamp(result.checkedAt)));
+        assert.ok(copied.includes("报告编号：BROWSER"));
+        assert.ok(copied.includes("报告版本：v1"));
+        assert.ok(copied.includes("覆盖范围：只覆盖当前可查的已登记引用"));
+        for (const label of [
+          "[可继续使用]",
+          "[需核对]",
+          "[已失效]",
+          "[无法确认]",
+        ])
+          assert.ok(copied.includes(label), label);
+        assert.ok(
+          copied.includes(
+            "#k/" + encodeURIComponent(cU.split("@")[0]) + "/revisions/1",
+          ),
+        );
+        for (const forbidden of [
+          iU,
+          iH,
+          iB,
+          iM,
+          effect.id,
+          "纠错凭据甲",
+          "仅适用于产品 A",
+          "Bearer",
+          "wb_",
+          ...claimRows.flatMap((x) => [x.body, x.limits, x.title || ""]),
+        ])
+          assert.ok(
+            !copied.includes(forbidden),
+            "复制清单不应含：" + forbidden,
+          );
+        // 进入已有纠错事项：定位并高亮当前纠错卡片
+        await resultBox
+          .getByRole("button", { name: "进入已有纠错事项", exact: true })
+          .click();
+        await page.waitForFunction(
+          "(eid) => { const el = document.querySelector('[data-effect-id=\"' + eid + '\"]'); return !!el && el.classList.contains('dcLocated'); }",
+          effect.id,
+        );
+        // 单条重查：只更新该条，其他条目不变，也不显示整体通过
+        await change((st) => {
+          delete st.claims[cM].metric;
+        });
+        await card(cM)
+          .getByRole("button", { name: "重查", exact: true })
+          .click();
+        await card(cM).locator(".chip", { hasText: "可继续使用" }).waitFor();
+        assert.equal(await card(cM).getAttribute("data-check-state"), "usable");
+        assert.equal(await card(cH).getAttribute("data-check-state"), "verify");
+        assert.equal(
+          await card(cB).getAttribute("data-check-state"),
+          "invalid",
+        );
+        assert.equal(await (await card(cH).textContent())!.includes(cH), true);
+        await resultBox
+          .getByText("可继续使用 2 · 需核对 1 · 已失效 1 · 无法确认 0", {
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(
+          await panel.getByText("全部可继续使用", { exact: true }).count(),
+          0,
+        );
+        await s.shot(page, "delivery-check");
+        // 接口失败：显示错误与重新检查，不出现通过字样；解除后重试成功
+        let failOnce = true;
+        await page.route("**/api/delivery_check", async (route) => {
+          if (failOnce) {
+            failOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ message: "检查服务暂不可用" }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await panel.getByRole("button", { name: "检查", exact: true }).click();
+        const errorBox = panel.getByTestId("delivery-error");
+        await errorBox.waitFor();
+        await errorBox.getByText(/检查失败：检查服务暂不可用/).waitFor();
+        assert.equal(await panel.getByTestId("delivery-result").count(), 0);
+        const failedText = await panel.innerText();
+        assert.ok(!failedText.includes("可继续使用"));
+        assert.ok(!failedText.includes("未通过检查"));
+        await page.unroute("**/api/delivery_check");
+        await errorBox
+          .getByRole("button", { name: "重新检查", exact: true })
+          .click();
+        await resultBox.waitFor();
+        await resultBox
+          .getByText("可继续使用 2 · 需核对 1 · 已失效 1 · 无法确认 0", {
+            exact: true,
+          })
+          .waitFor();
+        // 打开固化版：跳到授权内固化版本地址
+        await card(cU)
+          .getByRole("button", { name: "打开固化版", exact: true })
+          .click();
+        await page.waitForURL(
+          (u) =>
+            u.hash ===
+            "#k/" + encodeURIComponent(cU.split("@")[0]) + "/revisions/1",
+        );
+      } finally {
+        await page.close();
+      }
     },
   );
   await check(

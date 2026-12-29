@@ -4687,3 +4687,22 @@ fieldset.field-invalid {
 .field-count > :last-child {
   margin-left: auto;
 }
+
+/* 交付前引用检查（按交付物检查） */
+.dcPanel { overflow-wrap: anywhere; }
+.dcReports { display: grid; gap: 10px; margin: 12px 0; min-width: 0; }
+.dcReport { display: grid; gap: 4px; width: 100%; min-width: 0; text-align: left; padding: 12px 14px; border: 1px solid var(--hc-border-subtle); border-radius: var(--hc-radius-md); background: var(--hc-bg-surface); color: inherit; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.dcReport:hover { border-color: var(--hc-hover-border); background: var(--hc-hover-bg); }
+.dcReport.active { border-color: var(--hc-primary); box-shadow: inset 0 0 0 1px var(--hc-primary); }
+.dcReport small { color: var(--hc-ink-muted); }
+.dcManual { display: grid; gap: 10px; margin: 12px 0; min-width: 0; }
+.dcManual label { display: grid; gap: 6px; min-width: 0; }
+.dcPanel input { width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--hc-border-subtle); border-radius: var(--hc-radius-sm); font: inherit; color: inherit; background: var(--hc-bg-surface); }
+.dcTarget, .dcResult { display: grid; gap: 6px; margin: 12px 0; min-width: 0; }
+.dcTarget .actions, .dcResult .actions, .dcItem .actions { margin-top: 4px; }
+.dcPass { color: var(--hc-mint-ink); font-weight: 600; }
+.dcItems { display: grid; gap: 12px; margin-top: 6px; min-width: 0; }
+.dcItem { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--hc-border-subtle); border-radius: var(--hc-radius-md); background: var(--hc-bg-surface); }
+.dcItem code, .dcItem bdi, .dcTarget bdi { overflow-wrap: anywhere; word-break: break-word; }
+.dcOwner { color: var(--hc-ink-muted); font-size: 13px; }
+.sheet.pad.dcLocated { border-color: var(--hc-primary); box-shadow: 0 0 0 2px var(--hc-primary), var(--hc-shadow-card); scroll-margin-top: 24px; }
