@@ -1,3 +1,7 @@
+import { liveSourceSql } from "../packages/db/discovery-projection.ts";
+import { previewWithdraw, sourceLive } from "../packages/domain/knowledge.ts";
+import { hash } from "../packages/domain/model.ts";
+import { sourceKey, sourceWithdrawn } from "../packages/domain/source-key.ts";
 import { writeFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { sandbox } from "./sandbox.ts";
@@ -38,6 +42,179 @@ const directory = (seq: number, fn: (x: Obj) => Obj) => ({
   revocations: [],
 });
 try {
+  const pair = [
+    { source: "report@web", revision: "v1" },
+    { source: "report", revision: "web@v1" },
+  ];
+  for (const [i, removed] of pair.entries())
+    await check("撤回隔离 " + removed.source, async () => {
+      const kept = pair[1 - i];
+      const register = (
+        fields: typeof removed,
+        locator: string,
+        origin?: string,
+      ) =>
+        a("dev", "evidence", {
+          task: "dev-A-R7",
+          ...fields,
+          locator,
+          origin,
+          run: "独立记录",
+          body: "验证原件不同位置。",
+        });
+      const first = await register(removed, "首处");
+      const second = await register(removed, "第二处");
+      const copy = await register(
+        { source: "copy", revision: "1" },
+        "转载",
+        second.id,
+      );
+      const survivor = await register(kept, "独立原件");
+      const child = await register(
+        { source: "independent", revision: "1" },
+        "独立转载",
+        survivor.id,
+      );
+      await change((st) => {
+        st.claims[claim].refs = [survivor.id];
+        st.claims[claim].roots = [survivor.root];
+      });
+      assert.equal((await get()).can_cite, true);
+      assert.deepEqual(
+        await read((st) =>
+          previewWithdraw(st, removed.source, removed.revision),
+        ),
+        { affectedClaims: 0, affectedEvidence: 3 },
+      );
+      assert.equal(
+        (
+          await a("dev", "withdraw_source", {
+            id: first.id,
+            reason,
+            confirmCascade: true,
+          })
+        ).affectedCount,
+        0,
+      );
+      await read((st) => {
+        for (const x of [first, second, copy])
+          assert.equal(st.evidence[x.id].live, false);
+        for (const x of [survivor, child])
+          assert.equal(sourceLive(st, st.evidence[x.id]), true);
+      });
+      assert.ok((await register(kept, "补证")).live);
+      await assert.rejects(register(removed, "补证"), /原来源版本已撤回/);
+      assert.ok(
+        (await a("ops", "search_knowledge", { task })).some(
+          (x: Obj) => x.id === claim,
+        ),
+      );
+      assert.equal((await get()).can_cite, true);
+    });
+  await check("公共检索 SQL 区分中文与特殊字符来源", async () => {
+    const now = Date.now();
+    await change((st) => {
+      Object.assign(st.evidence[e1], { source: "报告:@🧪", revision: "一" });
+      Object.assign(st.evidence[e2], { source: "报告:", revision: "🧪@一" });
+      st.policies.system.sourceTombstones = {
+        [sourceKey("报告:@🧪", "一")]: now,
+      };
+      st.policies.system.tombstones = { [hash("T-03@1")]: now };
+    });
+    const args: unknown[] = [db.tenant, [e1, e2, ev8]];
+    const system = await read((st) => st.policies.system);
+    const sql = liveSourceSql(system, (value) => "$" + args.push(value));
+    const result = await db.pool.query(
+      `select id from record e where tenant=$1 and kind='evidence' and id=any($2::text[]) ${sql}`,
+      args,
+    );
+    assert.deepEqual(result.rows, [{ id: e2 }]);
+    assert.deepEqual(
+      await read((st) =>
+        [e1, e2, ev8].filter((id) => sourceLive(st, st.evidence[id])),
+      ),
+      [e2],
+    );
+  });
+  await check("升级撤回摘要，保留存档审计和不确定记录", async () => {
+    const at = Date.now();
+    const aid = id("A");
+    const digest = hash("report@web@v1"),
+      missing = hash("T-02@1"),
+      repeated = hash("T-03@1");
+    await change((st) => {
+      Object.assign(st.evidence[e1], pair[0]);
+      st.policies.system.tombstones = { [repeated]: at - 1 };
+    });
+    await change((st) => {
+      st.policies.system.tombstones = {
+        [digest]: at,
+        [missing]: at,
+        [repeated]: at,
+      };
+      for (const key of [e1, e2, ev8])
+        Object.assign(st.evidence[key], { live: false, withdrawn: at });
+      st.audit[aid] = {
+        id: aid,
+        op: "operation",
+        action: "withdraw_source",
+        target: e1,
+        at,
+      };
+    });
+    await db.pool.query(
+      `with moved as (delete from journal where tenant=$1 and kind='audit' and id=$2 returning *)
+      insert into journal_archive select * from moved`,
+      [db.tenant, aid],
+    );
+    const snapshot = await db.backup();
+    const restored = new Store(
+      await s.pg.database("wb_old_tombstones_" + Date.now()),
+      db.tenant,
+    );
+    try {
+      await restored.restore(
+        snapshot,
+        { tenant: db.tenant, high: snapshot.seq, entries: [] },
+        snapshot.seq,
+        true,
+      );
+      await restored.tx(
+        "inspect",
+        (st) => {
+          const system = st.policies.system;
+          assert.ok(sourceWithdrawn(system, "report", "web@v1"));
+          assert.equal(
+            system.unresolvedTombstones[digest].reason,
+            "incomplete_or_repeated_history",
+          );
+        },
+        true,
+      );
+    } finally {
+      await restored.close();
+    }
+    await db.migrate();
+    await assert.rejects(db.writeProbe("11"), /writer version 14/);
+    const before = await db.backup();
+    await db.migrate();
+    assert.equal((await db.backup()).seq, before.seq);
+    await read((st) => {
+      const p = st.policies.system;
+      assert.equal(p.tombstones[digest], at);
+      assert.equal(p.sourceTombstones?.[sourceKey("report@web", "v1")], at);
+      assert.equal(sourceWithdrawn(p, "report", "web@v1"), false);
+      assert.equal(sourceWithdrawn(p, "T-02", "1"), true);
+      assert.equal(
+        p.unresolvedTombstones[missing].reason,
+        "missing_or_conflicting_audit",
+      );
+      assert.equal(
+        p.unresolvedTombstones[repeated].reason,
+        "incomplete_or_repeated_history",
+      );
+    });
+  });
   await check(
     "严格模式下失效指标阻断正向复核，保留否决与反例入口",
     async () => {

@@ -1,3 +1,4 @@
+import { upgradeSourceKeys } from "./source-upgrade.ts";
 import type { PublicationScope } from "../domain/records.ts";
 import type { AdminAction } from "../domain/admin-audit.ts";
 import { Pool, type PoolClient } from "pg";
@@ -25,7 +26,7 @@ import {
   type Kind,
   type State,
 } from "../domain/model.ts";
-export const WRITER_VERSION = "11";
+export const WRITER_VERSION = "14";
 type Delta = [Kind, string, Item | null][];
 function serialize(s: State) {
   return kinds.flatMap((k) =>
@@ -110,6 +111,7 @@ export class Store {
       "011_usage_gate.sql",
       "012_write_budgets.sql",
       "013_projection_indexes.sql",
+      "014_source_keys.sql",
     ])
       await c.query(
         await readFile(
@@ -128,7 +130,12 @@ export class Store {
     await c.query("select seq from workspace where tenant=$1 for update", [
       this.tenant,
     ]);
+    await this.upgradeSources(c);
     await indexClaims(c, this.tenant);
+  }
+  private async upgradeSources(c: PoolClient) {
+    const system = await upgradeSourceKeys(c, this.tenant);
+    if (system) await this.write(c, [["policies", "system", system]]);
   }
   private async requireEmptyTarget(c: PoolClient, allowPlaceholder: boolean) {
     // The migration advisory lock serializes creation of missing tables.
@@ -1022,6 +1029,8 @@ export class Store {
         }
         if (beforeCommit && !readOnly) await beforeCommit(c);
         if (prev) await this.write(c, delta);
+        if (setup === "restore" || setup === "restore-migrate")
+          await this.upgradeSources(c);
         observe(readOnly ? "read_ms" : "write_ms", performance.now() - start);
         if (setup)
           await c.query("update workspace set ready=true where tenant=$1", [

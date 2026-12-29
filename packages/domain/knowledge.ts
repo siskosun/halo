@@ -1,3 +1,4 @@
+import { sourceWithdrawn, sourceKey } from "./source-key.ts";
 import { isOpenCommons } from "./commons.ts";
 import {
   type State,
@@ -174,7 +175,7 @@ export function sourceLive(s: State, e: Item | undefined) {
       seen.has(e.id) ||
       !e.live ||
       !e.root ||
-      s.policies.system.tombstones?.[hash(e.source + "@" + e.revision)]
+      sourceWithdrawn(s.policies.system, e.source, e.revision)
     )
       return false;
     seen.add(e.id);
@@ -206,7 +207,8 @@ export function withdrawEvidence(
   revision: string,
   reason: string,
 ) {
-  (s.policies.system.tombstones ??= {})[hash(source + "@" + revision)] = now;
+  (s.policies.system.sourceTombstones ??= {})[sourceKey(source, revision)] =
+    now;
   const live = liveWithdrawalIds(s, source, revision);
   for (const key of live) {
     const r = s.evidence[key];
