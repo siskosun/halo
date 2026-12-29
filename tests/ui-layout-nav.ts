@@ -381,6 +381,419 @@ try {
   );
 
   await run(
+    "UIN-03b 社区议题按标题排序在服务端分页前生效，跨页拼接一致且切换排序重置分页",
+    async () => {
+      const ids = (items: { id: string }[]) => items.map((x) => x.id);
+      const byTitle = (a: { title: string; id: string }, b: typeof a) =>
+        a.title.localeCompare(b.title, "zh-CN") || a.id.localeCompare(b.id);
+      const sampleTitles = ["A排序样本10"];
+      for (let i = 11; i <= 34; i++) sampleTitles.push(`Z排序样本${i}`);
+      sampleTitles.push(
+        "同名排序样本甲",
+        "同名排序样本甲",
+        "Beta 排序样本",
+        "alpha 排序样本",
+        "Gamma 排序样本",
+        "2026 排序样本",
+        "中文 B 排序样本",
+        "排序样本 omega",
+        "C 排序样本",
+        "D 排序样本",
+        "E 排序样本",
+      );
+      for (let i = 0; i < 10; i++) sampleTitles.push(`标题排序样本${i}`);
+      const added: { id: string; title: string }[] = [];
+      await s.change((st) => {
+        const baseT = structuredClone(st.topics[s.seedData.topic]);
+        const baseAt = Date.now() - 30 * 24 * 3600 * 1000;
+        let step = 0;
+        for (const title of sampleTitles) {
+          const tid = id("T");
+          put(st, "topics", {
+            ...structuredClone(baseT),
+            id: tid,
+            title,
+            visibility: "open",
+            state: "open",
+            owner: "ops",
+            product: "A",
+            release: "R7",
+            mergedInto: undefined,
+            at: baseAt + step++ * 1000,
+          });
+          added.push({ id: tid, title });
+        }
+      });
+      assert.ok(sampleTitles.length >= 41);
+      type Row = {
+        id: string;
+        title: string;
+        state?: string;
+        visibility?: string;
+      };
+      const collect = async (params: Record<string, unknown>, limit = 100) => {
+        const items: Row[] = [];
+        let cursor: string | undefined;
+        let total = -1;
+        let pages = 0;
+        for (;;) {
+          const res = (await s.api(
+            "ops",
+            "list_topics",
+            {
+              ...params,
+              paged: true,
+              limit,
+              ...(cursor ? { cursor } : {}),
+            },
+            true,
+          )) as any;
+          items.push(...res.items);
+          total = res.total;
+          pages++;
+          assert.ok(pages < 100, "分页未终止");
+          if (!res.nextCursor) break;
+          cursor = res.nextCursor;
+        }
+        return { items, total, pages };
+      };
+      const publicOnly = (xs: Row[]) =>
+        xs.filter((x) => x.visibility !== "direct");
+
+      // 默认（不传 sort）与显式 sort=recent 兼容，结果保持旧行为。
+      const recentLegacy = await collect({});
+      const recentExplicit = await collect({ sort: "recent" });
+      assert.ok(recentLegacy.total >= sampleTitles.length);
+      assert.equal(recentLegacy.items.length, recentLegacy.total);
+      assert.deepEqual(
+        ids(recentLegacy.items),
+        ids(recentExplicit.items),
+        "不传 sort 与 sort=recent 结果逐项相同",
+      );
+      const recentArray = (await s.api(
+        "ops",
+        "list_topics",
+        {},
+        true,
+      )) as Row[];
+      const recentExplicitArray = (await s.api(
+        "ops",
+        "list_topics",
+        { sort: "recent" },
+        true,
+      )) as Row[];
+      assert.ok(Array.isArray(recentArray), "旧客户端不传 paged 仍返回数组");
+      assert.deepEqual(
+        ids(publicOnly(recentArray)),
+        ids(recentLegacy.items),
+        "未分页数组与分页拼接结果一致",
+      );
+      assert.deepEqual(
+        ids(publicOnly(recentArray)),
+        ids(publicOnly(recentExplicitArray)),
+      );
+
+      // 标题排序：逐页拼接 === 对全部可见结果执行同一稳定排序。
+      const expectedTitle = [...recentLegacy.items].sort(byTitle);
+      const expectedTitleIds = ids(expectedTitle);
+      assert.notDeepEqual(
+        ids(recentLegacy.items),
+        expectedTitleIds,
+        "标题排序应与默认排序明显不同",
+      );
+      const titleAll = await collect({ sort: "title" });
+      assert.equal(titleAll.total, recentLegacy.total);
+      assert.deepEqual(
+        ids(titleAll.items),
+        expectedTitleIds,
+        "服务端标题排序应为全量稳定的标题顺序",
+      );
+      const titleArray = publicOnly(
+        (await s.api("ops", "list_topics", { sort: "title" }, true)) as Row[],
+      );
+      assert.deepEqual(ids(titleArray), expectedTitleIds);
+      assert.ok(
+        added.every((x) => expectedTitleIds.includes(x.id)),
+        "新增的排序样本应全部出现在可见标题排序结果中",
+      );
+
+      // 复现 Issue：按标题排序时最早的 A 样本必须排在 Z 样本之前；按时间排序相反。
+      const aId = added[0].id;
+      const zId = added.find((x) => x.title === "Z排序样本11")!.id;
+      assert.ok(
+        expectedTitleIds.indexOf(aId) < expectedTitleIds.indexOf(zId),
+        "标题排序中 A排序样本10 应排在 Z排序样本11 之前",
+      );
+      assert.ok(
+        ids(recentLegacy.items).indexOf(zId) <
+          ids(recentLegacy.items).indexOf(aId),
+        "默认时间排序中较新的 Z 样本应排在最早的 A 样本之前",
+      );
+
+      // 按 offset 与按 cursor 逐页拼接都等于全量标题顺序，无漏项、无重复。
+      const viaOffset: string[] = [];
+      for (let offset = 0; offset < titleAll.total; offset += 20) {
+        const res = (await s.api(
+          "ops",
+          "list_topics",
+          { sort: "title", paged: true, limit: 20, offset },
+          true,
+        )) as any;
+        assert.ok(res.items.length <= 20);
+        viaOffset.push(...ids(res.items));
+      }
+      assert.deepEqual(viaOffset, expectedTitleIds);
+      const viaCursor = await collect({ sort: "title" }, 20);
+      assert.deepEqual(ids(viaCursor.items), expectedTitleIds);
+      assert.equal(viaCursor.items.length, titleAll.total);
+      assert.equal(new Set(ids(viaCursor.items)).size, titleAll.total);
+      assert.equal(viaCursor.pages, Math.ceil(titleAll.total / 20));
+
+      // 同名并列按唯一编号升序，跨页边界两侧不重不漏。
+      const dupIds = added
+        .filter((x) => x.title === "同名排序样本甲")
+        .map((x) => x.id);
+      assert.equal(dupIds.length, 2);
+      const dupSorted = [...dupIds].sort((a, b) => a.localeCompare(b));
+      const dupPos = expectedTitleIds.indexOf(dupSorted[0]);
+      assert.equal(
+        expectedTitleIds[dupPos + 1],
+        dupSorted[1],
+        "同名并列应紧邻且按编号升序",
+      );
+      const dupScope = await collect(
+        { query: "同名排序样本甲", status: "open", sort: "title" },
+        20,
+      );
+      const dupScopeIds = ids(dupScope.items);
+      const dupScopePos = dupScopeIds.indexOf(dupSorted[0]);
+      assert.ok(
+        dupScopePos >= 0 && dupScopeIds[dupScopePos + 1] === dupSorted[1],
+      );
+      const boundaryFirst = (await s.api(
+        "ops",
+        "list_topics",
+        {
+          query: "同名排序样本甲",
+          status: "open",
+          sort: "title",
+          paged: true,
+          limit: dupScopePos + 1,
+        },
+        true,
+      )) as any;
+      assert.equal(
+        boundaryFirst.items[boundaryFirst.items.length - 1].id,
+        dupSorted[0],
+      );
+      assert.ok(boundaryFirst.nextCursor);
+      const boundarySecond = (await s.api(
+        "ops",
+        "list_topics",
+        {
+          query: "同名排序样本甲",
+          status: "open",
+          sort: "title",
+          paged: true,
+          limit: 1,
+          cursor: boundaryFirst.nextCursor,
+        },
+        true,
+      )) as any;
+      assert.equal(
+        boundarySecond.items[0].id,
+        dupSorted[1],
+        "跨页边界的同名并列不重不漏",
+      );
+
+      // 搜索筛选下逐页拼接等于对全部过滤结果执行同一排序。
+      const queryExpected = publicOnly(
+        (await s.api(
+          "ops",
+          "list_topics",
+          { query: "排序样本", status: "open" },
+          true,
+        )) as Row[],
+      ).sort(byTitle);
+      const queryPages = await collect(
+        { query: "排序样本", status: "open", sort: "title" },
+        20,
+      );
+      assert.ok(
+        added.every((x) => ids(queryExpected).includes(x.id)),
+        "搜索筛选应包含全部排序样本",
+      );
+      assert.ok(queryPages.items.every((x) => x.state === "open"));
+      assert.deepEqual(
+        ids(queryPages.items),
+        ids(queryExpected),
+        "带搜索筛选的标题排序逐页拼接应等于全量同一排序",
+      );
+
+      // 跨排序游标与非法游标拒绝。
+      const rejectCursor = async (params: Record<string, unknown>) => {
+        await assert.rejects(
+          () => s.api("ops", "list_topics", params, true),
+          (e: any) => e.status === 400 && e.code === "invalid_cursor",
+        );
+      };
+      const titleFirst = (await s.api(
+        "ops",
+        "list_topics",
+        { sort: "title", paged: true, limit: 20 },
+        true,
+      )) as any;
+      const recentFirst = (await s.api(
+        "ops",
+        "list_topics",
+        { paged: true, limit: 20 },
+        true,
+      )) as any;
+      assert.ok(titleFirst.nextCursor && recentFirst.nextCursor);
+      await rejectCursor({
+        sort: "recent",
+        paged: true,
+        limit: 20,
+        cursor: titleFirst.nextCursor,
+      });
+      await rejectCursor({
+        paged: true,
+        limit: 20,
+        cursor: titleFirst.nextCursor,
+      });
+      await rejectCursor({
+        sort: "title",
+        paged: true,
+        limit: 20,
+        cursor: recentFirst.nextCursor,
+      });
+      for (const cursor of ["!", "e30", titleFirst.nextCursor + "!"])
+        await rejectCursor({
+          sort: "title",
+          paged: true,
+          limit: 20,
+          cursor,
+        });
+
+      // 浏览器：默认页、切换标题排序、翻页拼接、切回默认排序重置分页。
+      const recentFirst20 = recentLegacy.items.slice(0, 20);
+      const titleFirst20 = expectedTitle.slice(0, 20);
+      const total = recentLegacy.total;
+      const page = await s.login("ops");
+      try {
+        const nav = page.locator('nav[aria-label="主导航"]');
+        const pag = page.locator('nav[aria-label="分页导航"]');
+        const select = page.locator('select[aria-label="议题排序方式"]');
+        const readTopicsResponse = async (action: () => Promise<unknown>) => {
+          const [response] = await Promise.all([
+            page.waitForResponse("**/api/list_topics"),
+            action(),
+          ]);
+          assert.equal(response.status(), 200);
+          return {
+            request: response.request().postDataJSON(),
+            body: await response.json(),
+          };
+        };
+        const first = await readTopicsResponse(() =>
+          nav.getByRole("button", { name: "社区议题", exact: true }).click(),
+        );
+        assert.equal(first.request.sort, "recent");
+        assert.equal(first.request.limit, 20);
+        assert.equal(first.request.cursor, undefined);
+        assert.ok(!first.request.offset);
+        assert.deepEqual(ids(first.body.items), ids(recentFirst20));
+        await pag
+          .filter({ hasText: `共 ${total} 条` })
+          .waitFor({ timeout: 10000 });
+        assert.ok((await pag.innerText()).includes("第 1 /"));
+
+        const titleOne = await readTopicsResponse(() =>
+          select.selectOption("title"),
+        );
+        assert.equal(titleOne.request.sort, "title");
+        assert.equal(titleOne.request.limit, 20);
+        assert.equal(titleOne.request.cursor, undefined);
+        assert.ok(!titleOne.request.offset);
+        assert.deepEqual(ids(titleOne.body.items), ids(titleFirst20));
+        assert.notDeepEqual(
+          ids(titleOne.body.items),
+          ids(first.body.items),
+          "按标题排序第一页应按标题顺序而不是默认时间顺序",
+        );
+        assert.deepEqual(
+          await page.locator(".row.topic strong").allTextContents(),
+          titleFirst20.map((x) => x.title),
+          "页面展示顺序应与服务端标题排序一致",
+        );
+        await pag.filter({ hasText: "第 1 /" }).waitFor({ timeout: 10000 });
+
+        const next = pag.getByRole("button", { name: "下一页", exact: true });
+        const titleTwo = await readTopicsResponse(() => next.click());
+        assert.equal(titleTwo.request.sort, "title");
+        assert.equal(titleTwo.request.limit, 20);
+        assert.ok(titleTwo.request.cursor);
+        assert.deepEqual(
+          ids(titleTwo.body.items),
+          expectedTitleIds.slice(20, 40),
+        );
+        await pag.filter({ hasText: "第 2 /" }).waitFor({ timeout: 10000 });
+
+        const backRecent = await readTopicsResponse(() =>
+          select.selectOption("recent"),
+        );
+        assert.equal(backRecent.request.sort, "recent");
+        assert.equal(backRecent.request.limit, 20);
+        assert.equal(backRecent.request.cursor, undefined);
+        assert.ok(!backRecent.request.offset);
+        assert.deepEqual(ids(backRecent.body.items), ids(recentFirst20));
+        await pag.filter({ hasText: "第 1 /" }).waitFor({ timeout: 10000 });
+
+        const titleAgain = await readTopicsResponse(() =>
+          select.selectOption("title"),
+        );
+        assert.equal(titleAgain.request.sort, "title");
+        assert.equal(titleAgain.request.limit, 20);
+        assert.equal(titleAgain.request.cursor, undefined);
+        assert.ok(!titleAgain.request.offset);
+        assert.deepEqual(ids(titleAgain.body.items), ids(titleFirst20));
+        await pag.filter({ hasText: "第 1 /" }).waitFor({ timeout: 10000 });
+
+        const browserIds = ids(titleAgain.body.items);
+        let pageNo = 1;
+        let cursor = titleAgain.body.nextCursor;
+        while (cursor) {
+          const response = await readTopicsResponse(() => next.click());
+          pageNo++;
+          assert.equal(response.request.sort, "title");
+          assert.equal(response.request.limit, 20);
+          assert.equal(response.request.cursor, cursor);
+          assert.ok(response.body.items.length <= 20);
+          browserIds.push(...ids(response.body.items));
+          await pag
+            .filter({ hasText: `第 ${pageNo} /` })
+            .waitFor({ timeout: 10000 });
+          cursor = response.body.nextCursor;
+        }
+        assert.ok(pageNo > 1);
+        assert.equal(pageNo, Math.ceil(total / 20));
+        assert.deepEqual(browserIds, expectedTitleIds);
+        assert.equal(new Set(browserIds).size, total);
+        assert.ok(
+          browserIds.indexOf(aId) < browserIds.indexOf(zId),
+          "浏览器完整标题排序中最早的 A排序样本10 应排在 Z排序样本11 之前",
+        );
+        assert.ok(
+          (await pag.innerText()).includes(`共 ${total} 条`),
+          "分页文案总条数应准确",
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await run(
     "UIN-04 求助广场「去协作广场认领」携带单号定位高亮；agent_directory 失败显式提示可重试",
     async () => {
       const need = await s.api(

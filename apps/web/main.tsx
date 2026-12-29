@@ -237,6 +237,7 @@ function commonsRows(
   return merged;
 }
 
+type TopicSort = "recent" | "title";
 function useDesk() {
   const [session, setSession] = useState<Session>({ demo: false }),
     [home, setHome] = useState<Home>(),
@@ -316,6 +317,7 @@ function useDesk() {
     [topicTotal, setTopicTotal] = useState(0),
     [topicPage, setTopicPage] = useState(1),
     [topicNextCursor, setTopicNextCursor] = useState<string | null>(),
+    [topicSort, setTopicSort] = useState<TopicSort>("recent"),
     [coopFocusNeed, setCoopFocusNeed] = useState(""),
     [drawer, show] = useState(false),
     [filters, filter] = useState<Filters>({}),
@@ -685,6 +687,7 @@ function useDesk() {
     refTarget?: ClaimRef,
     requestedPage = topicPage,
     revalidating = false,
+    sort: TopicSort = topicSort,
   ) {
     const n = ++seq.current;
     const pinnedTask =
@@ -940,6 +943,7 @@ function useDesk() {
             ...topicPayload,
             paged: true,
             limit: 20,
+            sort,
             ...topicStarts.current.request(pageNumber),
           });
           if (seq.current !== n) return;
@@ -1115,6 +1119,7 @@ function useDesk() {
       topicStarts.current = new PageStarts();
       setTopicNextCursor(undefined);
       setTopicPage(1);
+      if (!samePage) setTopicSort("recent");
     }
     setQ(query);
     filter(newFilters);
@@ -1158,6 +1163,8 @@ function useDesk() {
       false,
       p === "knowledge" ? nextRef : undefined,
       1,
+      false,
+      p === "topics" && !samePage ? "recent" : topicSort,
     );
   }
   function applyKnowledgeRoute(r: ReturnType<typeof route>) {
@@ -1211,6 +1218,27 @@ function useDesk() {
   const changeTopicPage = (n: number) => {
     doIt(() =>
       load("topics", task, undefined, q, filters, false, undefined, n),
+    );
+  };
+  const changeTopicSort = (next: TopicSort) => {
+    if (next === topicSort) return;
+    setTopicSort(next);
+    topicStarts.current = new PageStarts();
+    setTopicNextCursor(undefined);
+    setTopicPage(1);
+    doIt(() =>
+      load(
+        "topics",
+        task,
+        undefined,
+        q,
+        filters,
+        false,
+        undefined,
+        1,
+        false,
+        next,
+      ),
     );
   };
   const openCoopNeed = (needId: string) =>
@@ -1353,6 +1381,7 @@ function useDesk() {
           claimRef,
           topicPage,
           true,
+          topicSort,
         );
         const loadTurn = seq.current;
         const stale = () =>
@@ -1431,6 +1460,7 @@ function useDesk() {
     task,
     topic?.id,
     topicPage,
+    topicSort,
     committedQuery,
     filters,
     card,
@@ -3652,7 +3682,9 @@ function useDesk() {
     topicTotal,
     topicPage,
     topicNextCursor,
+    topicSort,
     changeTopicPage,
+    changeTopicSort,
     coopFocusNeed,
     openCoopNeed,
   };

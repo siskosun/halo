@@ -23,7 +23,12 @@ import {
   type Obj,
   type Item,
 } from "./model.ts";
-import { rankedPage, topicRank, type TopicRank } from "./ranked-page.ts";
+import {
+  rankedPage,
+  topicRank,
+  topicTitleRank,
+  type TopicRank,
+} from "./ranked-page.ts";
 import { matches, notice, readable, entityMatch } from "./knowledge.ts";
 import { compileQuery, queryFitsContext } from "./chinese.ts";
 import {
@@ -221,8 +226,15 @@ export function list(
 export function list(s: State, c: Ctx, b?: Obj): Item[];
 export function list(s: State, c: Ctx, b: Obj = {}): any {
   const match = compileQuery(b.query);
-  const compare = (a: TopicRank, b: TopicRank) =>
-    b.score - a.score || b.at - a.at || a.id.localeCompare(b.id);
+  const byTitle = b.sort === "title";
+  const compare = (
+    a: TopicRank & { title?: string },
+    b: TopicRank & { title?: string },
+  ) =>
+    byTitle
+      ? String(a.title).localeCompare(String(b.title), "zh-CN") ||
+        a.id.localeCompare(b.id)
+      : b.score - a.score || b.at - a.at || a.id.localeCompare(b.id);
   const rows = values(s.topics)
     .filter(
       (q) =>
@@ -240,12 +252,24 @@ export function list(s: State, c: Ctx, b: Obj = {}): any {
       const score = entityMatch(s, b.query, x)
         ? 110
         : match([x.title, x.release, ...x.functions, ...x.depts]).score;
-      return { x, rank: { score, at: x.at, id: x.id } };
+      const rank: TopicRank & { title?: string } = {
+        score,
+        at: x.at,
+        id: x.id,
+      };
+      if (byTitle) rank.title = x.title;
+      return { x, rank };
     })
     .filter((item) => item.rank.score > 0)
     .sort((a, b) => compare(a.rank, b.rank));
   if (b.paged === true) {
-    const page = rankedPage(rows, b, (row) => row.rank, compare, topicRank);
+    const page = rankedPage(
+      rows,
+      b,
+      (row) => row.rank,
+      compare,
+      byTitle ? topicTitleRank : topicRank,
+    );
     return { ...page, items: page.items.map((row) => row.x) };
   }
   return rows.map((row) => row.x);
