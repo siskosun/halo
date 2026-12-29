@@ -209,9 +209,21 @@ export function CooperationPage({
   const pendingDirect = (b.directPending || []).filter(
     (x) => x.myState === "offered",
   );
-  const acceptDirectInvite = (id: string, round: number) =>
+  const acceptDirectInvite = ({
+    id,
+    round,
+    conditionRevision,
+    claimRevision,
+  }: (typeof pendingDirect)[number]) =>
     doWrite(async (api) => {
-      await api("take_part", { id, round, action: "start", autoTask: true });
+      await api("take_part", {
+        id,
+        round,
+        conditionRevision,
+        claimRevision,
+        action: "start",
+        autoTask: true,
+      });
       toast("已接受定向求助");
       await refresh();
     });
@@ -386,7 +398,17 @@ export function CooperationPage({
         multi("refs", "我的依据", refChoices, false),
         ...dims,
       ],
-      n ? { task, mode: "answer", need: n.id, subject: n.subject } : { task },
+      n
+        ? {
+            task,
+            mode: "answer",
+            need: n.id,
+            subject: n.subject,
+            round: n.round,
+            conditionRevision: n.conditionRevision,
+            claimRevision: n.claimRevision,
+          }
+        : { task },
       (d) => {
         if (!needCapsule) return d;
         const {
@@ -552,7 +574,7 @@ export function CooperationPage({
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => acceptDirectInvite(x.id, x.round)}
+                  onClick={() => acceptDirectInvite(x)}
                 >
                   接受求助
                 </button>
@@ -570,7 +592,13 @@ export function CooperationPage({
                           true,
                         ),
                       ],
-                      { id: x.id, round: x.round, action: "decline" },
+                      {
+                        id: x.id,
+                        round: x.round,
+                        conditionRevision: x.conditionRevision,
+                        claimRevision: x.claimRevision,
+                        action: "decline",
+                      },
                       undefined,
                       async () => {
                         toast("已婉拒并通知发起人");
@@ -772,7 +800,7 @@ export function CooperationPage({
                             ]),
                             reasons,
                           ],
-                          { task, id: n.id },
+                          { task, id: n.id, ...revision(n.id) },
                         )
                       }
                     >
@@ -895,7 +923,13 @@ export function CooperationPage({
                           pick("role", "我的方向", [...roles]),
                           reasons,
                         ],
-                        { task, id: n.id, round: n.round },
+                        {
+                          task,
+                          id: n.id,
+                          round: n.round,
+                          conditionRevision: n.conditionRevision,
+                          claimRevision: n.claimRevision,
+                        },
                       )
                     }
                   >

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { sandbox } from "./sandbox.ts";
@@ -312,6 +312,11 @@ try {
         id: card2.id,
       });
       eq(co2.can_cite, true);
+      const direct = (
+        await a("ops", "search_knowledge", { task: "ops-A-R7" })
+      ).find((row: Obj) => row.id === card2.id);
+      eq(direct.directRead, true);
+      eq(direct.can_cite, false);
 
       // 3) Author CANNOT overwrite already-active verified card directly into shared
       const overwriteAttempt = await a("dev", "propose", {
@@ -354,7 +359,10 @@ try {
     "外置业务术语词典（WB_DICTIONARY_EXTRA）：扩展规范词、新增团队黑话召回、索引版本刷新与冲突拦截",
     async () => {
       const baseVersion = dictionaryVersion;
-      const customPath = join(tmpdir(), "wb-dict-extra-" + Date.now() + ".json");
+      const customPath = join(
+        tmpdir(),
+        "wb-dict-extra-" + Date.now() + ".json",
+      );
       const conflictPath = join(
         tmpdir(),
         "wb-dict-conflict-" + Date.now() + ".json",
@@ -543,6 +551,33 @@ try {
       const opsAuth = { uid: "ops", client: "browser", web: true };
       const devAuth = { uid: "dev", client: "browser", web: true };
 
+      // Force two disjoint snapshots at the same workspace sequence before the mixed workload.
+      let count = 0,
+        release!: () => void;
+      const both = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const timeout = setTimeout(release, 3000);
+      s.flags.afterLock = async (op) => {
+        if (op !== "create_task") return;
+        if (++count === 2) release();
+        await both;
+      };
+      try {
+        await Promise.all(
+          [opsAuth, devAuth].map((auth) =>
+            service.execute(auth, "create_task", {
+              title: "并发独立任务-" + auth.uid,
+              product: "A",
+              release: "R7",
+              request: id("rq"),
+            }),
+          ),
+        );
+      } finally {
+        delete s.flags.afterLock;
+        clearTimeout(timeout);
+      }
       // Fire concurrent mixed writes: 6 unique tasks + 6 same-request tasks + 4 checkouts + 4 capture_drafts
       const [uniqueTasks, dupTasks, checkouts, drafts] = await Promise.all([
         Promise.all(
@@ -622,7 +657,9 @@ try {
         });
         await page.goto(origin, { waitUntil: "networkidle" });
         const loginBtn = page.getByRole("button", {
-          name: new RegExp(uid === "dev" ? "陈屿" : uid === "ops" ? "许言" : uid),
+          name: new RegExp(
+            uid === "dev" ? "陈屿" : uid === "ops" ? "许言" : uid,
+          ),
         });
         await loginBtn.waitFor({ timeout: 6000 });
         await loginBtn.click();
@@ -648,9 +685,13 @@ try {
             .click();
           const dlg = devPage.getByRole("dialog");
           await dlg.waitFor({ timeout: 5000 });
-          const progress=dlg.getByRole("progressbar",{name:"必填项填写进度"});
+          const progress = dlg.getByRole("progressbar", {
+            name: "必填项填写进度",
+          });
           await progress.waitFor();
-          const before=await progress.evaluate(el=>(el as HTMLProgressElement).value);
+          const before = await progress.evaluate(
+            (el) => (el as HTMLProgressElement).value,
+          );
           await dlg
             .getByLabel(/核心经验/)
             .fill("提数计算次日留存时须过滤未激活灰度测试账号，否则留存偏高");
@@ -660,12 +701,20 @@ try {
           await dlg
             .getByLabel(/核实步骤/)
             .fill("在本地 SQL 中加 is_test_account = 0 并核对分母行数");
-          const [done,total]=await progress.evaluate(el=>[(el as HTMLProgressElement).value,(el as HTMLProgressElement).max]);
-          eq(done,before+3);
-          eq(done,total);
-          await dlg
-            .getByRole("button", { name: /确认脱敏并立即分享/ })
-            .click();
+          await devPage.waitForFunction(
+            ({ el, expected }) => el.value === expected,
+            {
+              el: (await progress.elementHandle()) as import("playwright-core").ElementHandle<HTMLProgressElement>,
+              expected: before + 3,
+            },
+          );
+          const [done, total] = await progress.evaluate((el) => [
+            (el as HTMLProgressElement).value,
+            (el as HTMLProgressElement).max,
+          ]);
+          eq(done, before + 3);
+          eq(done, total);
+          await dlg.getByRole("button", { name: /确认脱敏并立即分享/ }).click();
 
           // Direct-read card appears immediately
           await devPage
@@ -678,9 +727,7 @@ try {
         // 2) Cross-department colleague (ops) logs in -> select A·R7 and immediately read dev's shared card!
         const opsPage = await openPilot("ops");
         try {
-          await opsPage
-            .getByLabel("当前任务")
-            .selectOption("ops-A-R7");
+          await opsPage.getByLabel("当前任务").selectOption("ops-A-R7");
           await opsPage
             .getByText("提数计算次日留存时须过滤未激活灰度测试账号")
             .waitFor({ timeout: 8000 });
@@ -726,6 +773,7 @@ try {
     },
   );
 } finally {
+  mkdirSync(".artifacts", { recursive: true });
   writeFileSync(
     ".artifacts/light-sharing.json",
     JSON.stringify(results, null, 2),
@@ -738,4 +786,6 @@ if (failed.length) {
   console.error("Failed cases:", failed);
   process.exit(1);
 }
-console.log(`轻量跨部门分享与优化专项 ${results.length}/${results.length} 全部通过。`);
+console.log(
+  `轻量跨部门分享与优化专项 ${results.length}/${results.length} 全部通过。`,
+);

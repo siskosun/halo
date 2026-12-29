@@ -2,7 +2,7 @@ import { requireProductionConfig } from "../../packages/adapters/production-conf
 import { brokenClaims } from "./claim-health.ts";
 import { sweepSuggestions } from "../../packages/domain/suggestions.ts";
 import { mayRelay, muted, vital } from "../../packages/domain/traffic.ts";
-import { schedule } from "../../packages/domain/routing.ts";
+import { active, invitation, schedule } from "../../packages/domain/routing.ts";
 import { observe, report } from "../../packages/db/telemetry.ts";
 const scope = (op: string, b: Record<string, unknown>) => ({
   op,
@@ -120,12 +120,38 @@ class AccessFailure extends Error {
   }
 }
 
+class ObsoleteInvite extends Error {}
+function obsoleteInvite(s: State, j: Item, at: number) {
+  if (j.kind !== "direct_invite") return false;
+  const n = s.needs[j.need];
+  const h = n && invitation(s, n, j.owner);
+  return (
+    !n ||
+    n.visibility !== "direct" ||
+    n.round !== (j.round ?? 1) ||
+    n.topic !== j.topic ||
+    !active(s, n, at) ||
+    !n.targetOwners?.includes(j.owner) ||
+    !h?.direct ||
+    h.owner !== j.owner ||
+    h.round !== n.round ||
+    h.state !== "offered" ||
+    h.agentProfileId !== j.recipientAgentProfileId
+  );
+}
+function finishInvite(j: Item) {
+  delete j.lease;
+  j.state = "done";
+  j.silent = true;
+  j.skipReason = "invitation_inactive";
+}
 function checkDelivery(s: State, j: Item, db: Store) {
   const current = s.outbox[j.id];
   need(
     current?.lease === j.lease && current.state === "sending",
     "通知租约已变更",
   );
+  if (obsoleteInvite(s, current, Date.now())) throw new ObsoleteInvite();
   need(!paused(s, j), "通知投递已暂停");
   const reason = accessFailure(s, j, db);
   if (reason) throw new AccessFailure(reason);
@@ -191,6 +217,13 @@ export async function tick(
             j.reconcile = true;
             unsettled++;
           }
+        for (const j of values(s.outbox))
+          if (
+            j.next <= now &&
+            !["manual", "done"].includes(j.state) &&
+            obsoleteInvite(s, j, now)
+          )
+            finishInvite(j);
         for (const j of values(s.outbox)) {
           if (jobs.length + blocked.length >= 20) break;
           if (
@@ -245,6 +278,7 @@ export async function tick(
   for (let i = 0; i < unsettled; i++) observe("delivery_unsettled");
   blocked.forEach(reportFailure);
   if (!jobs.length) return;
+  const obsolete = new Set<string>();
   const failures = new Map<string, FailureReason>();
   for (let offset = 0; offset < jobs.length; offset += 5)
     await Promise.all(
@@ -310,6 +344,10 @@ export async function tick(
           stage = "relay";
           await send!(j.owner, j.id, metas[j.id]);
         } catch (error) {
+          if (error instanceof ObsoleteInvite) {
+            obsolete.add(j.id);
+            return;
+          }
           failures.set(
             j.id,
             stage === "relay"
@@ -328,6 +366,12 @@ export async function tick(
       for (const j of jobs) {
         const x = s.outbox[j.id];
         if (!x || x.lease !== j.lease || x.state !== "sending") continue;
+        if (obsolete.has(j.id)) {
+          finishInvite(x);
+          x.tries--;
+          delete x.reservedAt;
+          continue;
+        }
         const reason = failures.get(j.id);
         if (reason) {
           if (reason === "directory_stale") x.tries--;

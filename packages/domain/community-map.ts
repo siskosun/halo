@@ -22,6 +22,7 @@ import {
 import {
   decision,
   claimMetricGate,
+  effectiveReuse,
   isBlindIsolated,
   createBlindChecker,
   neutral,
@@ -372,7 +373,13 @@ function isClaimHealthy(
   x: Item,
   holdClaims?: Set<string>,
 ): boolean {
-  if (x.state !== "active") return false;
+  if (
+    x.state !== "active" ||
+    !x.reviewedBy ||
+    claimMetricGate(s, c, x).blocked ||
+    x.parents.some((p: string) => decision(s, c, s.claims[p], x) !== "ok")
+  )
+    return false;
   if ((x.from ?? 0) > c.now || (x.until ?? Infinity) <= c.now) return false;
   if (s.policies[x.product]?.frozen) return false;
   if (
@@ -554,8 +561,6 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
     if (arr) arr.push(g);
     else grantsByOwnerPid.set(k, [g]);
   }
-  const openDisputes = disputeIndex(s).open;
-
   return profiles
     .map((ap) => {
       const owner = s.people[ap.owner];
@@ -574,12 +579,7 @@ function agentCards(s: State, c: Ctx, b: Obj = {}): AgentCard[] {
       const helped = new Set<string>();
       for (const claimId of authoredIds) {
         for (const r of issuesByClaim.get(claimId) || []) {
-          if (
-            r.verified &&
-            r.independent &&
-            r.outcome === "success" &&
-            !openDisputes.has(r.claim)
-          ) {
+          if (effectiveReuse(s, c, r)) {
             reusedTasks.add(r.task);
             if (isCommons(s, s.claims[r.claim]?.product))
               commonsReusedTasks.add(r.task);
@@ -1046,13 +1046,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
   const verifiedRowByTask = new Map<string, Item>();
   const recentReuseTasks = new Set<string>();
   for (const r of issues) {
-    if (
-      r.verified &&
-      r.independent &&
-      r.outcome === "success" &&
-      !dIdx.open.has(r.claim) &&
-      !claimMetricGate(s, c, s.claims[r.claim]).blocked
-    ) {
+    if (effectiveReuse(s, c, r)) {
       if (!reuseByClaim.has(r.claim)) reuseByClaim.set(r.claim, new Set());
       reuseByClaim.get(r.claim)!.add(r.task);
       if (!verifiedRowByTask.has(r.task)) verifiedRowByTask.set(r.task, r);
@@ -1347,7 +1341,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
         addLink(keys[i], keys[j], "collab", q.state === "open");
   }
   for (const r of issues) {
-    if (!r.verified || !r.independent || r.outcome !== "success") continue;
+    if (!effectiveReuse(s, c, r)) continue;
     const cl = s.claims[r.claim];
     const author = cl && s.people[cl.owner];
     const reuser = s.people[r.owner];
@@ -1446,12 +1440,7 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
     }
   }
   for (const r of issues) {
-    if (
-      r.verified &&
-      r.independent &&
-      r.outcome === "success" &&
-      !dIdx.open.has(r.claim)
-    ) {
+    if (effectiveReuse(s, c, r)) {
       const cl = s.claims[r.claim];
       if (!cl) continue;
       feed.push({
@@ -1579,9 +1568,12 @@ export function communityMap(s: State, c: Ctx, b: Obj = {}): CommunityMapView {
                     const claim = row ? s.claims[row.claim] : undefined;
                     const task = s.tasks[taskId];
                     return {
-                      task: taskId,
+                      task:
+                        task && allowedTask(c, task)
+                          ? taskId
+                          : "reuse-" + row?.id,
                       title:
-                        task && sees(c, task)
+                        task && allowedTask(c, task)
                           ? String(task.title || taskId)
                           : "复用任务",
                       claim: row?.claim || "",

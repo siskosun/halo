@@ -968,10 +968,12 @@ try {
       );
       assert.equal(reopened.state, "open");
       const st3 = await s.read((st) => ({
-        qs: st.topics[n2.topic].state,
+        qs: st.topics[reopened.topic].state,
         hs: Object.values(st.helpers).filter((h) => h.need === n2.id),
       }));
       assert.equal(st3.qs, "open");
+      assert.notEqual(reopened.topic, n2.topic);
+      assert.equal(await s.read((st) => st.topics[n2.topic].state), "archived");
       assert.equal(st3.hs.length, 2);
       assert.ok(st3.hs.some((h) => h.state === "offered" && h.round === 2));
 
@@ -995,6 +997,41 @@ try {
     },
   );
 
+  await check("91. 只处理当轮邀请，讨论与反例保持未读", async () => {
+    for (const action of ["start", "decline"]) {
+      await s.reset();
+      const n = await sendDirect();
+      for (const kind of ["counter", "answer"])
+        await s.api("ops", "reply", {
+          topic: n.topic,
+          kind,
+          body: "发送补充核实样本记录" + kind,
+        });
+      const inbox = async () =>
+        (await s.api("qa", "inbox")).filter(
+          (x: Obj) => x.need === n.id && x.state === "pending",
+        );
+      const before = await inbox();
+      assert.equal(before.length, 3);
+      await s.api("qa", "take_part", {
+        task: "qa-A-R7",
+        id: n.id,
+        action,
+        round: 1,
+      });
+      assert.deepEqual(
+        (await inbox()).map((x: Obj) => x.id),
+        before
+          .filter((x: Obj) => x.kind !== "direct_invite")
+          .map((x: Obj) => x.id),
+      );
+      await s.api("qa", "acknowledge", {
+        id: (await inbox())[0].id,
+        action: "seen",
+      });
+      assert.equal((await inbox()).length, 1);
+    }
+  });
   await check("12b. 重开后按轮次投递、去重并拒绝旧邀请", async () => {
     await raiseCollabQuota();
     const ops = go(await reqToken()),
@@ -1015,7 +1052,7 @@ try {
           request: "round-" + round + "-" + action,
           ...(action === "reopen"
             ? { due, round: Math.max(1, round - 1), conditionRevision: 0 }
-            : {}),
+            : { round: round - 1, conditionRevision: 0 }),
         },
         true,
       );
@@ -1679,6 +1716,7 @@ try {
       const refB = await ev("qa", "qa-resume-src", "resume-b");
       const ansB = await qaCall("share_finding", {
         task: "qa-A-R7",
+        claimRevision: 2,
         need: n.id,
         mode: "answer",
         kind: "实验结果",

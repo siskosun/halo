@@ -35,7 +35,7 @@ import {
   same,
 } from "./routing.ts";
 import {
-  decision,
+  reuseDecision,
   neutral,
   pathAccess,
   unresolved,
@@ -160,6 +160,7 @@ export function openings(s: State, c: Ctx, t: Item, b: Obj) {
           h?.state === "working" && h.until <= c.now ? "expired" : h?.state,
         why: h?.why || "已授权的开放求助",
         until: h?.until,
+        claimRevision: h?.claimRevision ?? 1,
         notify: !!(
           cfg.wake &&
           h?.prompted &&
@@ -281,7 +282,7 @@ export function board(s: State, c: Ctx, t: Item) {
       return (
         (active(s, n, c.now) &&
           cfg.matching &&
-          (!p?.muted || m.priority === 0) &&
+          (n.visibility === "direct" || !p?.muted || m.priority === 0) &&
           m.deliver <= c.now &&
           (!m.later || m.later <= c.now)) ||
         !!m.grade ||
@@ -337,7 +338,7 @@ export function board(s: State, c: Ctx, t: Item) {
           cfg.wake &&
           m.state === "pending" &&
           active(s, n, c.now) &&
-          (!p?.muted || m.priority === 0) &&
+          (n.visibility === "direct" || !p?.muted || m.priority === 0) &&
           wakeOnce(s, m, c, n, f.owner, "match:" + m.id),
       };
     });
@@ -430,9 +431,7 @@ export function board(s: State, c: Ctx, t: Item) {
     .map((r) => ({
       id: r.id,
       subject: neutral(s.claims[r.claim]).subject,
-      status: decision(s, c, s.claims[r.claim], t, new Set(), {
-        allowCommons: r.crossCommons === true,
-      }),
+      status: reuseDecision(s, c, r),
       disputed: openDisputes.has(r.claim),
     }));
   const directInbox = values(s.needs)
@@ -465,7 +464,8 @@ export function board(s: State, c: Ctx, t: Item) {
         due: n.due,
         topic: n.topic,
         myState: h.state,
-        round: n.round,
+        ...conditionVersion(n),
+        claimRevision: h.claimRevision ?? 1,
         until: h.until,
         ...(h.task ? { boundTask: h.task } : {}),
         fromAgentProfileId: n.agentProfileId,
@@ -520,7 +520,8 @@ export function board(s: State, c: Ctx, t: Item) {
         due: n.due,
         topic: n.topic,
         myState: h.state,
-        round: n.round,
+        ...conditionVersion(n),
+        claimRevision: h.claimRevision ?? 1,
         why: h.why,
         originTask: n.task,
         ...(h.task ? { boundTask: h.task } : {}),

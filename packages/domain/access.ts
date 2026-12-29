@@ -434,7 +434,7 @@ export async function authorize(db: Store, p: Scope) {
       granted: new Map<string, string>(),
       audience: new Map<string, Set<string>>(),
     };
-  const { refs, recipients, promoteSource, directRefChecks } = await db.tx(
+  const sources = await db.tx(
     "refs",
     (s) => {
       const c = acting(s, auth, db.flags.now?.() ?? Date.now(), op, true);
@@ -556,7 +556,29 @@ export async function authorize(db: Store, p: Scope) {
       }
       if (op === "acknowledge" && b.action === "reassign" && b.assignee)
         recipients.set(b.assignee, refs);
-      return { refs, recipients, promoteSource, directRefChecks };
+      // The need can contain private sources unavailable to its helper. Check
+      // the requester's own work-board view independently of recipient sharing.
+      const n = op === "share_finding" && b.need ? s.needs[b.need] : undefined;
+      let assessment: { owner: string; refs: Item[] } | undefined;
+      if (n?.visibility === "direct" && n.targetOwners?.includes(c.uid)) {
+        const keys = closure(
+          s,
+          [
+            ...(n.refs ?? []),
+            ...(b.refs ?? []),
+            ...(s.topics[b.topic]?.refs ?? []),
+          ],
+          [n.claim, b.prior].filter(Boolean),
+        );
+        assessment = {
+          owner: n.owner,
+          refs: [...keys]
+            .map((key) => s.evidence[key])
+            .filter(Boolean)
+            .map(({ id, source, revision }) => ({ id, source, revision })),
+        };
+      }
+      return { refs, recipients, promoteSource, directRefChecks, assessment };
     },
     true,
     false,
@@ -566,6 +588,8 @@ export async function authorize(db: Store, p: Scope) {
       projectionNow: db.flags.now?.() ?? Date.now(),
     },
   );
+  const { refs, recipients, promoteSource, directRefChecks, assessment } =
+    sources;
   const needsPendingSource = registered || Boolean(promoteSource);
   if (registered)
     refs.push({ id: "pending-source", source: b.source, revision: b.revision });
@@ -628,5 +652,14 @@ export async function authorize(db: Store, p: Scope) {
     for (const [uid, expected, ok] of chunk)
       if (ok.size === expected) audience.set(uid, new Set(ok.keys()));
   }
-  return { granted, audience, directRefChecks };
+  const assessmentGrants = assessment
+    ? {
+        owner: assessment.owner,
+        granted: await check(
+          { uid: assessment.owner, client: "browser", web: true },
+          assessment.refs,
+        ),
+      }
+    : undefined;
+  return { granted, audience, directRefChecks, assessmentGrants };
 }

@@ -58,6 +58,12 @@ export const suites = {
   traffic: { scripts: ["test:traffic"], browser: true },
   governance: { scripts: ["test:governance"], browser: true },
   review: { scripts: ["test:review"], browser: true },
+  eligibility: {
+    scripts: ["test:p0:batch1", "test:eligibility"],
+    browser: true,
+  },
+  lifecycle: { scripts: ["test:lifecycle"], browser: true },
+  webState: { scripts: ["test:web-state"], browser: true },
 } as const satisfies Record<string, Suite>;
 
 export type Area = keyof typeof suites;
@@ -75,6 +81,34 @@ export function areasFor(paths: readonly string[]): Area[] {
       areas.add("clients");
       areas.add("cards");
     }
+    const shared =
+      /^(packages\/(domain\/(model|service)|contracts\/actions|db\/store)|apps\/server\/http|tests\/sandbox)\.ts$/.test(
+        path,
+      ) || path === "package.json";
+    const projection = path === "packages/db/projection.ts";
+    if (
+      shared ||
+      projection ||
+      /^(packages\/domain\/(knowledge|metrics|answer-scope|reuse|pages|governance|review|community-map|records|fit|access|community)|tests\/(eligibility|p0-batch1|light-sharing|governance-review))\.ts$/.test(
+        path,
+      )
+    )
+      areas.add("eligibility");
+    if (
+      shared ||
+      projection ||
+      /^(apps\/worker\/|packages\/(domain\/(assistance|board|routing|community|traffic)|contracts\/collaboration)\.ts$|tests\/(lifecycle|direct-help|directory-sync)\.ts$)/.test(
+        path,
+      )
+    )
+      areas.add("lifecycle");
+    if (
+      shared ||
+      /^(apps\/web\/.*\.tsx?$|tests\/(web-state|retry-idempotency)\.ts$)/.test(
+        path,
+      )
+    )
+      areas.add("webState");
     const companionTest = /^tests\/companion-(fixture|ledger)\.ts$/.test(path);
     if (
       path.startsWith("apps/companion/") ||

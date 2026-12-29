@@ -103,7 +103,6 @@ import {
   totals,
   recordUse,
   metricGate,
-  claimMetricGate,
   contractConflictReason,
   unresolved,
   reuseDecision,
@@ -668,7 +667,8 @@ function run(
           issues.map((r) => ({
             ...r,
             disputed: unresolved(s, r.claim),
-            status: s.claims[r.claim]?.state === "active" ? "ok" : "inactive",
+            status: reuseDecision(s, c, r),
+            independent: r.independent && independentUse(s.claims[r.claim], r),
           })),
         ),
         openCorrections: impacted.length,
@@ -835,6 +835,12 @@ function run(
       human(c);
       const d = get(s, "drafts", b.id);
       need(mine(d));
+      need(
+        (b.revision ?? 1) === (d.revision ?? 1),
+        "私稿已更新，请重新核对",
+        409,
+        "stale",
+      );
       delete s.drafts[b.id];
       return { id: b.id, state: "discarded" };
     }
@@ -867,6 +873,7 @@ function run(
       need(
         decision(s, c, x, t, new Set(), {
           allowCommons: r.crossCommons === true,
+          detailedMetricGate: true,
         }) === "ok",
         "资料已变更，请重新核验",
         409,
@@ -1306,11 +1313,27 @@ function run(
       const queue = reviewQueue(s, c);
       return {
         ...queue,
-        outcomes: queue.outcomes.map((r) =>
-          claimMetricGate(s, c, s.claims[r.claim]).blocked
-            ? { ...r, blockedReason: contractConflictReason }
-            : r,
-        ),
+        outcomes: queue.outcomes.map((r) => {
+          const status = reuseDecision(s, c, r);
+          const { id, artifacts, proof, reason, claim } = r;
+          const material = {
+            id,
+            claim,
+            artifacts,
+            proof,
+            reason,
+            materialRevision: r.materialRevision ?? 1,
+          };
+          return status === "ok"
+            ? material
+            : {
+                ...material,
+                blockedReason:
+                  status === "contract_conflict"
+                    ? contractConflictReason
+                    : "资料或取用范围已改变，请重新核验",
+              };
+        }),
       };
     }
     case "review":
@@ -1501,7 +1524,8 @@ function run(
               ...(lightDirect
                 ? {
                     shareTier,
-                    can_cite: usable && shareTier === "verified",
+                    // Reading a search result never issues a task-bound citation.
+                    can_cite: false,
                     directRead: true,
                     ...(x.delegated ? { delegated: true } : {}),
                     ...(x.capsule ? { capsule: x.capsule } : {}),
@@ -1562,13 +1586,26 @@ function run(
           r.artifacts.length &&
           r.outcome === "success",
       );
-      if (b.ok)
+      // Older clients can still review an unchanged first submission.
+      need(
+        (b.materialRevision ?? 1) === (r.materialRevision ?? 1) &&
+          !r.verified &&
+          !r.verifiedBy,
+        "验收材料或决定已变更，请刷新后核对",
+        409,
+        "stale",
+      );
+      if (b.ok) {
+        const status = reuseDecision(s, c, r);
         need(
-          !claimMetricGate(s, c, x).blocked,
+          status !== "contract_conflict",
           contractConflictReason,
           409,
           "contract_conflict",
         );
+        need(status === "ok", "资料或取用范围已改变，请重新核验", 409, "stale");
+      }
+      r.verifiedAt = c.now;
       r.verified = b.ok;
       r.verifiedBy = c.uid;
       r.independent = independentUse(x, r);
@@ -1598,6 +1635,8 @@ function run(
           release: r.release,
           artifacts: r.artifacts,
           verified: r.verified,
+          rejected: !r.verified && !!r.verifiedBy,
+          reviewHistory: r.reviewHistory ?? [],
           independent: r.independent && independentUse(s.claims[r.claim], r),
           outcome: r.outcome,
           status: reuseDecision(s, c, r),
@@ -1620,7 +1659,9 @@ function run(
         historicalVerified: new Set(
           rows
             .filter(
-              (r) => r.independent && r.verified && r.outcome === "success",
+              (r) =>
+                (r.independent && r.verified && r.outcome === "success") ||
+                r.reviewHistory.some((h: Obj) => h.verified && h.independent),
             )
             .map((r) => r.task),
         ).size,
@@ -1990,6 +2031,7 @@ function renderNotices(s: State, c: Ctx, rows: State["notices"][string][]) {
     const directInvite = n.kind === "direct_invite" && n.need;
     // 旧版只在首轮发送邀请。无轮次的回执则可能来自后续轮次，不推断。
     const round = n.round ?? (directInvite ? 1 : undefined);
+    const directNeed = directInvite ? s.needs[n.need] : undefined;
     const invH = directInvite
       ? invitation(s, { id: n.need, round }, c.uid)
       : undefined;
@@ -1998,7 +2040,21 @@ function renderNotices(s: State, c: Ctx, rows: State["notices"][string][]) {
       ...(n.note ? { note: n.note } : {}),
       ...(n.domainMismatch ? { domainMismatch: true } : {}),
       ...(round !== undefined ? { round } : {}),
-      ...(directInvite ? { myState: invH?.state ?? "ended" } : {}),
+      ...(directInvite
+        ? {
+            conditionRevision: directNeed?.conditionRevision ?? 0,
+            claimRevision: invH?.claimRevision ?? 1,
+            myState:
+              !directNeed ||
+              directNeed.round !== round ||
+              (directNeed.due && directNeed.due <= c.now) ||
+              !["open", "checking", "waiting", "disputed"].includes(
+                directNeed.state,
+              )
+                ? "ended"
+                : (invH?.state ?? "ended"),
+          }
+        : {}),
       product: topic?.product || visible?.product,
       release: topic?.release || visible?.release,
       linkedState: topic?.state || visible?.state,
@@ -2190,6 +2246,7 @@ export class Service {
       if (transportModel !== undefined)
         (c as Obj).transportModel = transportModel;
       c.directRefChecks = permitted?.directRefChecks;
+      c.assessmentGrants = permitted?.assessmentGrants;
       c.countsUnavailable = permitted?.countsUnavailable;
       Object.assign(c, {
         tenant: this.db.tenant,
@@ -2311,6 +2368,11 @@ export class Service {
       )
         issuePacket(s, c, s.claims[out.id], b.domain ?? "general", "提交候选");
       if (!read && !readOnlyInit) {
+        // A duplicate may refer to an older attachment. Only a fresh evidence row
+        // authorizes the client to discard the exact draft it submitted.
+        if (op === "evidence")
+          out.applied =
+            out.live === true && !out.duplicate && out.state !== "draft";
         if (op === "reply" || op === "ask" || op === "supplement") {
           out.applied =
             !!out.message &&
@@ -2330,6 +2392,7 @@ export class Service {
             "action",
             "round",
             "conditionRevision",
+            "claimRevision",
             "roots",
             "verified",
             "frozen",

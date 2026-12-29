@@ -303,7 +303,10 @@ export function HomePage({
                 className="danger-action"
                 onClick={() =>
                   doWrite(async (api) => {
-                    await api("discard_draft", { id: d.id });
+                    await api("discard_draft", {
+                      id: d.id,
+                      revision: d.revision ?? 1,
+                    });
                     await refresh();
                   })
                 }

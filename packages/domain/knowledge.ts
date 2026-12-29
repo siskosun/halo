@@ -255,6 +255,8 @@ export function decision(
     blind?: BlindChecker;
     holdDisputes?: Set<string>;
     rootChecked?: boolean;
+    // Writers needing detailed diagnostics evaluate the root gate with the request contract.
+    detailedMetricGate?: boolean;
   } = {},
 ): string {
   if (!x || seen.has(x.id) || seen.size >= 128) return "broken";
@@ -323,6 +325,11 @@ export function decision(
     )
   )
     return "broken";
+  if (
+    (seen.size || !opts.detailedMetricGate) &&
+    claimMetricGate(s, c, x).blocked
+  )
+    return "contract_conflict";
   return "ok";
 }
 export function entityMatch(s: State, query: string | undefined, x: Item) {
@@ -351,7 +358,14 @@ export function reuseDecision(s: State, c: Ctx, r: Item) {
   const status = decision(s, c, x, t, new Set(), {
     allowCommons: r.crossCommons === true,
   });
-  return status === "ok" && claimMetricGate(s, c, x).blocked
+  return status === "ok" &&
+    r.requestContract &&
+    metricGate(s, c, x, {
+      stage: "current",
+      target: r.id,
+      audit: false,
+      request: r.requestContract,
+    }).blocked
     ? "contract_conflict"
     : status;
 }
@@ -612,7 +626,7 @@ export function search(
           },
         );
       }
-      if (status === "ok" && claimMetricGate(s, c, x).blocked)
+      if (lightShared && status === "ok" && claimMetricGate(s, c, x).blocked)
         status = "contract_conflict";
       const usable = status === "ok";
       const blockedReason = blockedReasonFor(s, c, x, status, hasHoldDispute);
@@ -977,6 +991,7 @@ export function issue(s: State, c: Ctx, t: Item, b: Obj, key: string) {
     isCommons(s, chosen.product);
   const d = decision(s, c, chosen, t, new Set(), {
     allowCommons: isCrossCommons,
+    detailedMetricGate: true,
   });
 
   const question = b.query?.trim();
@@ -1333,6 +1348,33 @@ export function reconcile(s: State, now: number, full = true) {
   }
   return count;
 }
+// Archive a decision with the material it covered before opening another review.
+function reviseMaterial(r: Item) {
+  if (r.verifiedBy) {
+    (r.reviewHistory ??= []).push({
+      revision: r.materialRevision ?? 1,
+      artifacts: structuredClone(r.artifacts),
+      proof: r.proof,
+      reason: r.reason,
+      verified: r.verified,
+      independent: r.independent,
+      verifiedBy: r.verifiedBy,
+      resultReason: r.resultReason,
+      verifiedAt: r.verifiedAt,
+    });
+  }
+  r.materialRevision = (r.materialRevision ?? 1) + 1;
+  r.verified = false;
+  for (const key of [
+    "verifiedAt",
+    "verifiedBy",
+    "resultReason",
+    "independent",
+    "proof",
+    "reason",
+  ])
+    delete r[key];
+}
 export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
   let r = get(s, "issues", b.id);
   need(r.task === t.id && r.owner === c.uid);
@@ -1350,6 +1392,7 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
     need(
       decision(s, c, x, t, new Set(), {
         allowCommons: r.crossCommons === true,
+        detailedMetricGate: true,
       }) === "ok",
       "版本或依据已变化，请重新取用",
       409,
@@ -1360,11 +1403,11 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
   const gate: { contractCheck?: ContractCheckResult; blocked: boolean } =
     op === "cite" ||
     op === "bind_artifact" ||
-    (op === "report_outcome" && b.outcome === "success")
+    (op === "report_outcome" && !correctiveReport)
       ? metricGate(s, c, x, {
           stage: op,
           target: r.id,
-          request: op === "report_outcome" ? undefined : r.requestContract,
+          request: r.requestContract,
         })
       : { blocked: false };
   const contractCheck = gate.contractCheck;
@@ -1402,6 +1445,15 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
       if (b.outcome === "unused") check(!r.cited, "已引用的任务不能标为未采用");
       if (b.outcome === "success")
         check(r.artifacts.length > 0 && b.proof, "请关联实际产物与验收依据");
+      if (
+        r.outcome === "success" &&
+        (r.verifiedBy ||
+          r.proof !== b.proof ||
+          r.reason !== b.reason ||
+          b.outcome !== "success")
+      )
+        reviseMaterial(r);
+      r.materialRevision ??= 1;
       r.outcome = b.outcome;
       r.proof = b.proof;
       r.verified = false;
@@ -1417,6 +1469,10 @@ export function recordUse(s: State, c: Ctx, t: Item, b: Obj, op: string) {
         (y: Obj) => y.artifact === b.artifact && y.version === b.version,
       )
     ) {
+      if (r.outcome === "success") {
+        reviseMaterial(r);
+        r.outcome = "pending";
+      }
       r.artifacts.push({ artifact: b.artifact, version: b.version, at: c.now });
       r.verified = false;
     }

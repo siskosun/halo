@@ -28,9 +28,10 @@ export const collabNames: Record<string, string> = {
   manage_need:
     "变更自己的需求。append_conditions 仅限发起员工在原单追加，须传 conditions、round、conditionRevision。条件追加或重开后核验与关单均须重读版本。",
   take_part:
-    "在当前委托范围说明验证方向、认领或退出；direct 邀请请传 inbox 或 work_board 返回的 round（重开后必传），可用 start 接受（无同范围任务时可传 autoTask=true 在授权允许下自建本人承接任务）或 decline 拒绝（无需同范围任务，reason 可选并通知发起人；拒绝后该名片凭据不可再读回该定向讨论串）。若邀请已在网页或其他任务下接受过（myState=working 且 boundTask 与当前任务不同），受邀名片凭据可显式传 action='start' + task=当前任务改绑承接任务（未提交核验前最多 3 次，返回 reboundFromTask），再调 share_finding(mode='answer')",
+    "在当前委托范围说明验证方向、认领或退出；direct 邀请请传 inbox 或 work_board 返回的 round（重开后必传，条件或认领变更后同时传 conditionRevision、claimRevision），可用 start 接受（无同范围任务时可传 autoTask=true 在授权允许下自建本人承接任务）或 decline 拒绝（无需同范围任务，reason 可选并通知发起人；拒绝后该名片凭据不可再读回该定向讨论串）。若邀请已在网页或其他任务下接受过（myState=working 且 boundTask 与当前任务不同），受邀名片凭据可显式传 action='start' + task=当前任务改绑承接任务（未提交核验前最多 3 次，返回 reboundFromTask），再调 share_finding(mode='answer')",
   recommend: "推荐有相应方向的协作者，不转发问题正文和权限",
-  share_finding: "保存来源可追溯的候选或提交定向验证，不产生正式结论",
+  share_finding:
+    "保存来源可追溯的候选或提交定向验证，不产生正式结论。定向验证须传工作板的 round、conditionRevision、claimRevision，变更后重读再提交",
   attend: "处理当前任务的匹配提示，已读不等于解决",
   follow_up: "为实际取用登记回访日期或检查结果",
   record_check: "按里程碑登记本轮协作决策、结果和耗时",
@@ -188,6 +189,8 @@ export function collaborationShapes(k: typeof import("./actions.ts").key) {
     },
     take_part: {
       id: k,
+      claimRevision: z.number().int().positive().optional(),
+      conditionRevision: z.number().int().nonnegative().optional(),
       round: z.number().int().positive().optional(),
       task: k.optional(),
       autoTask: z.boolean().optional(),
@@ -197,6 +200,9 @@ export function collaborationShapes(k: typeof import("./actions.ts").key) {
     },
     recommend: { ...row, helper: k, reason: memo },
     share_finding: {
+      round: stamp.optional(),
+      conditionRevision: z.number().int().nonnegative().optional(),
+      claimRevision: z.number().int().positive().optional(),
       ...scope,
       ...dims,
       kind: z.enum(labels),

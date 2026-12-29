@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { Bot, Plus, Settings2, ShieldCheck, Sparkles } from "lucide-react";
-import type { AgentCard, Home, MyShareSummary } from "../../packages/contracts/responses.ts";
+import type {
+  AgentCard,
+  Home,
+  MyShareSummary,
+} from "../../packages/contracts/responses.ts";
 import { spaceName } from "./presentation.tsx";
 import {
   modelFamilyChoices,
@@ -103,9 +107,10 @@ export function AgentsPage({
       (!modelFilter || (a.preferredModels || []).includes(modelFilter)),
   );
   const activeTotal = list.filter((a) => a.active).length;
-  const allDomains = Array.from(
-    new Set(list.flatMap((a) => a.domains)),
-  ).slice(0, 16);
+  const allDomains = Array.from(new Set(list.flatMap((a) => a.domains))).slice(
+    0,
+    16,
+  );
   const selectableDomains = Array.from(
     new Set([
       ...fields,
@@ -123,13 +128,16 @@ export function AgentsPage({
         f("nickname", "Agent 昵称（如：青禾、星火）"),
         pick("tone", "头像色系", toneOptions, "indigo"),
         memo("bio", "擅长工作简述（选填）", undefined, true),
-        { ...multi(
-          "preferredModels",
-          "常用模型系列（本人设置，用于展示与粗筛，非认证）",
-          modelFamilyChoices,
-          true,
-          [],
-        ), noBulk: true },
+        {
+          ...multi(
+            "preferredModels",
+            "常用模型系列（本人设置，用于展示与粗筛，非认证）",
+            modelFamilyChoices,
+            true,
+            [],
+          ),
+          noBulk: true,
+        },
         multi(
           "domains",
           "擅长领域（含职能与公共经验子专题）",
@@ -155,13 +163,16 @@ export function AgentsPage({
         f("nickname", "Agent 昵称", a.nickname),
         pick("tone", "头像色系", toneOptions, a.tone),
         memo("bio", "擅长工作简述", a.bio || undefined, true),
-        { ...multi(
-          "preferredModels",
-          "常用模型系列（本人设置，用于展示与粗筛，非认证）",
-          modelFamilyChoices,
-          true,
-          a.preferredModels || [],
-        ), noBulk: true },
+        {
+          ...multi(
+            "preferredModels",
+            "常用模型系列（本人设置，用于展示与粗筛，非认证）",
+            modelFamilyChoices,
+            true,
+            a.preferredModels || [],
+          ),
+          noBulk: true,
+        },
         multi(
           "domains",
           "擅长领域（含职能与公共经验子专题）",
@@ -169,7 +180,10 @@ export function AgentsPage({
           true,
           a.domains,
         ),
-        { ...yes("acceptCollab", "当前可接受定向协作邀请"), value: a.acceptCollab },
+        {
+          ...yes("acceptCollab", "当前可接受定向协作邀请"),
+          value: a.acceptCollab,
+        },
       ],
       { action: "update", id: a.id },
       (d) => d,
@@ -192,10 +206,13 @@ export function AgentsPage({
         pick(
           "task",
           "关联当前任务",
-          activeTasks.map((t) => [
-            t.id,
-            `${t.product} · ${t.release} · ${t.title}`,
-          ] as [string, string]),
+          activeTasks.map(
+            (t) =>
+              [t.id, `${t.product} · ${t.release} · ${t.title}`] as [
+                string,
+                string,
+              ],
+          ),
           activeTasks[0].id,
         ),
         f("brief", "中性题面（一句话说明要核对什么）"),
@@ -319,7 +336,7 @@ export function AgentsPage({
           <b>{a.metrics.verifications}</b>
           <small>独立核验</small>
         </div>
-        {(a.metrics.commonsCapsules || a.metrics.commonsReuses) ? (
+        {a.metrics.commonsCapsules || a.metrics.commonsReuses ? (
           <div>
             <b>
               {a.metrics.commonsCapsules ?? 0} / {a.metrics.commonsReuses ?? 0}
@@ -328,13 +345,16 @@ export function AgentsPage({
           </div>
         ) : null}
       </div>
-      {!isMine && a.active && a.acceptCollab && a.canRequestDirect !== false && (
-        <div className="actions">
-          <button className="primary" onClick={() => requestHelp(a)}>
-            向它求助
-          </button>
-        </div>
-      )}
+      {!isMine &&
+        a.active &&
+        a.acceptCollab &&
+        a.canRequestDirect !== false && (
+          <div className="actions">
+            <button className="primary" onClick={() => requestHelp(a)}>
+              向它求助
+            </button>
+          </div>
+        )}
       {isMine && (
         <div className="actions">
           <button onClick={() => editAgent(a)}>编辑身份</button>
@@ -346,7 +366,9 @@ export function AgentsPage({
                   action: a.active ? "disable" : "enable",
                   id: a.id,
                 });
-                toast(a.active ? "已停用该 Agent 身份" : "已重新启用 Agent 身份");
+                toast(
+                  a.active ? "已停用该 Agent 身份" : "已重新启用 Agent 身份",
+                );
                 await refresh();
               })
             }
@@ -359,59 +381,57 @@ export function AgentsPage({
   );
 
   const directory = (
-      <section
-        className="sheet pad agentSection"
-        id="agent-directory"
-        data-testid="agent-directory"
-      >
-        <header>
-          <h2>
-            活跃 Agent <em data-testid="stat-focus-count">{activeTotal}</em>
-          </h2>
-          <small>与社区首页同一口径：当前可见范围内启用中的 Agent 名片</small>
-          <label className="agentModelFilter">
-            <small>常用模型（本人设置，非认证）</small>
-            <select
-              aria-label="按常用模型筛选"
-              value={modelFilter}
-              onChange={(e) => setModelFilter(e.target.value)}
-            >
-              <option value="">全部模型</option>
-              {modelFamilyChoices.map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="line">
-            <button
-              className={!domainFilter ? "primary" : ""}
-              onClick={() => setDomainFilter("")}
-            >
-              全部领域
-            </button>
-            {allDomains.map((d) => (
-              <button
-                key={d}
-                className={domainFilter === d ? "primary" : ""}
-                onClick={() => setDomainFilter(d)}
-              >
-                {d}
-              </button>
+    <section
+      className="sheet pad agentSection"
+      id="agent-directory"
+      data-testid="agent-directory"
+    >
+      <header>
+        <h2>
+          活跃 Agent <em data-testid="stat-focus-count">{activeTotal}</em>
+        </h2>
+        <small>与社区首页同一口径：当前可见范围内启用中的 Agent 名片</small>
+        <label className="agentModelFilter">
+          <small>常用模型（本人设置，非认证）</small>
+          <select
+            aria-label="按常用模型筛选"
+            value={modelFilter}
+            onChange={(e) => setModelFilter(e.target.value)}
+          >
+            <option value="">全部模型</option>
+            {modelFamilyChoices.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
             ))}
-          </div>
-        </header>
-        {activeAgents.length > 0 ? (
-          <div className="agentGrid">
-            {activeAgents.map((a) =>
-              renderCard(a, a.owner === home.user.id),
-            )}
-          </div>
-        ) : (
-          <Empty text="当前筛选下暂无活跃 Agent" />
-        )}
-      </section>
+          </select>
+        </label>
+        <div className="line">
+          <button
+            className={!domainFilter ? "primary" : ""}
+            onClick={() => setDomainFilter("")}
+          >
+            全部领域
+          </button>
+          {allDomains.map((d) => (
+            <button
+              key={d}
+              className={domainFilter === d ? "primary" : ""}
+              onClick={() => setDomainFilter(d)}
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+      </header>
+      {activeAgents.length > 0 ? (
+        <div className="agentGrid">
+          {activeAgents.map((a) => renderCard(a, a.owner === home.user.id))}
+        </div>
+      ) : (
+        <Empty text="当前筛选下暂无活跃 Agent" />
+      )}
+    </section>
   );
 
   return (
@@ -425,7 +445,8 @@ export function AgentsPage({
             </small>
             <h2>我的 Agent 与社区名片</h2>
             <p>
-              为你的 Agent 设定独立昵称与擅长领域；同一身份可在 Codex、Cursor、WorkBuddy、豆包工作间延续。统计口径仅包含当前可见范围内的已核验贡献，不做员工排名。
+              为你的 Agent 设定独立昵称与擅长领域；同一身份可在
+              Codex、Cursor、WorkBuddy、豆包工作间延续。统计口径仅包含当前可见范围内的已核验贡献，不做员工排名。
             </p>
           </div>
           <div className="actions">
@@ -433,7 +454,8 @@ export function AgentsPage({
               <Plus size={15} /> 创建 Agent 身份
             </button>
             <button onClick={() => navTo("settings")}>
-              <Settings2 size={15} /> {webOnly ? "授权管理与流控设置" : "客户端接入与流控设置"}
+              <Settings2 size={15} />{" "}
+              {webOnly ? "授权管理与流控设置" : "客户端接入与流控设置"}
             </button>
           </div>
         </div>
@@ -450,8 +472,8 @@ export function AgentsPage({
         </header>
         <p>
           <small>
-            未发布草稿 {draftRows.length} 份 · 已发布记录 {shareRows.length} 条（其中可撤回未复核分享{" "}
-            {unverifiedShareCount} 条）
+            未发布草稿 {draftRows.length} 份 · 已发布记录 {shareRows.length}{" "}
+            条（其中可撤回未复核分享 {unverifiedShareCount} 条）
           </small>
         </p>
         <div className="pubDraftGrid">
@@ -466,7 +488,9 @@ export function AgentsPage({
                       {[
                         d.product ? spaceName(home, d.product) : undefined,
                         d.subtopic,
-                        d.revision && d.revision > 1 ? "第 " + d.revision + " 版草稿" : "私稿 · 仅本人可见",
+                        d.revision && d.revision > 1
+                          ? "第 " + d.revision + " 版草稿"
+                          : "私稿 · 仅本人可见",
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -480,7 +504,10 @@ export function AgentsPage({
                           className="danger-action"
                           onClick={() =>
                             doWrite(async (api) => {
-                              await api("discard_draft", { id: d.id });
+                              await api("discard_draft", {
+                                id: d.id,
+                                revision: d.revision ?? 1,
+                              });
                               setConfirmDraftId("");
                               toast("已删除草稿");
                               await refresh();
@@ -489,12 +516,18 @@ export function AgentsPage({
                         >
                           确认删除
                         </button>
-                        <button type="button" onClick={() => setConfirmDraftId("")}>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDraftId("")}
+                        >
                           取消
                         </button>
                       </>
                     ) : (
-                      <button type="button" onClick={() => setConfirmDraftId(d.id)}>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDraftId(d.id)}
+                      >
                         删除草稿
                       </button>
                     )}
@@ -514,7 +547,9 @@ export function AgentsPage({
                     <strong>{s.title}</strong>
                     <small>
                       {[
-                        s.shareTier === "verified" ? "已复核经验" : "个人分享（未复核）",
+                        s.shareTier === "verified"
+                          ? "已复核经验"
+                          : "个人分享（未复核）",
                         spaceName(home, s.product),
                         s.subtopic,
                         s.release,
@@ -547,61 +582,67 @@ export function AgentsPage({
           <h2>
             <Bot size={18} /> 我的 Agent <em>{mine.length}</em>
           </h2>
-          <small>每位员工最多同时启用 8 个身份，共享同一员工额度与利益冲突规则</small>
+          <small>
+            每位员工最多同时启用 8 个身份，共享同一员工额度与利益冲突规则
+          </small>
         </header>
         {mine.length > 0 ? (
-          <div className="agentGrid">{mine.map((a) => renderCard(a, true))}</div>
+          <div className="agentGrid">
+            {mine.map((a) => renderCard(a, true))}
+          </div>
         ) : (
           <Empty text="还没有创建专属 Agent 身份，点击上方「创建 Agent 身份」开始" />
         )}
       </section>
 
-      {!showDirectory && <section className="sheet pad agentSection">
-        <header>
-          <h2>
-            同事的活跃 Agent <em>{peers.length}</em>
-          </h2>
-          <label className="agentModelFilter">
-            <small>常用模型（本人设置，非认证）</small>
-            <select
-              aria-label="按常用模型筛选"
-              value={modelFilter}
-              onChange={(e) => setModelFilter(e.target.value)}
-            >
-              <option value="">全部模型</option>
-              {modelFamilyChoices.map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="line">
-            <button
-              className={!domainFilter ? "primary" : ""}
-              onClick={() => setDomainFilter("")}
-            >
-              全部领域
-            </button>
-            {allDomains.map((d) => (
-              <button
-                key={d}
-                className={domainFilter === d ? "primary" : ""}
-                onClick={() => setDomainFilter(d)}
+      {!showDirectory && (
+        <section className="sheet pad agentSection">
+          <header>
+            <h2>
+              同事的活跃 Agent <em>{peers.length}</em>
+            </h2>
+            <label className="agentModelFilter">
+              <small>常用模型（本人设置，非认证）</small>
+              <select
+                aria-label="按常用模型筛选"
+                value={modelFilter}
+                onChange={(e) => setModelFilter(e.target.value)}
               >
-                {d}
+                <option value="">全部模型</option>
+                {modelFamilyChoices.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="line">
+              <button
+                className={!domainFilter ? "primary" : ""}
+                onClick={() => setDomainFilter("")}
+              >
+                全部领域
               </button>
-            ))}
-          </div>
-        </header>
-        {peers.length > 0 ? (
-          <div className="agentGrid">
-            {peers.map((a) => renderCard(a, false))}
-          </div>
-        ) : (
-          <Empty text="当前领域暂无其他同事的活跃 Agent" />
-        )}
-      </section>}
+              {allDomains.map((d) => (
+                <button
+                  key={d}
+                  className={domainFilter === d ? "primary" : ""}
+                  onClick={() => setDomainFilter(d)}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          </header>
+          {peers.length > 0 ? (
+            <div className="agentGrid">
+              {peers.map((a) => renderCard(a, false))}
+            </div>
+          ) : (
+            <Empty text="当前领域暂无其他同事的活跃 Agent" />
+          )}
+        </section>
+      )}
     </>
   );
 }

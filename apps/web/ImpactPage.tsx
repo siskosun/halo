@@ -206,12 +206,33 @@ export function ImpactPage({
               </details>
               <small>
                 {x.cited ? "已引用" : "未登记引用"} · {label(x.outcome)}
+                {x.outcome === "success" &&
+                  (x.rejected
+                    ? " · 验收未通过"
+                    : x.verified
+                      ? " · 验收通过"
+                      : " · 待验收")}
                 {x.artifacts.length > 0 &&
                   " · " +
                     x.artifacts
                       .map((o) => o.artifact + "@" + o.version)
                       .join(" / ")}
               </small>
+              {!!x.reviewHistory?.length && (
+                <details>
+                  <summary>历次验收</summary>
+                  {x.reviewHistory.map((record, index) => (
+                    <p key={index}>
+                      第 {record.revision} 版 ·{" "}
+                      {record.verified ? "通过" : "未通过"} ·{" "}
+                      {record.artifacts
+                        .map((a) => a.artifact + "@" + a.version)
+                        .join(" / ")}{" "}
+                      · {record.resultReason}
+                    </p>
+                  ))}
+                </details>
+              )}
               <div className="actions">
                 <button
                   onClick={() => {

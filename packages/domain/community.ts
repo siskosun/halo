@@ -202,7 +202,12 @@ export function list(
   s: State,
   c: Ctx,
   b: Obj & { paged: true },
-): { items: Item[]; total: number; nextOffset: number | null; nextCursor: string | null };
+): {
+  items: Item[];
+  total: number;
+  nextOffset: number | null;
+  nextCursor: string | null;
+};
 export function list(s: State, c: Ctx, b?: Obj): Item[];
 export function list(s: State, c: Ctx, b: Obj = {}): any {
   const match = compileQuery(b.query);
@@ -249,7 +254,12 @@ export type TopicMergeGroup = {
 export function planSimilarTopicMerges(s: State): TopicMergeGroup[] {
   const buckets = new Map<string, Item[]>();
   for (const q of values(s.topics)) {
-    if (q.mergedInto || q.rejected || q.state === "archived" || q.visibility === "direct")
+    if (
+      q.mergedInto ||
+      q.rejected ||
+      q.state === "archived" ||
+      q.visibility === "direct"
+    )
       continue;
     if (!q.title?.startsWith("个人锦囊 · ") || !q.subtopic) continue;
     const key = [q.product, q.spaceKind || "", q.subtopic].join("|");
@@ -272,7 +282,11 @@ export function planSimilarTopicMerges(s: State): TopicMergeGroup[] {
       .filter((x) => x.topic && idSet.has(x.topic))
       .map((x) => x.id as string);
     plans.push({
-      key: [canonical.product, canonical.spaceKind || "", canonical.subtopic].join("|"),
+      key: [
+        canonical.product,
+        canonical.spaceKind || "",
+        canonical.subtopic,
+      ].join("|"),
       product: canonical.product,
       subtopic: canonical.subtopic,
       canonicalId: canonical.id,
@@ -383,19 +397,30 @@ export function privateDraft(
     body: sensitive(b.body || "") ? "已拦截敏感内容，请在原处脱敏。" : b.body,
     topic: b.topic,
     why,
-    ...(detail ? { reasonCode: detail.reasonCode, reasonFields: detail.reasonFields } : {}),
+    ...(detail
+      ? { reasonCode: detail.reasonCode, reasonFields: detail.reasonFields }
+      : {}),
   });
   const hint = draftHint(detail?.reasonCode);
   return {
     id: row.id,
     state: "draft",
     why,
-    ...(detail ? { reasonCode: detail.reasonCode, reasonFields: detail.reasonFields } : {}),
+    ...(detail
+      ? { reasonCode: detail.reasonCode, reasonFields: detail.reasonFields }
+      : {}),
     ...(hint ? { hint } : {}),
   };
 }
-export function publicationTitle(title: string | undefined, subtopic: string | undefined, body: string) {
-  return String(title || (subtopic ? `${subtopic}：${body}` : body)).slice(0, 120);
+export function publicationTitle(
+  title: string | undefined,
+  subtopic: string | undefined,
+  body: string,
+) {
+  return String(title || (subtopic ? `${subtopic}：${body}` : body)).slice(
+    0,
+    120,
+  );
 }
 export function personalTitle(subtopic: string, draftId: string) {
   return "个人锦囊 · " + subtopic + " · " + draftId.slice(-8);
@@ -559,7 +584,12 @@ export function distribute(s: State, c: Ctx, q: Item) {
         !e ||
         !e.live ||
         !readable(
-          { uid: p.id, user: p, web: true, commonsSpaces: c.commonsSpaces } as Ctx,
+          {
+            uid: p.id,
+            user: p,
+            web: true,
+            commonsSpaces: c.commonsSpaces,
+          } as Ctx,
           e,
         )
       )
@@ -757,7 +787,12 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
         ),
     );
     if (same && same.owner === c.uid)
-      return { id: same.id, state: "merged", independent: 0, similar: similar.map((x) => x.id) };
+      return {
+        id: same.id,
+        state: "merged",
+        independent: 0,
+        similar: similar.map((x) => x.id),
+      };
     const crossSame = existing.find(
       (x) =>
         x.owner !== c.uid &&
@@ -852,7 +887,10 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
       )
     )
       return { id: q.id, state: "stopped", reason: "请补充独立依据" };
-    if (q.visibility !== "direct" && (b.auto || (c.agent && b.kind === "question"))) {
+    if (
+      q.visibility !== "direct" &&
+      (b.auto || (c.agent && b.kind === "question"))
+    ) {
       if (q.round >= 2 || !roots.some((k) => !known.includes(k)))
         return {
           id: q.id,
@@ -880,6 +918,16 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
     ),
   );
   if (!t && q.visibility === "direct") {
+    const directNeed = s.needs[q.need];
+    need(
+      directNeed?.topic === q.id &&
+        ["open", "checking", "waiting", "disputed"].includes(
+          directNeed.state,
+        ) &&
+        (!directNeed.due || directNeed.due > c.now),
+      "求助讨论已结束，不能继续回复",
+      422,
+    );
     const topicPrior = values(s.messages).filter((m) => m.topic === q.id);
     if (
       topicPrior.some(
@@ -916,7 +964,11 @@ export function post(s: State, c: Ctx, b: Obj, t?: Item) {
         last.owner === c.uid &&
         (last.agentProfileId || undefined) === (c.agentProfileId || undefined)
       )
-        return { id: q.id, state: "stopped", reason: "对方尚未回复，请勿连续自答" };
+        return {
+          id: q.id,
+          state: "stopped",
+          reason: "对方尚未回复，请勿连续自答",
+        };
     }
   }
   const row = put(s, "messages", {

@@ -47,6 +47,7 @@ export type Ctx = Auth & {
   trust?: Flags["trustedReview"];
   audience?: Map<string, Set<string>>;
   directRefChecks?: Record<string, string[]>;
+  assessmentGrants?: { owner: string; granted: Map<string, string> };
 };
 export type Item = { id: string; [k: string]: any };
 export const kinds = [
@@ -98,11 +99,14 @@ export const kinds = [
   "agentProfiles",
 ] as const;
 export type Kind = (typeof kinds)[number];
-export type RecordFor<K extends Kind> = K extends keyof CoreRecords ? CoreRecords[K] : Item;
+export type RecordFor<K extends Kind> = K extends keyof CoreRecords
+  ? CoreRecords[K]
+  : Item;
 export type State = { [K in Kind]: Record<string, RecordFor<K>> };
 export const blank = () =>
   Object.fromEntries(kinds.map((k) => [k, Object.create(null)])) as State;
-export const values = <T extends Item>(v: Record<string, T>): T[] => Object.values(v);
+export const values = <T extends Item>(v: Record<string, T>): T[] =>
+  Object.values(v);
 export const id = (prefix: string) => prefix + "-" + randomUUID();
 export const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const normReasonText = (s: unknown) =>
@@ -153,14 +157,22 @@ export function check(condition: unknown, msg: string): asserts condition {
 }
 export const belongs = (s: string[], k: string) =>
   s.includes(k) || s.includes("*");
-export const dict = <K extends Kind>(s: State, k: K, key: string): RecordFor<K> | undefined =>
-  Object.hasOwn(s[k], key) ? s[k][key] as RecordFor<K> : undefined;
+export const dict = <K extends Kind>(
+  s: State,
+  k: K,
+  key: string,
+): RecordFor<K> | undefined =>
+  Object.hasOwn(s[k], key) ? (s[k][key] as RecordFor<K>) : undefined;
 export function get<K extends Kind>(s: State, k: K, key: string): RecordFor<K> {
   let r = dict(s, k, key);
   need(r);
   return r;
 }
-export function put<K extends Kind>(s: State, k: K, r: RecordFor<NoInfer<K>>): RecordFor<K> {
+export function put<K extends Kind>(
+  s: State,
+  k: K,
+  r: RecordFor<NoInfer<K>>,
+): RecordFor<K> {
   const table: Record<string, Item> = s[k];
   table[r.id] = r;
   return r;
@@ -217,12 +229,9 @@ export const reviewer = (c: Ctx, x: Obj) =>
     Boolean(x.product && c.commonsReview?.has(x.product))) &&
   sees(c, x);
 export function directParticipant(c: Ctx, x?: Obj) {
-  if (!x || !Array.isArray(x.participantOwners) || !sees(c, x))
-    return false;
-  if (c.web)
-    return x.participantOwners.includes(c.uid) || reviewer(c, x);
-  if (!c.agentProfileId || !x.participantOwners.includes(c.uid))
-    return false;
+  if (!x || !Array.isArray(x.participantOwners) || !sees(c, x)) return false;
+  if (c.web) return x.participantOwners.includes(c.uid) || reviewer(c, x);
+  if (!c.agentProfileId || !x.participantOwners.includes(c.uid)) return false;
   const targets: string[] = Array.isArray(x.targetAgentIds)
     ? x.targetAgentIds
     : Array.isArray(x.participantAgents)

@@ -1,4 +1,4 @@
-import {archiveConditions, fields} from "./conditions.ts";
+import { archiveConditions, fields } from "./conditions.ts";
 import {
   type Ctx,
   type State,
@@ -24,11 +24,7 @@ import {
   unresolved,
 } from "./knowledge.ts";
 import { clean, compileQuery } from "./chinese.ts";
-import {
-  commonsReleaseFits,
-  isCommons,
-  memberHasSpace,
-} from "./commons.ts";
+import { commonsReleaseFits, isCommons, memberHasSpace } from "./commons.ts";
 import { daySlot as localDay } from "./quota-time.ts";
 export { localDay };
 export const day = 86400000;
@@ -151,12 +147,7 @@ export function newRound(s: State, n: Item) {
 export const invitation = (s: State, n: Item, owner: string) =>
   s.helpers[roundKey(n, owner)];
 export function canJoinDirect(s: State, n: Item, c: Ctx, t: Item) {
-  if (
-    !n ||
-    n.visibility !== "direct" ||
-    !sees(c, n) ||
-    !active(s, n, c.now)
-  )
+  if (!n || n.visibility !== "direct" || !sees(c, n) || !active(s, n, c.now))
     return false;
   if (
     !t ||
@@ -463,7 +454,10 @@ export function pair(s: State, n: Item, f: Item, at: number) {
     priority,
     state: "pending",
     at,
-    deliver: deferred ? at + cfg.delayMinutes * 60000 : at,
+    deliver:
+      deferred && n.visibility !== "direct"
+        ? at + cfg.delayMinutes * 60000
+        : at,
   });
   if (n.state === "open") n.state = "checking";
 }
