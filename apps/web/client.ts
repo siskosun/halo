@@ -174,6 +174,53 @@ export function client(csrf: string) {
 }
 export type Filters = Record<string, string[]>;
 export type ClaimRef = { series: string; rev?: number };
+// 经验列表路由只承载三类可分享信息：来源、公开议题标识与已提交条件。
+// 任务定位仅用于把列表固定到指定任务；定向/非公开议题只写本地标记，不写议题 id。
+export type KnowledgeRoute = {
+  source: "task" | "commons";
+  topic?: string;
+  localTopic: boolean;
+  task?: string;
+};
+export const KNOWLEDGE_FILTER_KEYS = [
+  "products",
+  "releases",
+  "depts",
+  "functions",
+  "kinds",
+  "status",
+  "subtopic",
+  "includeCommons",
+] as const;
+const ROUTE_ID = /^[\p{L}\p{N}._@:-]{1,110}$/u;
+function routeId(raw: string | null): string | undefined {
+  const value = (raw || "").trim();
+  return ROUTE_ID.test(value) ? value : undefined;
+}
+export function knowledgeHash(input: {
+  source: "task" | "commons";
+  topic?: string;
+  localTopic?: boolean;
+  task?: string;
+  q?: string;
+  filters?: Filters;
+}): string {
+  const p = new URLSearchParams();
+  if (input.source === "commons") p.set("source", "commons");
+  if (input.topic) p.set("ktopic", input.topic);
+  else if (input.localTopic) p.set("ktopic", "local");
+  if (input.task && ROUTE_ID.test(input.task)) p.set("task", input.task);
+  const query = (input.q || "").slice(0, 120);
+  if (query) p.set("q", query);
+  for (const key of KNOWLEDGE_FILTER_KEYS) {
+    for (const raw of input.filters?.[key] || []) {
+      const value = typeof raw === "string" ? raw.slice(0, 110) : "";
+      if (value) p.append(key, value);
+    }
+  }
+  const queryString = p.toString();
+  return "#knowledge" + (queryString ? "?" + queryString : "");
+}
 export function parseClaimId(id: string): ClaimRef {
   const m = /^(.+)@v(\d+)$/.exec(id);
   return m ? { series: m[1], rev: Number(m[2]) } : { series: id };
@@ -197,6 +244,10 @@ export function route() {
       focus: "",
       tab: "",
       filters: {},
+      knowledge: {
+        source: "task",
+        localTopic: false,
+      } as KnowledgeRoute,
     };
   }
   const page = [
@@ -215,6 +266,7 @@ export function route() {
   ].includes(where)
     ? where
     : "home";
+  const ktopicRaw = p.get("ktopic") || "";
   return {
     page,
     claimRef: undefined as ClaimRef | undefined,
@@ -225,25 +277,47 @@ export function route() {
     focus: (p.get("focus") || "").slice(0, 20),
     tab: (p.get("tab") || "").slice(0, 30),
     filters: Object.fromEntries(
-      [
-        "products",
-        "releases",
-        "depts",
-        "functions",
-        "kinds",
-        "status",
-        "subtopic",
-        "includeCommons",
-      ].map((k) => [k, p.getAll(k).slice(0, 30)]),
+      KNOWLEDGE_FILTER_KEYS.map((k) => [
+        k,
+        p
+          .getAll(k)
+          .slice(0, 30)
+          .map((v) => v.slice(0, 110)),
+      ]),
     ),
+    knowledge: {
+      source: p.get("source") === "commons" ? "commons" : "task",
+      topic:
+        ktopicRaw && ktopicRaw !== "local" ? routeId(ktopicRaw) : undefined,
+      localTopic: ktopicRaw === "local",
+      task: routeId(p.get("task")),
+    } as KnowledgeRoute,
   };
 }
-export function navigateKnowledge(series: string, rev?: number) {
+export function navigateKnowledge(
+  series: string,
+  rev?: number,
+  returnHash?: string,
+) {
   const next =
     rev !== undefined
       ? `#k/${encodeURIComponent(series)}/revisions/${rev}`
       : `#k/${encodeURIComponent(series)}`;
-  if (location.hash !== next) history.pushState(null, "", next);
+  if (location.hash === next) return;
+  // 从列表进入详情时记下返回位置与层数，页面返回按钮据此回到原列表而不重复压栈。
+  const prev = (history.state || {}) as {
+    wbReturnHash?: unknown;
+    wbDepth?: unknown;
+  };
+  const keep =
+    returnHash ??
+    (typeof prev.wbReturnHash === "string" ? prev.wbReturnHash : undefined);
+  const depth =
+    typeof prev.wbDepth === "number" && prev.wbDepth > 0 ? prev.wbDepth : 0;
+  const state = keep
+    ? { wbReturnHash: keep, wbDepth: returnHash ? 1 : depth + 1 }
+    : null;
+  history.pushState(state, "", next);
 }
 export function navigate(
   page: string,
@@ -281,6 +355,15 @@ export function safeReturnPath(value: unknown): string | undefined {
   }
 }
 const RETURN_PATH_MAX = 240;
+// 超长回跳只保留页面级落点（路径 + 页面片段，不含查询条件），避免截断成另一组筛选。
+function returnPathBase(target: string): string | undefined {
+  const hashAt = target.indexOf("#");
+  const beforeHash = hashAt >= 0 ? target.slice(0, hashAt) : target;
+  const hash = hashAt >= 0 ? target.slice(hashAt) : "";
+  const base = beforeHash.split("?")[0] + (hash ? hash.split("?")[0] : "");
+  if (!base || base.length > RETURN_PATH_MAX) return undefined;
+  return safeReturnPath(base);
+}
 // 站内页面只从地址片段解析，登录回跳必须保留 # 与其后的页面参数。
 export function hashReturnPath(hash: unknown): string | undefined {
   if (typeof hash !== "string") return undefined;
@@ -294,9 +377,8 @@ export function loginReturnPath(current: {
 }): string | undefined {
   const target = hashReturnPath(current.hash) ?? safeReturnPath(current.next);
   if (!target) return undefined;
-  return target.length <= RETURN_PATH_MAX
-    ? target
-    : safeReturnPath(target.slice(0, RETURN_PATH_MAX));
+  if (target.length <= RETURN_PATH_MAX) return target;
+  return returnPathBase(target);
 }
 export function loginEntryUrl(target?: string): string {
   return "/auth/login" + (target ? "?next=" + encodeURIComponent(target) : "");

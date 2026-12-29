@@ -1086,6 +1086,414 @@ try {
       await page.close();
     }
   });
+  await check(
+    "KP-008",
+    "经验列表来源、任务与已提交筛选进入路由：刷新、前进后退与详情返回恢复同一请求条件",
+    async () => {
+      const r8Task = "ops-A-R8";
+      const page = await s.login("ops");
+      const list = page.locator(".knowledgeList");
+      const search = "**/api/search_knowledge";
+      const input = page.getByRole("textbox", { name: "搜索", exact: true });
+      const task = page.getByLabel("当前任务", { exact: true });
+      const status = page.getByLabel("全部状态", { exact: true });
+      const busy = page.locator(".progress");
+      const hashState = () => {
+        const hash = new URL(page.url()).hash;
+        return { hash, params: new URLSearchParams(hash.split("?")[1] || "") };
+      };
+      const row = (body: string) => ({
+        id: body + "@1",
+        series: body,
+        body,
+        product: "A",
+        release: "R8",
+        kind: "method",
+        depts: [],
+        directRead: true,
+        usable: true,
+      });
+      async function hold(path: string, action: () => Promise<unknown>) {
+        let send!: (reply: { json: unknown; status: number }) => void;
+        const reply = new Promise<{ json: unknown; status: number }>(
+          (resolve) => {
+            send = resolve;
+          },
+        );
+        await page.route(
+          path,
+          async (route) => {
+            await route.fulfill(await reply);
+          },
+          { times: 1 },
+        );
+        const pending = page.waitForRequest(path);
+        await action();
+        const req = await pending;
+        return {
+          body: req.postDataJSON(),
+          async finish(json: unknown, code = 200) {
+            send({ json, status: code });
+            await (await req.response())!.finished();
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() =>
+                    requestAnimationFrame(() => resolve()),
+                  ),
+                ),
+            );
+          },
+        };
+      }
+      try {
+        const initial = await hold(search, () =>
+          page.goto(origin + "/#knowledge"),
+        );
+        await initial.finish([]);
+        await busy.waitFor({ state: "hidden" });
+        eq(hashState().hash, "#knowledge", "空参数经验库入口保持默认");
+
+        const switched = await hold(search, () => task.selectOption(r8Task));
+        eq(switched.body.task, r8Task);
+        eq(hashState().params.get("task"), r8Task, "非默认任务写入路由");
+        eq(
+          hashState().params.get("source"),
+          null,
+          "任务来源不额外写 source 参数",
+        );
+        eq(await list.locator("li").count(), 0, "切换任务先清空旧结果");
+        await switched.finish([row("R8 旧结果")]);
+        await list.getByText("R8 旧结果").waitFor();
+
+        const filtered = await hold(search, () =>
+          status.selectOption("active"),
+        );
+        eq(filtered.body.task, r8Task);
+        eq(filtered.body.status, "active");
+        eq(hashState().params.get("status"), "active");
+        eq(hashState().params.get("task"), r8Task);
+        await filtered.finish([row("筛选甲")]);
+        await list.getByText("筛选甲").waitFor();
+
+        await input.fill("未提交草稿");
+        assert.ok(
+          !decodeURIComponent(hashState().hash).includes("未提交草稿"),
+          "未提交输入不写入经验列表路由",
+        );
+        eq(hashState().params.get("q"), null);
+
+        let reloadedBody: any;
+        await page.route(
+          search,
+          async (route) => {
+            reloadedBody = route.request().postDataJSON();
+            await route.fulfill({ json: [row("刷新结果")] });
+          },
+          { times: 1 },
+        );
+        await page.reload();
+        await page
+          .getByTestId("knowledge-task-source")
+          .waitFor({ timeout: 15000 });
+        await list.getByText("刷新结果").waitFor({ timeout: 15000 });
+        await busy.waitFor({ state: "hidden" });
+        eq(reloadedBody.task, r8Task);
+        eq(reloadedBody.status, "active");
+        eq(reloadedBody.query, undefined);
+        eq(hashState().params.get("task"), r8Task);
+        eq(hashState().params.get("status"), "active");
+        eq(hashState().params.get("q"), null);
+        eq(await task.inputValue(), r8Task, "刷新后任务定位一致");
+        eq(await status.inputValue(), "active", "刷新后已提交筛选一致");
+        eq(await input.inputValue(), "", "刷新后丢弃未提交草稿输入");
+
+        await input.fill("检索乙");
+        const searched = await hold(search, () => input.press("Enter"));
+        await searched.finish([row("检索乙")]);
+        await list.getByText("检索乙").waitFor({ timeout: 10000 });
+        eq(hashState().params.get("q"), "检索乙", "已提交关键词写入路由");
+        eq(hashState().params.get("status"), "active");
+        eq(hashState().params.get("task"), r8Task);
+        await input.fill("未提交草稿改");
+        assert.ok(
+          !decodeURIComponent(hashState().hash).includes("未提交草稿改"),
+          "再次输入未提交草稿仍不改变已提交路由",
+        );
+        eq(hashState().params.get("q"), "检索乙");
+
+        // 深链（复制链接）与站内历史：真实数据 + 详情返回
+        const bodies: any[] = [];
+        page.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            bodies.push(r.postDataJSON());
+        });
+        await page.goto(
+          origin + "/#knowledge?task=" + r8Task + "&status=active",
+        );
+        const claimSubject = "新版退出事件复测";
+        await list.getByText(claimSubject).waitFor({ timeout: 15000 });
+        await busy.waitFor({ state: "hidden" });
+        eq(bodies[bodies.length - 1].task, r8Task);
+        eq(bodies[bodies.length - 1].status, "active");
+        eq(hashState().params.get("task"), r8Task);
+        eq(hashState().params.get("status"), "active");
+        eq(await task.inputValue(), r8Task);
+        eq(await status.inputValue(), "active");
+
+        const detailButton = list
+          .locator("li", { hasText: claimSubject })
+          .first()
+          .getByRole("button", { name: /范围与状态|查看详情/ });
+        await detailButton.click();
+        await page.getByTestId("knowledge-landing").waitFor({ timeout: 15000 });
+        assert.ok(page.url().includes("#k/"), "列表进入详情走固定版链接");
+        const listHash = "#knowledge?task=" + r8Task + "&status=active";
+        await page.getByRole("button", { name: "返回经验库" }).click();
+        await page.waitForFunction(
+          (expect) => location.hash === expect,
+          listHash,
+          { timeout: 10000 },
+        );
+        await list.getByText(claimSubject).waitFor({ timeout: 15000 });
+        await busy.waitFor({ state: "hidden" });
+        eq(await page.getByTestId("knowledge-landing").count(), 0);
+        eq(await task.inputValue(), r8Task, "详情返回恢复任务");
+        eq(await status.inputValue(), "active", "详情返回恢复已提交筛选");
+        const afterBack = bodies[bodies.length - 1];
+        eq(afterBack.task, r8Task);
+        eq(afterBack.status, "active");
+
+        await page.goForward();
+        await page.getByTestId("knowledge-landing").waitFor({ timeout: 15000 });
+        assert.ok(page.url().includes("#k/"), "浏览器前进回到详情");
+        await page.goBack();
+        await page.waitForFunction(
+          (expect) => location.hash === expect,
+          listHash,
+          { timeout: 10000 },
+        );
+        await list.getByText(claimSubject).waitFor({ timeout: 15000 });
+        await busy.waitFor({ state: "hidden" });
+        eq(await task.inputValue(), r8Task);
+        eq(await status.inputValue(), "active");
+        const hash = decodeURIComponent(hashState().hash);
+        assert.ok(
+          !hash.includes("WB-") && !hash.includes("未提交"),
+          "链接不得包含凭证、私稿或正文",
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
+  await check(
+    "KP-009",
+    "经验列表深链按当前账号复核任务与议题：跨账号、任务失配与非公开关联缺失都不静默换列表",
+    async () => {
+      const opsPerson: any = s.base.people.ops;
+      const created = await a("ops", "ask", {
+        task: "ops-A-R7",
+        title: "深链议题定位：退出事件口径复核范围",
+        body: "核对深链恢复按议题筛选经验时，是否需要重新确认任务与可见范围。",
+        depts: [opsPerson.dept],
+        functions: [opsPerson.expert[0]],
+      });
+      const topicId = created.id as string;
+      const topicTitle = "深链议题定位：退出事件口径复核范围";
+      const state = (p: any) => {
+        const hash = new URL(p.url()).hash;
+        return { hash, params: new URLSearchParams(hash.split("?")[1] || "") };
+      };
+      const invited = await s.read((st) =>
+        Object.values(st.invites)
+          .filter((i: any) => i.topic === topicId)
+          .map((i: any) => i.owner as string),
+      );
+      const peer = (["dev", "analyst", "qa"] as const).find(
+        (u) => !invited.includes(u),
+      );
+      assert.ok(peer, "需要未被议题邀请的同产品账号验证跨账号不可访问");
+      const peerTask = peer + "-A-R7";
+      const opsPage = await s.login("ops");
+      const qaPage = await s.login(peer);
+      const localPage = await s.login("ops");
+      try {
+        // 任务失配：任务存在但产品/版本与议题不一致，只提示选择匹配任务，不发无关请求
+        const mismatchBodies: any[] = [];
+        opsPage.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            mismatchBodies.push(r.postDataJSON());
+        });
+        await opsPage.goto(
+          s.origin +
+            "/#knowledge?source=task&ktopic=" +
+            encodeURIComponent(topicId) +
+            "&task=ops-A-R8",
+        );
+        await opsPage
+          .getByText(/请选择与议题匹配的任务/)
+          .waitFor({ timeout: 15000 });
+        await opsPage.locator(".progress").waitFor({ state: "hidden" });
+        eq(mismatchBodies.length, 0, "任务失配时不得发出无关列表请求");
+        eq(await opsPage.locator(".knowledgeList > li").count(), 0);
+        eq(state(opsPage).params.get("ktopic"), topicId);
+        eq(state(opsPage).params.get("task"), "ops-A-R8");
+
+        // 选择匹配任务后按议题请求；刷新仍按同一任务与议题恢复
+        await opsPage
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        await opsPage
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .filter({ hasText: topicTitle })
+          .waitFor({ timeout: 15000 });
+        await opsPage.locator(".progress").waitFor({ state: "hidden" });
+        const matched = mismatchBodies[mismatchBodies.length - 1];
+        eq(matched.task, "ops-A-R7");
+        eq(matched.topic, topicId);
+        eq(state(opsPage).params.get("task"), "ops-A-R7");
+        eq(state(opsPage).params.get("ktopic"), topicId);
+
+        const reloadBodies: any[] = [];
+        opsPage.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            reloadBodies.push(r.postDataJSON());
+        });
+        await opsPage.reload();
+        await opsPage
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .filter({ hasText: topicTitle })
+          .waitFor({ timeout: 15000 });
+        await opsPage.locator(".progress").waitFor({ state: "hidden" });
+        const reloaded = reloadBodies[reloadBodies.length - 1];
+        eq(reloaded.task, "ops-A-R7");
+        eq(reloaded.topic, topicId);
+        eq(state(opsPage).params.get("task"), "ops-A-R7");
+
+        // 跨账号：原任务不可用 -> 提示选择匹配任务，不自动换成对方默认任务列表
+        const qaBodies: any[] = [];
+        qaPage.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            qaBodies.push(r.postDataJSON());
+        });
+        await qaPage.goto(
+          s.origin +
+            "/#knowledge?source=task&ktopic=" +
+            encodeURIComponent(topicId) +
+            "&task=ops-A-R7",
+        );
+        await qaPage
+          .getByTestId("knowledge-route-notice")
+          .filter({ hasText: /原任务不可用/ })
+          .waitFor({ timeout: 15000 });
+        await qaPage.locator(".progress").waitFor({ state: "hidden" });
+        eq(qaBodies.length, 0, "原任务不可用时不得静默改用当前账号默认任务");
+        eq(await qaPage.locator(".knowledgeList > li").count(), 0);
+
+        // 对方选择自己同产品/版本的任务：议题对对方处于盲审时暂停按议题筛选，不扩大范围
+        await s.change((st: any) => {
+          st.topics[topicId].important = true;
+          st.invites["blind96-" + peer] = {
+            id: "blind96-" + peer,
+            topic: topicId,
+            owner: peer,
+            answered: false,
+          };
+        });
+        await qaPage
+          .getByLabel("当前任务", { exact: true })
+          .selectOption(peerTask);
+        await qaPage
+          .getByTestId("knowledge-route-notice")
+          .filter({ hasText: /需先完成独立初判/ })
+          .waitFor({ timeout: 15000 });
+        await qaPage.locator(".progress").waitFor({ state: "hidden" });
+        eq(qaBodies.length, 0, "盲审议题暂停取数，不得退化成无关列表");
+        eq(await qaPage.locator(".knowledgeList > li").count(), 0);
+        await qaPage
+          .getByTestId("knowledge-route-notice")
+          .getByRole("button", { name: "重置为默认经验库" })
+          .click();
+        await qaPage
+          .locator(".knowledgeList > li")
+          .first()
+          .waitFor({ timeout: 15000 });
+        await qaPage.locator(".progress").waitFor({ state: "hidden" });
+        eq(state(qaPage).hash, "#knowledge", "明确重置才回到无参数默认列表");
+        eq(
+          await qaPage.getByTestId("knowledge-route-notice").count(),
+          0,
+          "重置后清除安全提示",
+        );
+
+        // 议题不可访问（不存在/已撤回）：不发起无关列表请求，给出明确重置
+        await opsPage.goto(
+          s.origin +
+            "/#knowledge?source=task&ktopic=Q-missing-topic-96&task=ops-A-R7",
+        );
+        await opsPage
+          .getByTestId("knowledge-route-notice")
+          .filter({ hasText: /关联议题不可访问或已变化/ })
+          .waitFor({ timeout: 15000 });
+        await opsPage.locator(".progress").waitFor({ state: "hidden" });
+        eq(
+          mismatchBodies[mismatchBodies.length - 1].topic,
+          topicId,
+          "不可访问议题不得退化成无关列表请求",
+        );
+        eq(await opsPage.locator(".knowledgeList > li").count(), 0);
+
+        // 非公开关联：链接只写本地标记，不写议题 id；缺少原账号本地上下文时提示重选且不取数
+        const localBodies: any[] = [];
+        localPage.on("request", (r) => {
+          if (r.url().endsWith("/api/search_knowledge"))
+            localBodies.push(r.postDataJSON());
+        });
+        await localPage.goto(
+          s.origin + "/#knowledge?source=task&ktopic=local&task=ops-A-R7",
+        );
+        await localPage
+          .getByTestId("knowledge-route-notice")
+          .filter({ hasText: /仅限原账号/ })
+          .waitFor({ timeout: 15000 });
+        await localPage.locator(".progress").waitFor({ state: "hidden" });
+        eq(localBodies.length, 0, "缺少原账号本地上下文时不得扩大检索范围");
+        eq(await localPage.locator(".knowledgeList > li").count(), 0);
+        assert.ok(
+          !decodeURIComponent(state(localPage).hash).includes(topicId),
+          "非公开议题关联链路不得写出议题 id",
+        );
+        eq(state(localPage).params.get("ktopic"), "local");
+
+        // 原账号本地受控历史存在时按同一逻辑恢复，并仍与服务端议题校验一致
+        await localPage.evaluate(
+          (value) => sessionStorage.setItem("wb-knowledge-local-topic", value),
+          JSON.stringify({
+            uid: "ops",
+            id: topicId,
+            title: topicTitle,
+            product: "A",
+            release: "R7",
+          }),
+        );
+        await localPage.reload();
+        await localPage
+          .locator('[data-testid="knowledge-topic-filter"]')
+          .filter({ hasText: topicTitle })
+          .waitFor({ timeout: 15000 });
+        await localPage.locator(".progress").waitFor({ state: "hidden" });
+        const restored = localBodies[localBodies.length - 1];
+        eq(restored.task, "ops-A-R7");
+        eq(restored.topic, topicId);
+        eq(await localPage.getByTestId("knowledge-route-notice").count(), 0);
+      } finally {
+        await opsPage.close();
+        await qaPage.close();
+        await localPage.close();
+      }
+    },
+  );
 } finally {
   await s.stop();
 }

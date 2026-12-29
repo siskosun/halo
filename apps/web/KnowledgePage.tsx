@@ -57,6 +57,9 @@ export function KnowledgePage({
   switchKnowledgeSource,
   knowledgeTopic,
   clearKnowledgeTopic,
+  knowledgeNotice,
+  resetKnowledgeList,
+  backToKnowledgeList,
   commonsNextCursor,
   loadMoreCommons,
   searchError,
@@ -101,6 +104,9 @@ export function KnowledgePage({
   | "switchKnowledgeSource"
   | "knowledgeTopic"
   | "clearKnowledgeTopic"
+  | "knowledgeNotice"
+  | "resetKnowledgeList"
+  | "backToKnowledgeList"
   | "commonsNextCursor"
   | "loadMoreCommons"
   | "searchError"
@@ -629,7 +635,7 @@ export function KnowledgePage({
   if (claimRef) {
     return (
       <>
-        <button className="link back" onClick={() => navTo("knowledge")}>
+        <button className="link back" onClick={backToKnowledgeList}>
           <ArrowLeft size={16} />
           返回经验库
         </button>
@@ -1286,6 +1292,18 @@ export function KnowledgePage({
             </button>
           </div>
         )}
+        {knowledgeNotice && (
+          <div
+            className="topicFilterNotice"
+            role="alert"
+            data-testid="knowledge-route-notice"
+          >
+            <span>{knowledgeNotice}</span>
+            <button type="button" className="link" onClick={resetKnowledgeList}>
+              重置为默认经验库
+            </button>
+          </div>
+        )}
         {searchError && (
           <div role="alert" className="warn">
             {commonsNextCursor ? "加载更多失败" : "经验查询失败"}：{searchError}{" "}
@@ -1294,7 +1312,7 @@ export function KnowledgePage({
             </button>
           </div>
         )}
-        {topicMismatch ? null : !commonsView && !task ? (
+        {topicMismatch || knowledgeNotice ? null : !commonsView && !task ? (
           <div className="pad emptyGuide">
             <p>
               公共经验无需任务即可浏览；只有正式引用业务经验时才需要绑定任务。
@@ -1607,6 +1625,7 @@ export function KnowledgePage({
           </ul>
         )}
         {!topicMismatch &&
+          !knowledgeNotice &&
           !searchError &&
           !loading &&
           found.length === 0 &&
