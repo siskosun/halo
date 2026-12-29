@@ -112,6 +112,7 @@ export class Store {
       "012_write_budgets.sql",
       "013_projection_indexes.sql",
       "014_source_keys.sql",
+      "duet_v1.sql",
     ])
       await c.query(
         await readFile(
@@ -156,6 +157,9 @@ export class Store {
       "oauth_tokens",
       "rate_limits",
       "write_budgets",
+      "duet_device",
+      "duet_room",
+      "duet_rate",
     ];
     const { rows } = await c.query(
       `select relname, nspname from pg_catalog.pg_class
