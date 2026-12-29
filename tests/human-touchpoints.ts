@@ -2927,9 +2927,42 @@ try {
           { timeout: 10000 },
         );
         await page.getByTestId("plaza-focus-note").waitFor({ timeout: 10000 });
+        // 等定位请求与列表都落定：高亮卡片就是目标求助单，提示显示「已定位」而非仍在定位。
+        await page.waitForFunction(
+          () => {
+            const note = document.querySelector(
+              '[data-testid="plaza-focus-note"]',
+            );
+            const need = note?.getAttribute("data-focus-need") || "";
+            const card = need
+              ? document.querySelector(
+                  '[data-testid="plaza-gap-card"][data-need-id="' +
+                    need +
+                    '"][data-highlighted="true"]',
+                )
+              : null;
+            return (
+              !!note &&
+              note.getAttribute("data-focus-status") === "open" &&
+              (note.textContent || "").includes("已定位到相似求助") &&
+              !!card &&
+              (card.textContent || "").includes("薄荷苏打缺口请协助核对")
+            );
+          },
+          undefined,
+          { timeout: 10000 },
+        );
+        const highlighted = page.locator(
+          '[data-testid="plaza-gap-card"][data-highlighted="true"]',
+        );
+        assert.equal(await highlighted.count(), 1, "应高亮唯一的目标求助单");
+        assert.ok(
+          (await highlighted.innerText()).includes("薄荷苏打缺口请协助核对"),
+          "高亮的求助单应为对应求助",
+        );
         assert.match(
           await page.getByTestId("plaza-focus-note").innerText(),
-          /薄荷苏打缺口请协助核对/,
+          /已定位到相似求助「薄荷苏打缺口请协助核对」/,
           "查看求助应定位到对应求助单",
         );
         await page

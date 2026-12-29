@@ -83,6 +83,7 @@ export function HelpPlazaPage({
     setPaging({ scopeKey, page, starts: new PageStarts() });
   };
   const [serverView, setServerView] = useState<HelpPlazaView | null>(null);
+  const [listLoading, setListLoading] = useState(false);
   const [loadErr, setLoadErr] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
   // 深链定位：相似求助单号来自 #plaza?need=<id>，由服务端回答它当前可见状态与所在页码。
@@ -161,6 +162,9 @@ export function HelpPlazaPage({
           return;
         }
         if (!focus || (status !== "open" && status !== "solved")) return;
+        // 定位目标前先进入列表加载态，避免旧列表/空列表让提示闪成「未能定位」或丢掉题面。
+        setServerView(null);
+        setListLoading(true);
         setTab(focus.tab === "recentlySolved" ? "recentlySolved" : "open");
         resetPage(Math.max(1, focus.page || 1));
       })
@@ -183,6 +187,7 @@ export function HelpPlazaPage({
     }
     let alive = true;
     setServerView(null);
+    setListLoading(true);
     read("help_plaza", {
       sourceType: "need",
       publicOnly: true,
@@ -200,11 +205,13 @@ export function HelpPlazaPage({
         if (!alive) return;
         pageStarts.remember(pPage, res.nextCursor);
         setServerView(res);
+        setListLoading(false);
         setLoadErr("");
       })
       .catch((e: unknown) => {
-        if (alive)
-          setLoadErr(e instanceof Error ? e.message : "求助广场加载失败");
+        if (!alive) return;
+        setListLoading(false);
+        setLoadErr(e instanceof Error ? e.message : "求助广场加载失败");
       });
     return () => {
       alive = false;
@@ -279,18 +286,20 @@ export function HelpPlazaPage({
   const focusNote = (() => {
     if (!focusNeed || !focusStatus) return "";
     const label = focusBrief ? "「" + topicName(focusBrief) + "」" : "";
+    // 定位/列表请求仍在途时只提示正在定位并保留目标题面，不提前宣告定位失败。
+    const locating = listLoading || !serverView;
     if (focusStatus === "open")
       return focusFound
         ? `已定位到相似求助${label}，已高亮该条；原表单草稿仍保留在打开它的标签页。`
-        : serverView
-          ? "未能在当前列表定位到这条相似求助，可能被筛选条件挡住；可清空关键词与空间筛选后重试。"
-          : "正在定位相似求助单…";
+        : locating
+          ? `正在定位相似求助${label}…`
+          : "未能在当前列表定位到这条相似求助，可能被筛选条件挡住；可清空关键词与空间筛选后重试。";
     if (focusStatus === "solved")
       return focusFound
         ? `相似求助${label}已结案，已切到「最近解决待沉淀」并高亮该条，可在核对后沉淀经验。`
-        : serverView
-          ? "这条相似求助已结案，但当前列表未能定位到它；可在「最近解决待沉淀」中查找。"
-          : "正在定位已结案的相似求助单…";
+        : locating
+          ? `正在定位已结案的相似求助${label}…`
+          : "这条相似求助已结案，但当前列表未能定位到它；可在「最近解决待沉淀」中查找。";
     if (focusStatus === "cancelled")
       return "这条相似求助已撤回或取消，不再在求助广场公开展示；未定位到条目，下方仍是当前可见的求助单。";
     if (focusStatus === "hidden")
