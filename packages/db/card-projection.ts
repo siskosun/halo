@@ -124,6 +124,10 @@ export async function projectCards(
       ],
     );
     await getIds(
+      "tasks",
+      values(s.issues).map((r) => r.task),
+    );
+    await getIds(
       "claims",
       values(s.issues).map((x) => x.claim),
     );

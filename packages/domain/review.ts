@@ -1,4 +1,4 @@
-import {validateLinks} from "./commons.ts";
+import { validateLinks } from "./commons.ts";
 import { cardIssues } from "../contracts/card.ts";
 import {
   type State,
@@ -40,10 +40,7 @@ import {
   verifyVoucher,
   type VoucherInput,
 } from "./vouchers.ts";
-import {
-  evaluateMetricContract,
-  type ContractCheckResult,
-} from "./metrics.ts";
+import { evaluateMetricContract, type ContractCheckResult } from "./metrics.ts";
 import { findClaimOverlapsForApproval } from "./patrol.ts";
 import {
   assertSpaceWritable,
@@ -112,9 +109,13 @@ function enqueue(s: State, x: Item, c: Ctx) {
       y.topic === x.topic &&
       y.body === x.body &&
       y.limits === x.limits &&
-      y.knowledgeUse === x.knowledgeUse && y.scopeLevel === x.scopeLevel &&
-      y.stage === x.stage && y.exceptions === x.exceptions &&
-      y.observedAt === x.observedAt && y.from === x.from && y.until === x.until &&
+      y.knowledgeUse === x.knowledgeUse &&
+      y.scopeLevel === x.scopeLevel &&
+      y.stage === x.stage &&
+      y.exceptions === x.exceptions &&
+      y.observedAt === x.observedAt &&
+      y.from === x.from &&
+      y.until === x.until &&
       y.base === x.base &&
       JSON.stringify([...y.roots].sort()) ===
         JSON.stringify([...x.roots].sort()) &&
@@ -169,7 +170,7 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
         : q.release === t.release),
     "请先提交目标范围的验证议题",
   );
-  validateLinks(s,c,t.product,b.capsule,delegated);
+  validateLinks(s, c, t.product, b.capsule, delegated);
   if (isCommons(s, t.product)) {
     check(
       !hasLocalPathLeak(b),
@@ -391,8 +392,13 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
     release: t.release,
     spaceKind: spaceKindOf(s, t.product),
     ...(b.capsule
-      ? { capsule: {...b.capsule,relatedSpaces:undefined}, subtopic: b.capsule.subtopic,
-          ...(b.capsule.relatedSpaces?.length?{relatedSpaces:b.capsule.relatedSpaces}:{}) }
+      ? {
+          capsule: { ...b.capsule, relatedSpaces: undefined },
+          subtopic: b.capsule.subtopic,
+          ...(b.capsule.relatedSpaces?.length
+            ? { relatedSpaces: b.capsule.relatedSpaces }
+            : {}),
+        }
       : q.subtopic
         ? { subtopic: q.subtopic }
         : {}),
@@ -407,9 +413,9 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
     trigger: b.trigger,
     exceptions: b.exceptions,
     counter: b.counter,
-    ...(knowledgeUse ? {knowledgeUse} : {}),
-    ...(knowledgeUse === "snapshot" ? {observedAt:b.observedAt} : {}),
-    ...(rule ? {scopeLevel,stage} : {}),
+    ...(knowledgeUse ? { knowledgeUse } : {}),
+    ...(knowledgeUse === "snapshot" ? { observedAt: b.observedAt } : {}),
+    ...(rule ? { scopeLevel, stage } : {}),
     from: b.from,
     until: b.until,
     promote,
@@ -456,7 +462,9 @@ export function propose(s: State, c: Ctx, t: Item, b: Obj, delegated = false) {
   const replacingActive = Boolean(base && !newScope && base.state === "active");
   const directShare =
     isLightShare(s, t.product) &&
-    (item.relatedSpaces??[]).every((id:string)=>isLightShare(s,id)&&!s.policies[id].moderate) &&
+    (item.relatedSpaces ?? []).every(
+      (id: string) => isLightShare(s, id) && !s.policies[id].moderate,
+    ) &&
     ((c.web && !c.agent) || delegated) &&
     !promote &&
     !replacingActive &&
@@ -519,7 +527,10 @@ export function review(s: State, c: Ctx, b: Obj) {
       check(x.state === "draft", "仅可投递草稿");
       return enqueue(s, x, c);
     }
-    check(["draft", "pending", "shared"].includes(x.state), "仅可撤回未决提案或本人分享");
+    check(
+      ["draft", "pending", "shared"].includes(x.state),
+      "仅可撤回未决提案或本人分享",
+    );
     x.state = x.state === "shared" ? "withdrawn" : "cancelled";
     return { id: x.id, state: x.state };
   }
@@ -586,7 +597,9 @@ export function review(s: State, c: Ctx, b: Obj) {
     );
     check(
       x.voucherStatus !== "mismatch" &&
-        !x.refs.some((k: string) => s.evidence[k]?.voucherStatus === "mismatch"),
+        !x.refs.some(
+          (k: string) => s.evidence[k]?.voucherStatus === "mismatch",
+        ),
       "存在明确不符的证据定位凭证，不得放行",
     );
     if (x.metricContract) {
@@ -657,8 +670,16 @@ export function review(s: State, c: Ctx, b: Obj) {
         verify: x.verify,
         trigger: x.trigger,
         exceptions: x.exceptions ?? null,
-        ...(x.knowledgeUse ? { knowledgeUse:x.knowledgeUse, stage:x.stage, scopeLevel:x.scopeLevel,
-          observedAt:x.observedAt, from:x.from, until:x.until } : {}),
+        ...(x.knowledgeUse
+          ? {
+              knowledgeUse: x.knowledgeUse,
+              stage: x.stage,
+              scopeLevel: x.scopeLevel,
+              observedAt: x.observedAt,
+              from: x.from,
+              until: x.until,
+            }
+          : {}),
         counter: x.counter ?? null,
         subtopic: x.subtopic ?? null,
         capsule: x.capsule ?? null,
@@ -667,7 +688,10 @@ export function review(s: State, c: Ctx, b: Obj) {
       }),
     );
   } else if (action === "deprecate") {
-    check(["active", "paused", "shared"].includes(x.state), "仅限已生效、分享中或暂停版本");
+    check(
+      ["active", "paused", "shared"].includes(x.state),
+      "仅限已生效、分享中或暂停版本",
+    );
     if (b.replacementSeries) {
       check(b.replacementSeries !== x.series, "替代系列不能指向自身");
       const rep = values(s.claims).find(
@@ -715,7 +739,10 @@ export function review(s: State, c: Ctx, b: Obj) {
     x.redactedBy = c.uid;
     x.redactReason = b.reason;
   } else if (["withdraw", "pause"].includes(action)) {
-    check(["active", "paused", "shared"].includes(x.state), "仅限已生效、分享中或停用版本");
+    check(
+      ["active", "paused", "shared"].includes(x.state),
+      "仅限已生效、分享中或停用版本",
+    );
     if (x.state !== "shared") invalidate(s, c, x.id, b.reason);
     x.state = action === "withdraw" ? "withdrawn" : "paused";
   } else {
@@ -847,13 +874,11 @@ export function reviewQueue(s: State, c: Ctx) {
       return (
         i.outcome === "success" &&
         !i.verified &&
+        !i.verifiedBy &&
         sees(c, i) &&
         i.owner !== c.uid &&
         (can(cl) ||
-          (i.crossCommons &&
-            !!cl &&
-            pathAccess(s, c, cl) &&
-            reviewer(c, i)))
+          (i.crossCommons && !!cl && pathAccess(s, c, cl) && reviewer(c, i)))
       );
     }),
     budgets: reviewableSpacesFor(s, c).map((product) => ({

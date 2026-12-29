@@ -254,7 +254,10 @@ const definitions: Record<string, z.ZodRawShape> = {
     reason: short,
   },
   revalidate: { ...target, ...task },
-  discard_draft: target,
+  discard_draft: {
+    ...target,
+    revision: z.number().int().positive().optional(),
+  },
   create_task: {
     ...tag,
     ...scope,
@@ -569,7 +572,12 @@ const definitions: Record<string, z.ZodRawShape> = {
     ...reason,
     proof: ref.optional(),
   },
-  verify_outcome: { ...target, ...reason, ok: z.boolean() },
+  verify_outcome: {
+    ...target,
+    ...reason,
+    ok: z.boolean(),
+    materialRevision: z.number().int().positive().optional(),
+  },
   impact: {},
   inbox_page: {
     query: z.string().max(120).optional(),

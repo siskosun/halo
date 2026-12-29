@@ -74,6 +74,7 @@ import {
   matchVisible,
   readableNeed,
 } from "./board.ts";
+import { acting, closure, markUnreachable } from "./access.ts";
 import { budget, propose } from "./review.ts";
 import { assess } from "./fit.ts";
 import { clean, compileQuery, queryFitsContext } from "./chinese.ts";
@@ -281,6 +282,7 @@ function resumeDirectParticipation(s: State, n: Item, c: Ctx) {
       ["ended", "submitted"].includes(h.state)
     ) {
       h.state = "working";
+      h.claimRevision = (h.claimRevision ?? 1) + 1;
       h.until = until;
       h.updated = c.now;
     }
@@ -489,7 +491,6 @@ function resolveDirectTargets(
   c: Ctx,
   t: Item,
   b: Obj,
-  opts: { skipOfferedCap?: boolean } = {},
 ): {
   ids: string[];
   owners: string[];
@@ -523,9 +524,14 @@ function resolveDirectTargets(
   const whys: Record<string, string> = {};
   const mismatchNotes: Record<string, string> = {};
   const offeredCountByOwner = new Map<string, number>();
-  if (!opts.skipOfferedCap) {
+  {
     for (const h of values(s.helpers))
-      if (h.direct && h.state === "offered")
+      if (
+        h.direct &&
+        h.state === "offered" &&
+        active(s, s.needs[h.need], c.now) &&
+        h.round === s.needs[h.need].round
+      )
         offeredCountByOwner.set(
           h.owner,
           (offeredCountByOwner.get(h.owner) || 0) + 1,
@@ -648,10 +654,7 @@ function resolveDirectTargets(
       "对方不在当前产品或空间可见范围",
       422,
     );
-    if (
-      !opts.skipOfferedCap &&
-      (offeredCountByOwner.get(ap.owner) || 0) >= offeredCap
-    )
+    if ((offeredCountByOwner.get(ap.owner) || 0) >= offeredCap)
       need(
         false,
         `对方待回应的定向邀请已达 ${offeredCap} 条上限，请改走公开求助（visibility='open'）或稍后重试`,
@@ -772,6 +775,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
     );
     need(
       (b.round ?? 1) === n.round &&
+        (b.conditionRevision ?? 0) === (n.conditionRevision ?? 0) &&
+        (b.claimRevision ?? 1) === (h.claimRevision ?? 1) &&
         h.round === n.round &&
         active(s, n, c.now) &&
         !["ended", "withdraw"].includes(h.state),
@@ -1345,6 +1350,16 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         "需要员工处理",
         403,
       );
+    if (n.visibility === "direct") {
+      checkVersion(n, b);
+      if (b.action !== "reopen" && b.action !== "cancel")
+        need(
+          active(s, n, c.now),
+          "求助已结束，请显式重开",
+          409,
+          "conditions_changed",
+        );
+    }
     if (["close", "respond", "reopen"].includes(b.action)) {
       human(c);
       checkVersion(n, b);
@@ -1375,17 +1390,11 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       check(!b.due || b.due > c.now, "请更新期限");
       const directPlan =
         n.visibility === "direct"
-          ? resolveDirectTargets(
-              s,
-              c,
-              t,
-              {
-                targetAgentIds: n.targetAgentIds,
-                subject: n.subject,
-                subtopic: n.subtopic,
-              },
-              { skipOfferedCap: true },
-            )
+          ? resolveDirectTargets(s, c, t, {
+              targetAgentIds: n.targetAgentIds,
+              subject: n.subject,
+              subtopic: n.subtopic,
+            })
           : null;
       if (n.visibility === "direct" && !directPlan)
         check(false, "原指定 Agent 不可用，无法重开");
@@ -1411,10 +1420,40 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       n.next = directPlan ? n.due : c.now;
       change(n, c, "open", b.reason);
       if (directPlan) {
+        // Archive the previous conversation. Its URL and message history stay intact.
+        const old = get(s, "topics", n.topic);
+        old.state = "archived";
+        const topic = put(s, "topics", {
+          ...old,
+          id: id("Q"),
+          ...stamp(c),
+          state: "open",
+          round: 0,
+          helperStates: {},
+          refs: [],
+          roots: [],
+        });
+        n.topic = topic.id;
+        put(s, "messages", {
+          id: id("M"),
+          topic: n.topic,
+          ...stamp(c),
+          product: n.product,
+          group: n.group,
+          body: n.context || n.missing,
+          kind: "question",
+          roots: [],
+          refs: [],
+          state: "published",
+        });
         createDirectOfferRows(s, n, c.now, directPlan.whys);
         syncDirectTopicState(s, n);
       } else fanout(s, n, c.now);
-      return { ...receipt(n), ...conditionVersion(n) };
+      return {
+        ...receipt(n),
+        ...conditionVersion(n),
+        ...(directPlan ? { topic: n.topic } : {}),
+      };
     }
     check(!["cancelled", "solved"].includes(n.state), "需求已结束");
     if (b.action === "close") {
@@ -1574,6 +1613,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       state: "working",
       depth: h?.depth ?? 0,
       renewals: b.action === "renew" ? 1 : 0,
+      claimRevision:
+        (h?.claimRevision ?? 1) + (h?.task && b.action === "start" ? 1 : 0),
       taskRebinds: directRebind
         ? Number(h?.taskRebinds || 0) + 1
         : Number(h?.taskRebinds || 0),
@@ -1603,6 +1644,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       });
       return {
         ...receipt(saved),
+        ...conditionVersion(n),
+        claimRevision: saved.claimRevision,
         taskId: t.id,
         ...(autoCreatedTask ? { autoCreatedTask: true } : {}),
         ...(reboundFromTask ? { reboundFromTask } : {}),
@@ -1640,6 +1683,17 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         "请先认领当前验证方向",
         409,
       );
+      if (n.visibility === "direct") {
+        need(
+          (b.round ?? 1) === n.round &&
+            (b.conditionRevision ?? 0) === (n.conditionRevision ?? 0) &&
+            (b.claimRevision ?? 1) === (h.claimRevision ?? 1),
+          "认领、轮次或条件已变化，请刷新后重新核对",
+          409,
+          "conditions_changed",
+        );
+        need(cfg.matching, "匹配已关闭，请恢复后重试", 409);
+      }
       if (n.visibility === "direct")
         assertDirectRefs(s, c, b.refs || [], n.participantOwners as string[]);
     }
@@ -1649,6 +1703,9 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
         b.mode,
         b.need,
         n?.round,
+        ...(n?.visibility === "direct"
+          ? [n.conditionRevision ?? 0, h?.claimRevision ?? 1]
+          : []),
         b.kind,
         base.revisions,
         b.subject,
@@ -1707,10 +1764,50 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       h.signal = f.id;
     }
     if (n && n.visibility === "direct") {
-      if (cfg.matching) {
-        if (n.visibility === "direct" || available(s, c, n))
-          pair(s, n, f, c.now);
-      }
+      pair(s, n, f, c.now);
+      const requester = acting(
+        s,
+        { uid: n.owner, client: "browser", web: true },
+        c.now,
+        "work_board",
+        false,
+      );
+      const ownerTask = get(s, "tasks", n.task);
+      // markUnreachable stamps per-caller, non-enumerable flags. Copy only
+      // relevant evidence before evaluating the requester, never altering the helper's view.
+      const keys = closure(
+        s,
+        [...n.refs, ...f.refs],
+        [n.claim, f.prior].filter(Boolean),
+      );
+      const reviewState = {
+        ...s,
+        evidence: Object.fromEntries(
+          [...keys]
+            .filter((key) => s.evidence[key])
+            .map((key) => [key, { ...s.evidence[key] }]),
+        ),
+      };
+      if (c.directRefChecks)
+        need(
+          c.assessmentGrants?.owner === n.owner,
+          "求助状态已变化，请刷新后重试",
+          409,
+        );
+      markUnreachable(reviewState, requester, c.assessmentGrants?.granted);
+      check(
+        allowedTask(requester, ownerTask) &&
+          values(s.matches).some(
+            (m) =>
+              m.signal === f.id &&
+              m.need === n.id &&
+              m.round === n.round &&
+              m.owner === n.owner &&
+              matchVisible(reviewState, requester, ownerTask, m) &&
+              (!n.due || m.deliver < n.due),
+          ),
+        "未生成可核验的答复，请核对窗口、依据和范围后重试",
+      );
       if (n.state === "open") n.state = "checking";
       const posted: Obj = post(
         s,
@@ -1803,6 +1900,8 @@ export function assist(s: State, c: Ctx, op: string, b: Obj): any {
       409,
       "conditions_changed",
     );
+    if (n.visibility === "direct" && b.grade !== "reverse")
+      need(active(s, n, c.now), "定向求助已结束", 409);
     const positive = b.grade === "verified";
     check(
       b.checks.every((i: number) => i < n.conditions.length) &&

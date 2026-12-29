@@ -401,6 +401,21 @@ async function loadProjection(
       await getIds("outbox", ids);
     }
     const jobs = values(s.outbox);
+    if (op === "relay") {
+      const invites = jobs.filter((j) => j.kind === "direct_invite");
+      await getIds(
+        "needs",
+        invites.map((j) => j.need),
+      );
+      await getIds(
+        "tasks",
+        values(s.needs).map((n) => n.task),
+      );
+      if (invites.length)
+        await read("kind='helpers' and body->>'need'=any($2::text[])", [
+          invites.map((j) => j.need),
+        ]);
+    }
     await getIds(
       "effects",
       jobs.filter((j) => j.kind === "correction").map((j) => j.object),
@@ -755,7 +770,13 @@ async function loadProjection(
         front = next.map((k) => s.claims[k]).filter(Boolean);
       }
       await byClaim("disputes", Object.keys(s.claims));
-      if (op !== "help_plaza") await byClaim("issues", claimKeys, true);
+      if (op !== "help_plaza") {
+        await byClaim("issues", claimKeys, true);
+        await getIds(
+          "tasks",
+          values(s.issues).map((r) => r.task),
+        );
+      }
       let ev = [
         ...values(s.claims).flatMap((x) => x.refs ?? []),
         ...values(s.topics).flatMap((q) => q.refs ?? []),
@@ -1251,6 +1272,11 @@ async function loadProjection(
       ].includes(op)
     )
       await getIds("issues", [b.id]);
+    if (op === "verify_outcome")
+      await getIds(
+        "tasks",
+        values(s.issues).map((r) => r.task),
+      );
     if (
       ["history", "source_release", "add_alias", "checkout_knowledge"].includes(
         op,
@@ -1450,6 +1476,22 @@ async function loadProjection(
     }
   }
   await getIds("topics", topics);
+  if (
+    [
+      "reply",
+      "supplement",
+      "publish_draft",
+      "home",
+      "inbox",
+      "inbox_page",
+    ].includes(op)
+  )
+    await getIds(
+      "needs",
+      values(s.topics)
+        .filter((q) => q.visibility === "direct")
+        .map((q) => q.need),
+    );
   const directOwners = new Set<string>(
     values(s.topics)
       .filter((q) => q.visibility === "direct")

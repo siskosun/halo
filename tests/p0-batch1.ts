@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { sandbox } from "./sandbox.ts";
 import { Store } from "../packages/db/store.ts";
 import { canonical, values, type Obj } from "../packages/domain/model.ts";
@@ -993,6 +993,7 @@ try {
     },
   );
 } finally {
+  mkdirSync(".artifacts", { recursive: true });
   writeFileSync(".artifacts/p0-batch1.json", JSON.stringify(results, null, 2));
   await s.stop();
 }

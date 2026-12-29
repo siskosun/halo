@@ -74,6 +74,8 @@ export type Topic = Address & {
 };
 export type Notice = {
   round?: number;
+  conditionRevision?: number;
+  claimRevision?: number;
   cursor?: number;
   object?: string;
   id: string;
@@ -705,6 +707,8 @@ export type ReviewQueue = {
   }[];
   outcomes: {
     id: string;
+    materialRevision: number;
+    artifacts: { artifact: string; version: string }[];
     reason: string;
     proof: string;
     blockedReason?: string;
@@ -721,6 +725,14 @@ export type Impact = {
     claim: string;
     task: string;
     cited: boolean;
+    verified?: boolean;
+    rejected?: boolean;
+    reviewHistory?: {
+      revision: number;
+      verified: boolean;
+      resultReason: string;
+      artifacts: { artifact: string; version: string }[];
+    }[];
     outcome: string;
     artifacts: { artifact: string; version: string }[];
   })[];

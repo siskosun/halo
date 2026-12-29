@@ -342,6 +342,13 @@ export function ReviewPage({
             <p>
               {x.proof} · {x.reason}
             </p>
+            <ul>
+              {x.artifacts.map((a) => (
+                <li key={JSON.stringify([a.artifact, a.version])}>
+                  {a.artifact} · {a.version}
+                </li>
+              ))}
+            </ul>
             {x.blockedReason && <p className="warn">{x.blockedReason}</p>}
             <button
               onClick={() =>
@@ -349,7 +356,11 @@ export function ReviewPage({
                   x.blockedReason ? "登记不合格" : "验收产物",
                   "verify_outcome",
                   x.blockedReason ? [reason] : [yes("ok", "确认合格"), reason],
-                  x.blockedReason ? { id: x.id, ok: false } : { id: x.id },
+                  {
+                    id: x.id,
+                    materialRevision: x.materialRevision,
+                    ...(x.blockedReason ? { ok: false } : {}),
+                  },
                 )
               }
             >

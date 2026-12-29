@@ -10,6 +10,7 @@ import {
 } from "./model.ts";
 import {
   decision,
+  claimMetricGate,
   metricGate,
   isBlindIsolated,
   createBlindChecker,
@@ -19,6 +20,7 @@ import {
   sourceLive,
   unresolved,
 } from "./knowledge.ts";
+import { validUsage } from "./answer-scope.ts";
 import { diffStructuredClaim, type ClaimComparable } from "./diff.ts";
 import { isCommons, spaceKindOf } from "./commons.ts";
 import { isLightShare, isVisibleShareClaim } from "./share-mode.ts";
@@ -76,6 +78,7 @@ function parentsHealthy(
     if (
       !p ||
       !pathAccess(s, c, p) ||
+      claimMetricGate(s, c, p).blocked ||
       p.state !== "active" ||
       !p.reviewedBy ||
       (p.from ?? 0) > c.now ||
@@ -239,6 +242,12 @@ function computeStatus(
       statusLabel: "存在未决争议（暂停发放）",
       usable: false,
       stopNotice: "该版本存在暂停中的反例争议，复核裁决前不发放正文。",
+    };
+  if (claimMetricGate(s, c, x).blocked)
+    return {
+      statusLabel: "指标契约已失效",
+      usable: false,
+      stopNotice: "指标契约已失效，暂不可取用。",
     };
   if (!parentsHealthy(s, c, x))
     return {
@@ -525,6 +534,7 @@ export function projectKnowledgePage(
     const d = decision(s, c, target, t, new Set(), {
       allowCommons: crossCommons,
       blind: blindCheck,
+      detailedMetricGate: true,
     });
     const cc = metricGate(s, c, target, {
       stage: "inspect_knowledge",
@@ -557,6 +567,7 @@ export function projectKnowledgePage(
     const ownerMatch =
       !!r &&
       r.owner === c.uid &&
+      (!effectiveTask || effectiveTask === r.task) &&
       r.client === c.client &&
       (c.web ? !r.agent : r.agent === (c.agent ?? null)) &&
       !!t &&
@@ -571,6 +582,7 @@ export function projectKnowledgePage(
       const d = decision(s, c, target, t, new Set(), {
         allowCommons: r.crossCommons === true,
         blind: blindCheck,
+        detailedMetricGate: true,
       });
       const cc = metricGate(s, c, target, {
         stage: "inspect_knowledge",
@@ -578,7 +590,7 @@ export function projectKnowledgePage(
         audit: false,
         request: r.requestContract,
       });
-      if (d !== "ok" || cc.blocked) {
+      if (d !== "ok" || cc.blocked || !validUsage(target, t, r, c.now)) {
         issueError =
           cc.blocked && d === "ok"
             ? `指标契约未通过严格校验，已停止发放正文。${cc.contractCheck?.issues.map((i) => i.message).join("；")}`
@@ -672,7 +684,7 @@ export function projectKnowledgePage(
     directContent = {
       notice:
         shareTier === "verified"
-          ? "团队已确认经验，可直接参考并在本地系统复验。"
+          ? "团队已复核的阅读材料。请先核对当前任务和适用时点，正式引用须另行取用。"
           : target.delegated
             ? "经委托由 Agent 发布的个人锦囊，未经独立复核，请先复验。"
             : "跨部门个人流程分享（未经交叉复核），请在本地系统自验后参考；如流程变化请点「标记过时/有反例」。",

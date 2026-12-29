@@ -93,7 +93,13 @@ export function renderInboxItem(x: Notice, deps: InboxItemDeps) {
                     true,
                   ),
                 ],
-                { id: x.need, round: x.round, action: "decline" },
+                {
+                  id: x.need,
+                  round: x.round,
+                  conditionRevision: x.conditionRevision,
+                  claimRevision: x.claimRevision,
+                  action: "decline",
+                },
                 undefined,
                 async () => {
                   toast("已婉拒并通知发起人");

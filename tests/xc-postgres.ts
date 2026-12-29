@@ -138,7 +138,11 @@ try {
   assert.equal((await ask({ context: "普通核对场景" })).id, n.id);
   assert.deepEqual(await ask({ request: token }), n);
   const payload = { conditions: [...request.conditions, ...extra.conditions] };
-  const previewRequest = { ...payload, checkOnly: true, request: id("xc-preview") };
+  const previewRequest = {
+    ...payload,
+    checkOnly: true,
+    request: id("xc-preview"),
+  };
   for (let retry = 0; retry < 2; retry++) {
     const result = await ask(previewRequest);
     assert.equal(result.applied, false);
@@ -392,14 +396,21 @@ try {
     artifact: "report-xc",
     version: "v1",
   });
-  await api("report_outcome", {
-    id: ok.issue_id,
-    outcome: "success",
-    proof: "accept-xc",
-    reason,
-  });
-  const verify = () =>
-    s.api("lead", "verify_outcome", { id: ok.issue_id, ok: true, reason });
+  let materialRevision = 0;
+  const verify = async () => {
+    await api("report_outcome", {
+      id: ok.issue_id,
+      outcome: "success",
+      proof: "accept-xc-" + ++materialRevision,
+      reason,
+    });
+    await s.api("lead", "verify_outcome", {
+      id: ok.issue_id,
+      ok: true,
+      reason,
+      materialRevision,
+    });
+  };
   await verify();
   assert.equal(await s.read((st) => st.issues[ok.issue_id].independent), true);
   await s.change((st) => {
@@ -479,9 +490,11 @@ try {
   try {
     await restore.migrate();
     assert.deepEqual(
-      (await restore.pool.query(
-        "select version from version_log where version in (10,11) order by version",
-      )).rows.map((row) => row.version),
+      (
+        await restore.pool.query(
+          "select version from version_log where version in (10,11) order by version",
+        )
+      ).rows.map((row) => row.version),
       [10, 11],
     );
     await restore.restore(snap, tail, tail.high);

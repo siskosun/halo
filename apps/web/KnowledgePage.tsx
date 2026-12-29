@@ -963,14 +963,17 @@ export function KnowledgePage({
                   </div>
                 )}
               <div className="actions">
-                {pageView.usable &&
+                {(pageView.usable ||
+                  pageView.taskCheck?.status === "contract_conflict") &&
                   !(
                     pageView.directContent && pageView.shareTier === "shared"
                   ) && (
                     <button
                       className="primary"
                       disabled={
-                        !task || pageView.taskCheck?.canCheckout === false
+                        !task ||
+                        !pageView.usable ||
+                        pageView.taskCheck?.canCheckout === false
                       }
                       onClick={() => take(pageView.id)}
                     >

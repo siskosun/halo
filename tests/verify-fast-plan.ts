@@ -30,7 +30,7 @@ const rows: Row[] = [
   {
     name: "治理领域代码保留评审专项",
     paths: ["packages/domain/governance.ts"],
-    areas: ["review"],
+    areas: ["review", "eligibility"],
     includes: ["build", "test:review"],
   },
   {
@@ -49,7 +49,7 @@ const rows: Row[] = [
   {
     name: "治理评审保留原脚本",
     paths: ["tests/governance-review.ts"],
-    areas: ["review"],
+    areas: ["review", "eligibility"],
     includes: ["build", "test:review"],
     excludes: ["test:governance"],
   },
@@ -84,7 +84,7 @@ const rows: Row[] = [
       "apps/companion/storage.ts",
       "packages/domain/access.ts",
     ],
-    areas: ["xc", "clients", "cards"],
+    areas: ["xc", "clients", "cards", "eligibility"],
     includes: ["test:xc", "test:clients", "test:cards"],
   },
   {
@@ -108,13 +108,36 @@ const rows: Row[] = [
   {
     name: "XC 评估和用途约束接入专项回归",
     paths: ["ops/xc-study.ts", "packages/domain/answer-scope.ts"],
-    areas: ["xc"],
-    includes: ["build", "test:xc"],
+    areas: ["xc", "eligibility"],
+    includes: ["build", "test:xc", "test:p0:batch1", "test:eligibility"],
+  },
+  {
+    name: "指标契约变更触发资格回归",
+    paths: ["packages/domain/metrics.ts"],
+    areas: ["eligibility"],
+    includes: ["test:p0:batch1", "test:eligibility"],
+  },
+  {
+    name: "单独变更用途约束保留 XC 并触发资格回归",
+    paths: ["packages/domain/answer-scope.ts"],
+    areas: ["xc", "eligibility"],
+    includes: ["test:xc", "test:p0:batch1", "test:eligibility"],
+  },
+  {
+    name: "数据库投影变更覆盖资格与求助生命周期",
+    paths: ["packages/db/projection.ts"],
+    areas: ["cards", "eligibility", "lifecycle"],
+    includes: [
+      "test:cards",
+      "test:p0:batch1",
+      "test:eligibility",
+      "test:lifecycle",
+    ],
   },
   {
     name: "导航配置源码选中 Web 构建与导航布局浏览器回归",
     paths: ["apps/web/navConfig.ts"],
-    areas: ["web"],
+    areas: ["web", "webState"],
     includes: ["build", "test:ia-nav", "test:ui-layout"],
     excludes: ["test:session-dedup", "test:direct-help"],
   },
@@ -127,7 +150,7 @@ const rows: Row[] = [
   {
     name: "Web 客户端与主入口改动同时选中会话与连接回归",
     paths: ["apps/web/main.tsx"],
-    areas: ["web", "session"],
+    areas: ["web", "session", "webState"],
     includes: [
       "build",
       "test:ui-layout",
@@ -150,7 +173,7 @@ const rows: Row[] = [
   {
     name: "会话存储改动选中会话专项与卡片投影回归",
     paths: ["packages/db/store.ts"],
-    areas: ["cards", "session"],
+    areas: ["cards", "session", "eligibility", "lifecycle", "webState"],
     includes: ["test:cards", "test:session-dedup", "test:connection-reauth"],
   },
   {
@@ -162,7 +185,7 @@ const rows: Row[] = [
   {
     name: "会话身份模型与服务校验改动选中会话专项",
     paths: ["packages/domain/model.ts", "packages/domain/service.ts"],
-    areas: ["cards", "session"],
+    areas: ["cards", "session", "eligibility", "lifecycle", "webState"],
     includes: [
       "build",
       "test:cards",
@@ -196,7 +219,7 @@ const rows: Row[] = [
   {
     name: "定向求助路由源码选中定向协作专项",
     paths: ["packages/domain/routing.ts"],
-    areas: ["collab"],
+    areas: ["collab", "lifecycle"],
     includes: [
       "build",
       "test:direct-help",
@@ -239,7 +262,7 @@ const rows: Row[] = [
   {
     name: "重试幂等用例本身选中会话专项",
     paths: ["tests/retry-idempotency.ts"],
-    areas: ["session"],
+    areas: ["session", "webState"],
     includes: ["build", "test:retry-idempotency"],
   },
   {
@@ -257,7 +280,7 @@ const rows: Row[] = [
   {
     name: "直接求助用例本身选中对应专项",
     paths: ["tests/direct-help.ts"],
-    areas: ["collab"],
+    areas: ["collab", "lifecycle"],
     includes: ["build", "test:direct-help"],
   },
   {
@@ -271,7 +294,7 @@ const rows: Row[] = [
       "apps/web/style.css",
       "tests/ui-layout-nav.ts",
     ],
-    areas: ["web", "session"],
+    areas: ["web", "session", "webState"],
     includes: ["build", "test:ui-layout", "test:ia-nav", "test:session-dedup"],
   },
   {
@@ -283,7 +306,15 @@ const rows: Row[] = [
       "tests/ui-layout-nav.ts",
       "packages/contracts/model-families.ts",
     ],
-    areas: ["cards", "web", "session", "collab"],
+    areas: [
+      "cards",
+      "web",
+      "session",
+      "collab",
+      "eligibility",
+      "lifecycle",
+      "webState",
+    ],
     includes: [
       "build",
       "test:cards",
@@ -301,7 +332,7 @@ const rows: Row[] = [
       "tests/ui-layout-nav.ts",
       "apps/web/navConfig.ts",
     ],
-    areas: ["web"],
+    areas: ["web", "webState"],
     includes: ["build", "test:ui-layout", "test:ia-nav"],
   },
   {
@@ -482,6 +513,20 @@ for (const [extra, expected] of [
   assert.deepEqual(orphanTests({ ...fixture, ...extra }, ["verify"]), expected);
 }
 
+// A fresh checkout has no Web bundle. Expand the live verification chain so
+// ordering remains covered if test:ui or test:xc is split into smaller scripts.
+function liveCommands(script: string): string[] {
+  return packageJson.scripts[script].split("&&").flatMap((part) => {
+    const name = /^npm run ([\w:.-]+)$/.exec(part.trim())?.[1];
+    return name ? liveCommands(name) : [part.trim()];
+  });
+}
+const live = liveCommands("verify:live");
+const webBuild = live.indexOf(packageJson.scripts.build);
+assert.ok(
+  webBuild >= 0 && webBuild < live.indexOf("tsx tests/xc-postgres.ts"),
+  "verify:live 须在 XC 浏览器回归前构建 Web",
+);
 const orphans = orphanTests(packageJson.scripts, [
   "verify",
   "verify:live",
@@ -490,3 +535,15 @@ const orphans = orphanTests(packageJson.scripts, [
 assert.deepEqual(orphans, [], "未纳入验证链的测试脚本: " + orphans.join("、"));
 
 console.log("verify-fast 路径选择表驱动用例通过:", rows.length);
+
+for (const [path, script] of [
+  ["packages/domain/knowledge.ts", "test:p0:batch1"],
+  ["tests/p0-batch1.ts", "test:eligibility"],
+  ["apps/worker/main.ts", "test:lifecycle"],
+  ["apps/web/client.ts", "test:web-state"],
+  ["tests/web-state.ts", "test:web-state"],
+  ["tests/lifecycle.ts", "test:lifecycle"],
+  ["tests/eligibility.ts", "test:eligibility"],
+]) {
+  assert.ok(planFor(["--ci"], () => [path]).steps.includes(script), path);
+}

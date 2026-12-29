@@ -494,6 +494,8 @@ function useDesk() {
       bc?.close();
     };
   }, []);
+  const actionUser = useRef(user);
+  actionUser.current = user;
   const startAction = (fn: () => Promise<unknown>, write?: WriteAction) => {
     lastAction.current = fn;
     lastWrite.current = write;
@@ -509,7 +511,11 @@ function useDesk() {
         setRetryMode("retry");
       })
       .catch((error) => {
-        if (write && ambiguousFailure(error)) setRetryMode("reconcile");
+        if (actionUser.current !== user) return;
+        // The banner and its retry callback must refer to the same failed request.
+        lastAction.current = fn;
+        lastWrite.current = write;
+        setRetryMode(write && ambiguousFailure(error) ? "reconcile" : "retry");
         errorOut(error);
       });
   };
@@ -568,6 +574,7 @@ function useDesk() {
           step.attempted ? checkStep(step) : Promise.resolve(false),
         ),
       );
+      if (lastWrite.current !== action) return;
       if (results.some((ok) => !ok)) {
         startAction(action.run, action);
         return;
@@ -581,7 +588,7 @@ function useDesk() {
       fail("");
       setErrorStatus(undefined);
     } catch (error) {
-      errorOut(error);
+      if (lastWrite.current === action) errorOut(error);
     }
   };
   const retryLast = () => {
@@ -933,10 +940,16 @@ function useDesk() {
       });
       if (turn === seq.current) setPageView(pv);
     });
-  async function refresh() {
+  const refreshCurrent = useRef<() => Promise<void>>(async () => {});
+  const loadedTurn = seq.current;
+  refreshCurrent.current = async () => {
+    if (loadedTurn !== seq.current) return;
     clearCheckout();
     setView(undefined);
     await load(page, task, topic?.id, committedQuery, filters, true, claimRef);
+  };
+  async function refresh() {
+    if (actionUser.current === user) await refreshCurrent.current();
   }
   async function recoverAuth() {
     const csrf = refreshCsrfRef.current
@@ -1361,6 +1374,19 @@ function useDesk() {
       return step;
     };
     const primary = reserve("primary", op);
+    const cleanup =
+      sourceDraft && op !== "promote_draft"
+        ? reserve("cleanup", "discard_draft")
+        : undefined;
+    const discardPublished = async (applied?: boolean) => {
+      if (!sourceDraft || !cleanup || applied !== true) return;
+      cleanup.attempted = true;
+      cleanup.payload = {
+        id: sourceDraft.id,
+        revision: sourceDraft.revision ?? 1,
+      };
+      await rawApi(cleanup.op, cleanup.payload, { request: cleanup.request });
+    };
     const confirm =
       op === "withdraw_source" ? reserve("confirm", op) : undefined;
     let lastSignature = "",
@@ -1381,8 +1407,14 @@ function useDesk() {
       };
       const primaryStatus = await statusOf(primary);
       if (!primaryStatus) return "absent";
+      if (cleanup && !(await statusOf(cleanup)))
+        await discardPublished(primaryStatus.applied);
       const others = steps.filter(
-        (step) => step !== primary && step !== confirm && step.attempted,
+        (step) =>
+          step !== primary &&
+          step !== confirm &&
+          step !== cleanup &&
+          step.attempted,
       );
       if (!(await Promise.all(others.map(statusOf))).every(Boolean))
         return "absent";
@@ -1512,6 +1544,7 @@ function useDesk() {
         subscribe: "订阅已更新",
         delegate: "授权已生成",
       };
+      await discardPublished(r.applied);
       const toastBefore = toastSeq.current;
       if (after) {
         const scoped: ScopedApi = (afterOp, body = {}, options = {}) => {
@@ -1566,6 +1599,11 @@ function useDesk() {
           args.topic ||
           topic?.id,
         args.id,
+        args.need,
+        args.round,
+        args.conditionRevision,
+        args.claimRevision,
+        args.materialRevision,
         args.base,
         sourceDraft?.id,
         sourceDraft && (sourceDraft.revision ?? 1),
@@ -2078,11 +2116,7 @@ function useDesk() {
           payload.kind = "answer";
         return payload;
       },
-      async (r, api) => {
-        if (!isPromote && r.state !== "stopped")
-          await api("discard_draft", { id: d.id });
-        await refresh();
-      },
+      undefined,
       isPromote
         ? (repair && values.capsule
             ? "原文已保留在详细说明中。请核对建议的单句结论、适用范围和复查条件。"
@@ -2574,7 +2608,7 @@ function useDesk() {
   const acceptDirectInvite = (x: Notice) =>
     doWrite(async (api, reserve) => {
       if (!x.need || !x.product) return;
-      const createRequest = reserve("create_task");
+
       const takeRequest = reserve("take_part");
       const rel = x.release || "通用";
       const existing = (home?.tasks || []).find(
@@ -2590,7 +2624,7 @@ function useDesk() {
             release: rel,
             title: `承接：${topicName(x.summary)}`.slice(0, 40),
           },
-          { request: createRequest },
+          { request: reserve("create_task") },
         )) as { id: string };
         taskId = nt.id;
         created = true;
@@ -2601,6 +2635,8 @@ function useDesk() {
           task: taskId,
           id: x.need,
           round: x.round,
+          conditionRevision: x.conditionRevision,
+          claimRevision: x.claimRevision,
           action: "start",
           role: "事实核对",
           reason: "本人在网页接受定向求助",
