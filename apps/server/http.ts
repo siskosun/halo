@@ -53,6 +53,7 @@ import {
 } from "../../packages/adapters/oauth-broker.ts";
 import { tools } from "./mcp.ts";
 import { mountKnowledgePages } from "./pages.ts";
+import { registerRoomWeb, type RoomSource } from "./room-web.ts";
 import { privateIPv4, productionOrigin } from "./listener.ts";
 import {
   envRateLimitMode,
@@ -62,6 +63,7 @@ import {
 } from "../../packages/domain/share-mode.ts";
 type Options = {
   db: Store;
+  roomSource?: RoomSource;
   origin: string;
   demo?: boolean;
   allowLanHttp?: boolean;
@@ -79,6 +81,7 @@ type Options = {
 };
 export async function application({
   db,
+  roomSource,
   origin,
   demo = false,
   allowLanHttp = false,
@@ -588,6 +591,35 @@ export async function application({
     process.env.WB_DUET_DISABLED !== "true"
   )
     registerDuet(app, db, sessionUser);
+  if (
+    process.env.WB_ROOM_ENABLED === "true" &&
+    process.env.WB_DUET_DISABLED !== "true" &&
+    (demo
+      ? roomSource
+      : base.protocol === "https:" &&
+        provider?.mode === "feishu" &&
+        process.env.WB_ROOM_EXCLUSIVE === "true")
+  )
+    registerRoomWeb(
+      app,
+      db,
+      async (r, reply, write) => {
+        if (r.headers.authorization !== undefined) return;
+        const user = await sessionUser(r, write, reply);
+        if (
+          user.web &&
+          user.verified &&
+          !user.agent &&
+          user.epoch !== undefined
+        )
+          return {
+            uid: user.uid,
+            epoch: user.epoch,
+            sessionHash: hash(sessionKey(r)!),
+          };
+      },
+      demo ? roomSource : undefined,
+    );
   app.get("/auth/session", async (r, reply) => {
     const key = sessionKey(r),
       u = key ? await db.loadSession(key) : undefined;

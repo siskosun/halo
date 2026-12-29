@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { hash } from "../domain/model.ts";
 import type { Store } from "./store.ts";
 import { advance, pauseRoom, RoomQueue } from "./room.ts";
 import type { RoomInput } from "../contracts/room.ts";
@@ -117,16 +118,167 @@ export class BridgeQueue {
           )
         ).rows
       : [];
-    const valid =
+    const synced =
       ids.length > 0 &&
       epochs.size === ids.length &&
       rows.every((p) => Number.isInteger(p.epoch)) &&
       (!room ||
-        (!room.reopen_required &&
-          JSON.stringify([...ids].sort()) ===
-            JSON.stringify(room.members_snapshot) &&
+        (JSON.stringify([...ids].sort()) ===
+          JSON.stringify(room.members_snapshot) &&
           members.every((m) => m.withdrawn || epochs.get(m.uid) === m.epoch)));
-    return { epochs, members, valid };
+    return { epochs, members, synced, valid: synced && !room?.reopen_required };
+  }
+  async web(
+    user: { uid: string; epoch: number; sessionHash: string },
+    listMembers: (chat: string) => Promise<string[]>,
+    id?: string,
+    request?:
+      | { after: number; limit: number }
+      | { clientMessageId: string; text: string },
+  ) {
+    const tenant = this.db.tenant;
+    const candidates = await this.db.pool.query<{
+      id: string;
+      chat_id: string;
+    }>(
+      `
+      SELECT r.id,r.chat_id FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+      WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.withdrawn AND r.expires>now()
+      AND ($4::text IS NULL OR r.id=$4) ORDER BY r.expires DESC`,
+      [tenant, user.uid, user.epoch, id],
+    );
+    const rooms = [];
+    const rosters = new Map<string, string[]>();
+    for (const candidate of candidates.rows) {
+      const chat = candidate.chat_id;
+      if (!rosters.has(chat))
+        rosters.set(chat, await listMembers(chat).catch(() => []));
+      const ids = rosters.get(chat)!;
+      if (!ids.includes(user.uid)) continue;
+      const value = await this.queue.transaction(async (tx) => {
+        await this.lock(tx, chat);
+        const key = [tenant, candidate.id];
+        const {
+          rows: [room],
+        } = await tx.query<Room & { expiresAtMs: number }>(
+          `
+          SELECT *,floor(extract(epoch FROM expires)*1000)::float8 AS "expiresAtMs"
+          FROM room WHERE tenant=$1 AND id=$2 AND chat_id=$3 AND expires>clock_timestamp() FOR UPDATE`,
+          [...key, chat],
+        );
+        if (!room) return;
+        const { synced, members } = await this.verify(tx, room, ids);
+        if (
+          !synced ||
+          !members.some(
+            (m) => m.uid === user.uid && !m.withdrawn && m.epoch === user.epoch,
+          )
+        )
+          return;
+        if (
+          !(
+            await tx.query(
+              `SELECT 1 FROM sessions WHERE tenant=$1 AND token_hash=$2
+          AND until_at>clock_timestamp() AND absolute_until>clock_timestamp()
+          AND profile->>'uid'=$3 AND (profile->>'epoch')::int=$4 FOR SHARE`,
+              [tenant, user.sessionHash, user.uid, user.epoch],
+            )
+          ).rowCount
+        )
+          return;
+        if (!request)
+          return {
+            roomId: room.id,
+            label: room.id.slice(0, 8),
+            state: room.state,
+            revision: room.revision,
+            expiresAtMs: room.expiresAtMs,
+            members: members
+              .filter((m) => !m.withdrawn)
+              .map(({ uid, slot }) => ({ uid, slot })),
+          };
+        if ("after" in request) {
+          // An answer reserves a sequence before it becomes public. Never
+          // advance a reader past a hole that could still be filled.
+          const { rows } = await tx.query(
+            `WITH timeline AS (
+              SELECT tenant,room,seq,actor,source,kind,public_text,text FROM room_event
+              WHERE tenant=$1 AND room=$2 AND seq>$3
+              UNION ALL
+              -- Never publish an unconfirmed answer. Fill its reserved sequence
+              -- only with a fixed notice, excluding declined/failed receipts.
+              SELECT p.tenant,p.room,p.seq,'system','system','delivery_check',NULL,'答复投递待核对'
+              FROM room_outbox p JOIN room_job j USING(tenant,room,id)
+              WHERE p.tenant=$1 AND p.room=$2 AND p.seq>$3 AND p.needs_check
+              AND p.state IN ('uncertain','cancelled')
+              AND starts_with(p.text,'【'||j.slot||' · Codex】'||chr(10))
+              AND NOT EXISTS(SELECT 1 FROM room_event e WHERE e.tenant=p.tenant AND e.room=p.room AND e.seq=p.seq)
+            )
+            SELECT e.seq,e.actor,
+            coalesce(e.source,CASE WHEN e.kind='answer' THEN 'agent' ELSE 'feishu' END) AS source,
+            e.kind,coalesce(e.public_text,e.text) AS text,
+            CASE WHEN o.needs_check THEN 'uncertain' ELSE coalesce(o.state,'delivered') END AS delivery
+            FROM timeline e LEFT JOIN room_outbox o USING(tenant,room,seq)
+            WHERE e.tenant=$1 AND e.room=$2 AND e.seq>$3
+            AND NOT EXISTS(SELECT 1 FROM room_outbox p JOIN room_job j USING(tenant,room,id)
+              WHERE p.tenant=$1 AND p.room=$2 AND p.state='pending' AND j.state='claimed' AND p.seq<e.seq)
+            ORDER BY e.seq LIMIT $4`,
+            [...key, request.after, request.limit + 1],
+          );
+          const items = rows.slice(0, request.limit);
+          return {
+            items,
+            nextAfter: items.at(-1)?.seq ?? request.after,
+            hasMore: rows.length > request.limit,
+          };
+        }
+        const client = [...key, user.uid, request.clientMessageId];
+        const {
+          rows: [prior],
+        } = await tx.query(
+          "SELECT command,result FROM room_web_request WHERE tenant=$1 AND room=$2 AND uid=$3 AND client_id=$4",
+          client,
+        );
+        if (prior)
+          return prior.command === hash(request.text)
+            ? prior.result
+            : { code: "conflict" };
+        if (room.state === "ended" || room.reopen_required)
+          return { code: "closed" };
+        if (
+          (
+            await tx.query(
+              "SELECT 1 FROM room_inbox WHERE tenant=$1 AND chat_id=$2 AND state='pending' LIMIT 1",
+              [tenant, chat],
+            )
+          ).rowCount
+        )
+          return { code: "wait" };
+        const result = await this.queue.execute(
+          tx,
+          {
+            tenantKey: this.tenantKey,
+            chatId: chat,
+            messageId: request.clientMessageId,
+            eventId: request.clientMessageId,
+            senderId: user.uid,
+            text: request.text,
+            createdAtMs: Date.now(),
+          },
+          { tenant, uid: user.uid, epoch: user.epoch },
+          { tenantKey: this.tenantKey, chatId: chat, uids: ids },
+          room.id,
+        );
+        await tx.query(
+          "INSERT INTO room_web_request(tenant,room,uid,client_id,command,result) VALUES($1,$2,$3,$4,$5,$6)",
+          [...client, hash(request.text), result],
+        );
+        return result;
+      });
+      if (id) return value;
+      if (value) rooms.push(value);
+    }
+    return id ? undefined : { rooms };
   }
   async consume(input: RoomInput, ids: string[]) {
     const tenant = this.db.tenant,
@@ -261,6 +413,14 @@ export class BridgeQueue {
         );
         return;
       }
+      const web =
+        !job &&
+        (
+          await tx.query(
+            "SELECT 1 FROM room_event WHERE tenant=$1 AND room=$2 AND seq=$3 AND source='web'",
+            [...key, o.seq],
+          )
+        ).rowCount;
       const fixed = !job && safe.has(o.text);
       const member = members.find((m) => m.slot === job?.slot);
       const prefix = "【" + job?.slot + " · Codex】\n";
@@ -286,7 +446,7 @@ export class BridgeQueue {
           (answer || failures.has(o.text)));
       if (
         !fixed &&
-        (!valid || (room.state !== "active" && !failure) || !deviceOk)
+        (!valid || (room.state !== "active" && !failure && !web) || !deviceOk)
       ) {
         if (room.state === "paused" && valid && !job)
           await tx.query(
