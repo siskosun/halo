@@ -33,7 +33,9 @@ try {
   try {
     await page.goto(s.origin + "/");
     await page
-      .getByRole("button", { name: new RegExp(s.base.people.qa.name as string) })
+      .getByRole("button", {
+        name: new RegExp(s.base.people.qa.name as string),
+      })
       .first()
       .click();
     await page.locator("main#main-content").waitFor({ timeout: 20000 });
@@ -56,8 +58,7 @@ try {
         await route.continue();
         return;
       }
-      if (body.request)
-        writes.push({ op, request: String(body.request) });
+      if (body.request) writes.push({ op, request: String(body.request) });
       if (op === "take_part" && !dropped) {
         dropped = true;
         await route.fetch();
@@ -113,11 +114,7 @@ try {
       "超时后第一次确认识别两份已提交写入时不得重放: " + JSON.stringify(writes),
     );
     assert.equal(writeIds.size, 2, "创建任务与接受求助各使用独立请求号");
-    assert.equal(
-      statuses.length,
-      2,
-      "对账应查询两步写入的原请求号",
-    );
+    assert.equal(statuses.length, 2, "对账应查询两步写入的原请求号");
     for (const x of writes)
       assert.ok(
         statuses.some((s) => s.op === x.op && s.request === x.request),
@@ -138,7 +135,9 @@ try {
   try {
     await retryPage.goto(s.origin + "/");
     await retryPage
-      .getByRole("button", { name: new RegExp(s.base.people.qa.name as string) })
+      .getByRole("button", {
+        name: new RegExp(s.base.people.qa.name as string),
+      })
       .first()
       .click();
     await retryPage.locator("main#main-content").waitFor({ timeout: 20000 });
@@ -151,8 +150,7 @@ try {
       try {
         body = req.postDataJSON() as Obj;
       } catch {}
-      if (body.request)
-        seen.push({ op, request: String(body.request) });
+      if (body.request) seen.push({ op, request: String(body.request) });
       if (op === "take_part" && !failed) {
         failed = true;
         await route.abort();
@@ -259,7 +257,9 @@ try {
   try {
     await modalPage.goto(s.origin + "/");
     await modalPage
-      .getByRole("button", { name: new RegExp(s.base.people.dev.name as string) })
+      .getByRole("button", {
+        name: new RegExp(s.base.people.dev.name as string),
+      })
       .first()
       .click();
     await modalPage.locator("main#main-content").waitFor({ timeout: 20000 });
@@ -366,8 +366,30 @@ try {
           x.requestHash &&
           x.target === massEvidenceId,
       ),
-      previewReceipt: st.ops[hash(["dev", "browser", "", "withdraw_source", withdraws[0].request].join("|"))],
-      confirmReceipt: st.ops[hash(["dev", "browser", "", "withdraw_source", withdraws[1].request].join("|"))],
+      previewReceipt:
+        st.ops[
+          hash(
+            [
+              "dev",
+              "browser",
+              "",
+              "withdraw_source",
+              withdraws[0].request,
+            ].join("|"),
+          )
+        ],
+      confirmReceipt:
+        st.ops[
+          hash(
+            [
+              "dev",
+              "browser",
+              "",
+              "withdraw_source",
+              withdraws[1].request,
+            ].join("|"),
+          )
+        ],
     }));
     assert.equal(settled.live, false, "确认请求必须完成来源撤回");
     assert.equal(settled.operationAudits.length, 1, "只能产生一条撤回操作审计");
@@ -417,7 +439,9 @@ try {
   try {
     await directPage.goto(s.origin + "/");
     await directPage
-      .getByRole("button", { name: new RegExp(s.base.people.dev.name as string) })
+      .getByRole("button", {
+        name: new RegExp(s.base.people.dev.name as string),
+      })
       .first()
       .click();
     await directPage.locator("main#main-content").waitFor({ timeout: 20000 });
@@ -472,9 +496,7 @@ try {
 
     const directBanner = directDialog.locator(".err-banner");
     await directBanner.waitFor({ timeout: 15000 });
-    await directBanner
-      .getByRole("button", { name: "核对是否已生效" })
-      .click();
+    await directBanner.getByRole("button", { name: "核对是否已生效" }).click();
     await directDialog.waitFor({ state: "hidden", timeout: 15000 });
     await directRow.getByText("已撤回", { exact: true }).waitFor({
       timeout: 15000,
@@ -483,8 +505,7 @@ try {
     assert.equal(
       directWrites.length,
       1,
-      "已提交的直接撤回不得重放或追加确认请求: " +
-        JSON.stringify(directWrites),
+      "已提交的直接撤回不得重放或追加确认请求: " + JSON.stringify(directWrites),
     );
     assert.equal(directWrites[0].confirmCascade, undefined);
     assert.deepEqual(directStatuses, [directWrites[0].request]);
@@ -507,6 +528,214 @@ try {
   } finally {
     await directPage.close();
     delete s.flags.auditSink;
+  }
+
+  await s.reset();
+  const offerPage = await s.browser.newPage({
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    await offerPage.goto(s.origin + "/");
+    await offerPage
+      .getByRole("button", {
+        name: new RegExp(s.base.people.ops.name as string),
+      })
+      .first()
+      .click();
+    await offerPage.locator("main#main-content").waitFor({ timeout: 20000 });
+
+    const registerWrites: { request: string; body: Obj }[] = [];
+    const registerStatuses: { action: string; request: string }[] = [];
+    let intercepted = false;
+    let afterFirstWrite: {
+      needs: number;
+      tasks: number;
+      notices: number;
+    } | null = null;
+    await offerPage.route("**/api/**", async (route) => {
+      const req = route.request();
+      const op = new URL(req.url()).pathname.slice("/api/".length);
+      let body: Obj = {};
+      try {
+        body = req.postDataJSON() as Obj;
+      } catch {}
+      if (op === "request_status") {
+        registerStatuses.push({
+          action: String(body.action || ""),
+          request: String(body.requestId || ""),
+        });
+        await route.continue();
+        return;
+      }
+      if (op === "register_need") {
+        registerWrites.push({ request: String(body.request || ""), body });
+        if (body.checkOnly !== true && !intercepted) {
+          intercepted = true;
+          // 放行正式写入后让响应丢失：服务端已落库，但网页只看到 503。
+          await route.fetch();
+          afterFirstWrite = await s.read((st) => ({
+            needs: Object.keys(st.needs).length,
+            tasks: Object.keys(st.tasks).length,
+            notices: Object.keys(st.notices).length,
+          }));
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ message: "响应中断，请核对原请求" }),
+          });
+          return;
+        }
+      }
+      await route.continue();
+    });
+
+    await offerPage.locator('button[aria-label="经验库"]').first().click();
+    await offerPage.waitForFunction(
+      () => location.hash.startsWith("#knowledge"),
+      undefined,
+      { timeout: 15000 },
+    );
+    await offerPage
+      .getByLabel("当前任务", { exact: true })
+      .selectOption("ops-A-R7");
+    await offerPage.waitForTimeout(800);
+    const offerInput = offerPage.locator("main#main-content form.search input");
+    await offerInput.fill("薄荷苏打");
+    await offerInput.press("Enter");
+    await offerPage
+      .getByTestId("knowledge-gap-help")
+      .waitFor({ timeout: 10000 });
+
+    await offerPage.getByTestId("gap-ask-help").click();
+    await offerPage.getByTestId("gap-ask-open").click();
+    const offerDialog = offerPage.getByRole("dialog");
+    await offerDialog.waitFor({ timeout: 8000 });
+    assert.equal(await offerDialog.locator("h2").innerText(), "登记公开求助");
+    assert.equal(
+      await offerDialog.getByLabel(/一句话求助题面/).inputValue(),
+      "薄荷苏打",
+      "题面应预填已提交的搜索词",
+    );
+    await offerDialog.getByLabel(/要支撑的决定或用途/).fill("确认薄荷苏打流程");
+    await offerDialog.getByLabel(/具体缺什么/).fill("缺少薄荷苏打样本核对");
+    await offerDialog.getByLabel(/验收条件/).fill("给出核对结论");
+    await offerDialog.getByRole("button", { name: "提交求助" }).click();
+
+    const offerBanner = offerDialog.locator(".err-banner");
+    await offerBanner.waitFor({ timeout: 15000 });
+    assert.equal(
+      await offerBanner.getByRole("button", { name: "核对是否已生效" }).count(),
+      1,
+      "外部可见的公开求助写入响应丢失后只能先核对原请求",
+    );
+    await offerBanner.getByRole("button", { name: "核对是否已生效" }).click();
+    await offerDialog.waitFor({ state: "hidden", timeout: 15000 });
+    await offerPage.waitForTimeout(500);
+
+    const settled = await s.read((st) => ({
+      matched: values(st.needs)
+        .filter((n) => n.brief === "薄荷苏打")
+        .map((n) => ({
+          id: n.id,
+          visibility: n.visibility,
+          targetNames: n.targetNames,
+          targetAgentIds: n.targetAgentIds,
+          decision: n.decision,
+          missing: n.missing,
+          conditions: n.conditions,
+        })),
+      counts: {
+        needs: Object.keys(st.needs).length,
+        tasks: Object.keys(st.tasks).length,
+        notices: Object.keys(st.notices).length,
+      },
+    }));
+    assert.equal(settled.matched.length, 1, "对账后只能存在一条公开求助单");
+    assert.equal(settled.matched[0].visibility, "open");
+    assert.equal(
+      settled.matched[0].targetNames,
+      undefined,
+      "公开求助不得携带点名字段",
+    );
+    assert.equal(settled.matched[0].targetAgentIds, undefined);
+    assert.deepEqual(settled.matched[0].conditions, ["给出核对结论"]);
+    assert.deepEqual(
+      settled.counts,
+      afterFirstWrite,
+      "对账与刷新不得重复建单或产生额外通知",
+    );
+    assert.equal(registerWrites.length, 2, "预检与正式提交各一次请求");
+    assert.equal(
+      registerWrites[0].body.checkOnly,
+      true,
+      "首请求应为 checkOnly 预览",
+    );
+    assert.equal(
+      registerWrites[1].body.checkOnly,
+      undefined,
+      "次请求应为正式提交",
+    );
+    assert.notEqual(
+      registerWrites[0].request,
+      registerWrites[1].request,
+      "预览与正式提交必须使用不同请求号",
+    );
+    assert.equal(registerWrites[1].body.visibility, "open");
+    assert.equal(registerWrites[1].body.targetNames, undefined);
+    assert.equal(registerWrites[1].body.targetAgentIds, undefined);
+    assert.equal(registerWrites[1].body.targetCount, undefined);
+    assert.ok(
+      registerStatuses.some(
+        (x) =>
+          x.action === "register_need" &&
+          x.request === registerWrites[1].request,
+      ),
+      "对账必须查询正式提交的原请求号",
+    );
+    assert.equal(
+      registerWrites.filter((x) => x.body.checkOnly !== true).length,
+      1,
+      "服务端已落库时不得重放正式写入",
+    );
+
+    // 换题面重新提交：预检与正式提交都换用新的请求号。
+    await offerInput.fill("薄荷拿铁");
+    await offerInput.press("Enter");
+    await offerPage
+      .getByTestId("knowledge-gap-help")
+      .waitFor({ timeout: 10000 });
+    await offerPage.getByTestId("gap-ask-help").click();
+    await offerPage.getByTestId("gap-ask-open").click();
+    const secondDialog = offerPage.getByRole("dialog");
+    await secondDialog.waitFor({ timeout: 8000 });
+    assert.equal(
+      await secondDialog.getByLabel(/一句话求助题面/).inputValue(),
+      "薄荷拿铁",
+    );
+    await secondDialog
+      .getByLabel(/要支撑的决定或用途/)
+      .fill("确认薄荷拿铁流程");
+    await secondDialog.getByLabel(/具体缺什么/).fill("缺少薄荷拿铁样本核对");
+    await secondDialog.getByLabel(/验收条件/).fill("给出核对结论");
+    await secondDialog.getByRole("button", { name: "提交求助" }).click();
+    await secondDialog.waitFor({ state: "hidden", timeout: 15000 });
+    await offerPage.waitForTimeout(400);
+
+    assert.equal(registerWrites.length, 4, "第二份求助应再发起预检与正式提交");
+    assert.equal(
+      new Set(registerWrites.map((x) => x.request)).size,
+      4,
+      "换题面后预检与正式提交都应使用新的请求号: " +
+        JSON.stringify(registerWrites.map((x) => x.request)),
+    );
+    const secondSettled = await s.read((st) => ({
+      first: values(st.needs).filter((n) => n.brief === "薄荷苏打").length,
+      second: values(st.needs).filter((n) => n.brief === "薄荷拿铁").length,
+    }));
+    assert.equal(secondSettled.first, 1);
+    assert.equal(secondSettled.second, 1);
+  } finally {
+    await offerPage.close();
   }
 
   console.log("retry idempotency browser regression passed");

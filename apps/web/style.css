@@ -4706,3 +4706,16 @@ fieldset.field-invalid {
 .dcItem code, .dcItem bdi, .dcTarget bdi { overflow-wrap: anywhere; word-break: break-word; }
 .dcOwner { color: var(--hc-ink-muted); font-size: 13px; }
 .sheet.pad.dcLocated { border-color: var(--hc-primary); box-shadow: 0 0 0 2px var(--hc-primary), var(--hc-shadow-card); scroll-margin-top: 24px; }
+
+/* 经验库零命中时的下一步：只读查看同范围未结讨论，或显式发起求助 */
+.backRow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.knowledgeGapHelp { overflow-wrap: anywhere; }
+.knowledgeGapHelp .gapHelpActions { margin-top: 12px; }
+.gapAskOptions { display: grid; gap: 10px; margin-top: 12px; min-width: 0; }
+.gapAskOptions > p { margin: 0; }
+.gapAskOption { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.gapAskOption small { flex: 1 1 220px; min-width: 0; color: var(--hc-ink-muted); line-height: 1.6; overflow-wrap: anywhere; }
+.gapRelated { margin-top: 12px; min-width: 0; }
+.gapRelatedList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.gapRelatedList li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; padding: 8px 10px; border: 1px solid var(--hc-border-subtle); border-radius: var(--hc-radius-md); }
+.gapRelatedTitle { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }

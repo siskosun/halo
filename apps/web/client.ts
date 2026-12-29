@@ -172,6 +172,7 @@ export function client(csrf: string) {
   }
   return { api, read };
 }
+export type WebRead = ReturnType<typeof client>["read"];
 export type Filters = Record<string, string[]>;
 export type ClaimRef = { series: string; rev?: number };
 // 经验列表路由只承载三类可分享信息：来源、公开议题标识与已提交条件。
@@ -318,6 +319,29 @@ export function navigateKnowledge(
     ? { wbReturnHash: keep, wbDepth: returnHash ? 1 : depth + 1 }
     : null;
   history.pushState(state, "", next);
+}
+// 从经验列表进入已有议题/求助后，记录的原查询位置；仅站内历史可恢复。
+export function knowledgeReturn(): { hash: string; depth: number } | undefined {
+  const state = history.state as {
+    wbReturnHash?: unknown;
+    wbDepth?: unknown;
+  } | null;
+  if (
+    state &&
+    typeof state.wbReturnHash === "string" &&
+    (state.wbReturnHash.startsWith("#knowledge") ||
+      state.wbReturnHash.startsWith("#knowledge?")) &&
+    typeof state.wbDepth === "number" &&
+    state.wbDepth > 0
+  )
+    return { hash: state.wbReturnHash, depth: state.wbDepth };
+  return undefined;
+}
+export function returnToKnowledge(): boolean {
+  const target = knowledgeReturn();
+  if (!target) return false;
+  history.go(-target.depth);
+  return true;
 }
 export function navigate(
   page: string,
