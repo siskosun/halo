@@ -1,0 +1,124 @@
+[
+  {
+    "request": {
+      "op": "room_list"
+    },
+    "response": {
+      "rooms": [
+        {
+          "roomId": "12345678-1234-4123-a123-123456789abc",
+          "slot": "A",
+          "label": "12345678",
+          "state": "active",
+          "revision": 1,
+          "expiresAtMs": 1900000000000,
+          "boundHere": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "op": "room_bind",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "slot": "A",
+      "consent": true,
+      "mode": "review"
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_poll",
+      "roomId": "12345678-1234-4123-a123-123456789abc"
+    },
+    "response": {
+      "state": "active",
+      "revision": 1,
+      "job": null
+    }
+  },
+  {
+    "request": {
+      "op": "room_poll",
+      "roomId": "12345678-1234-4123-a123-123456789abc"
+    },
+    "response": {
+      "state": "active",
+      "revision": 1,
+      "job": {
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "jobId": "87654321-1234-4123-a123-123456789abc",
+        "revision": 1,
+        "slot": "A",
+        "events": [
+          {
+            "seq": 3,
+            "actor": "B",
+            "text": "提一个名字"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "op": "room_result",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "jobId": "87654321-1234-4123-a123-123456789abc",
+      "revision": 1,
+      "status": "ok",
+      "text": "星海"
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_result",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "jobId": "87654321-1234-4123-a123-123456789abc",
+      "revision": 1,
+      "status": "blocked"
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_result",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "jobId": "87654321-1234-4123-a123-123456789abc",
+      "revision": 1,
+      "status": "declined"
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_result",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "jobId": "87654321-1234-4123-a123-123456789abc",
+      "revision": 1,
+      "status": "failed"
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_unbind",
+      "roomId": "12345678-1234-4123-a123-123456789abc"
+    },
+    "response": {
+      "ok": true
+    }
+  }
+]
