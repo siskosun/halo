@@ -155,6 +155,7 @@ function ambiguousFailure(error: unknown): boolean {
   return Boolean((error as { ambiguous?: boolean })?.ambiguous);
 }
 
+type KnowledgeTopic = Pick<Topic, "id" | "title" | "product" | "release">;
 type KnowledgeScope = {
   task: string;
   source: "task" | "commons";
@@ -294,11 +295,10 @@ function useDesk() {
   const currentTask = useRef("");
   currentTask.current = task;
   const knowledgeSourceRef = useRef<"task" | "commons">("task");
-  const knowledgeTopicRef = useRef<{ id: string; title: string } | null>(null);
-  const [knowledgeTopic, setKnowledgeTopic] = useState<{
-    id: string;
-    title: string;
-  } | null>(null);
+  const knowledgeTopicRef = useRef<KnowledgeTopic | null>(null);
+  const [knowledgeTopic, setKnowledgeTopic] = useState<KnowledgeTopic | null>(
+    null,
+  );
   // 每次提交都分配新的对象，即使查询条件相同也能区分两次请求。
   const activeSearch = useRef<KnowledgeScope | undefined>(undefined);
   const [scope, setScope] = useState<KnowledgeScope>();
@@ -693,7 +693,9 @@ function useDesk() {
       }
       const k = h.tasks.some((t) => t.id === chosen)
         ? chosen
-        : h.tasks.find((t) => !t.workState)?.id || h.tasks[0]?.id;
+        : search?.source === "task" && search.topic
+          ? ""
+          : h.tasks.find((t) => !t.workState)?.id || h.tasks[0]?.id;
       if (target === "home" && initialMap) setMap(initialMap);
       setHome(h);
       setTask(k || "");
@@ -743,6 +745,17 @@ function useDesk() {
                 : "",
             );
           } else if (k) {
+            const linked = knowledgeTopicRef.current;
+            if (
+              linked &&
+              !h.tasks.some(
+                (t) =>
+                  t.id === k &&
+                  t.product === linked.product &&
+                  t.release === linked.release,
+              )
+            )
+              return h;
             const searchPayload = {
               query: query || undefined,
               products: cleanArr(filterValues.products),
@@ -759,6 +772,7 @@ function useDesk() {
             };
             const foundRes = await read("search_knowledge", {
               task: k,
+              ...(owner.topic ? { topic: owner.topic } : {}),
               ...searchPayload,
               withMeta: true,
             });
@@ -861,6 +875,10 @@ function useDesk() {
     nextRef?: ClaimRef,
     extras?: { focus?: string; tab?: string },
   ) {
+    if (p !== "knowledge" && knowledgeTopicRef.current) {
+      knowledgeTopicRef.current = null;
+      setKnowledgeTopic(null);
+    }
     const samePage = p === page;
     const sameTopic = id === topic?.id;
     const sameRef =
@@ -3070,12 +3088,23 @@ function useDesk() {
       jump("knowledge", undefined, q, task, next === "commons" ? {} : filters),
     );
   };
-  const openTopicKnowledge = (t: { id: string; title: string }) => {
-    const item = { id: t.id, title: topicName(t.title) };
+  const openTopicKnowledge = (t: Thread) => {
+    if (t.blind) return toast("请先完成独立初判。", "warn");
+    const source =
+      (home.catalog.find((x) => x.product === t.product)?.spaceKind ??
+        t.spaceKind) === "commons"
+        ? "commons"
+        : "task";
+    const item = {
+      id: t.id,
+      title: topicName(t.title),
+      product: t.product,
+      release: t.release,
+    };
     knowledgeTopicRef.current = item;
     setKnowledgeTopic(item);
-    knowledgeSourceRef.current = "commons";
-    setKnowledgeSourceState("commons");
+    knowledgeSourceRef.current = source;
+    setKnowledgeSourceState(source);
     doIt(() => jump("knowledge", undefined, "", task, {}));
   };
   const clearKnowledgeTopic = () => {

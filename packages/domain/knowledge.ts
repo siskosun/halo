@@ -539,6 +539,11 @@ export function search(
   return sourceClaims
     .filter((x) => {
       const sameProduct = x.product === t.product;
+      if (
+        input.topic &&
+        (x.topic !== input.topic || !sameProduct || fit(x, t, s) !== "ok")
+      )
+        return false;
       if (discovery && !sameProduct) return false;
       const light = onlyOk && isLightShare(s, x.product);
       const isSharedLive = light && x.state === "shared";

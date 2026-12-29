@@ -1391,6 +1391,177 @@ try {
   );
 
   await check(
+    "HT-95",
+    "许言从业务议题按当前任务定位签认结论，不发放凭证",
+    async () => {
+      const { topic, claim } = s.seedData;
+      const task = "ops-A-R7";
+      const before = await s.read((st) => st.issues);
+      const page = await loginWeb("ops");
+      try {
+        await page.getByLabel("当前任务", { exact: true }).selectOption(task);
+        await page
+          .getByRole("button", { name: "社区议题", exact: true })
+          .click();
+        await page
+          .locator(".topic", { hasText: s.base.topics[topic].title })
+          .first()
+          .click();
+        await page.getByRole("button", { name: /查看关联经验/ }).click();
+        await page
+          .locator(".knowledgeList")
+          .getByText("退出事件统计口径", { exact: true })
+          .waitFor({ timeout: 15000 });
+        assert.equal(
+          await page
+            .getByTestId("knowledge-task-source")
+            .getAttribute("aria-pressed"),
+          "true",
+        );
+        assert.equal(await page.locator(".knowledgeList > li").count(), 1);
+        await s.shot(page, "business-topic-knowledge");
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R8");
+        await page.getByText(/请选择与议题匹配的任务/).waitFor();
+        assert.equal(
+          await page.getByText("退出事件统计口径", { exact: true }).count(),
+          0,
+        );
+        await page.getByRole("button", { name: "清除议题筛选" }).click();
+        await page
+          .locator(".knowledgeList")
+          .getByText(s.base.claims[s.seedData.r8].body, { exact: true })
+          .waitFor();
+        assert.equal(
+          await page.getByTestId("knowledge-topic-filter").count(),
+          0,
+        );
+        assert.deepEqual(await s.read((st) => st.issues), before);
+      } finally {
+        await page.close();
+      }
+      await s.change((st) => {
+        for (let i = 0; i < 55; i++) {
+          const id = "unrelated-" + i;
+          st.claims[id] = {
+            ...structuredClone(st.claims[claim]),
+            id,
+            series: id,
+            topic: "elsewhere",
+            at: Date.now() + i,
+          };
+        }
+      });
+      const search = (extra: Obj = {}) =>
+        s.api("ops", "search_knowledge", {
+          task,
+          topic,
+          withMeta: true,
+          includeBlocked: true,
+          ...extra,
+        });
+      const all = await search({ topic: undefined });
+      assert.ok(all.truncated && !all.items.some((x: Obj) => x.id === claim));
+      const result = await search();
+      assert.deepEqual(
+        result.items.map((x: Obj) => x.id),
+        [claim],
+      );
+      assert.equal(result.truncated, false);
+      assert.equal(result.items[0].body, undefined);
+      assert.equal(result.items[0].subject, "退出事件统计口径");
+      const denied = (e: any) => e.status === 404 && e.message === "资料不可用";
+      await assert.rejects(
+        search({ task: "ops-A-R8", releases: ["R7"], includeCommons: true }),
+        denied,
+      );
+      await assert.rejects(search({ topic: "unknown" }), denied);
+      await s.change((st) => {
+        st.topics[topic].important = true;
+        st.invites.blind95 = {
+          id: "blind95",
+          topic,
+          owner: "ops",
+          answered: false,
+        };
+      });
+      await assert.rejects(search(), denied);
+      await s.change((st) => {
+        Object.assign(st.topics[topic], {
+          important: false,
+          visibility: "direct",
+          participantOwners: ["dev"],
+        });
+      });
+      await assert.rejects(search(), denied);
+      await s.change((st) => {
+        st.policies.system.lastSync = Date.now();
+        Object.assign(st.topics[topic], {
+          visibility: "public",
+          refs: [s.seedData.ev8],
+        });
+      });
+      s.flags.sourceCheck = async (_, refs) =>
+        Object.fromEntries(refs.map((r) => [r.id, r.id !== s.seedData.ev8]));
+      await assert.rejects(search(), denied);
+      assert.deepEqual(await s.read((st) => st.issues), before);
+    },
+  );
+  await check(
+    "HT-95B",
+    "业务议题区分待自验个人分享与可正式取用的签认卡",
+    async () => {
+      const task = "ops-A-R7";
+      const body = "核对退出统计时先检查测试服通道，防止误计测试数据";
+      const shared = await s.api("ops", "quick_share", {
+        task,
+        kind: "lesson",
+        body,
+        limits: "仅适用于产品 A 的 R7 版本退出记录核对",
+        verify: "对照生产和测试环境的退出记录，核对各自样本数量",
+      });
+      assert.equal(shared.state, "shared");
+      const page = await loginWeb("ops");
+      try {
+        await page.getByLabel("当前任务", { exact: true }).selectOption(task);
+        const open = async (topic: string) => {
+          await page.goto(s.origin + "/#topics?topic=" + topic);
+          await page.getByRole("button", { name: /查看关联经验/ }).click();
+        };
+        const list = page.locator(".knowledgeList");
+        await open(shared.topic);
+        await list
+          .getByText("个人分享 · 请在本地自验", { exact: true })
+          .waitFor({ timeout: 10000 });
+        assert.equal(await list.getByText(/现行可用|最后核验/).count(), 0);
+        assert.equal(
+          await list.getByRole("button", { name: /核验取用/ }).count(),
+          0,
+        );
+        assert.equal(
+          await list.getByRole("button", { name: "查看详情" }).count(),
+          1,
+        );
+        assert.ok(!(await list.innerText()).includes(body));
+        await s.shot(page, "business-topic-personal-share");
+        await open(s.seedData.topic);
+        await list
+          .getByText("现行可用", { exact: true })
+          .waitFor({ timeout: 10000 });
+        const before = await s.read((st) => Object.keys(st.issues).length);
+        await list.getByRole("button", { name: /核验取用/ }).click();
+        await page.getByTestId("checkout").waitFor({ timeout: 10000 });
+        assert.equal(
+          await s.read((st) => Object.keys(st.issues).length),
+          before + 1,
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
+  await check(
     "HT-09",
     "操作单次浮窗与同文案去重、议题过滤占位帖与查看关联经验闭环",
     async () => {

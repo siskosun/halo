@@ -14,7 +14,7 @@ import {
   type Ctx,
 } from "./model.ts";
 import { govOps } from "../contracts/governance.ts";
-import { suggested } from "./community.ts";
+import { blind, canRead, suggested } from "./community.ts";
 import { readable, search } from "./knowledge.ts";
 import {
   commonsSpaceIdsForMember,
@@ -122,6 +122,19 @@ export function shareKey(uid: string, t: Item, subtopic: string, body: string) {
     ]),
   );
 }
+// Run before external source checks and again with the resulting permissions.
+export function requireTaskTopic(s: State, c: Ctx, task: Item, topic: string) {
+  const q = s.topics[topic];
+  need(
+    q &&
+      q.product === task.product &&
+      q.release === task.release &&
+      !isCommons(s, task.product) &&
+      canRead(s, c, q) &&
+      !blind(s, c, q) &&
+      (q.refs ?? []).every((id: string) => readable(c, s.evidence[id])),
+  );
+}
 function select(s: State, c: Ctx, p: Scope) {
   const { op, b } = p;
   const claims = new Set<string>(),
@@ -217,6 +230,8 @@ function select(s: State, c: Ctx, p: Scope) {
     ...(b.rebuts ?? []),
   ])
     claims.add(k);
+  if (op === "search_knowledge" && b.topic)
+    requireTaskTopic(s, c, get(s, "tasks", b.task), b.topic);
   if (b.topic) add(s.topics[b.topic]);
   if (["evidence_detail", "withdraw_source", "attachment"].includes(op))
     evidence.add(b.id);

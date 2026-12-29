@@ -1044,11 +1044,25 @@ try {
         await list.locator("h3").allTextContents(),
         cards.map((x) => x.body),
       );
-      await page.goto(origin + "/#topics?topic=" + seedData.topic);
+      // The seed topic belongs to A/R7. Only public topics use cursor paging.
+      const commonsTask = await a("ops", "create_task", {
+        product: "ENG-COMMON",
+        release: "通用",
+        title: "公共经验续页测试",
+      });
+      const commonsTopic = await a("ops", "ask", {
+        task: commonsTask.id,
+        title: "如何确认构建脚本在新环境中的测试结果？",
+        body: "需要核对测试环境、命令以及执行结果，如何保留可复现记录？",
+        depts: [s.base.people.ops.dept],
+        functions: ["测试与调试"],
+        subtopic: "测试与调试",
+      });
+      await page.goto(origin + "/#topics?topic=" + commonsTopic.id);
       const linked = await hold(browse, () =>
         page.getByRole("button", { name: "查看关联经验" }).click(),
       );
-      eq(linked.body.topic, seedData.topic);
+      eq(linked.body.topic, commonsTopic.id);
       await linked.finish({ items: [row("原议题")], nextCursor: "topic-page" });
       const continuation = await hold(browse, () => more.click());
       assert.deepEqual(continuation.body, {
