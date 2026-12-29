@@ -160,7 +160,7 @@ function ambiguousFailure(error: unknown): boolean {
 type KnowledgeTopic = Pick<Topic, "id" | "title" | "product" | "release">;
 type KnowledgeScope = {
   task: string;
-  source: "task" | "commons";
+  source: "task" | "commons" | "favorites";
   topic?: string;
   query: string;
   filters: Filters;
@@ -321,9 +321,9 @@ function useDesk() {
     [coopFocusNeed, setCoopFocusNeed] = useState(""),
     [drawer, show] = useState(false),
     [filters, filter] = useState<Filters>({}),
-    [knowledgeSource, setKnowledgeSourceState] = useState<"task" | "commons">(
-      "task",
-    ),
+    [knowledgeSource, setKnowledgeSourceState] = useState<
+      "task" | "commons" | "favorites"
+    >("task"),
     [commonsNextCursor, setCommonsNextCursor] = useState<string | null>(null),
     [panel, updatePanel] = useState("pending"),
     [pageFocus, setPageFocus] = useState(""),
@@ -331,7 +331,7 @@ function useDesk() {
     [oauthReq, setOauthReq] = useState<string>();
   const currentTask = useRef("");
   currentTask.current = task;
-  const knowledgeSourceRef = useRef<"task" | "commons">("task");
+  const knowledgeSourceRef = useRef<"task" | "commons" | "favorites">("task");
   const knowledgeTopicRef = useRef<KnowledgeTopic | null>(null);
   const [knowledgeTopic, setKnowledgeTopic] = useState<KnowledgeTopic | null>(
     null,
@@ -881,7 +881,7 @@ function useDesk() {
                 ? String(res.hint || "")
                 : "",
             );
-          } else if (k) {
+          } else if (owner.source !== "favorites" && k) {
             const linked = knowledgeTopicRef.current;
             if (
               linked &&
@@ -920,6 +920,10 @@ function useDesk() {
             apply(setSearchTruncated)(
               !Array.isArray(foundRes) && foundRes.truncated === true,
             );
+          } else if (owner.source === "favorites") {
+            apply(results)([]);
+            apply(setSearchHint)("");
+            apply(setSearchTruncated)(false);
           }
         }
       }
@@ -1028,7 +1032,7 @@ function useDesk() {
     }
   }
   function knowledgeListHash(opts: {
-    source: "task" | "commons";
+    source: "task" | "commons" | "favorites";
     topic: KnowledgeTopic | null;
     topicShareable: boolean;
     task: string;
@@ -3413,7 +3417,7 @@ function useDesk() {
         : "补充反例、例外条件与复查触发",
     );
   };
-  const switchKnowledgeSource = (next: "task" | "commons") => {
+  const switchKnowledgeSource = (next: "task" | "commons" | "favorites") => {
     knowledgeTopicRef.current = null;
     setKnowledgeTopic(null);
     clearLocalTopic();
@@ -3421,7 +3425,15 @@ function useDesk() {
     setKnowledgeSourceState(next);
     knowledgeTaskPinRef.current = next === "task" ? task : "";
     doIt(() =>
-      jump("knowledge", undefined, q, task, next === "commons" ? {} : filters),
+      next === "favorites"
+        ? jump("knowledge", undefined, "", task, {})
+        : jump(
+            "knowledge",
+            undefined,
+            q,
+            task,
+            next === "commons" ? {} : filters,
+          ),
     );
   };
   const openTopicKnowledge = (t: Thread) => {

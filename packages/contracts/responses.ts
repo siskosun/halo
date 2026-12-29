@@ -826,6 +826,41 @@ export type HistoryData = {
   actions: { id: string; at: number; decision: string; reason: string }[];
 };
 export type KnowledgePageView = import("./pages.ts").KnowledgePageView;
+export type FavoriteChange =
+  | "new_version"
+  | "disputed"
+  | "withdrawn"
+  | "deprecated"
+  | "redacted"
+  | "paused";
+export type FavoriteEntry =
+  | {
+      id: string;
+      series: string;
+      savedVersion: number;
+      createdAt: string;
+      accessible: false;
+    }
+  | {
+      id: string;
+      series: string;
+      savedVersion: number;
+      currentVersion: number;
+      createdAt: string;
+      savedState: string;
+      currentState: string;
+      changes: FavoriteChange[];
+      subject: string;
+      product: string;
+      release?: string;
+      accessible: true;
+    };
+export type FavoritesListView = {
+  items: FavoriteEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+};
 export type SuggestionList = {
   total: number;
   serverVersion: string;
@@ -928,6 +963,7 @@ export type Responses = {
   search_knowledge: Candidate[] | SearchMetaPage<Candidate>;
   search_commons: SearchCommonsResult;
   inspect_knowledge: KnowledgePageView;
+  list_favorites: FavoritesListView;
   revalidate: Checkout;
   checkout_knowledge: Checkout;
   review_queue: ReviewQueue;

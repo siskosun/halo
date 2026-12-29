@@ -24,7 +24,12 @@ import {
   renderKnowledgeMarkdown,
   type KnowledgeVersionDiff,
 } from "../../packages/contracts/pages.ts";
-import type { CommonsDeepItem } from "../../packages/contracts/responses.ts";
+import type {
+  CommonsDeepItem,
+  FavoriteChange,
+  FavoriteEntry,
+  FavoritesListView,
+} from "../../packages/contracts/responses.ts";
 import { parseClaimId, type Filters } from "./client.ts";
 import { label, date, Empty, Pagination, SkeletonList } from "./shared.tsx";
 import type { Desk } from "./main.tsx";
@@ -142,6 +147,161 @@ export function KnowledgePage({
   const [deepMap, setDeepMap] = useState<Record<string, CommonsDeepItem>>({});
   const [deepBusy, setDeepBusy] = useState("");
   const commonsView = knowledgeSource === "commons";
+  const favoritesView = knowledgeSource === "favorites";
+  const currentUid = home.user.id;
+  const favPageSize = 20;
+  const [favPage, setFavPage] = useState(1);
+  const [favList, setFavList] = useState<{
+    uid: string;
+    view: FavoritesListView;
+  } | null>(null);
+  const [favMapState, setFavMapState] = useState<{
+    uid: string;
+    map: Record<string, FavoriteEntry>;
+  }>({ uid: "", map: {} });
+  const [favTick, setFavTick] = useState(0);
+  const [favPending, setFavPending] = useState<Record<string, boolean>>({});
+  const [favError, setFavError] = useState<{
+    uid: string;
+    message: string;
+  } | null>(null);
+  useEffect(() => {
+    setFavPage(1);
+  }, [currentUid, favoritesView]);
+  useEffect(() => {
+    if (!favoritesView || claimRef) return;
+    let cancelled = false;
+    setFavError(null);
+    read("list_favorites", {
+      limit: favPageSize,
+      offset: (favPage - 1) * favPageSize,
+    })
+      .then((view) => {
+        if (cancelled) return;
+        setFavList({ uid: currentUid, view });
+        if (!view.items.length && favPage > 1)
+          setFavPage((p) => Math.max(1, p - 1));
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setFavError({
+          uid: currentUid,
+          message: error instanceof Error ? error.message : "加载收藏失败",
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUid, favoritesView, claimRef, favPage, favTick]);
+  useEffect(() => {
+    if (favoritesView && !claimRef) return;
+    let cancelled = false;
+    const keys = [
+      ...new Set([
+        ...(pageView?.series ? [pageView.series] : []),
+        ...found.map((x) => x.series || parseClaimId(x.id).series),
+      ]),
+    ].slice(0, 100);
+    if (!keys.length) {
+      setFavMapState({ uid: currentUid, map: {} });
+      return;
+    }
+    read("list_favorites", { series: keys, limit: 100 })
+      .then((view) => {
+        if (cancelled) return;
+        const map: Record<string, FavoriteEntry> = {};
+        for (const item of view.items) map[item.series] = item;
+        setFavMapState({ uid: currentUid, map });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUid, favoritesView, claimRef, favTick, found, pageView?.series]);
+  const favMap = favMapState.uid === currentUid ? favMapState.map : {};
+  const favListView =
+    favList && favList.uid === currentUid ? favList.view : undefined;
+  const favoriteBadgeLabels: Record<FavoriteChange, string> = {
+    new_version: "有新版本",
+    disputed: "存在争议",
+    withdrawn: "已撤回",
+    deprecated: "已废弃",
+    redacted: "已合规擦除",
+    paused: "已暂停待重核",
+  };
+  const refreshFavoritesData = async () => {
+    if (favoritesView && !claimRef) {
+      const view = await read("list_favorites", {
+        limit: favPageSize,
+        offset: (favPage - 1) * favPageSize,
+      });
+      setFavList({ uid: currentUid, view });
+      if (!view.items.length && favPage > 1)
+        setFavPage((p) => Math.max(1, p - 1));
+    } else {
+      const keys = [
+        ...new Set([
+          ...(pageView?.series ? [pageView.series] : []),
+          ...found.map((x) => x.series || parseClaimId(x.id).series),
+        ]),
+      ].slice(0, 100);
+      if (keys.length) {
+        const view = await read("list_favorites", {
+          series: keys,
+          limit: 100,
+        });
+        const map: Record<string, FavoriteEntry> = {};
+        for (const item of view.items) map[item.series] = item;
+        setFavMapState({ uid: currentUid, map });
+      } else {
+        setFavMapState({ uid: currentUid, map: {} });
+      }
+    }
+  };
+  const toggleFavorite = (
+    series: string,
+    rev: number | undefined,
+    enabled: boolean,
+  ) => {
+    if (favPending[series]) return;
+    setFavPending((prev) => ({ ...prev, [series]: true }));
+    doWrite(async (api, reserve) => {
+      try {
+        await api(
+          "save_favorite",
+          {
+            series,
+            ...(rev !== undefined && enabled ? { rev } : {}),
+            enabled,
+          },
+          { request: reserve("save_favorite") },
+        );
+        await refreshFavoritesData();
+        toast(enabled ? "已加入我的收藏" : "已取消收藏");
+      } finally {
+        setFavPending((prev) => ({ ...prev, [series]: false }));
+      }
+    });
+  };
+  const favoriteToggleButton = (
+    seriesKey: string,
+    rev: number | undefined,
+    testId: string,
+  ) => {
+    const entry = favMap[seriesKey];
+    const isFav = Boolean(entry);
+    return (
+      <button
+        type="button"
+        aria-pressed={isFav}
+        data-testid={testId}
+        disabled={!!favPending[seriesKey]}
+        onClick={() => toggleFavorite(seriesKey, rev, !isFav)}
+      >
+        {isFav ? "取消收藏" : "收藏"}
+      </button>
+    );
+  };
   const loadCardDeep = (x: { id: string; series?: string }) => {
     if (!currentSearch()) return;
     const key = x.series || parseClaimId(x.id).series;
@@ -650,6 +810,23 @@ export function KnowledgePage({
           <ArrowLeft size={16} />
           返回经验库
         </button>
+        {pageView && (
+          <div
+            className="favActions favDetailBar"
+            data-testid="favorite-detail-bar"
+          >
+            {favoriteToggleButton(
+              pageView.series,
+              claimRef.rev ?? pageView.version,
+              "favorite-detail-toggle",
+            )}
+            {favMap[pageView.series] && (
+              <small className="metaMuted">
+                收藏的是第 {favMap[pageView.series].savedVersion} 版
+              </small>
+            )}
+          </div>
+        )}
         {card && renderCheckedOut()}
         {pageView && (!card || !card.can_cite) && (
           <section className="sheet pad kpage" data-testid="knowledge-landing">
@@ -1116,6 +1293,7 @@ export function KnowledgePage({
   // 未提交的输入、请求失败、结果截断与议题/路由提示都不算知识缺口。
   const committed = committedQuery.trim();
   const gapHelpVisible =
+    !favoritesView &&
     !loading &&
     !searchFailed &&
     !searchError &&
@@ -1214,7 +1392,7 @@ export function KnowledgePage({
           <button
             type="button"
             data-testid="knowledge-task-source"
-            aria-pressed={!commonsView}
+            aria-pressed={knowledgeSource === "task"}
             onClick={() => switchKnowledgeSource("task")}
           >
             当前任务
@@ -1227,508 +1405,660 @@ export function KnowledgePage({
           >
             公共经验库
           </button>
+          <button
+            type="button"
+            data-testid="knowledge-favorites-source"
+            aria-pressed={favoritesView}
+            onClick={() => switchKnowledgeSource("favorites")}
+          >
+            我的收藏
+          </button>
         </div>
         <p className="scopeHint">
-          {commonsView
-            ? "免任务浏览全员开放的公共经验：先看结论与适用边界，按需展开核实步骤；正式引用仍需绑定任务核验。"
-            : t
-              ? `按当前任务范围筛选（${spaceName(home, t.product)} · ${t.release}），取用前自动核验。`
-              : "当前未选择工作任务。可在右上角选择任务，或直接进入公共经验库免任务浏览。"}
+          {favoritesView
+            ? "我的收藏：仅本人可见，每次打开按当前权限与最新版本重新核对。"
+            : commonsView
+              ? "免任务浏览全员开放的公共经验：先看结论与适用边界，按需展开核实步骤；正式引用仍需绑定任务核验。"
+              : t
+                ? `按当前任务范围筛选（${spaceName(home, t.product)} · ${t.release}），取用前自动核验。`
+                : "当前未选择工作任务。可在右上角选择任务，或直接进入公共经验库免任务浏览。"}
         </p>
-        {mainSearch}
-        {commonsView ? commonsFilterBar : listFilters}
-        {searchHint ? (
+        {!favoritesView && mainSearch}
+        {!favoritesView && (commonsView ? commonsFilterBar : listFilters)}
+        {!favoritesView && searchHint ? (
           <p className="warn" role="status">
             {searchHint}
           </p>
         ) : null}
       </section>
-      {renderCheckedOut()}
-      <section
-        className="sheet"
-        aria-label={commonsView ? "公共经验列表" : "经验候选列表"}
-      >
-        <header>
-          <div className="line">
-            <h2>
-              {commonsView
-                ? "公共经验"
-                : isLightMode
-                  ? "跨部门流程与口径经验"
-                  : "经验候选"}{" "}
-              {!topicMismatch && <em>{found.length}</em>}
-            </h2>
-            {commonsView ? (
-              <span className="chip shared">免任务浏览 · 引用前需核验</span>
-            ) : (
-              isLightMode &&
-              t && (
-                <span className="chip shared">
-                  {spaceName(home, t.product)} · {t.release} · 直读正文
-                </span>
-              )
-            )}
-          </div>
-          <div className="line">
-            {!commonsView && task && (
-              <button
-                type="button"
-                className={isLightMode ? "primary" : ""}
-                onClick={quickShare}
-              >
-                <Plus size={15} />
-                {isLightMode ? "分享流程经验" : "快速提交经验"}
-              </button>
-            )}
-            {!commonsView && (
-              <select
-                className="sort-select"
-                aria-label="经验排序方式"
-                title="切换排序方式"
-                value={sortBy}
-                onChange={(e) =>
-                  setSortBy(e.target.value as "default" | "recent" | "title")
-                }
-              >
-                <option value="default">按相关度排序</option>
-                <option value="recent">最新更新优先</option>
-                <option value="title">按标题排序</option>
-              </select>
-            )}
-            {!commonsView && !isLightMode && <small>取用前自动核验</small>}
-          </div>
-        </header>
-        {knowledgeTopic && (
-          <div
-            className="topicFilterNotice"
-            data-testid="knowledge-topic-filter"
-          >
-            <span>
-              {topicMismatch
-                ? `请选择与议题匹配的任务（${spaceName(home, knowledgeTopic.product)} · ${knowledgeTopic.release}）。`
-                : `仅显示关联议题「${topicName(knowledgeTopic.title)}」的经验（${found.length} 条）`}
-            </span>
-            <button
-              type="button"
-              className="link"
-              onClick={clearKnowledgeTopic}
-            >
-              清除议题筛选
-            </button>
-          </div>
-        )}
-        {knowledgeNotice && (
-          <div
-            className="topicFilterNotice"
-            role="alert"
-            data-testid="knowledge-route-notice"
-          >
-            <span>{knowledgeNotice}</span>
-            <button type="button" className="link" onClick={resetKnowledgeList}>
-              重置为默认经验库
-            </button>
-          </div>
-        )}
-        {searchError && (
-          <div role="alert" className="warn">
-            {commonsNextCursor ? "加载更多失败" : "经验查询失败"}：{searchError}{" "}
-            <button type="button" onClick={retrySearch}>
-              重试
-            </button>
-          </div>
-        )}
-        {topicMismatch || knowledgeNotice ? null : !commonsView && !task ? (
-          <div className="pad emptyGuide">
-            <p>
-              公共经验无需任务即可浏览；只有正式引用业务经验时才需要绑定任务。
-            </p>
-            <div className="actions">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => switchKnowledgeSource("commons")}
-              >
-                进入公共经验库浏览
-              </button>
+      {favoritesView ? (
+        <section
+          className="sheet favPanel"
+          aria-label="我的收藏"
+          data-testid="favorites-panel"
+        >
+          <p className="scopeHint favPanelHint">
+            收藏仅本人可见，不等于引用或采用；每次打开都会按当前权限与版本重新核对。
+          </p>
+          {favError && favError.uid === currentUid && (
+            <div className="warn favPanelRow" role="alert">
+              {favError.message}
             </div>
-          </div>
-        ) : loading && !found.length ? (
-          <SkeletonList rows={4} />
-        ) : (
-          <ul
-            className="knowledgeList"
-            aria-label={commonsView ? "公共经验条目" : "经验候选条目"}
-          >
-            {pageSlice.map((x) => {
-              const parsed = parseClaimId(x.id);
-              const seriesKey = x.series || parsed.series;
-              const deepInfo = deepMap[seriesKey];
-              const blocked = x.usable === false;
-              const isSharedCard =
-                x.state === "shared" || x.shareTier === "shared";
-              const stateClass = blocked
-                ? x.state && x.state !== "active"
-                  ? x.state
-                  : "blocked"
-                : isSharedCard
-                  ? "shared"
-                  : "ok";
-              const scopeBits = [
-                spaceName(home, x.product),
-                x.stack || x.release,
-                x.channel && "渠道 " + x.channel,
-                x.metric && "口径 " + x.metric,
-                x.cohort && "对象 " + x.cohort,
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              if (x.directRead && x.body) {
-                return (
-                  <li
-                    className={
-                      "row directCard" +
-                      (commonsView ? " compactDirect" : "") +
-                      (blocked ? " blockedRow" : "") +
-                      (x.hasDispute ? " disputedCard" : "")
-                    }
-                    key={x.id}
-                    data-testid={
-                      blocked ? "candidate-blocked" : "candidate-direct"
-                    }
-                  >
-                    <span
-                      className={
-                        "avatar " +
-                        (blocked ? "gold" : isSharedCard ? "mist" : "sage")
-                      }
-                    >
-                      {blocked ? (
-                        <AlertTriangle size={20} />
-                      ) : isSharedCard ? (
-                        <Sparkles size={20} />
-                      ) : (
-                        <FileCheck2 size={20} />
-                      )}
-                    </span>
-                    <div className="flex directBody">
-                      <div className="line">
-                        <span className={"chip " + stateClass}>
-                          {blocked
-                            ? pageStateNames[x.state || ""] || "暂不可用"
-                            : isSharedCard
-                              ? "个人分享 · 请在本地自验"
-                              : "团队已确认"}
+          )}
+          {!favListView && (!favError || favError.uid !== currentUid) ? (
+            <div className="favPanelRow" role="status">
+              正在核对收藏权限与版本…
+            </div>
+          ) : favListView && favListView.items.length === 0 ? (
+            <Empty text="还没有收藏经验。可在公共经验卡片或详情页点击「收藏」。" />
+          ) : favListView ? (
+            <ul className="favList" aria-label="收藏条目">
+              {favListView.items.map((item) => (
+                <li
+                  className="favItem"
+                  key={item.id}
+                  data-testid="favorite-item"
+                >
+                  {item.accessible ? (
+                    <>
+                      <div className="favItemMain">
+                        <strong>{item.subject}</strong>
+                        <span className="chip">
+                          收藏第 {item.savedVersion} 版
                         </span>
-                        <span className={"chip " + x.kind}>
-                          {label(x.kind)}
-                        </span>
-                        {x.hasDispute && (
-                          <span className="chip disputed">
-                            有同事标记过时/异议
-                            {x.disputeCount && x.disputeCount > 1
-                              ? `（${x.disputeCount}）`
-                              : ""}
+                        {item.changes.map((ch) => (
+                          <span
+                            key={ch}
+                            className="chip favBadge"
+                            data-testid={`favorite-badge-${ch}`}
+                          >
+                            {favoriteBadgeLabels[ch]}
                           </span>
-                        )}
-                        {x.hasCounter && (
-                          <span className="chip counter">含已知坑点</span>
-                        )}
+                        ))}
                       </div>
-                      <h3 className="directTitle">{x.body}</h3>
-                      <div
-                        className={
-                          commonsView ? "compactGridPlain" : "directGrid"
-                        }
-                      >
-                        {x.limits &&
-                          (commonsView ? (
-                            <div className="compactKv">
-                              <small>适用边界</small>
-                              <span>{x.limits}</span>
-                            </div>
-                          ) : (
-                            <div>
-                              <small>适用前提与边界</small>
-                              <p>{x.limits}</p>
-                            </div>
-                          ))}
-                        {x.verify ? (
-                          <details className="cardVerify">
-                            <summary>查看本地核实 / 操作步骤</summary>
-                            <p>{x.verify}</p>
-                          </details>
-                        ) : deepInfo?.directRead && deepInfo.verify ? (
-                          commonsView ? (
-                            <div className="compactKv">
-                              <small>核实步骤</small>
-                              <span>{deepInfo.verify}</span>
-                            </div>
-                          ) : (
-                            <div className="cardVerifyLoaded">
-                              <small>本地核实 / 操作步骤</small>
-                              <p>{deepInfo.verify}</p>
-                            </div>
-                          )
-                        ) : deepInfo && !deepInfo.directRead ? (
-                          <div className="compactKv">
-                            <small>中性预览</small>
-                            <span>正文需绑定任务核验取用后查看</span>
-                          </div>
-                        ) : null}
-                      </div>
-                      {(x.counter || deepInfo?.counter) && (
-                        <div className="directNote">
-                          <b>已知反例 / 避坑：</b>
-                          {x.counter || deepInfo?.counter}
-                        </div>
-                      )}
-                      {x.latestDispute && (
-                        <div className="warn compactWarn">
-                          <strong>过时/异议提醒：</strong>
-                          {x.latestDispute}
-                        </div>
-                      )}
-                      {x.blockedReason && (
-                        <div className="warn compactWarn">
-                          {x.blockedReason}
-                        </div>
-                      )}
-                      <div className="metaBar">
-                        <span className="scopeTag">{scopeBits}</span>
-                        {x.ownerName || x.owner ? (
-                          <span>
-                            分享人 {x.ownerName || who(x.owner || "")}
-                            {x.depts.length > 0
-                              ? `（${x.depts.join(" / ")}）`
-                              : ""}
-                          </span>
-                        ) : x.version ? (
-                          <span>第 {x.version} 版</span>
-                        ) : null}
-                        {x.sharedAt || x.reviewedAt ? (
-                          <span>
-                            {x.shareTier === "shared" ? "分享于 " : "更新于 "}
-                            {fmtKnowledgeTime(x.sharedAt ?? x.reviewedAt)}
-                          </span>
-                        ) : null}
-                        {!commonsView && x.reason && (
-                          <span className="metaMuted">{x.reason}</span>
-                        )}
-                      </div>
-                      <div className="actions directActions">
-                        {!x.verify &&
-                          !(deepInfo?.directRead && deepInfo.verify) && (
-                            <button
-                              type="button"
-                              className="compactDeepBtn"
-                              title="按需读取核实步骤与核查项"
-                              disabled={deepBusy === seriesKey}
-                              onClick={() => loadCardDeep(x)}
-                            >
-                              {deepBusy === seriesKey
-                                ? "加载中…"
-                                : deepInfo
-                                  ? "重试核实步骤"
-                                  : "核实步骤"}
-                            </button>
-                          )}
+                      <div className="favActions">
                         <button
                           type="button"
-                          onClick={() => openClaim(seriesKey, parsed.rev)}
-                        >
-                          查看详情
-                        </button>
-                        <button
-                          type="button"
+                          data-testid="favorite-open-saved"
                           onClick={() =>
-                            currentSearch() &&
-                            void copyText(
-                              `【${scopeBits}】${x.body}\n适用边界：${x.limits || "—"}\n本地核实：${x.verify || deepInfo?.verify || "见详情页核实步骤"}${x.counter || deepInfo?.counter ? `\n已知避坑：${x.counter || deepInfo?.counter}` : ""}`,
-                              "已复制流程经验要点",
-                            )
+                            openClaim(item.series, item.savedVersion)
                           }
                         >
-                          <Copy size={14} aria-hidden="true" /> 复制要点
+                          查看收藏版（第 {item.savedVersion} 版）
                         </button>
-                        <button type="button" onClick={() => challenge(x.id)}>
-                          <Flag size={14} aria-hidden="true" />{" "}
-                          {commonsView ? "标记过时" : "标记过时 / 有反例"}
+                        <button
+                          type="button"
+                          data-testid="favorite-open-current"
+                          onClick={() => openClaim(item.series)}
+                        >
+                          查看现行版（第 {item.currentVersion} 版）
                         </button>
-                        {!blocked && !isSharedCard && !x.linkedFrom && (
-                          <button type="button" onClick={() => take(x.id)}>
-                            核验取用 <ArrowRight size={14} aria-hidden="true" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          data-testid="favorite-unsave"
+                          disabled={!!favPending[item.series]}
+                          onClick={() =>
+                            toggleFavorite(item.series, undefined, false)
+                          }
+                        >
+                          取消收藏
+                        </button>
                       </div>
-                    </div>
-                  </li>
-                );
-              }
-              return (
-                <li
-                  className={"row" + (blocked ? " blockedRow" : "")}
-                  key={x.id}
-                  data-testid={
-                    blocked
-                      ? "candidate-blocked"
-                      : isSharedCard
-                        ? "candidate-shared"
-                        : "candidate-usable"
-                  }
-                >
-                  <span
-                    className={
-                      "avatar " +
-                      (blocked ? "gold" : isSharedCard ? "mist" : "sage")
-                    }
-                  >
-                    {blocked ? (
-                      <AlertTriangle size={20} />
-                    ) : isSharedCard ? (
-                      <Sparkles size={20} />
-                    ) : (
-                      <FileCheck2 size={20} />
-                    )}
-                  </span>
-                  <div className="flex">
-                    <div className="line">
-                      <span className={"chip " + stateClass}>
-                        {blocked
-                          ? x.state === "active"
-                            ? "暂不可用"
-                            : pageStateNames[x.state || ""] ||
-                              label(x.state || "stopped")
-                          : isSharedCard
-                            ? "个人分享 · 请在本地自验"
-                            : "现行可用"}
-                      </span>
-                      <span className={"chip " + x.kind}>{label(x.kind)}</span>
-                      {x.hasDispute && (
-                        <span className="chip disputed">存在待处理异议</span>
-                      )}
-                      {x.hasCounter && (
-                        <span className="chip counter">含已知反例边界</span>
-                      )}
-                      <strong>{topicName(x.subject)}</strong>
-                    </div>
-                    {x.scenario && <p>{x.scenario}</p>}
-                    <div className="metaBar">
-                      <span className="scopeTag">{scopeBits}</span>
-                      {x.depts.length > 0 && (
-                        <span>部门 {x.depts.join(" / ")}</span>
-                      )}
-                      {x.reviewedAt ? (
-                        <span>
-                          {isSharedCard ? "分享时间" : "最后核验"}{" "}
-                          {fmtKnowledgeTime(x.reviewedAt)}
+                    </>
+                  ) : (
+                    <>
+                      <div className="favItemMain">
+                        <span className="favInaccessible">
+                          收藏第 {item.savedVersion} 版 ·
+                          原经验已不在当前可见范围，可移除收藏
                         </span>
-                      ) : null}
-                      <span className="metaMuted">
-                        {x.reason}
-                        {x.relation ? " · " + label(x.relation) : ""}
-                      </span>
-                    </div>
-                    {x.blockedReason && (
-                      <div className="warn compactWarn">{x.blockedReason}</div>
-                    )}
-                  </div>
-                  <button onClick={() => openClaim(seriesKey, parsed.rev)}>
-                    {blocked
-                      ? "查看状态"
-                      : commonsView || isSharedCard
-                        ? "查看详情"
-                        : "范围与状态"}
-                  </button>
-                  {!blocked && !isSharedCard && !x.linkedFrom && (
-                    <button onClick={() => take(x.id)}>
-                      核验取用 <ArrowRight aria-hidden="true" />
-                    </button>
+                      </div>
+                      <div className="favActions">
+                        <button
+                          type="button"
+                          data-testid="favorite-remove-inaccessible"
+                          disabled={!!favPending[item.series]}
+                          onClick={() =>
+                            toggleFavorite(item.series, undefined, false)
+                          }
+                        >
+                          移除收藏
+                        </button>
+                      </div>
+                    </>
                   )}
                 </li>
-              );
-            })}
-          </ul>
-        )}
-        {!topicMismatch &&
-          !knowledgeNotice &&
-          !searchError &&
-          !loading &&
-          found.length === 0 &&
-          (commonsView || task) &&
-          (searchTruncated ? (
-            <div
-              className="pad"
-              role="status"
-              data-testid="knowledge-search-truncated"
-            >
-              <p>
-                结果已截断，请先缩小关键词或减少筛选后再查；未返回不代表库里没有。
-              </p>
-            </div>
-          ) : (
-            <Empty
-              text={
-                knowledgeTopic
-                  ? "该议题暂未关联可见的经验卡，可点击上方「清除议题筛选」浏览当前范围的经验。"
-                  : commonsView
-                    ? "当前主题域或筛选条件下暂无可见公共经验，可清空筛选、留空搜索词浏览全部，或切换主题域。"
-                    : `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
-              }
-            />
-          ))}
-        {searchTruncated && found.length > 0 && (
-          <div
-            className="pad"
-            role="status"
-            data-testid="knowledge-search-truncated"
-          >
-            <p>
-              结果已截断，请先缩小关键词或减少筛选后再查；未返回不代表库里没有。
-            </p>
-          </div>
-        )}
-        {gapHelpVisible && (
-          <KnowledgeGapHelp
-            knowledgeSource={knowledgeSource}
-            t={t}
-            filters={filters}
-            committedQuery={committed}
-            read={read}
-            openGapItem={openGapItem}
-            openNeedForm={openNeedForm}
+              ))}
+            </ul>
+          ) : null}
+          <Pagination
+            total={favListView?.total ?? 0}
+            page={favPage}
+            pageSize={favPageSize}
+            onPage={setFavPage}
           />
-        )}
-        {commonsView ? (
-          found.length > 0 && (
-            <div className="loadMoreBar">
-              <span className="mutedHint">已加载 {found.length} 条</span>
-              {commonsNextCursor ? (
+        </section>
+      ) : (
+        <>
+          {renderCheckedOut()}
+          <section
+            className="sheet"
+            aria-label={commonsView ? "公共经验列表" : "经验候选列表"}
+          >
+            <header>
+              <div className="line">
+                <h2>
+                  {commonsView
+                    ? "公共经验"
+                    : isLightMode
+                      ? "跨部门流程与口径经验"
+                      : "经验候选"}{" "}
+                  {!topicMismatch && <em>{found.length}</em>}
+                </h2>
+                {commonsView ? (
+                  <span className="chip shared">免任务浏览 · 引用前需核验</span>
+                ) : (
+                  isLightMode &&
+                  t && (
+                    <span className="chip shared">
+                      {spaceName(home, t.product)} · {t.release} · 直读正文
+                    </span>
+                  )
+                )}
+              </div>
+              <div className="line">
+                {!commonsView && task && (
+                  <button
+                    type="button"
+                    className={isLightMode ? "primary" : ""}
+                    onClick={quickShare}
+                  >
+                    <Plus size={15} />
+                    {isLightMode ? "分享流程经验" : "快速提交经验"}
+                  </button>
+                )}
+                {!commonsView && (
+                  <select
+                    className="sort-select"
+                    aria-label="经验排序方式"
+                    title="切换排序方式"
+                    value={sortBy}
+                    onChange={(e) =>
+                      setSortBy(
+                        e.target.value as "default" | "recent" | "title",
+                      )
+                    }
+                  >
+                    <option value="default">按相关度排序</option>
+                    <option value="recent">最新更新优先</option>
+                    <option value="title">按标题排序</option>
+                  </select>
+                )}
+                {!commonsView && !isLightMode && <small>取用前自动核验</small>}
+              </div>
+            </header>
+            {knowledgeTopic && (
+              <div
+                className="topicFilterNotice"
+                data-testid="knowledge-topic-filter"
+              >
+                <span>
+                  {topicMismatch
+                    ? `请选择与议题匹配的任务（${spaceName(home, knowledgeTopic.product)} · ${knowledgeTopic.release}）。`
+                    : `仅显示关联议题「${topicName(knowledgeTopic.title)}」的经验（${found.length} 条）`}
+                </span>
                 <button
                   type="button"
-                  className="primary"
-                  data-testid="commons-load-more"
-                  disabled={loading || !!searchError}
-                  onClick={loadMoreCommons}
+                  className="link"
+                  onClick={clearKnowledgeTopic}
                 >
-                  加载更多
+                  清除议题筛选
                 </button>
+              </div>
+            )}
+            {knowledgeNotice && (
+              <div
+                className="topicFilterNotice"
+                role="alert"
+                data-testid="knowledge-route-notice"
+              >
+                <span>{knowledgeNotice}</span>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={resetKnowledgeList}
+                >
+                  重置为默认经验库
+                </button>
+              </div>
+            )}
+            {searchError && (
+              <div role="alert" className="warn">
+                {commonsNextCursor ? "加载更多失败" : "经验查询失败"}：
+                {searchError}{" "}
+                <button type="button" onClick={retrySearch}>
+                  重试
+                </button>
+              </div>
+            )}
+            {topicMismatch || knowledgeNotice ? null : !commonsView && !task ? (
+              <div className="pad emptyGuide">
+                <p>
+                  公共经验无需任务即可浏览；只有正式引用业务经验时才需要绑定任务。
+                </p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => switchKnowledgeSource("commons")}
+                  >
+                    进入公共经验库浏览
+                  </button>
+                </div>
+              </div>
+            ) : loading && !found.length ? (
+              <SkeletonList rows={4} />
+            ) : (
+              <ul
+                className="knowledgeList"
+                aria-label={commonsView ? "公共经验条目" : "经验候选条目"}
+              >
+                {pageSlice.map((x) => {
+                  const parsed = parseClaimId(x.id);
+                  const seriesKey = x.series || parsed.series;
+                  const deepInfo = deepMap[seriesKey];
+                  const blocked = x.usable === false;
+                  const isSharedCard =
+                    x.state === "shared" || x.shareTier === "shared";
+                  const stateClass = blocked
+                    ? x.state && x.state !== "active"
+                      ? x.state
+                      : "blocked"
+                    : isSharedCard
+                      ? "shared"
+                      : "ok";
+                  const scopeBits = [
+                    spaceName(home, x.product),
+                    x.stack || x.release,
+                    x.channel && "渠道 " + x.channel,
+                    x.metric && "口径 " + x.metric,
+                    x.cohort && "对象 " + x.cohort,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  if (x.directRead && x.body) {
+                    return (
+                      <li
+                        className={
+                          "row directCard" +
+                          (commonsView ? " compactDirect" : "") +
+                          (blocked ? " blockedRow" : "") +
+                          (x.hasDispute ? " disputedCard" : "")
+                        }
+                        key={x.id}
+                        data-testid={
+                          blocked ? "candidate-blocked" : "candidate-direct"
+                        }
+                      >
+                        <span
+                          className={
+                            "avatar " +
+                            (blocked ? "gold" : isSharedCard ? "mist" : "sage")
+                          }
+                        >
+                          {blocked ? (
+                            <AlertTriangle size={20} />
+                          ) : isSharedCard ? (
+                            <Sparkles size={20} />
+                          ) : (
+                            <FileCheck2 size={20} />
+                          )}
+                        </span>
+                        <div className="flex directBody">
+                          <div className="line">
+                            <span className={"chip " + stateClass}>
+                              {blocked
+                                ? pageStateNames[x.state || ""] || "暂不可用"
+                                : isSharedCard
+                                  ? "个人分享 · 请在本地自验"
+                                  : "团队已确认"}
+                            </span>
+                            <span className={"chip " + x.kind}>
+                              {label(x.kind)}
+                            </span>
+                            {x.hasDispute && (
+                              <span className="chip disputed">
+                                有同事标记过时/异议
+                                {x.disputeCount && x.disputeCount > 1
+                                  ? `（${x.disputeCount}）`
+                                  : ""}
+                              </span>
+                            )}
+                            {x.hasCounter && (
+                              <span className="chip counter">含已知坑点</span>
+                            )}
+                          </div>
+                          <h3 className="directTitle">{x.body}</h3>
+                          <div
+                            className={
+                              commonsView ? "compactGridPlain" : "directGrid"
+                            }
+                          >
+                            {x.limits &&
+                              (commonsView ? (
+                                <div className="compactKv">
+                                  <small>适用边界</small>
+                                  <span>{x.limits}</span>
+                                </div>
+                              ) : (
+                                <div>
+                                  <small>适用前提与边界</small>
+                                  <p>{x.limits}</p>
+                                </div>
+                              ))}
+                            {x.verify ? (
+                              <details className="cardVerify">
+                                <summary>查看本地核实 / 操作步骤</summary>
+                                <p>{x.verify}</p>
+                              </details>
+                            ) : deepInfo?.directRead && deepInfo.verify ? (
+                              commonsView ? (
+                                <div className="compactKv">
+                                  <small>核实步骤</small>
+                                  <span>{deepInfo.verify}</span>
+                                </div>
+                              ) : (
+                                <div className="cardVerifyLoaded">
+                                  <small>本地核实 / 操作步骤</small>
+                                  <p>{deepInfo.verify}</p>
+                                </div>
+                              )
+                            ) : deepInfo && !deepInfo.directRead ? (
+                              <div className="compactKv">
+                                <small>中性预览</small>
+                                <span>正文需绑定任务核验取用后查看</span>
+                              </div>
+                            ) : null}
+                          </div>
+                          {(x.counter || deepInfo?.counter) && (
+                            <div className="directNote">
+                              <b>已知反例 / 避坑：</b>
+                              {x.counter || deepInfo?.counter}
+                            </div>
+                          )}
+                          {x.latestDispute && (
+                            <div className="warn compactWarn">
+                              <strong>过时/异议提醒：</strong>
+                              {x.latestDispute}
+                            </div>
+                          )}
+                          {x.blockedReason && (
+                            <div className="warn compactWarn">
+                              {x.blockedReason}
+                            </div>
+                          )}
+                          <div className="metaBar">
+                            <span className="scopeTag">{scopeBits}</span>
+                            {x.ownerName || x.owner ? (
+                              <span>
+                                分享人 {x.ownerName || who(x.owner || "")}
+                                {x.depts.length > 0
+                                  ? `（${x.depts.join(" / ")}）`
+                                  : ""}
+                              </span>
+                            ) : x.version ? (
+                              <span>第 {x.version} 版</span>
+                            ) : null}
+                            {x.sharedAt || x.reviewedAt ? (
+                              <span>
+                                {x.shareTier === "shared"
+                                  ? "分享于 "
+                                  : "更新于 "}
+                                {fmtKnowledgeTime(x.sharedAt ?? x.reviewedAt)}
+                              </span>
+                            ) : null}
+                            {!commonsView && x.reason && (
+                              <span className="metaMuted">{x.reason}</span>
+                            )}
+                          </div>
+                          <div className="actions directActions">
+                            {!x.verify &&
+                              !(deepInfo?.directRead && deepInfo.verify) && (
+                                <button
+                                  type="button"
+                                  className="compactDeepBtn"
+                                  title="按需读取核实步骤与核查项"
+                                  disabled={deepBusy === seriesKey}
+                                  onClick={() => loadCardDeep(x)}
+                                >
+                                  {deepBusy === seriesKey
+                                    ? "加载中…"
+                                    : deepInfo
+                                      ? "重试核实步骤"
+                                      : "核实步骤"}
+                                </button>
+                              )}
+                            <button
+                              type="button"
+                              onClick={() => openClaim(seriesKey, parsed.rev)}
+                            >
+                              查看详情
+                            </button>
+                            {favoriteToggleButton(
+                              seriesKey,
+                              parsed.rev ?? x.version,
+                              `favorite-toggle-${seriesKey}`,
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                currentSearch() &&
+                                void copyText(
+                                  `【${scopeBits}】${x.body}\n适用边界：${x.limits || "—"}\n本地核实：${x.verify || deepInfo?.verify || "见详情页核实步骤"}${x.counter || deepInfo?.counter ? `\n已知避坑：${x.counter || deepInfo?.counter}` : ""}`,
+                                  "已复制流程经验要点",
+                                )
+                              }
+                            >
+                              <Copy size={14} aria-hidden="true" /> 复制要点
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => challenge(x.id)}
+                            >
+                              <Flag size={14} aria-hidden="true" />{" "}
+                              {commonsView ? "标记过时" : "标记过时 / 有反例"}
+                            </button>
+                            {!blocked && !isSharedCard && !x.linkedFrom && (
+                              <button type="button" onClick={() => take(x.id)}>
+                                核验取用{" "}
+                                <ArrowRight size={14} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  }
+                  return (
+                    <li
+                      className={"row" + (blocked ? " blockedRow" : "")}
+                      key={x.id}
+                      data-testid={
+                        blocked
+                          ? "candidate-blocked"
+                          : isSharedCard
+                            ? "candidate-shared"
+                            : "candidate-usable"
+                      }
+                    >
+                      <span
+                        className={
+                          "avatar " +
+                          (blocked ? "gold" : isSharedCard ? "mist" : "sage")
+                        }
+                      >
+                        {blocked ? (
+                          <AlertTriangle size={20} />
+                        ) : isSharedCard ? (
+                          <Sparkles size={20} />
+                        ) : (
+                          <FileCheck2 size={20} />
+                        )}
+                      </span>
+                      <div className="flex">
+                        <div className="line">
+                          <span className={"chip " + stateClass}>
+                            {blocked
+                              ? x.state === "active"
+                                ? "暂不可用"
+                                : pageStateNames[x.state || ""] ||
+                                  label(x.state || "stopped")
+                              : isSharedCard
+                                ? "个人分享 · 请在本地自验"
+                                : "现行可用"}
+                          </span>
+                          <span className={"chip " + x.kind}>
+                            {label(x.kind)}
+                          </span>
+                          {x.hasDispute && (
+                            <span className="chip disputed">
+                              存在待处理异议
+                            </span>
+                          )}
+                          {x.hasCounter && (
+                            <span className="chip counter">含已知反例边界</span>
+                          )}
+                          <strong>{topicName(x.subject)}</strong>
+                        </div>
+                        {x.scenario && <p>{x.scenario}</p>}
+                        <div className="metaBar">
+                          <span className="scopeTag">{scopeBits}</span>
+                          {x.depts.length > 0 && (
+                            <span>部门 {x.depts.join(" / ")}</span>
+                          )}
+                          {x.reviewedAt ? (
+                            <span>
+                              {isSharedCard ? "分享时间" : "最后核验"}{" "}
+                              {fmtKnowledgeTime(x.reviewedAt)}
+                            </span>
+                          ) : null}
+                          <span className="metaMuted">
+                            {x.reason}
+                            {x.relation ? " · " + label(x.relation) : ""}
+                          </span>
+                        </div>
+                        <div className="favActions">
+                          {favoriteToggleButton(
+                            seriesKey,
+                            parsed.rev ?? x.version,
+                            `favorite-toggle-${seriesKey}`,
+                          )}
+                        </div>
+                        {x.blockedReason && (
+                          <div className="warn compactWarn">
+                            {x.blockedReason}
+                          </div>
+                        )}
+                      </div>
+                      <button onClick={() => openClaim(seriesKey, parsed.rev)}>
+                        {blocked
+                          ? "查看状态"
+                          : commonsView || isSharedCard
+                            ? "查看详情"
+                            : "范围与状态"}
+                      </button>
+                      {!blocked && !isSharedCard && !x.linkedFrom && (
+                        <button onClick={() => take(x.id)}>
+                          核验取用 <ArrowRight aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {!topicMismatch &&
+              !knowledgeNotice &&
+              !searchError &&
+              !loading &&
+              found.length === 0 &&
+              (commonsView || task) &&
+              (searchTruncated ? (
+                <div
+                  className="pad"
+                  role="status"
+                  data-testid="knowledge-search-truncated"
+                >
+                  <p>
+                    结果已截断，请先缩小关键词或减少筛选后再查；未返回不代表库里没有。
+                  </p>
+                </div>
               ) : (
-                <span className="mutedHint">已到最后一页</span>
-              )}
-            </div>
-          )
-        ) : (
-          <Pagination
-            total={sortedFound.length}
-            page={listPage}
-            pageSize={pageSize}
-            onPage={(n) => {
-              setListPage(n);
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-          />
-        )}
-      </section>
+                <Empty
+                  text={
+                    knowledgeTopic
+                      ? "该议题暂未关联可见的经验卡，可点击上方「清除议题筛选」浏览当前范围的经验。"
+                      : commonsView
+                        ? "当前主题域或筛选条件下暂无可见公共经验，可清空筛选、留空搜索词浏览全部，或切换主题域。"
+                        : `当前范围（${spaceName(home, t?.product)} · ${t?.release || ""}）暂无匹配记录，可切换右上角任务产品/版本或点击「分享流程经验」补充。`
+                  }
+                />
+              ))}
+            {searchTruncated && found.length > 0 && (
+              <div
+                className="pad"
+                role="status"
+                data-testid="knowledge-search-truncated"
+              >
+                <p>
+                  结果已截断，请先缩小关键词或减少筛选后再查；未返回不代表库里没有。
+                </p>
+              </div>
+            )}
+            {gapHelpVisible && (
+              <KnowledgeGapHelp
+                knowledgeSource={knowledgeSource}
+                t={t}
+                filters={filters}
+                committedQuery={committed}
+                read={read}
+                openGapItem={openGapItem}
+                openNeedForm={openNeedForm}
+              />
+            )}
+            {commonsView ? (
+              found.length > 0 && (
+                <div className="loadMoreBar">
+                  <span className="mutedHint">已加载 {found.length} 条</span>
+                  {commonsNextCursor ? (
+                    <button
+                      type="button"
+                      className="primary"
+                      data-testid="commons-load-more"
+                      disabled={loading || !!searchError}
+                      onClick={loadMoreCommons}
+                    >
+                      加载更多
+                    </button>
+                  ) : (
+                    <span className="mutedHint">已到最后一页</span>
+                  )}
+                </div>
+              )
+            ) : (
+              <Pagination
+                total={sortedFound.length}
+                page={listPage}
+                pageSize={pageSize}
+                onPage={(n) => {
+                  setListPage(n);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              />
+            )}
+          </section>
+        </>
+      )}
     </>
   );
 }

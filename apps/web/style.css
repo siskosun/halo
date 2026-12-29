@@ -4719,3 +4719,22 @@ fieldset.field-invalid {
 .gapRelatedList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .gapRelatedList li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; padding: 8px 10px; border: 1px solid var(--hc-border-subtle); border-radius: var(--hc-radius-md); }
 .gapRelatedTitle { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+
+/* 我的收藏：按钮条、徽标与失权占位，窄屏自动换行不溢出 */
+.favActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-width: 0; align-items: center; }
+.favActions button { padding: 6px 12px; font-size: 13px; white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.favDetailBar { margin: 8px 0 14px; padding: 0 2px; }
+.favPanel { overflow-wrap: anywhere; min-width: 0; }
+.favPanelHint { padding: 12px 18px 0; margin: 0; }
+.favPanelRow { margin: 12px 18px; }
+.favList { list-style: none; margin: 0; padding: 12px 18px 0; display: grid; gap: 10px; min-width: 0; }
+.favItem { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 14px; border: 1px solid var(--hc-border-subtle); border-radius: var(--hc-radius-md); background: var(--hc-bg-surface); }
+.favItemMain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; flex: 1 1 240px; }
+.favItemMain strong { overflow-wrap: anywhere; min-width: 0; }
+.favItem .favActions { margin-top: 0; }
+.favBadge { white-space: normal; overflow-wrap: anywhere; }
+.favInaccessible { color: var(--hc-ink-muted); overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 640px) {
+  .favItem { flex-direction: column; align-items: stretch; }
+  .favItem .favActions button { flex: 1 1 auto; }
+}

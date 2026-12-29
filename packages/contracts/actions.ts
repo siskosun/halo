@@ -266,6 +266,16 @@ const definitions: Record<string, z.ZodRawShape> = {
     purpose: short.optional(),
   },
   subscribe: { product: opt, dept: opt, fn: opt, enabled: z.boolean() },
+  save_favorite: {
+    series: key,
+    rev: z.number().int().positive().max(10000).optional(),
+    enabled: z.boolean(),
+  },
+  list_favorites: {
+    series: z.array(key).min(1).max(100).optional(),
+    limit: z.number().int().min(1).max(100).default(20),
+    offset: z.number().int().min(0).max(1000000).default(0),
+  },
   skills: { subjects: list },
   operations: { product: key },
   risk: { body: str, target: opt },
@@ -796,6 +806,7 @@ export const reads = [
   "inbox_page",
   "history",
   "handover",
+  "list_favorites",
 ];
 export const schemas = Object.fromEntries(
   Object.entries(definitions).map(([op, shape]) => [

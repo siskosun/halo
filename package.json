@@ -72,7 +72,7 @@
     "test:pages": "tsx tests/knowledge-pages.ts",
     "test:phase1": "tsx tests/phase1-reading.ts",
     "test:phase2": "tsx tests/phase2-community.ts",
-    "test:discovery": "tsx tests/discovery.ts",
+    "test:discovery": "tsx tests/discovery.ts && tsx tests/favorites-discovery.ts",
     "test:seven": "tsx tests/commons-seven.ts",
     "test:commons": "tsx tests/commons.ts",
     "test:upgrades": "tsx tests/protocol-upgrades.ts",
