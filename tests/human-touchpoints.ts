@@ -7,6 +7,7 @@ import {
 } from "../packages/domain/community.ts";
 import { safeReturnTo } from "../packages/adapters/identity.ts";
 import { reads } from "../packages/contracts/actions.ts";
+import { displayLabel } from "../packages/contracts/status-labels.ts";
 
 process.env.WB_SHARE_MODE = "light";
 const s = await sandbox({ shareMode: "light" });
@@ -3735,6 +3736,260 @@ try {
         await newTaskDialog.waitFor({ state: "hidden", timeout: 5000 });
       } finally {
         await page2.close();
+      }
+    },
+  );
+  await check(
+    "HT-103",
+    "发放记录可按名称、版本、完整编号与展示文本检索且仅限本人可见",
+    async () => {
+      const issueWith = async (
+        uid: string,
+        task: string,
+        artifacts: { artifact: string; version: string }[],
+      ) => {
+        const r = await s.api(uid, "checkout_knowledge", {
+          task,
+          id: s.seedData.claim,
+        });
+        assert.equal(r.can_cite, true);
+        for (const a of artifacts) {
+          await s.api(uid, "bind_artifact", {
+            task,
+            id: r.issue_id,
+            artifact: a.artifact,
+            version: a.version,
+          });
+        }
+        return r.issue_id as string;
+      };
+      await issueWith("ops", "ops-A-R7", [
+        { artifact: "WeeklyDigest", version: "patch7" },
+      ]);
+      await issueWith("ops", "ops-A-R7", [
+        { artifact: "WeeklyDigest", version: "patch8" },
+      ]);
+      await issueWith("ops", "ops-A-R7", [
+        { artifact: "ReleaseNotes", version: "v2026.12" },
+      ]);
+      await issueWith("dev", "dev-A-R7", [
+        { artifact: "WeeklyDigest", version: "patch7" },
+      ]);
+      await issueWith("dev", "dev-A-R7", [
+        { artifact: "SecretOnly", version: "hiddenVer9" },
+      ]);
+      const expected = await s.api("ops", "impact");
+
+      const page = await loginWeb("ops");
+      try {
+        await page.locator('button[aria-label="引用与纠错"]').first().click();
+        const input = page.getByLabel("筛选发放记录");
+        await input.waitFor({ state: "visible", timeout: 15000 });
+        const section = page.locator("section.sheet", { has: input });
+        const cards = section.locator("article");
+        const totalEm = section.locator("header h2 em");
+        const emptyText = section.getByText("未找到匹配的发放记录");
+        const waitResult = async (count: number) => {
+          await pollUntil(async () => {
+            const total = Number(await totalEm.innerText());
+            const shown = await cards.count();
+            return (
+              total === count &&
+              shown === Math.min(20, count) &&
+              (count > 0 || (await emptyText.isVisible()))
+            );
+          });
+        };
+
+        for (const q of [
+          "WeeklyDigest",
+          "weeklydigest",
+          "\t WeeklyDigest \n",
+        ]) {
+          await input.fill(q);
+          await waitResult(2);
+          for (let i = 0; i < (await cards.count()); i++) {
+            assert.ok(
+              (await cards.nth(i).innerText()).includes("WeeklyDigest"),
+            );
+          }
+        }
+
+        await input.fill("patch7");
+        await waitResult(1);
+        assert.ok((await cards.first().innerText()).includes("版本 patch7"));
+        await input.fill("  PATCH8  ");
+        await waitResult(1);
+        assert.ok((await cards.first().innerText()).includes("版本 patch8"));
+        await input.fill("v2026.12");
+        await waitResult(1);
+
+        await input.fill("WeeklyDigest@patch7");
+        await waitResult(1);
+        const fullText = await cards.first().innerText();
+        assert.ok(fullText.includes("patch7"));
+        assert.ok(!fullText.includes("版本 patch8"));
+        await input.fill("  weeklydigest@patch8  ");
+        await waitResult(1);
+        assert.ok((await cards.first().innerText()).includes("版本 patch8"));
+        await input.fill("编号 WeeklyDigest · 版本 patch7");
+        await waitResult(1);
+        assert.ok((await cards.first().innerText()).includes("WeeklyDigest"));
+        await input.fill("编号 ReleaseNotes · 版本 v2026.12");
+        await waitResult(1);
+        assert.ok((await cards.first().innerText()).includes("ReleaseNotes"));
+
+        const legacyMatch = (row: any, raw: string) =>
+          [
+            row.claim,
+            row.product,
+            row.release,
+            row.status,
+            displayLabel(row.status),
+            row.outcome,
+            displayLabel(row.outcome),
+            ...row.artifacts.map((a: any) => a.artifact),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(raw.trim().toLowerCase());
+        const releaseQuery = expected.rows[0].release as string;
+        const releaseExpected = expected.rows.filter((x: any) =>
+          legacyMatch(x, releaseQuery),
+        ).length;
+        assert.ok(releaseExpected > 0);
+        await input.fill(releaseQuery);
+        await waitResult(releaseExpected);
+
+        const statusQuery = expected.rows[0].status as string;
+        const statusExpected = expected.rows.filter((x: any) =>
+          legacyMatch(x, statusQuery),
+        ).length;
+        assert.ok(statusExpected > 0);
+        await input.fill(statusQuery);
+        await waitResult(statusExpected);
+
+        for (const q of ["SecretOnly", "hiddenVer9"]) {
+          await input.fill(q);
+          await waitResult(0);
+        }
+
+        await input.fill("");
+        await waitResult(expected.rows.length);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+  await check(
+    "HT-104",
+    "多交付物发放不重复行、切换条件与清空回到第一页并恢复全量",
+    async () => {
+      const issueWith = async (
+        artifacts: { artifact: string; version: string }[],
+      ) => {
+        const task = "ops-A-R7";
+        const r = await s.api("ops", "checkout_knowledge", {
+          task,
+          id: s.seedData.claim,
+        });
+        assert.equal(r.can_cite, true);
+        for (const a of artifacts) {
+          await s.api("ops", "bind_artifact", {
+            task,
+            id: r.issue_id,
+            artifact: a.artifact,
+            version: a.version,
+          });
+        }
+        return r.issue_id as string;
+      };
+      await issueWith([
+        { artifact: "MultiReport", version: "m-v1" },
+        { artifact: "MultiReport", version: "m-v2" },
+      ]);
+      for (let i = 0; i < 22; i++) {
+        await issueWith([{ artifact: "PageProbe", version: "pp1" }]);
+      }
+      await issueWith([{ artifact: "OnlyOne", version: "soloVer1" }]);
+      const expected = await s.api("ops", "impact");
+
+      const page = await loginWeb("ops");
+      try {
+        await page.locator('button[aria-label="引用与纠错"]').first().click();
+        const input = page.getByLabel("筛选发放记录");
+        await input.waitFor({ state: "visible", timeout: 15000 });
+        const section = page.locator("section.sheet", { has: input });
+        const cards = section.locator("article");
+        const totalEm = section.locator("header h2 em");
+        const pagination = section.locator("nav.pagination");
+        const pageText = async () =>
+          (await pagination.count())
+            ? (await pagination.innerText()).replace(/\s+/g, " ")
+            : "";
+
+        await input.fill("MultiReport");
+        await pollUntil(
+          async () =>
+            Number(await totalEm.innerText()) === 1 &&
+            (await cards.count()) === 1,
+        );
+        const multiText = await cards.first().innerText();
+        assert.ok(multiText.includes("m-v1"));
+        assert.ok(multiText.includes("m-v2"));
+        await input.fill("MultiReport@m-v2");
+        await pollUntil(
+          async () =>
+            Number(await totalEm.innerText()) === 1 &&
+            (await cards.count()) === 1,
+        );
+
+        await input.fill("PageProbe");
+        await pollUntil(
+          async () =>
+            Number(await totalEm.innerText()) === 22 &&
+            (await cards.count()) === 20 &&
+            (await pageText()).includes("第 1 / 2 页"),
+        );
+        await pagination.getByRole("button", { name: "下一页" }).click();
+        await pollUntil(
+          async () =>
+            (await pageText()).includes("第 2 / 2 页") &&
+            (await cards.count()) === 2,
+        );
+
+        await input.fill("OnlyOne");
+        await pollUntil(
+          async () =>
+            Number(await totalEm.innerText()) === 1 &&
+            (await cards.count()) === 1 &&
+            (await cards.first().innerText()).includes("OnlyOne"),
+        );
+        assert.equal(
+          await section.getByText("未找到匹配的发放记录").count(),
+          0,
+        );
+        await input.fill("PageProbe");
+        await pollUntil(
+          async () =>
+            (await cards.count()) === 20 &&
+            (await pageText()).includes("第 1 / 2 页"),
+        );
+
+        await pagination.getByRole("button", { name: "下一页" }).click();
+        await pollUntil(async () => (await pageText()).includes("第 2 / 2 页"));
+        const fullPages = Math.ceil(expected.rows.length / 20);
+        for (const q of ["   ", ""]) {
+          await input.fill(q);
+          await pollUntil(
+            async () =>
+              Number(await totalEm.innerText()) === expected.rows.length &&
+              (await cards.count()) === Math.min(20, expected.rows.length) &&
+              (await pageText()).includes(`第 1 / ${fullPages} 页`),
+          );
+        }
+      } finally {
+        await page.close();
       }
     },
   );
