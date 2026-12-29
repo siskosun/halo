@@ -178,7 +178,7 @@ export type ClaimRef = { series: string; rev?: number };
 // 经验列表路由只承载三类可分享信息：来源、公开议题标识与已提交条件。
 // 任务定位仅用于把列表固定到指定任务；定向/非公开议题只写本地标记，不写议题 id。
 export type KnowledgeRoute = {
-  source: "task" | "commons";
+  source: "task" | "commons" | "favorites";
   topic?: string;
   localTopic: boolean;
   task?: string;
@@ -199,7 +199,7 @@ function routeId(raw: string | null): string | undefined {
   return ROUTE_ID.test(value) ? value : undefined;
 }
 export function knowledgeHash(input: {
-  source: "task" | "commons";
+  source: "task" | "commons" | "favorites";
   topic?: string;
   localTopic?: boolean;
   task?: string;
@@ -207,7 +207,7 @@ export function knowledgeHash(input: {
   filters?: Filters;
 }): string {
   const p = new URLSearchParams();
-  if (input.source === "commons") p.set("source", "commons");
+  if (input.source !== "task") p.set("source", input.source);
   if (input.topic) p.set("ktopic", input.topic);
   else if (input.localTopic) p.set("ktopic", "local");
   if (input.task && ROUTE_ID.test(input.task)) p.set("task", input.task);
@@ -287,7 +287,12 @@ export function route() {
       ]),
     ),
     knowledge: {
-      source: p.get("source") === "commons" ? "commons" : "task",
+      source:
+        p.get("source") === "commons"
+          ? "commons"
+          : p.get("source") === "favorites"
+            ? "favorites"
+            : "task",
       topic:
         ktopicRaw && ktopicRaw !== "local" ? routeId(ktopicRaw) : undefined,
       localTopic: ktopicRaw === "local",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { sandbox } from "./sandbox.ts";
-import { values, type Obj } from "../packages/domain/model.ts";
+import { put, values, type Obj } from "../packages/domain/model.ts";
 
 const eq: typeof assert.strictEqual = assert.strictEqual;
 const ok: typeof assert.ok = assert.ok;
@@ -1662,6 +1662,617 @@ try {
       ok(report.registered === 2 && report.needsAction === 1);
       ok(!JSON.stringify(list).includes(secretClaim));
       ok(!JSON.stringify(list).includes(SECRET_TITLE));
+    },
+  );
+
+  const seriesOf = (claimId: string) => {
+    const m = /^(.+)@v(\d+)$/.exec(claimId);
+    return m ? m[1] : claimId;
+  };
+  const makeApproved = async (
+    tag: string,
+    bodyText: string,
+    neutralTitle = "收藏核对方法",
+  ) => {
+    const ev = await a("dev", "evidence", {
+      task: "dev-A-R7",
+      source: "FAV-" + tag,
+      revision: "1",
+      run: "run-fav-" + tag,
+      locator: "收藏测试来源记录",
+      body: "收藏测试原始依据 " + tag,
+    });
+    const p = await a("dev", "propose", {
+      ...common,
+      refs: [ev.id],
+      body: bodyText,
+      limits: "仅限收藏回归核对范围",
+      verify: "逐项核对版本与来源状态",
+    });
+    await a("lead", "review", {
+      id: p.id,
+      decision: "approve",
+      reason,
+      neutralTitle,
+      scenario: "收藏版本状态核对",
+    });
+    return {
+      id: p.id as string,
+      series: seriesOf(p.id as string),
+      evId: ev.id as string,
+    };
+  };
+
+  await check(
+    "KP-011",
+    "收藏幂等与跨设备唯一性、请求重放与冲突、取消后凭证与引用保留",
+    async () => {
+      const seedSeries = seriesOf(seedData.claim as string);
+      const ev = await a("dev", "evidence", {
+        task: "dev-A-R7",
+        source: "FAV-LIGHT-SRC",
+        revision: "1",
+        run: "run-fav-light",
+        locator: "轻量分享依据",
+        body: "轻量公共分享来源记录",
+      });
+      await s.change((st: any) => {
+        st.policies["GAME-DEV"].shareMode = "light";
+        const base = structuredClone(st.claims[seedData.claim]);
+        put(st, "claims", {
+          ...base,
+          id: "FAV-KP-LIGHT-1@v1",
+          series: "FAV-KP-LIGHT-1",
+          version: 1,
+          product: "GAME-DEV",
+          release: "Unity",
+          kind: "method",
+          state: "shared",
+          spaceKind: "commons",
+          subtopic: "引擎工具链",
+          reviewedBy: undefined,
+          refs: [ev.id],
+          parents: [],
+          mentions: [],
+          rebuts: [],
+          body: "轻量模式公共个人分享正文",
+          neutralTitle: "轻量公共分享方法",
+        });
+      });
+
+      // Task-free favorites on a light personal share and a reviewed business claim.
+      const lightSave = await a("ops", "save_favorite", {
+        series: "FAV-KP-LIGHT-1",
+        enabled: true,
+      });
+      eq(lightSave.duplicate, false);
+      eq(lightSave.savedVersion, 1);
+      const first = await a("ops", "save_favorite", {
+        series: seedSeries,
+        enabled: true,
+      });
+      eq(first.duplicate, false);
+
+      // Repeated save with fresh request and cross-device reads stay unique.
+      const dup = await a("ops", "save_favorite", {
+        series: seedSeries,
+        enabled: true,
+      });
+      eq(dup.duplicate, true);
+      eq(dup.id, first.id);
+      eq(dup.savedVersion, first.savedVersion);
+      const devA: any = await a("ops", "list_favorites", {});
+      const devB: any = await a("ops", "list_favorites", {
+        limit: 20,
+        offset: 0,
+      });
+      eq(devA.total, 2);
+      eq(devB.total, 2);
+      eq(devA.items.length, 2);
+      const seedItem = devA.items.find((x: Obj) => x.series === seedSeries);
+      eq(seedItem.savedVersion, first.savedVersion);
+      eq(seedItem.createdAt, first.createdAt ?? seedItem.createdAt);
+      const storedRec = await s.read(
+        (st: any) => st.favorites[first.id as string],
+      );
+      eq(
+        storedRec.createdAt,
+        devB.items.find((x: Obj) => x.series === seedSeries).createdAt,
+      );
+
+      // Same request + same body replays receipt without extra writes.
+      const req = "kp011-save-same-req";
+      const beforeCounts = await s.read((st: any) => ({
+        fav: Object.keys(st.favorites).length,
+        ops: Object.keys(st.ops).length,
+        audit: Object.keys(st.audit).length,
+      }));
+      const r1 = await a("ops", "save_favorite", {
+        series: "FAV-KP-LIGHT-1",
+        enabled: false,
+        request: req,
+      });
+      const afterFirst = await s.read((st: any) => ({
+        fav: Object.keys(st.favorites).length,
+        ops: Object.keys(st.ops).length,
+        audit: Object.keys(st.audit).length,
+      }));
+      eq(afterFirst.ops, beforeCounts.ops + 1);
+      eq(afterFirst.fav, beforeCounts.fav - 1);
+      const r2 = await a("ops", "save_favorite", {
+        series: "FAV-KP-LIGHT-1",
+        enabled: false,
+        request: req,
+      });
+      assert.deepEqual(r2, r1);
+      const afterReplay = await s.read((st: any) => ({
+        fav: Object.keys(st.favorites).length,
+        ops: Object.keys(st.ops).length,
+        audit: Object.keys(st.audit).length,
+      }));
+      assert.deepEqual(afterReplay, afterFirst);
+
+      await assert.rejects(
+        a("ops", "save_favorite", {
+          series: "FAV-KP-LIGHT-1",
+          enabled: true,
+          request: req,
+        }),
+        (e: any) => e.status === 409 && e.code === "conflict",
+      );
+      await assert.rejects(
+        a("ops", "save_favorite", {
+          series: seedSeries,
+          rev: 1,
+          enabled: false,
+          request: req,
+        }),
+        (e: any) => e.status === 409,
+      );
+      await assert.rejects(
+        a("ops", "save_favorite", {
+          series: seedSeries,
+          rev: 999,
+          enabled: true,
+        }),
+        (e: any) => e.status === 404 && e.code === "not_found",
+      );
+
+      // Canceling favorite preserves issue checkout credentials and citations.
+      const task = "ops-A-R7";
+      const co: any = await a("ops", "checkout_knowledge", {
+        task,
+        id: seedData.claim,
+      });
+      eq(co.can_cite, true);
+      await a("ops", "cite", { task, id: co.issue_id });
+      await s.change((st: any) => {
+        put(st, "effects", {
+          id: "EFFECT-FAV-011",
+          issue: co.issue_id,
+          owner: "ops",
+          product: "A",
+          action: "cited",
+          state: "active",
+          at: Date.now(),
+        });
+      });
+      const ledgersBefore = await s.read((st: any) => ({
+        issues: values(st.issues).filter((x) => x.owner === "ops"),
+        effects: values(st.effects),
+      }));
+      ok(ledgersBefore.issues.length > 0);
+      ok(
+        ledgersBefore.issues.some(
+          (x) => x.id === co.issue_id && x.cited === true,
+        ),
+      );
+      ok(ledgersBefore.effects.length > 0);
+
+      await a("ops", "save_favorite", { series: seedSeries, enabled: false });
+      const afterCancel: any = await a("ops", "list_favorites", {});
+      ok(!afterCancel.items.some((x: Obj) => x.series === seedSeries));
+      const repeatCancel = await a("ops", "save_favorite", {
+        series: seedSeries,
+        enabled: false,
+      });
+      eq(repeatCancel.state, "removed");
+      const ledgersAfter = await s.read((st: any) => ({
+        issues: values(st.issues).filter((x) => x.owner === "ops"),
+        effects: values(st.effects),
+      }));
+      eq(JSON.stringify(ledgersAfter), JSON.stringify(ledgersBefore));
+    },
+  );
+
+  await check(
+    "KP-012",
+    "版本升级、未决争议、版本撤回与来源撤回提示及双版本路由",
+    async () => {
+      const v1 = await makeApproved("KP012-V", "收藏版本演进核对结论V1");
+      const sv = await a("ops", "save_favorite", {
+        series: v1.series,
+        rev: 1,
+        enabled: true,
+      });
+      eq(sv.savedVersion, 1);
+
+      const v2 = await a("dev", "propose", {
+        ...common,
+        base: v1.id,
+        body: "收藏版本演进核对结论V2更新版",
+      });
+      await a("lead", "review", {
+        id: v2.id,
+        decision: "approve",
+        reason,
+        neutralTitle: "收藏版本演进核对方法",
+        scenario: "版本升级核对",
+      });
+      const v2Series = seriesOf(v2.id as string);
+      eq(v2Series, v1.series);
+
+      let listed: any = await a("ops", "list_favorites", {
+        series: [v1.series],
+      });
+      eq(listed.total, 1);
+      eq(listed.items.length, 1);
+      let item = listed.items[0];
+      eq(item.accessible, true);
+      eq(item.savedVersion, 1);
+      eq(item.currentVersion, 2);
+      ok(item.changes.includes("new_version"));
+
+      const oldPage: any = await a("ops", "inspect_knowledge", {
+        series: v1.series,
+        rev: 1,
+      });
+      const curPage: any = await a("ops", "inspect_knowledge", {
+        series: v1.series,
+      });
+      eq(oldPage.id, v1.id);
+      eq(oldPage.version, 1);
+      eq(curPage.id, v2.id);
+      eq(curPage.version, 2);
+
+      // Card duplicate save must not overwrite the original saved version.
+      const again = await a("ops", "save_favorite", {
+        series: v1.series,
+        enabled: true,
+      });
+      eq(again.duplicate, true);
+      eq(again.savedVersion, 1);
+
+      // Unresolved challenge adds disputed badge without removing other badges.
+      await a("qa", "challenge", {
+        id: v2.id,
+        reason: "独立复现发现部分边界条件与结论不符需核查",
+      });
+      listed = await a("ops", "list_favorites", { series: [v1.series] });
+      item = listed.items[0];
+      ok(item.changes.includes("disputed"));
+      ok(item.changes.includes("new_version"));
+
+      // Version withdraw keeps metadata visible with withdrawn badge.
+      const w = await makeApproved("KP012-W", "将被版本撤回的经验");
+      await a("ops", "save_favorite", { series: w.series, enabled: true });
+      await a("lead", "review", {
+        id: w.id,
+        decision: "withdraw",
+        reason: "复核确认口径已废止，撤回该版本。",
+      });
+      const wItem = (await a("ops", "list_favorites", { series: [w.series] }))
+        .items[0];
+      eq(wItem.accessible, true);
+      ok(wItem.changes.includes("withdrawn"));
+
+      // Source withdrawal marks evidence source dead while version stays readable.
+      const src = await makeApproved("KP012-S", "来源失效但版本可读的收藏经验");
+      await a("ops", "save_favorite", { series: src.series, enabled: true });
+      const ws: any = await a("dev", "withdraw_source", {
+        id: src.evId,
+        reason: "原始来源记录撤回失效",
+      });
+      eq(ws.live, false);
+      const sItem = (await a("ops", "list_favorites", { series: [src.series] }))
+        .items[0];
+      eq(sItem.accessible, true);
+      ok(sItem.changes.includes("withdrawn"));
+      ok(!sItem.changes.includes("paused"));
+    },
+  );
+
+  await check(
+    "KP-013",
+    "撤权失权零敏感字段占位、外部 ACL 正常与撤权核对、404 一致性与严格入参",
+    async () => {
+      const visibleSeries = seriesOf(seedData.claim as string);
+      const hidden = await makeApproved(
+        "KP013-H",
+        "受限组秘密标题_不得泄露_FAV013",
+        "受限组秘密标题不可外泄",
+      );
+      await a("ops", "save_favorite", { series: visibleSeries, enabled: true });
+      await a("ops", "save_favorite", { series: hidden.series, enabled: true });
+
+      // Internal group ACL revocation hides only that series.
+      const secretGroup = "受限组FAV013不可见";
+      await s.change((st: any) => {
+        for (const x of Object.values(st.claims) as Obj[])
+          if (x.series === hidden.series) x.group = secretGroup;
+      });
+      const res1: any = await a("ops", "list_favorites", {});
+      eq(res1.total, 2);
+      const stillVisible = res1.items.find(
+        (x: Obj) => x.series === visibleSeries,
+      );
+      const locked = res1.items.find((x: Obj) => x.series === hidden.series);
+      eq(stillVisible.accessible, true);
+      eq(locked.accessible, false);
+      assert.deepEqual(Object.keys(locked).sort(), [
+        "accessible",
+        "createdAt",
+        "id",
+        "savedVersion",
+        "series",
+      ]);
+      const lockedText = JSON.stringify(locked);
+      for (const secret of [
+        "受限组秘密标题_不得泄露_FAV013",
+        "受限组秘密标题不可外泄",
+        "subject",
+        "product",
+        "currentVersion",
+        "changes",
+        "savedState",
+      ])
+        ok(!lockedText.includes(secret), "失权占位泄露字段: " + secret);
+
+      // Saving an inaccessible or nonexistent series returns identical 404.
+      for (const series of [hidden.series, "NO-SUCH-FAVORITE-SERIES"]) {
+        await assert.rejects(
+          a("ops", "save_favorite", { series, enabled: true }),
+          (e: any) =>
+            e.status === 404 &&
+            e.code === "not_found" &&
+            e.message === "没有可查看的记录",
+        );
+      }
+
+      // External sourceCheck ACL: allowed when ACL grants, zero-leak when denied.
+      try {
+        await s.change((st: any) => {
+          st.policies.system.lastSync = Date.now();
+        });
+        s.flags.sourceCheck = async (_a: any, refs: any[]) =>
+          Object.fromEntries(refs.map((r) => [r.id, true]));
+        const allowView: any = await a("ops", "list_favorites", {});
+        eq(
+          allowView.items.find((x: Obj) => x.series === visibleSeries)
+            .accessible,
+          true,
+        );
+
+        await s.change((st: any) => {
+          st.policies.system.lastSync = Date.now();
+        });
+        s.flags.sourceCheck = async () => ({});
+        const denyView: any = await a("ops", "list_favorites", {});
+        for (const entry of denyView.items) {
+          eq(entry.accessible, false);
+          assert.deepEqual(Object.keys(entry).sort(), [
+            "accessible",
+            "createdAt",
+            "id",
+            "savedVersion",
+            "series",
+          ]);
+        }
+      } finally {
+        delete s.flags.sourceCheck;
+      }
+
+      // Inaccessible favorite can still be removed by owner only.
+      const removed: any = await a("ops", "save_favorite", {
+        series: hidden.series,
+        enabled: false,
+      });
+      eq(removed.state, "removed");
+      const after: any = await a("ops", "list_favorites", {});
+      eq(after.total, 1);
+      eq(after.items[0].series, visibleSeries);
+
+      // Strict schemas reject caller-supplied owner and invalid pagination.
+      await assert.rejects(
+        a("ops", "list_favorites", { owner: "lead" }),
+        (e: any) => e.status === 400,
+      );
+      await assert.rejects(
+        a("ops", "save_favorite", {
+          series: visibleSeries,
+          enabled: true,
+          owner: "lead",
+        }),
+        (e: any) => e.status === 400,
+      );
+      await assert.rejects(
+        a("ops", "list_favorites", { series: [] }),
+        (e: any) => e.status === 400,
+      );
+    },
+  );
+
+  await check(
+    "KP-014",
+    "切账号与用户隔离、list_favorites 纯只读零副作用、收藏不挂复用计数",
+    async () => {
+      const sA = seriesOf(seedData.claim as string);
+      const extra = await makeApproved("KP014-X", "复用计数隔离核对经验");
+      await a("ops", "save_favorite", { series: sA, enabled: true });
+      await a("ops", "save_favorite", { series: extra.series, enabled: true });
+
+      const snapshot = () =>
+        s.read((st: any) => ({
+          issues: values(st.issues),
+          effects: values(st.effects),
+          notices: values(st.notices),
+          traffic: st.traffic,
+          opsKeys: Object.keys(st.ops).sort(),
+          auditKeys: Object.keys(st.audit).sort(),
+          favs: st.favorites,
+        }));
+      const beforeRead = await snapshot();
+      await a("ops", "list_favorites", {});
+      await a("ops", "list_favorites", { limit: 1, offset: 1 });
+      await a("ops", "list_favorites", {
+        series: [sA, extra.series],
+        limit: 100,
+      });
+      const afterRead = await snapshot();
+      eq(JSON.stringify(afterRead), JSON.stringify(beforeRead));
+
+      // Another account sees nothing and gets a distinct id for same series.
+      const otherList: any = await a("qa", "list_favorites", {});
+      eq(otherList.total, 0);
+      eq(otherList.items.length, 0);
+      const otherSave = await a("qa", "save_favorite", {
+        series: sA,
+        enabled: true,
+      });
+      eq(otherSave.duplicate, false);
+      const opsList: any = await a("ops", "list_favorites", {});
+      eq(opsList.total, 2);
+      ok(!opsList.items.some((x: Obj) => x.id === otherSave.id));
+      const qaList: any = await a("qa", "list_favorites", {});
+      eq(qaList.total, 1);
+      eq(qaList.items[0].series, sA);
+
+      // Enabled:false on an inaccessible series never touches another user's rows.
+      const hiddenSeries = extra.series;
+      await s.change((st: any) => {
+        for (const x of Object.values(st.claims) as Obj[])
+          if (x.series === hiddenSeries) x.group = "只有别人在的组FAV014";
+      });
+      const opsFavRowsBefore = await s.read(
+        (st: any) =>
+          (Object.values(st.favorites) as Obj[]).filter(
+            (r) => r.owner === "ops",
+          ).length,
+      );
+      await a("qa", "save_favorite", {
+        series: hiddenSeries,
+        enabled: false,
+      });
+      const opsFavRowsAfter = await s.read(
+        (st: any) =>
+          (Object.values(st.favorites) as Obj[]).filter(
+            (r) => r.owner === "ops",
+          ).length,
+      );
+      eq(opsFavRowsAfter, opsFavRowsBefore);
+      const qaAfter = await a("qa", "list_favorites", {});
+      eq(qaAfter.total, 1);
+
+      // save_favorite itself leaves issues/effects/notices/traffic untouched.
+      const beforeSave = await snapshot();
+      await a("ops", "save_favorite", {
+        series: seriesOf(seedData.r8 as string),
+        enabled: true,
+      });
+      const afterSave = await snapshot();
+      eq(JSON.stringify(afterSave.issues), JSON.stringify(beforeSave.issues));
+      eq(JSON.stringify(afterSave.effects), JSON.stringify(beforeSave.effects));
+      eq(JSON.stringify(afterSave.notices), JSON.stringify(beforeSave.notices));
+      eq(JSON.stringify(afterSave.traffic), JSON.stringify(beforeSave.traffic));
+      ok(
+        Object.keys(afterSave.favs).length >
+          Object.keys(beforeSave.favs).length,
+      );
+    },
+  );
+
+  await check(
+    "KP-015",
+    "Cookie 会话 HTTP 端到端收藏读写与 CSRF、Origin 防护",
+    async () => {
+      const series = seriesOf(seedData.claim as string);
+      const page = await s.login("ops");
+      try {
+        const saved = await s.web(page, "save_favorite", {
+          series,
+          rev: 1,
+          enabled: true,
+        });
+        eq(saved.status, 200);
+        eq(saved.body.state, "saved");
+        eq(saved.body.savedVersion, 1);
+
+        const listed = await s.web(page, "list_favorites", {
+          limit: 20,
+          offset: 0,
+        });
+        eq(listed.status, 200);
+        eq(listed.body.total, 1);
+        eq(listed.body.items[0].series, series);
+
+        // Missing or wrong CSRF token must fail and not mutate favorites.
+        const csrfAttempts = await page.evaluate(
+          async ({ series }) => {
+            const results: number[] = [];
+            const headerVariants: Record<string, string>[] = [
+              { "content-type": "application/json" },
+              {
+                "content-type": "application/json",
+                "x-wb-csrf": "wrong-csrf-token",
+              },
+            ];
+            for (const headers of headerVariants) {
+              const r = await fetch("/api/save_favorite", {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                  series,
+                  enabled: false,
+                  request: "kp015-no-csrf-" + results.length,
+                }),
+              });
+              results.push(r.status);
+            }
+            return results;
+          },
+          { series },
+        );
+        for (const status of csrfAttempts) ok(status === 401 || status === 403);
+
+        // Cross-site Origin with valid cookie + csrf is rejected by origin guard.
+        const csrf = await page.evaluate(() =>
+          sessionStorage.getItem("contract-test-csrf"),
+        );
+        const cookieHeader = (await page.context().cookies())
+          .map((c) => `${c.name}=${c.value}`)
+          .join("; ");
+        const crossOrigin = await fetch(origin + "/api/save_favorite", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            cookie: cookieHeader,
+            "x-wb-csrf": csrf || "",
+            origin: "https://evil.example",
+          },
+          body: JSON.stringify({
+            series,
+            enabled: false,
+            request: "kp015-cross-origin",
+          }),
+        });
+        eq(crossOrigin.status, 403);
+
+        const stillThere = await s.web(page, "list_favorites", {});
+        eq(stillThere.body.total, 1);
+        eq(stillThere.body.items[0].series, series);
+      } finally {
+        await page.close();
+      }
     },
   );
 } finally {

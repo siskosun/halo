@@ -1629,6 +1629,544 @@ try {
       }
     },
   );
+  const seriesOfClaim = (claimId: string) => {
+    const m = /^(.+)@v(\d+)$/.exec(claimId);
+    return m ? m[1] : claimId;
+  };
+  const cnIndex = (n: number): string => {
+    const d = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    if (n <= 10) return n === 10 ? "十" : d[n];
+    if (n < 20) return "十" + d[n - 10];
+    return "二" + (n === 20 ? "十" : "十" + d[n - 20]);
+  };
+  const makeUinApproved = async (
+    tag: string,
+    bodyText: string,
+    neutralTitle: string,
+  ) => {
+    const ev = await s.api("dev", "evidence", {
+      task: "dev-A-R7",
+      source: "UIN-FAV-" + tag,
+      revision: "1",
+      run: "run-uin-fav-" + tag,
+      locator: "收藏界面回归来源记录",
+      body: "收藏界面回归原始依据 " + tag,
+    });
+    const p = await s.api("dev", "propose", {
+      ...s.seedData.common,
+      refs: [ev.id],
+      body: bodyText,
+      limits: "仅限收藏界面回归核对范围",
+      verify: "逐项核对版本与收藏状态",
+    });
+    await s.api("lead", "review", {
+      id: p.id,
+      decision: "approve",
+      reason: "核对原件、版本范围与复现记录。",
+      neutralTitle,
+      scenario: "收藏界面版本核对",
+    });
+    return { id: p.id as string, series: seriesOfClaim(p.id as string) };
+  };
+  const approveNextVersion = async (baseId: string, body: string) => {
+    const p = await s.api("dev", "propose", {
+      ...s.seedData.common,
+      base: baseId,
+      body,
+    });
+    await s.api("lead", "review", {
+      id: p.id,
+      decision: "approve",
+      reason: "核对原件、版本范围与复现记录。",
+      neutralTitle: "收藏演进主样本升级方法",
+      scenario: "收藏界面版本升级核对",
+    });
+    return p.id as string;
+  };
+
+  await run(
+    "UIN-09 桌面 1400/1280px 收藏全流程：卡片/详情同步、我的收藏双版本与返回、popstate、分页与无横向溢出",
+    async () => {
+      await s.reset();
+      const main = await makeUinApproved(
+        "01",
+        "收藏夹主流程第一版正文样本",
+        "收藏演进主样本方法",
+      );
+      const page = await s.login("ops", 1400);
+      page.setDefaultTimeout(12000);
+      try {
+        await page
+          .getByLabel("当前任务", { exact: true })
+          .selectOption("ops-A-R7");
+        const nav = page.locator('nav[aria-label="主导航"]');
+        await nav.getByRole("button", { name: "经验库", exact: true }).click();
+        await page.getByTestId("knowledge-favorites-source").waitFor();
+        const searchBox = page.getByRole("textbox", {
+          name: "搜索",
+          exact: true,
+        });
+        await searchBox.fill("收藏夹主流程第一版正文样本");
+        await searchBox.press("Enter");
+
+        const toggleId = `favorite-toggle-${main.series}`;
+        const toggle = page.getByTestId(toggleId);
+        await toggle.waitFor({ state: "visible", timeout: 15000 });
+        assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+        assert.equal((await toggle.innerText()).trim(), "收藏");
+        await toggle.click();
+        await page
+          .locator(`[data-testid="${toggleId}"][aria-pressed="true"]`)
+          .waitFor();
+        assert.equal((await toggle.innerText()).trim(), "取消收藏");
+
+        // 从任务卡进入详情：收藏态同步。
+        const cardLi = toggle.locator("xpath=ancestor::li[1]");
+        await cardLi
+          .getByRole("button", { name: /查看详情|范围与状态/ })
+          .click();
+        await page.getByTestId("favorite-detail-bar").waitFor();
+        assert.ok(new URL(page.url()).hash.startsWith("#k/"));
+        const detailToggle = page.getByTestId("favorite-detail-toggle");
+        assert.equal(await detailToggle.getAttribute("aria-pressed"), "true");
+        await page
+          .getByTestId("favorite-detail-bar")
+          .getByText("收藏的是第 1 版", { exact: true })
+          .waitFor();
+
+        // checkout 详情形态：核验取用后收藏操作条仍存在且状态同步，可取消并重新收藏。
+        await page.getByRole("button", { name: /按当前任务核验取用/ }).click();
+        await page
+          .getByRole("heading", { name: "本次可引用" })
+          .waitFor({ timeout: 15000 });
+        assert.ok(await detailToggle.isVisible());
+        assert.equal(await detailToggle.getAttribute("aria-pressed"), "true");
+        await detailToggle.click();
+        await page
+          .locator(
+            '[data-testid="favorite-detail-toggle"][aria-pressed="false"]',
+          )
+          .waitFor();
+        await detailToggle.click();
+        await page
+          .locator(
+            '[data-testid="favorite-detail-toggle"][aria-pressed="true"]',
+          )
+          .waitFor();
+
+        // 返回列表后进入「我的收藏」，提示文案与条目正确。
+        await page.getByRole("button", { name: /返回经验库/ }).click();
+        await page.getByTestId("knowledge-favorites-source").waitFor();
+        await page.getByTestId("knowledge-favorites-source").click();
+        await page
+          .locator(
+            '[data-testid="knowledge-favorites-source"][aria-pressed="true"]',
+          )
+          .waitFor();
+        const panel = page.getByTestId("favorites-panel");
+        await panel
+          .getByText("收藏仅本人可见，不等于引用或采用", { exact: false })
+          .waitFor();
+        assert.ok(new URL(page.url()).hash.includes("source=favorites"));
+        const item = panel.locator('[data-testid="favorite-item"]', {
+          hasText: "收藏演进主样本方法",
+        });
+        await item.waitFor();
+        assert.ok((await item.innerText()).includes("收藏第 1 版"));
+        assert.equal(
+          await item.getByTestId("favorite-badge-new_version").count(),
+          0,
+        );
+
+        // 发布 v2 后重新进入收藏夹出现「有新版本」徽标。
+        const v2Id = await approveNextVersion(
+          main.id,
+          "收藏夹主流程第二版升级正文样本",
+        );
+        assert.equal(seriesOfClaim(v2Id), main.series);
+        await page.getByTestId("knowledge-commons-source").click();
+        await page
+          .locator(
+            '[data-testid="knowledge-commons-source"][aria-pressed="true"]',
+          )
+          .waitFor();
+        await page.getByTestId("knowledge-favorites-source").click();
+        await item.getByTestId("favorite-badge-new_version").waitFor();
+        assert.equal(
+          (
+            await item.getByTestId("favorite-badge-new_version").innerText()
+          ).trim(),
+          "有新版本",
+        );
+        await item
+          .getByText("查看收藏版（第 1 版）", { exact: true })
+          .waitFor();
+        await item
+          .getByText("查看现行版（第 2 版）", { exact: true })
+          .waitFor();
+
+        // 查看收藏版 -> #k/.../revisions/1 且详情为第 1 版。
+        await item.getByTestId("favorite-open-saved").click();
+        await page.getByTestId("favorite-detail-bar").waitFor();
+        assert.equal(
+          new URL(page.url()).hash,
+          `#k/${encodeURIComponent(main.series)}/revisions/1`,
+        );
+        await page
+          .locator('[data-testid="knowledge-landing"] .khero')
+          .getByText("第 1 版", { exact: true })
+          .waitFor();
+
+        // 「返回经验库」恢复收藏夹列表而非任务列表。
+        await page.getByRole("button", { name: /返回经验库/ }).click();
+        await panel.waitFor();
+        assert.ok(new URL(page.url()).hash.includes("source=favorites"));
+
+        // 浏览器 goBack()/popstate 也恢复收藏夹。
+        await item.getByTestId("favorite-open-saved").click();
+        await page.getByTestId("favorite-detail-bar").waitFor();
+        await page.goBack();
+        await panel.waitFor();
+        assert.ok(new URL(page.url()).hash.includes("source=favorites"));
+        await page
+          .locator(
+            '[data-testid="knowledge-favorites-source"][aria-pressed="true"]',
+          )
+          .waitFor();
+
+        // 查看现行版 -> 裸 #k/:series 且详情为现行第 2 版。
+        await item.getByTestId("favorite-open-current").click();
+        await page.getByTestId("favorite-detail-bar").waitFor();
+        assert.equal(
+          new URL(page.url()).hash,
+          `#k/${encodeURIComponent(main.series)}`,
+        );
+        await page
+          .locator('[data-testid="knowledge-landing"] .khero')
+          .getByText("第 2 版", { exact: true })
+          .waitFor();
+        await page.getByRole("button", { name: /返回经验库/ }).click();
+        await panel.waitFor();
+        assert.ok(new URL(page.url()).hash.includes("source=favorites"));
+
+        // 超过 20 条时分页 <Pagination> 翻页正常且跨页无重复。
+        const extraSeries: string[] = [];
+        await s.change((st) => {
+          const tpl = structuredClone(st.claims[main.id]) as Record<
+            string,
+            any
+          >;
+          for (let i = 1; i <= 24; i++) {
+            const sid = `UIN09-PAGE-${String(i).padStart(3, "0")}`;
+            st.claims[sid + "@v1"] = {
+              ...structuredClone(tpl),
+              id: sid + "@v1",
+              series: sid,
+              version: 1,
+              state: "active",
+              supersededBy: undefined,
+              neutralTitle: `分页收藏样本${cnIndex(i)}方法`,
+              body: `分页收藏样本第${cnIndex(i)}号正文`,
+              at: Date.now() + i,
+            } as any;
+            extraSeries.push(sid);
+          }
+        });
+        for (const sid of extraSeries)
+          await s.api("ops", "save_favorite", { series: sid, enabled: true });
+
+        await page.getByTestId("knowledge-commons-source").click();
+        await page
+          .locator(
+            '[data-testid="knowledge-commons-source"][aria-pressed="true"]',
+          )
+          .waitFor();
+        await page.getByTestId("knowledge-favorites-source").click();
+        await panel.locator('[data-testid="favorite-item"]').first().waitFor();
+        const totalFav = (
+          (await s.api("ops", "list_favorites", {})) as { total: number }
+        ).total;
+        assert.ok(totalFav > 20, "收藏总数应超过 20: " + totalFav);
+        const pag = panel.locator('nav[aria-label="分页导航"]');
+        await pag.filter({ hasText: `共 ${totalFav} 条` }).waitFor();
+        assert.equal(await panel.getByTestId("favorite-item").count(), 20);
+        const p1Texts = await panel
+          .getByTestId("favorite-item")
+          .allInnerTexts();
+        const pageTwoRespPromise = page.waitForResponse(
+          (r) =>
+            r.url().includes("/api/list_favorites") &&
+            r.request().postDataJSON()?.offset === 20,
+          { timeout: 15000 },
+        );
+        await pag.getByRole("button", { name: "下一页", exact: true }).click();
+        const pageTwoResp = await pageTwoRespPromise;
+        assert.equal(pageTwoResp.status(), 200);
+        const pageTwoBody = (await pageTwoResp.json()) as {
+          items: { subject?: string }[];
+        };
+        assert.equal(pageTwoBody.items.length, totalFav - 20);
+        await page.waitForFunction(
+          (subjects: string[]) => {
+            const els = [
+              ...document.querySelectorAll(
+                '[data-testid="favorites-panel"] [data-testid="favorite-item"]',
+              ),
+            ];
+            if (els.length !== subjects.length) return false;
+            const texts = els.map((el) => el.textContent || "");
+            return subjects.every((s) => texts.some((t) => t.includes(s)));
+          },
+          pageTwoBody.items.map((x) => String(x.subject)),
+          { timeout: 15000 },
+        );
+        const p2Texts = await panel
+          .getByTestId("favorite-item")
+          .allInnerTexts();
+        assert.equal(p2Texts.length, totalFav - 20);
+        for (const t of p2Texts)
+          assert.ok(!p1Texts.includes(t), "跨页出现重复收藏条目");
+        await pag.getByRole("button", { name: "上一页", exact: true }).click();
+        await pag.filter({ hasText: "第 1 /" }).waitFor();
+
+        for (const width of [1400, 1280]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.waitForTimeout(80);
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+            width + "px 收藏夹页面无横向溢出",
+          );
+          assert.ok(
+            await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+            width + "px 收藏面板内部无横向溢出",
+          );
+          await s.shot(page, `uin09-favorites-${width}`);
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  await run(
+    "UIN-09b 390px 徽标/双版本/失权移除可点无溢出、切账号不串显、浏览收藏无写请求抓包",
+    async () => {
+      const { reads } = await import("../packages/contracts/actions.ts");
+      await s.reset();
+      const main = await makeUinApproved(
+        "B1",
+        "移动端收藏演进第一版正文样本",
+        "移动端收藏演进方法",
+      );
+      const keep = await makeUinApproved(
+        "B2",
+        "移动端普通收藏正文样本",
+        "移动端普通收藏方法",
+      );
+      const locked = await makeUinApproved(
+        "B3",
+        "移动端失权秘密正文绝不可泄露",
+        "移动端失权秘密标题绝不可见",
+      );
+      await s.api("ops", "save_favorite", {
+        series: main.series,
+        rev: 1,
+        enabled: true,
+      });
+      await s.api("ops", "save_favorite", {
+        series: keep.series,
+        rev: 1,
+        enabled: true,
+      });
+      await s.api("ops", "save_favorite", {
+        series: locked.series,
+        rev: 1,
+        enabled: true,
+      });
+      await approveNextVersion(main.id, "移动端收藏演进第二版正文样本");
+      await s.change((st) => {
+        for (const c of Object.values(st.claims))
+          if (c.series === locked.series)
+            (c as Record<string, any>).group = "UIN09B受限不可见组";
+      });
+      const checkBefore = (await s.api("ops", "list_favorites", {})) as {
+        items: any[];
+      };
+      assert.equal(checkBefore.items.length, 3);
+      assert.equal(
+        checkBefore.items.find((x) => x.series === locked.series).accessible,
+        false,
+      );
+
+      // dev 自己的收藏与 ops 完全不同，用于切账号对照。
+      const devOnly = await makeUinApproved(
+        "D1",
+        "开发账号专属收藏正文样本",
+        "开发账号专属收藏方法",
+      );
+      await s.api("dev", "save_favorite", {
+        series: devOnly.series,
+        enabled: true,
+      });
+
+      const page = await s.login("ops", 390);
+      page.setDefaultTimeout(12000);
+      const nonReadOps: string[] = [];
+      const saveOps: string[] = [];
+      const forbiddenWrites: string[] = [];
+      page.on("request", (req) => {
+        const url = req.url();
+        const prefix = s.origin + "/api/";
+        if (!url.startsWith(prefix)) return;
+        const op = url.slice(prefix.length).split("?")[0];
+        if (op === "checkout_knowledge" || op === "cite")
+          forbiddenWrites.push(op);
+        if (op === "save_favorite") saveOps.push(op);
+        else if (!reads.includes(op)) nonReadOps.push(op);
+      });
+      try {
+        await page.goto(s.origin + "/#knowledge?source=favorites");
+        await page.reload({ waitUntil: "domcontentloaded" });
+        const panel = page.getByTestId("favorites-panel");
+        await panel.getByTestId("favorite-item").first().waitFor();
+        await panel.getByTestId("favorite-badge-new_version").first().waitFor();
+        await panel
+          .locator('[data-testid="favorite-item"]', {
+            hasText: "移动端收藏演进方法",
+          })
+          .waitFor();
+        assert.ok(
+          await panel.getByText("收藏仅本人可见", { exact: false }).isVisible(),
+        );
+
+        const overflowOk = async () =>
+          page.evaluate(() => {
+            const p = document.querySelector(
+              '[data-testid="favorites-panel"]',
+            ) as HTMLElement | null;
+            if (!p) return false;
+            const r = p.getBoundingClientRect();
+            return (
+              document.documentElement.scrollWidth <= innerWidth + 1 &&
+              p.scrollWidth <= p.clientWidth + 1 &&
+              r.right <= innerWidth + 1
+            );
+          });
+        assert.ok(await overflowOk(), "390px 收藏面板与页面无横向溢出");
+
+        // 纯浏览收藏夹与双版本详情：不发出任何 save_favorite / checkout_knowledge / cite / 非 reads 写请求。
+        const mainItem = panel.locator('[data-testid="favorite-item"]', {
+          hasText: "移动端收藏演进方法",
+        });
+        const savedBtn = mainItem.getByTestId("favorite-open-saved");
+        const currentBtn = mainItem.getByTestId("favorite-open-current");
+        assert.ok(
+          (await savedBtn.isVisible()) && (await currentBtn.isVisible()),
+        );
+        await savedBtn.click();
+        await page.getByTestId("favorite-detail-bar").waitFor();
+        assert.ok(await page.getByTestId("favorite-detail-toggle").isVisible());
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+          "390px 收藏详情页无横向溢出",
+        );
+        await page.getByRole("button", { name: /返回经验库/ }).click();
+        await panel.getByTestId("favorite-item").first().waitFor();
+        await mainItem.getByTestId("favorite-open-current").click();
+        await page.getByTestId("favorite-detail-bar").waitFor();
+        await page.goBack();
+        await panel.getByTestId("favorite-item").first().waitFor();
+
+        assert.deepEqual(nonReadOps, [], "浏览收藏不应发出非 reads 写请求");
+        assert.deepEqual(saveOps, [], "浏览收藏不应主动触发 save_favorite");
+        assert.deepEqual(forbiddenWrites, [], "浏览收藏不应发出取用/引用请求");
+
+        // 失权占位零泄露且「移除收藏」按钮可点击；点击后仅发出 save_favorite 写请求。
+        const lockedItem = panel.locator('[data-testid="favorite-item"]', {
+          hasText: "原经验已不在当前可见范围",
+        });
+        await lockedItem.waitFor();
+        const lockedText = await lockedItem.innerText();
+        assert.ok(!lockedText.includes("移动端失权秘密"));
+        assert.ok(!lockedText.includes(locked.series));
+        const removeBtn = lockedItem.getByTestId(
+          "favorite-remove-inaccessible",
+        );
+        assert.ok(
+          (await removeBtn.isVisible()) && (await removeBtn.isEnabled()),
+        );
+        await removeBtn.click();
+        await lockedItem.waitFor({ state: "detached" });
+        assert.ok(saveOps.length >= 1, "用户主动移除应触发 save_favorite");
+        assert.deepEqual(nonReadOps, []);
+        assert.deepEqual(forbiddenWrites, []);
+
+        // 切账号（同一浏览器切换为 dev 会话后整页重新进入收藏夹）不串显 ops 数据。
+        const page2 = await s.login("dev", 390);
+        page2.setDefaultTimeout(12000);
+        try {
+          await page2.addInitScript(() => {
+            const w = window as unknown as { __opsLeak: string[] };
+            w.__opsLeak = [];
+            const start = () => {
+              const obs = new MutationObserver(() => {
+                const txt = document.body ? document.body.innerText || "" : "";
+                for (const marker of [
+                  "移动端收藏演进方法",
+                  "移动端普通收藏方法",
+                ])
+                  if (txt.includes(marker)) w.__opsLeak.push(marker);
+              });
+              obs.observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+              });
+            };
+            if (document.documentElement) start();
+            else
+              document.addEventListener("DOMContentLoaded", start, {
+                once: true,
+              });
+          });
+          await page2.goto("about:blank");
+          await page2.goto(s.origin + "/#knowledge?source=favorites", {
+            waitUntil: "domcontentloaded",
+          });
+          const panel2 = page2.getByTestId("favorites-panel");
+          await panel2
+            .getByText("开发账号专属收藏方法", { exact: true })
+            .waitFor({ timeout: 15000 });
+          const text2 = await panel2.innerText();
+          assert.ok(text2.includes("开发账号专属收藏方法"));
+          assert.ok(!text2.includes("移动端收藏演进方法"));
+          assert.ok(!text2.includes("移动端普通收藏方法"));
+          assert.deepEqual(
+            await page2.evaluate(
+              () => (window as unknown as { __opsLeak: string[] }).__opsLeak,
+            ),
+            [],
+            "切账号后不得闪现前一账号收藏标题",
+          );
+          assert.ok(
+            await page2.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1,
+            ),
+          );
+          await s.shot(page2, "uin09b-favorites-mobile-dev");
+        } finally {
+          await page2.close();
+        }
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
   console.log(`ui-layout-nav checked ${results.length} passed`);
 } finally {
   await s.stop();

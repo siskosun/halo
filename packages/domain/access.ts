@@ -328,6 +328,8 @@ function select(s: State, c: Ctx, p: Scope) {
       "acknowledge",
       "history",
       "inspect_knowledge",
+      "save_favorite",
+      "list_favorites",
       "request_status",
       "revalidate",
       "cite",

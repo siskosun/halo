@@ -44,7 +44,12 @@ import {
   validateCommonsCapsule,
   visibleSpacesFor,
 } from "./commons.ts";
-import { envUiMode, isLightShare, shareModeOf } from "./share-mode.ts";
+import {
+  envUiMode,
+  isLightShare,
+  isVisibleShareClaim,
+  shareModeOf,
+} from "./share-mode.ts";
 import { directoryStatus } from "./directory-status.ts";
 import { govern, issuePacket } from "./governance.ts";
 import { govOps } from "../contracts/governance.ts";
@@ -83,6 +88,7 @@ import {
   need,
   belongs,
   human,
+  Problem,
   allowedTask,
   stamp,
   sees,
@@ -101,6 +107,8 @@ import {
   neutral,
   pathAccess,
   readable,
+  createBlindChecker,
+  sourceLive,
   totals,
   recordUse,
   metricGate,
@@ -130,6 +138,7 @@ import { propose, review, reviewQueue, challenge, budget } from "./review.ts";
 import { parseBinaryFormula } from "./metrics.ts";
 import { impactGraph, patrolHealth } from "./patrol.ts";
 import { projectKnowledgePage } from "./pages.ts";
+import type { FavoriteChange, FavoriteEntry } from "../contracts/responses.ts";
 function canHandle(s: State, c: Ctx, e: Item | undefined) {
   if (!e || e.owner !== c.uid || !sees(c, e)) return false;
   const issue = s.issues[e.issue];
@@ -272,6 +281,81 @@ function publishCardFromInput(
   return { prop, topicId, refs };
 }
 const WITHDRAW_CONFIRM_THRESHOLD = 20;
+function accessibleSeriesVersions(
+  s: State,
+  c: Ctx,
+  series: string,
+  blindCheck: ReturnType<typeof createBlindChecker>,
+) {
+  return values(s.claims)
+    .filter(
+      (x) =>
+        x.series === series &&
+        isVisibleShareClaim(s, x) &&
+        pathAccess(s, c, x) &&
+        !blindCheck(x),
+    )
+    .sort((a, b) => b.version - a.version);
+}
+function currentSeriesVersion(versions: Item[]) {
+  return (
+    versions.find((x) => x.state === "active") ??
+    versions.find((x) => x.state === "shared") ??
+    versions[0]
+  );
+}
+function favoriteEntry(
+  s: State,
+  c: Ctx,
+  rec: Item,
+  blindCheck: ReturnType<typeof createBlindChecker>,
+): FavoriteEntry {
+  const savedVersion = Number(rec.savedVersion);
+  const versions = accessibleSeriesVersions(s, c, rec.series, blindCheck);
+  const saved = versions.find((x) => x.version === savedVersion);
+  if (!versions.length || !saved)
+    return {
+      id: rec.id,
+      series: rec.series,
+      savedVersion,
+      createdAt: rec.createdAt,
+      accessible: false,
+    };
+  const current = currentSeriesVersion(versions)!;
+  const changes: FavoriteChange[] = [];
+  if (current.version > saved.version) changes.push("new_version");
+  if (unresolved(s, saved.id) || unresolved(s, current.id))
+    changes.push("disputed");
+  if (
+    saved.state === "withdrawn" ||
+    current.state === "withdrawn" ||
+    saved.refs.some((r: string) => !sourceLive(s, s.evidence[r]))
+  )
+    changes.push("withdrawn");
+  if (saved.state === "deprecated" || current.state === "deprecated")
+    changes.push("deprecated");
+  if (saved.state === "redacted" || current.state === "redacted")
+    changes.push("redacted");
+  if (
+    !changes.includes("withdrawn") &&
+    (saved.state === "paused" || current.state === "paused")
+  )
+    changes.push("paused");
+  return {
+    id: rec.id,
+    series: rec.series,
+    savedVersion,
+    currentVersion: current.version,
+    createdAt: rec.createdAt,
+    savedState: saved.state,
+    currentState: current.state,
+    changes,
+    subject: neutral(saved).subject,
+    product: saved.product,
+    ...(saved.release ? { release: saved.release } : {}),
+    accessible: true,
+  };
+}
 function run(
   s: State,
   c: Ctx,
@@ -632,6 +716,64 @@ function run(
         fn: b.fn,
         dept: b.dept,
       });
+    }
+    case "save_favorite": {
+      human(c);
+      const favId = hash("favorite|" + c.uid + "|" + b.series);
+      if (!b.enabled) {
+        if (s.favorites[favId]) delete s.favorites[favId];
+        return { id: favId, state: "removed" };
+      }
+      const blindCheck = createBlindChecker(s, c);
+      const versions = accessibleSeriesVersions(s, c, b.series, blindCheck);
+      const target =
+        b.rev !== undefined
+          ? versions.find((x) => x.version === b.rev)
+          : currentSeriesVersion(versions);
+      if (!target) throw new Problem(404, "没有可查看的记录", "not_found");
+      const existing = s.favorites[favId];
+      if (existing)
+        return {
+          id: favId,
+          state: "saved",
+          savedVersion: Number(existing.savedVersion),
+          duplicate: true,
+        };
+      const savedVersion = target.version as number;
+      put(s, "favorites", {
+        id: favId,
+        owner: c.uid,
+        series: b.series,
+        savedVersion,
+        createdAt: new Date(c.now).toISOString(),
+      });
+      return { id: favId, state: "saved", savedVersion, duplicate: false };
+    }
+    case "list_favorites": {
+      human(c);
+      const wanted = Array.isArray(b.series)
+        ? new Set<string>(b.series)
+        : undefined;
+      const own = values(s.favorites)
+        .filter((r) => r.owner === c.uid && (!wanted || wanted.has(r.series)))
+        .sort(
+          (a, b) =>
+            String(b.createdAt).localeCompare(String(a.createdAt)) ||
+            a.id.localeCompare(b.id),
+        );
+      const total = own.length,
+        limit = b.limit ?? 20,
+        offset = b.offset ?? 0;
+      const page = wanted
+        ? own.slice(0, 100)
+        : own.slice(offset, offset + limit);
+      const blindCheck = createBlindChecker(s, c);
+      return {
+        items: page.map((rec) => favoriteEntry(s, c, rec, blindCheck)),
+        total,
+        limit,
+        offset,
+      };
     }
     case "skills": {
       human(c);
@@ -2427,6 +2569,7 @@ export class Service {
             "issues",
             "publishable",
             "duplicate",
+            "savedVersion",
             "url",
             "topic",
             "targetAgentIds",

@@ -988,6 +988,7 @@ async function loadProjection(
     "resolve_risk",
     "discard_draft",
     "capture_draft",
+    "save_favorite",
   ];
   const thread = [
     "list_topics",
@@ -1018,6 +1019,7 @@ async function loadProjection(
     "history",
     "add_alias",
     "source_release",
+    "list_favorites",
   ];
   const writing = [
     "ask",
@@ -1154,6 +1156,28 @@ async function loadProjection(
   }
   if (op === "subscribe")
     await read("kind='subscriptions' and body->>'owner'=$2", [auth.uid]);
+  if (op === "save_favorite" || op === "list_favorites") {
+    await read("kind='favorites' and body->>'owner'=$2", [auth.uid]);
+    const inputSeries = Array.isArray(b.series)
+      ? b.series.map(String)
+      : b.series
+        ? [String(b.series)]
+        : [];
+    const favSeries = [
+      ...new Set(
+        inputSeries.length
+          ? inputSeries
+          : op === "list_favorites"
+            ? values(s.favorites).map((x) => String(x.series || ""))
+            : [],
+      ),
+    ].filter(Boolean);
+    if (favSeries.length)
+      await read("kind='claims' and body->>'series'=any($2::text[])", [
+        favSeries,
+      ]);
+    await loadBlindContext();
+  }
   if (op === "discard_draft") await getIds("drafts", [b.id]);
   if (op === "capture_draft") {
     await read("kind='drafts' and body->>'owner'=$2", [auth.uid]);

@@ -97,6 +97,7 @@ export const kinds = [
   "govEvents",
   "traffic",
   "agentProfiles",
+  "favorites",
 ] as const;
 export type Kind = (typeof kinds)[number];
 export type RecordFor<K extends Kind> = K extends keyof CoreRecords
