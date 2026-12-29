@@ -11,6 +11,7 @@ import { listener } from "./listener.ts";
 import { empty } from "../../ops/seed.ts";
 import { ensureDefaultCommonsSpaces } from "../../packages/domain/commons.ts";
 import { cycles, feishu } from "../worker/main.ts";
+import { startRoomBridge } from "../worker/room-bridge.ts";
 import { initializeDirectory } from "./directory.ts";
 requireProductionConfig("serve");
 const { origin, host, port, allowLanHttp } = listener(
@@ -44,8 +45,10 @@ const app = await application({
   allowLanHttp,
 });
 await app.listen({ host, port });
+const stopBridge = startRoomBridge(db, origin, provider.mode);
 const shutdown = async () => {
   stop();
+  await stopBridge();
   await app.close();
   await db.close();
 };

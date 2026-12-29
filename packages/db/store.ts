@@ -115,6 +115,7 @@ export class Store {
       "duet_v1.sql",
       "room_v1.sql",
       "room_rpc.sql",
+      "room_bridge.sql",
     ])
       await c.query(
         await readFile(

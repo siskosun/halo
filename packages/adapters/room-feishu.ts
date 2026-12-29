@@ -43,7 +43,9 @@ export class RoomFeishuError extends Error {
       | "unavailable"
       | "invalid_response"
       | "connection"
-      | "receive",
+      | "receive"
+      | "in_progress",
+    readonly retryMs = 0,
   ) {
     super("room-feishu " + kind);
   }
@@ -70,7 +72,7 @@ const incoming = z.object({
     message_type: z.literal("text"),
     message_id: id,
     create_time: z.string().regex(/^[1-9]\d{12}$/),
-    content: z.string(),
+    content: z.string().max(16384),
     mentions: z.array(
       z.object({
         key: id,
@@ -186,8 +188,13 @@ export function roomFeishu(
 
   // Keep the existing token cache. Read the raw envelope here because
   // feishuClient.call() drops the business code and can expose server text.
-  async function authenticated(path: string, body?: object) {
+  async function authenticated(
+    path: string,
+    body?: object,
+    guard?: () => Promise<void>,
+  ) {
     const token = await client.tenantToken();
+    await guard?.();
     return fetch(new URL(path, client.apiBase), {
       method: body ? "POST" : "GET",
       headers: {
@@ -203,10 +210,22 @@ export function roomFeishu(
     schema: z.ZodType<T>,
     path: string,
     body?: object,
+    guard?: () => Promise<void>,
   ): Promise<T> {
     try {
-      const response = await (options.call ?? authenticated)(path, body);
-      if (response.status === 429) throw new RoomFeishuError("rate_limit");
+      if (options.call) await guard?.();
+      const response = options.call
+        ? await options.call(path, body)
+        : await authenticated(path, body, guard);
+      const retry =
+        response.headers.get("retry-after") ??
+        response.headers.get("x-ogw-ratelimit-reset") ??
+        "0";
+      const retryMs = /^\d+$/.test(retry)
+        ? Number(retry) * 1000
+        : Math.max(0, (Date.parse(retry) || 0) - Date.now());
+      if (response.status === 429)
+        throw new RoomFeishuError("rate_limit", retryMs);
       if ([408, 504].includes(response.status))
         throw new RoomFeishuError("timeout");
       if (response.status >= 500) throw new RoomFeishuError("unavailable");
@@ -215,7 +234,9 @@ export function roomFeishu(
         throw error;
       });
       if (envelope?.code === 99991400 || envelope?.code === 230020)
-        throw new RoomFeishuError("rate_limit");
+        throw new RoomFeishuError("rate_limit", retryMs);
+      if (envelope?.code === 230049)
+        throw new RoomFeishuError("in_progress", retryMs);
       if (
         !response.ok ||
         (typeof envelope?.code === "number" && envelope.code !== 0)
@@ -275,7 +296,12 @@ export function roomFeishu(
     }
   }
 
-  async function sendText(chatId: string, text: string, uuid: string) {
+  async function sendText(
+    chatId: string,
+    text: string,
+    uuid: string,
+    guard?: () => Promise<void>,
+  ) {
     checkChat(chatId);
     if (!text.trim() || !id.safeParse(uuid).success || uuid.length > 50)
       throw new RoomFeishuError("denied");
@@ -293,6 +319,7 @@ export function roomFeishu(
         content: JSON.stringify({ text: plain }),
         uuid,
       },
+      guard,
     );
     return sent.message_id;
   }
