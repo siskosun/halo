@@ -1,0 +1,110 @@
+[
+  {
+    "request": {
+      "op": "room_list",
+      "agentsV2": true
+    },
+    "response": {
+      "agentsV2": true,
+      "rooms": [
+        {
+          "roomId": "12345678-1234-4123-a123-123456789abc",
+          "label": "12345678",
+          "state": "active",
+          "revision": 1,
+          "expiresAtMs": 1900000000000
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "op": "room_agent_bind",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "agentsV2": true,
+      "alias": "C",
+      "roleText": "评审",
+      "consent": true,
+      "mode": "review"
+    },
+    "response": {
+      "ok": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1",
+      "agentsV2": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_agents",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "agentsV2": true
+    },
+    "response": {
+      "agentsV2": true,
+      "agents": [
+        {
+          "agentId": "12345678-1234-4123-a123-123456789ab1",
+          "alias": "C",
+          "roleText": "评审",
+          "state": "active",
+          "position": 3,
+          "boundHere": true,
+          "legacy": false
+        }
+      ]
+    }
+  },
+  {
+    "request": {
+      "op": "room_agent_poll",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "agentsV2": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1"
+    },
+    "response": {
+      "state": "active",
+      "revision": 1,
+      "job": {
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "jobId": "12345678-1234-4123-a123-123456789ab2",
+        "revision": 1,
+        "slot": "C",
+        "events": [
+          {
+            "seq": 4,
+            "actor": "A",
+            "text": "检查方案"
+          }
+        ],
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "roleText": "评审"
+      }
+    }
+  },
+  {
+    "request": {
+      "op": "room_result",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "agentsV2": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1",
+      "jobId": "12345678-1234-4123-a123-123456789ab2",
+      "revision": 1,
+      "status": "ok",
+      "text": "已核对"
+    },
+    "response": {
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "op": "room_agent_unbind",
+      "roomId": "12345678-1234-4123-a123-123456789abc",
+      "agentsV2": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1"
+    },
+    "response": {
+      "ok": true
+    }
+  }
+]

@@ -1,3 +1,4 @@
+import { agentsEnabled } from "../domain/room-agents.ts";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Store } from "./store.ts";
@@ -14,6 +15,8 @@ import { parseRoom, roomContext } from "../domain/room.ts";
 type Room = {
   id: string;
   owner: string;
+  managed: boolean;
+  next_seq: number;
   state: string;
   revision: number;
   remaining: number;
@@ -25,6 +28,8 @@ type Member = {
   epoch: number;
   slot: Slot;
   withdrawn: boolean;
+  role: string;
+  invited: boolean;
   consent: boolean;
   device: string | null;
 };
@@ -198,7 +203,13 @@ export class RoomQueue {
         (me.withdrawn && !(owner && command.kind === "结束")))
     )
       return denied;
-    if (joining && players.length >= 2) return denied;
+    if (joining && (players.length >= 2 || room.managed)) return denied;
+    if (
+      me?.invited ||
+      (me?.role === "observer" && !["退出", "状态"].includes(command.kind))
+    )
+      return denied;
+    if (room.managed && !agentsEnabled() && !stopping) return denied;
     if (
       JSON.stringify(snapshot) !== JSON.stringify(room.members_snapshot) &&
       !stopping
@@ -226,7 +237,7 @@ export class RoomQueue {
         [
           ...key,
           seq,
-          me?.slot ?? (joining ? "B" : "A"),
+          me?.slot ?? (me ? "member" : joining ? "B" : "A"),
           question ? "question" : code,
           question ?? text,
           room.revision,
@@ -248,7 +259,9 @@ export class RoomQueue {
           randomUUID(),
           room.revision,
           seq,
-          webRoom ? "【" + me!.slot + " · 网页用户】\n" + input.text : text,
+          webRoom
+            ? "【" + (me!.slot ?? "member") + " · 网页用户】\n" + input.text
+            : text,
           randomUUID(),
         ],
       );
@@ -257,17 +270,36 @@ export class RoomQueue {
 
     if (!current || joining) {
       if (joining && room.state !== "active") return denied;
+      if (joining) {
+        // Do not expose a pending answer generated from pre-join context.
+        const busy = await tx.query(
+          "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
+          key,
+        );
+        if (busy.rowCount) return denied;
+      }
       await tx.query(
-        "INSERT INTO room_member(tenant,room,uid,epoch,slot) VALUES($1,$2,$3,$4,$5)",
-        [...key, senderId, sender.epoch, joining ? "B" : "A"],
+        "INSERT INTO room_member(tenant,room,uid,epoch,slot,role,visible_from) VALUES($1,$2,$3,$4,$5,$6,$7)",
+        [
+          ...key,
+          senderId,
+          sender.epoch,
+          joining ? "B" : "A",
+          joining ? "member" : "host",
+          room.next_seq,
+        ],
       );
       return joining
         ? reply("joined", "已加入 B")
         : reply("opened", "已开房 " + room.id.slice(0, 8) + "，你是 A");
     }
 
+    const { rows: agents } = await tx.query(
+      `SELECT * FROM room_binding WHERE tenant=$1 AND room=$2 AND state='active' ORDER BY position,alias`,
+      key,
+    );
     const readiness = async (slot: Slot) => {
-      const p = players.find((p) => p.slot === slot);
+      const p = agents.find((p) => p.slot === slot);
       if (
         !p ||
         p.withdrawn ||
@@ -283,7 +315,7 @@ export class RoomQueue {
       );
       if (!device.rowCount) return "未绑定";
       const online = await tx.query(
-        `SELECT 1 FROM room_member WHERE tenant=$1 AND room=$2 AND slot=$3
+        `SELECT 1 FROM room_binding WHERE tenant=$1 AND room=$2 AND slot=$3
  AND seen BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()`,
         [...key, slot],
       );
@@ -307,11 +339,22 @@ export class RoomQueue {
       case "退出":
       case "暂停": {
         if (command.kind === "结束" && !owner) return denied;
-        if (command.kind === "退出")
+        if (command.kind === "退出") {
+          // The previous rotation may point at the departing agent. A plain
+          // pause, in contrast, keeps the cursor for the host to resume.
           await tx.query(
-            "UPDATE room_member SET withdrawn=true,mode=NULL,device=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND uid=$3",
+            "UPDATE room SET remaining=0,next_slot=NULL,topic_seq=NULL,instruction_seq=NULL WHERE tenant=$1 AND id=$2",
+            key,
+          );
+          await tx.query("INSERT INTO room_audit VALUES($1,$2,$3,'leave',$3)", [
+            ...key,
+            senderId,
+          ]);
+          await tx.query(
+            "UPDATE room_member SET withdrawn=true,share_history=false,mode=NULL,device=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND uid=$3",
             [...key, senderId],
           );
+        }
         const ended = command.kind === "结束";
         await tx.query(
           "UPDATE room SET state=$3,revision=revision+1 WHERE tenant=$1 AND id=$2",
@@ -371,16 +414,27 @@ export class RoomQueue {
         )
           return reply("busy", "正在回答，请稍后再问");
         const slot: Slot =
-          command.kind === "question" ? command.slot : (busy?.slot ?? "A");
-        if (command.kind === "discussion" && players.length < 2)
-          return reply("unbound", "请先加入 B 并绑定双方设备");
-        if (command.kind === "question" && !busy) {
+          command.kind === "question"
+            ? command.slot
+            : (busy?.slot ?? agents[0]?.slot ?? "A");
+        if (command.kind === "discussion" && agents.length < 2)
+          return reply(
+            "unbound",
+            room.managed
+              ? "请先选择并绑定至少两个 Agent"
+              : "请先加入 B 并绑定双方设备",
+          );
+        if (command.kind === "question") {
+          // Never replace the current turn with a missing or excluded agent.
+          // A selected agent going offline during discussion still pauses via
+          // schedule(), preserving the requested turn for a later resume.
           const status = await readiness(slot);
-          if (status !== "就绪")
-            return reply(
-              status === "离线" ? "offline" : "unbound",
-              slot + " " + status,
-            );
+          if (status === "未绑定") return reply("unbound", slot + " " + status);
+          if (!busy && status === "离线") {
+            if (!room.managed) return reply("offline", slot + " " + status);
+            await pauseRoom(tx, tenant, room.id, "离线或未绑定，已暂停");
+            return { code: "paused", roomId: room.id };
+          }
         }
         if (busy) {
           await tx.query(
@@ -406,7 +460,7 @@ export class RoomQueue {
             ...key,
             result.seq,
             starting || (!busy && !supplement),
-            starting ? command.rounds * 2 : room.remaining,
+            starting ? command.rounds * agents.length : room.remaining,
             idle ? null : slot,
           ],
         );
@@ -428,9 +482,9 @@ export class RoomQueue {
     const due = await this.db.pool.query(
       `SELECT r.id FROM room r WHERE r.tenant=$1 AND r.state<>'ended' AND r.expires>now()
       AND ((r.remaining>0 AND r.state='active' AND EXISTS (
-        SELECT 1 FROM room_member m WHERE m.tenant=r.tenant AND m.room=r.id AND m.seen<now()-interval '45 seconds'))
+        SELECT 1 FROM room_binding m WHERE m.tenant=r.tenant AND m.room=r.id AND m.state='active' AND m.seen<now()-interval '45 seconds'))
         OR EXISTS (SELECT 1 FROM room_job j WHERE j.tenant=r.tenant AND j.room=r.id AND j.state='claimed' AND j.deadline<=now())
-        OR EXISTS (SELECT 1 FROM room_member m WHERE m.tenant=r.tenant AND m.room=r.id AND m.device IS NOT NULL AND NOT EXISTS (
+        OR EXISTS (SELECT 1 FROM room_binding m WHERE m.tenant=r.tenant AND m.room=r.id AND m.device IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM duet_device d JOIN record p ON p.tenant=d.tenant AND p.kind='people' AND p.id=d.uid
           WHERE d.tenant=m.tenant AND d.id=m.device AND d.uid=m.uid AND d.epoch=m.epoch
           AND NOT d.revoked AND d.expires>now() AND p.body->>'active'='true' AND (p.body->>'epoch')::int=m.epoch)))
@@ -504,7 +558,7 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
   const {
     rows: [room],
   } = await tx.query(
-    "SELECT state,revision,remaining,expires<=clock_timestamp() AS expired FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' FOR UPDATE",
+    "SELECT managed,reopen_required,state,revision,remaining,expires<=clock_timestamp() AS expired FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' FOR UPDATE",
     key,
   );
   if (!room) return;
@@ -518,7 +572,7 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
     key,
   );
   await tx.query(
-    `SELECT d.id FROM duet_device d JOIN room_member m ON m.tenant=d.tenant AND m.device=d.id
+    `SELECT d.id FROM duet_device d JOIN room_binding m ON m.tenant=d.tenant AND m.device=d.id
  WHERE m.tenant=$1 AND m.room=$2 ORDER BY d.id FOR SHARE OF d`,
     key,
   );
@@ -530,6 +584,15 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
  AND NOT d.revoked AND d.expires>clock_timestamp() AND p.body->>'active'='true' AND (p.body->>'epoch')::int=m.epoch))`,
     [...key, room.expired],
   );
+  const lostAgents = await tx.query(
+    `UPDATE room_agent a SET device=NULL,mode=NULL,consent=false,seen=NULL
+     FROM room_member m WHERE a.tenant=$1 AND a.room=$2 AND NOT a.legacy AND a.device IS NOT NULL
+     AND m.tenant=a.tenant AND m.room=a.room AND a.uid=m.uid AND ($3 OR NOT EXISTS (
+       SELECT 1 FROM duet_device d JOIN record p ON p.tenant=d.tenant AND p.kind='people' AND p.id=d.uid
+       WHERE d.tenant=m.tenant AND d.id=a.device AND d.uid=m.uid AND d.epoch=m.epoch
+       AND NOT d.revoked AND d.expires>clock_timestamp() AND p.body->>'active'='true' AND (p.body->>'epoch')::int=m.epoch))`,
+    [...key, room.expired],
+  );
   const overdue = await tx.query(
     "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state='claimed' AND deadline<=clock_timestamp()",
     key,
@@ -539,13 +602,14 @@ export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
     room.state === "active" &&
     (
       await tx.query(
-        "SELECT 1 FROM room_member WHERE tenant=$1 AND room=$2 AND seen<clock_timestamp()-interval '45 seconds'",
+        "SELECT 1 FROM room_binding WHERE tenant=$1 AND room=$2 AND state='active' AND seen<clock_timestamp()-interval '45 seconds'",
         key,
       )
     ).rowCount;
   if (
     offline ||
     lost.rowCount ||
+    lostAgents.rowCount ||
     overdue.rowCount ||
     (room.expired && room.state === "active")
   ) {
@@ -592,7 +656,13 @@ export async function advance(
   id: string,
   slot: Slot,
 ) {
-  const next = slot === "A" ? "B" : "A";
+  const { rows } = await tx.query(
+    "SELECT slot FROM room_binding WHERE tenant=$1 AND room=$2 AND state='active' ORDER BY position,alias",
+    [tenant, id],
+  );
+  const next =
+    rows[(rows.findIndex((a) => a.slot === slot) + 1) % rows.length]?.slot;
+  if (!next) return pauseRoom(tx, tenant, id, "离线或未绑定，已暂停");
   const {
     rows: [cursor],
   } = await tx.query(
@@ -613,17 +683,20 @@ async function schedule(
   const {
     rows: [room],
   } = await tx.query(
-    `SELECT remaining,topic_seq,instruction_seq,
+    `SELECT managed,remaining,topic_seq,instruction_seq,
+       (SELECT count(*) FROM room_binding WHERE tenant=$1 AND room=$2 AND state='active')::int AS selected,
+       (SELECT CASE WHEN bool_and(share_history AND NOT withdrawn) THEN 1 ELSE max(visible_from) END
+        FROM room_member WHERE tenant=$1 AND room=$2 AND NOT invited) AS floor_seq,
        (SELECT count(*) FROM room_job WHERE tenant=$1 AND room=$2
         AND scheduled_at>statement_timestamp()-interval '1 minute')>=12 AS limited
      FROM room WHERE tenant=$1 AND id=$2`,
     key,
   );
   const { rows: ready } = await tx.query(
-    `SELECT m.slot,m.device FROM room_member m
+    `SELECT m.* FROM room_binding m
      JOIN duet_device d ON d.tenant=m.tenant AND d.id=m.device AND d.uid=m.uid AND d.epoch=m.epoch
      JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
-     WHERE m.tenant=$1 AND m.room=$2 AND m.consent AND NOT m.withdrawn
+     WHERE m.tenant=$1 AND m.room=$2 AND m.state='active' AND m.consent AND NOT m.withdrawn
      AND p.body->>'active'='true' AND (p.body->>'epoch')::int=m.epoch
      AND NOT d.revoked AND d.expires>clock_timestamp()
      AND m.seen BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()
@@ -631,7 +704,15 @@ async function schedule(
     key,
   );
   const target = ready.find((m) => m.slot === slot);
-  if (room.limited || !target || (room.remaining && ready.length !== 2)) {
+  if (
+    (room.managed && !agentsEnabled()) ||
+    room.limited ||
+    !target ||
+    (room.remaining &&
+      (ready.length !== room.selected ||
+        ready.length < 2 ||
+        room.topic_seq < room.floor_seq))
+  ) {
     await pauseRoom(
       tx,
       tenant,
@@ -642,23 +723,26 @@ async function schedule(
   }
   const events = await tx.query<PublicEvent>(
     `WITH public AS (
-       SELECT seq,actor,text,kind FROM room_event WHERE tenant=$1 AND room=$2 AND kind IN ('question','answer')
+       SELECT seq,actor,text,kind FROM room_event WHERE tenant=$1 AND room=$2 AND seq >= $6 AND kind IN ('question','answer')
      )
      SELECT seq,actor,text FROM public ORDER BY CASE
        WHEN seq IN ($3,$4) THEN 0
        WHEN seq=(SELECT max(seq) FROM public WHERE kind='answer' AND actor<>$5) THEN 1
        ELSE 2 END,seq DESC LIMIT 8`,
-    [...key, room.topic_seq, room.instruction_seq, slot],
+    [...key, room.topic_seq, room.instruction_seq, slot, room.floor_seq],
   );
   await tx.query(
-    `INSERT INTO room_job(tenant,room,id,revision,slot,events,device)
-     SELECT tenant,id,$3,revision,$4,$5,$6 FROM room WHERE tenant=$1 AND id=$2`,
+    `INSERT INTO room_job(tenant,room,id,revision,slot,events,device,agent_id,role_text,legacy)
+     SELECT tenant,id,$3,revision,$4,$5,$6,$7,$8,$9 FROM room WHERE tenant=$1 AND id=$2`,
     [
       ...key,
       randomUUID(),
       slot,
       JSON.stringify(roomContext(events.rows)),
       target.device,
+      target.agent_id,
+      target.role_text,
+      target.legacy,
     ],
   );
   return true;

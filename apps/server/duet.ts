@@ -1,3 +1,5 @@
+import type { RoomSource } from "./room-web.ts";
+import { BridgeQueue } from "../../packages/db/room-bridge.ts";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { PoolClient } from "pg";
@@ -439,8 +441,10 @@ export function registerDuet(
   app: FastifyInstance,
   db: Store,
   sessionUser: Session,
+  source?: RoomSource,
 ) {
   const t = db.tenant;
+  const bridge = source && new BridgeQueue(db, source.tenantKey);
   const browser = async (
     r: FastifyRequest,
     out: FastifyReply,
@@ -531,10 +535,32 @@ export function registerDuet(
     if (typeof op === "string" && op.startsWith("room_")) {
       need(process.env.WB_ROOM_ENABLED === "true");
       const b = validate(roomCommand, r.body);
+      // Fetch a live roster outside the transaction. The room lock fences
+      // the snapshot again before any managed operation can proceed.
+      let roster: string[] | undefined;
+      if (source && b.op !== "room_list") {
+        const {
+          rows: [candidate],
+        } = await db.pool.query(
+          `SELECT r.chat_id FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+       JOIN duet_device d ON d.tenant=m.tenant AND d.uid=m.uid AND d.epoch=m.epoch
+       WHERE r.tenant=$1 AND r.id=$2 AND d.token_hash=$3 AND NOT d.revoked AND d.expires>now()
+       AND NOT m.withdrawn AND NOT m.invited AND r.state<>'ended' AND r.expires>now() AND (r.managed OR $4)`,
+          [t, b.roomId, digest, "agentsV2" in b],
+        );
+        if (candidate)
+          roster = await source.listMembers(candidate.chat_id).catch(() => []);
+      }
       const result = await transaction(db, async (c) => {
         try {
-          return await roomRpc(c, t, digest, b, () =>
-            identify(c, t, digest, "share"),
+          return await roomRpc(
+            c,
+            t,
+            digest,
+            b,
+            () => identify(c, t, digest, "share"),
+            bridge,
+            roster,
           );
         } catch (e) {
           // A rejected request must still commit timeout and revocation cleanup.

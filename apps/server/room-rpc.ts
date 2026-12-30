@@ -1,3 +1,9 @@
+import type { BridgeQueue } from "../../packages/db/room-bridge.ts";
+import {
+  alias,
+  agentsEnabled,
+  roleText,
+} from "../../packages/domain/room-agents.ts";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
@@ -6,14 +12,40 @@ import { need } from "../../packages/domain/model.ts";
 import type { Device } from "./duet.ts";
 
 const roomId = z.uuid();
+const v2 = { roomId, agentsV2: z.literal(true) };
 const result = {
+  agentId: z.uuid().optional(),
+  agentsV2: z.literal(true).optional(),
   op: z.literal("room_result"),
   roomId,
   jobId: z.uuid(),
   revision: z.int().positive(),
 };
 export const roomCommand = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("room_list") }),
+  z.strictObject({
+    op: z.literal("room_list"),
+    agentsV2: z.literal(true).optional(),
+  }),
+  z.strictObject({ ...v2, op: z.literal("room_agents") }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_agent_bind"),
+    alias,
+    roleText: roleText.default(""),
+    consent: z.literal(true),
+    mode: z.enum(["review", "auto"]),
+    agentId: z.uuid().optional(),
+  }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_agent_poll"),
+    agentId: z.uuid(),
+  }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_agent_unbind"),
+    agentId: z.uuid(),
+  }),
   z.strictObject({
     op: z.literal("room_bind"),
     roomId,
@@ -61,7 +93,7 @@ export async function revokeBindings(
 ) {
   await bindingLock(tx, t, id);
   const { rows } = await tx.query(
-    `SELECT r.id FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+    `SELECT r.id FROM room r JOIN room_binding m ON r.tenant=m.tenant AND r.id=m.room
  WHERE r.tenant=$1 AND m.uid=$2 AND m.device=$3 AND r.state<>'ended' ORDER BY r.id FOR UPDATE OF r`,
     [t, uid, id],
   );
@@ -70,7 +102,12 @@ export async function revokeBindings(
       "UPDATE room_member SET device=NULL,mode=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND uid=$3 AND device=$4",
       [t, row.id, uid, id],
     );
-    if (removed.rowCount) await pauseRoom(tx, t, row.id, "授权失效，已暂停");
+    const v2Removed = await tx.query(
+      "UPDATE room_agent SET device=NULL,mode=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND uid=$3 AND device=$4 AND NOT legacy",
+      [t, row.id, uid, id],
+    );
+    if (removed.rowCount || v2Removed.rowCount)
+      await pauseRoom(tx, t, row.id, "授权失效，已暂停");
   }
 }
 
@@ -80,16 +117,31 @@ export async function roomRpc(
   digest: string,
   b: Command,
   authenticate: () => Promise<Device>,
+  bridge?: BridgeQueue,
+  roster?: string[],
 ) {
   if (b.op === "room_list") {
     const me = await authenticate();
+    if (b.agentsV2) {
+      need(bridge && agentsEnabled());
+      const { rows } = await tx.query(
+        `SELECT r.id AS "roomId",left(r.id,8) AS label,r.state,r.revision,
+        floor(extract(epoch FROM r.expires)*1000)::float8 AS "expiresAtMs"
+        FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+        WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.invited AND NOT m.withdrawn
+        AND m.role<>'observer' AND NOT r.reopen_required AND r.state<>'ended' AND r.expires>clock_timestamp()
+        ORDER BY r.expires,r.id`,
+        [t, me.uid, me.epoch],
+      );
+      return { agentsV2: true, rooms: rows };
+    }
     const { rows } = await tx.query(
       `SELECT r.id AS "roomId",m.slot,left(r.id,8) AS label,r.state,r.revision,
  floor(extract(epoch FROM r.expires)*1000)::float8 AS "expiresAtMs",coalesce(m.device=$4 AND m.consent,false) AS "boundHere"
- FROM room r JOIN room_member m ON m.tenant=r.tenant AND m.room=r.id
- WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.withdrawn AND r.state<>'ended' AND r.expires>clock_timestamp()
+ FROM room r JOIN room_binding m ON m.tenant=r.tenant AND m.room=r.id
+ WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND m.legacy AND m.state='active' AND NOT r.reopen_required AND (NOT r.managed OR $5) AND NOT m.withdrawn AND r.state<>'ended' AND r.expires>clock_timestamp()
  ORDER BY r.expires,r.id`,
-      [t, me.uid, me.epoch, me.id],
+      [t, me.uid, me.epoch, me.id, agentsEnabled()],
     );
     return { rooms: rows };
   }
@@ -101,21 +153,106 @@ export async function roomRpc(
     [t, digest],
   );
   need(device, "设备未授权", 401);
-  if (b.op === "room_bind") await bindingLock(tx, t, device.id);
+  if (b.op === "room_bind" || b.op === "room_agent_bind")
+    await bindingLock(tx, t, device.id);
   const member = await tx.query(
-    "SELECT 1 FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3 AND NOT withdrawn",
+    "SELECT 1 FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3 AND NOT withdrawn AND NOT invited",
     [...key, device.uid],
   );
+  if (member.rowCount) {
+    const {
+      rows: [locked],
+    } = await tx.query(
+      "SELECT managed FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' AND expires>now() FOR UPDATE",
+      key,
+    );
+    if (locked?.managed || (locked && "agentsV2" in b))
+      need(
+        bridge &&
+          roster &&
+          agentsEnabled() &&
+          (await bridge.reauthorize(tx, b.roomId, roster)),
+      );
+  }
   const room = member.rowCount ? await refreshRoom(tx, t, b.roomId) : undefined;
   const me = await authenticate();
-  need(room);
-  const {
-    rows: [m],
-  } = await tx.query(
-    `SELECT slot,device,consent FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3 AND epoch=$4 AND NOT withdrawn`,
+  const v2Call = "agentsV2" in b && b.agentsV2 === true;
+  if (b.op === "room_result") need(v2Call === !!b.agentId, "协议不匹配", 400);
+  need(
+    room &&
+      !room.reopen_required &&
+      (agentsEnabled() || (!room.managed && !v2Call)),
+  );
+  const person = await tx.query(
+    "SELECT 1 FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3 AND epoch=$4 AND NOT withdrawn AND NOT invited AND role<>'observer'",
     [...key, me.uid, me.epoch],
   );
-  need(m);
+  need(person.rowCount);
+  const { rows: agents } = await tx.query(
+    `SELECT agent_id AS "agentId",alias AS slot,uid,role_text AS "roleText",device,consent,state,legacy,mode,position FROM room_binding WHERE tenant=$1 AND room=$2 ORDER BY position,alias`,
+    key,
+  );
+  const mine = agents.filter((a) => a.uid === me.uid);
+  if (b.op === "room_agents")
+    return {
+      agentsV2: true,
+      agents: mine.map(
+        ({ agentId, slot, roleText, state, position, device, legacy }) => ({
+          agentId,
+          alias: slot,
+          roleText,
+          state,
+          position,
+          boundHere: device === me.id && !legacy,
+          legacy,
+        }),
+      ),
+    };
+  if (b.op === "room_agent_bind") {
+    const a = agents.find((a) => a.slot === b.alias);
+    need(!a || a.uid === me.uid, "只能绑定本人", 403);
+    need(!b.agentId || b.agentId === a?.agentId, "身份不匹配", 409);
+    need(
+      !a ||
+        !a.device ||
+        (!a.legacy && a.device === me.id && b.agentId === a.agentId),
+      "别名已使用",
+      409,
+    );
+    need(a || (mine.length < 2 && agents.length < 6), "超过上限", 409);
+    const id = a?.agentId ?? randomUUID();
+    if (a && a.device && a.mode !== b.mode)
+      await pauseRoom(tx, t, b.roomId, "已暂停");
+    need(a || !room.remaining, "讨论中不能新增", 409);
+    await tx.query(
+      "UPDATE room SET managed=true WHERE tenant=$1 AND id=$2",
+      key,
+    );
+    await tx.query(
+      `INSERT INTO room_agent(tenant,room,uid,agent_id,alias,device,mode,role_text,position,consent,seen)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,ascii($5)-64,true,clock_timestamp())
+      ON CONFLICT(tenant,room,agent_id) DO UPDATE SET legacy=false,device=excluded.device,mode=excluded.mode,
+        role_text=excluded.role_text,consent=true,seen=excluded.seen`,
+      [...key, me.uid, id, b.alias, me.id, b.mode, b.roleText],
+    );
+    await tx.query("INSERT INTO room_audit VALUES($1,$2,$3,'bind',$4)", [
+      ...key,
+      me.uid,
+      id,
+    ]);
+    return { ok: true, agentId: id, agentsV2: true };
+  }
+  const m = mine.find((a) =>
+    v2Call ? !a.legacy && "agentId" in b && a.agentId === b.agentId : a.legacy,
+  );
+  need(
+    m &&
+      (m.state === "active" ||
+        b.op === "room_agent_unbind" ||
+        b.op === "room_unbind"),
+    "未授权",
+    403,
+  );
   if (b.op === "room_bind") {
     need(m.slot === b.slot, "只能绑定本人槽位", 403);
     need(!m.device || m.device === me.id, "槽位已绑定", 409);
@@ -126,6 +263,19 @@ export async function roomRpc(
     return ok;
   }
   need(m.device === me.id && m.consent, "设备未绑定", 403);
+  if (b.op === "room_agent_unbind") {
+    await tx.query(
+      "UPDATE room_agent SET device=NULL,mode=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND agent_id=$3",
+      [...key, b.agentId],
+    );
+    await tx.query("INSERT INTO room_audit VALUES($1,$2,$3,'unbind',$4)", [
+      ...key,
+      me.uid,
+      b.agentId,
+    ]);
+    await pauseRoom(tx, t, b.roomId, "已暂停");
+    return ok;
+  }
   if (b.op === "room_unbind") {
     await tx.query(
       "UPDATE room_member SET device=NULL,mode=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND uid=$3",
@@ -135,22 +285,28 @@ export async function roomRpc(
     return ok;
   }
   const { state, revision } = room;
-  if (b.op === "room_poll") {
-    await tx.query(
-      "UPDATE room_member SET seen=clock_timestamp() WHERE tenant=$1 AND room=$2 AND uid=$3",
-      [...key, me.uid],
-    );
+  if (b.op === "room_poll" || b.op === "room_agent_poll") {
+    if (v2Call)
+      await tx.query(
+        "UPDATE room_agent SET seen=clock_timestamp() WHERE tenant=$1 AND room=$2 AND agent_id=$3",
+        [...key, m.agentId],
+      );
+    else
+      await tx.query(
+        "UPDATE room_member SET seen=clock_timestamp() WHERE tenant=$1 AND room=$2 AND uid=$3",
+        [...key, me.uid],
+      );
     const {
       rows: [job],
     } = await tx.query(
       `UPDATE room_job SET state='claimed',deadline=CASE WHEN state='pending' THEN clock_timestamp()+interval '5 minutes' ELSE deadline END
- WHERE tenant=$1 AND room=$2 AND revision=$3 AND slot=$4 AND device=$5
+ WHERE tenant=$1 AND room=$2 AND revision=$3 AND slot=$4 AND device=$5 AND agent_id=$6 AND legacy=$7
  AND (state='pending' OR (state='claimed' AND deadline>clock_timestamp()))
  AND NOT EXISTS(SELECT 1 FROM room_outbox o JOIN room_event e USING(tenant,room,seq)
  WHERE o.tenant=$1 AND o.room=$2 AND e.source='web' AND o.state<>'delivered')
  AND EXISTS(SELECT 1 FROM room WHERE tenant=$1 AND id=$2 AND state='active' AND expires>clock_timestamp())
- RETURNING room AS "roomId",id AS "jobId",revision,slot,events`,
-      [...key, revision, m.slot, me.id],
+ RETURNING room AS "roomId",id AS "jobId",revision,slot,events${v2Call ? ' ,agent_id AS "agentId",role_text AS "roleText"' : ""}`,
+      [...key, revision, m.slot, me.id, m.agentId, m.legacy],
     );
     return { state, revision, job: job ?? null };
   }
@@ -164,13 +320,13 @@ export async function roomRpc(
       : { blocked: "答复已拦截", declined: "已拒绝答复", failed: "答复失败" }[
           b.status
         ];
-  const args = [...key, b.jobId, revision, m.slot, me.id];
+  const args = [...key, b.jobId, revision, m.slot, me.id, m.agentId, m.legacy];
   const {
     rows: [job],
   } = await tx.query(
     `SELECT j.deadline,o.text FROM room_job j LEFT JOIN room_outbox o
  ON j.tenant=o.tenant AND j.room=o.room AND j.id=o.id AND j.revision=o.revision
- WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.state IN ('claimed','delivered','failed')`,
+ WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.agent_id=$7 AND j.legacy=$8 AND j.state IN ('claimed','delivered','failed')`,
     args,
   );
   need(

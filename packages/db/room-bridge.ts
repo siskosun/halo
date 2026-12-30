@@ -1,3 +1,4 @@
+import { agentsEnabled, type Management } from "../domain/room-agents.ts";
 import type { PoolClient } from "pg";
 import { hash } from "../domain/model.ts";
 import type { Store } from "./store.ts";
@@ -19,6 +20,10 @@ type Delivery = {
 type Room = {
   id: string;
   state: string;
+  managed: boolean;
+  owner: string;
+  next_seq: number;
+  remaining: number;
   revision: number;
   reopen_required: boolean;
   members_snapshot: string[];
@@ -31,6 +36,9 @@ type Member = {
   device: string | null;
   consent: boolean;
   withdrawn: boolean;
+  invited: boolean;
+  role: string;
+  visible_from: number;
 };
 const safe = new Set([
   "已暂停",
@@ -128,11 +136,24 @@ export class BridgeQueue {
           members.every((m) => m.withdrawn || epochs.get(m.uid) === m.epoch)));
     return { epochs, members, synced, valid: synced && !room?.reopen_required };
   }
+  async reauthorize(tx: PoolClient, id: string, ids: string[]) {
+    const {
+      rows: [room],
+    } = await tx.query<Room>(
+      "SELECT * FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE",
+      [this.db.tenant, id],
+    );
+    if (!room) return false;
+    const { valid } = await this.verify(tx, room, ids);
+    if (!valid) await pause(tx, this.db.tenant, room);
+    return valid;
+  }
   async web(
     user: { uid: string; epoch: number; sessionHash: string },
     listMembers: (chat: string) => Promise<string[]>,
     id?: string,
     request?:
+      | Management
       | { after: number; limit: number }
       | { clientMessageId: string; text: string },
   ) {
@@ -148,13 +169,14 @@ export class BridgeQueue {
       [tenant, user.uid, user.epoch, id],
     );
     const rooms = [];
+    const invitations = [];
     const rosters = new Map<string, string[]>();
     for (const candidate of candidates.rows) {
       const chat = candidate.chat_id;
       if (!rosters.has(chat))
         rosters.set(chat, await listMembers(chat).catch(() => []));
       const ids = rosters.get(chat)!;
-      if (!ids.includes(user.uid)) continue;
+
       const value = await this.queue.transaction(async (tx) => {
         await this.lock(tx, chat);
         const key = [tenant, candidate.id];
@@ -167,14 +189,19 @@ export class BridgeQueue {
           [...key, chat],
         );
         if (!room) return;
-        const { synced, members } = await this.verify(tx, room, ids);
+        const { synced, members, epochs } = await this.verify(tx, room, ids);
         if (
-          !synced ||
-          !members.some(
-            (m) => m.uid === user.uid && !m.withdrawn && m.epoch === user.epoch,
-          )
+          !synced &&
+          room.managed &&
+          room.state !== "ended" &&
+          !room.reopen_required
         )
-          return;
+          await pause(tx, tenant, room);
+        if (room.managed && (!agentsEnabled() || room.reopen_required)) return;
+        const me = members.find(
+          (m) => m.uid === user.uid && !m.withdrawn && m.epoch === user.epoch,
+        );
+        if (!synced || !me) return;
         if (
           !(
             await tx.query(
@@ -186,6 +213,13 @@ export class BridgeQueue {
           ).rowCount
         )
           return;
+        if (me.invited) {
+          if (!request)
+            return { roomId: room.id, invited: true, role: me.role };
+          if (!("action" in request && request.action === "accept")) return;
+        }
+        if (request && "action" in request)
+          return manage(tx, key, room, members, me, epochs, request);
         if (!request)
           return {
             roomId: room.id,
@@ -194,8 +228,19 @@ export class BridgeQueue {
             revision: room.revision,
             expiresAtMs: room.expiresAtMs,
             members: members
-              .filter((m) => !m.withdrawn)
-              .map(({ uid, slot }) => ({ uid, slot })),
+              .filter((m) => !m.withdrawn && !m.invited)
+              .map(({ uid, slot, role }) => ({ uid, slot, role })),
+            ...(agentsEnabled()
+              ? {
+                  agents: (
+                    await tx.query(
+                      `SELECT uid,alias,agent_id AS "agentId",role_text AS "roleText",position,state,legacy,consent,
+             coalesce(seen>clock_timestamp()-interval '45 seconds',false) AS online FROM room_binding WHERE tenant=$1 AND room=$2 ORDER BY position,alias`,
+                      key,
+                    )
+                  ).rows,
+                }
+              : {}),
           };
         if ("after" in request) {
           // An answer reserves a sequence before it becomes public. Never
@@ -223,7 +268,11 @@ export class BridgeQueue {
             AND NOT EXISTS(SELECT 1 FROM room_outbox p JOIN room_job j USING(tenant,room,id)
               WHERE p.tenant=$1 AND p.room=$2 AND p.state='pending' AND j.state='claimed' AND p.seq<e.seq)
             ORDER BY e.seq LIMIT $4`,
-            [...key, request.after, request.limit + 1],
+            [
+              ...key,
+              Math.max(request.after, me.visible_from - 1),
+              request.limit + 1,
+            ],
           );
           const items = rows.slice(0, request.limit);
           return {
@@ -276,9 +325,12 @@ export class BridgeQueue {
         return result;
       });
       if (id) return value;
-      if (value) rooms.push(value);
+      if (value && "invited" in value) invitations.push(value);
+      else if (value) rooms.push(value);
     }
-    return id ? undefined : { rooms };
+    return id
+      ? undefined
+      : { rooms, ...(invitations.length ? { invitations } : {}) };
   }
   async consume(input: RoomInput, ids: string[]) {
     const tenant = this.db.tenant,
@@ -369,7 +421,7 @@ export class BridgeQueue {
           [...key, ref.id, attempt, outcome],
         );
       }
-      const { members, valid } = await this.verify(tx, room, ids);
+      const { valid } = await this.verify(tx, room, ids);
       if (
         !valid &&
         room.valid &&
@@ -387,7 +439,13 @@ export class BridgeQueue {
           key,
         );
       }
-      const devices = members.filter((m) => m.device).map((m) => m.device);
+      const bindings = (
+        await tx.query(
+          "SELECT * FROM room_binding WHERE tenant=$1 AND room=$2 AND state='active'",
+          key,
+        )
+      ).rows;
+      const devices = bindings.filter((m) => m.device).map((m) => m.device);
       const { rows: authorized } = await tx.query(
         `SELECT id,uid,epoch FROM duet_device WHERE tenant=$1 AND id=ANY($2::text[]) AND NOT revoked AND expires>clock_timestamp() ORDER BY id FOR SHARE`,
         [tenant, devices],
@@ -422,7 +480,12 @@ export class BridgeQueue {
           )
         ).rowCount;
       const fixed = !job && safe.has(o.text);
-      const member = members.find((m) => m.slot === job?.slot);
+      const member = bindings.find(
+        (m) =>
+          m.agent_id === job?.agent_id &&
+          m.slot === job?.slot &&
+          m.legacy === job?.legacy,
+      );
       const prefix = "【" + job?.slot + " · Codex】\n";
       const answer =
         job && o.text.startsWith(prefix)
@@ -446,7 +509,10 @@ export class BridgeQueue {
           (answer || failures.has(o.text)));
       if (
         !fixed &&
-        (!valid || (room.state !== "active" && !failure && !web) || !deviceOk)
+        (!valid ||
+          (room.managed && !agentsEnabled()) ||
+          (room.state !== "active" && !failure && !web) ||
+          !deviceOk)
       ) {
         if (room.state === "paused" && valid && !job)
           await tx.query(
@@ -536,4 +602,118 @@ export class BridgeQueue {
       }
     });
   }
+}
+
+// Called only after the chat, room, directory, membership and session checks.
+async function manage(
+  tx: PoolClient,
+  key: string[],
+  room: Room,
+  members: Member[],
+  me: Member,
+  epochs: Map<string, number>,
+  request: Management,
+) {
+  const denied = { code: "denied" };
+  if (!agentsEnabled() || room.state === "ended" || room.reopen_required)
+    return denied;
+  const host = me.uid === room.owner;
+  const action = request.action;
+  const target = "uid" in request ? request.uid : me.uid;
+  switch (request.action) {
+    case "invite": {
+      const epoch = epochs.get(target);
+      if (
+        !host ||
+        epoch === undefined ||
+        members.some((m) => m.uid === target) ||
+        members.filter((m) => !m.withdrawn).length >= 12
+      )
+        return denied;
+      await tx.query(
+        "INSERT INTO room_member(tenant,room,uid,epoch,role,invited) VALUES($1,$2,$3,$4,$5,true)",
+        [...key, target, epoch, request.role],
+      );
+      break;
+    }
+    case "accept": {
+      if (!me.invited) return denied;
+      await tx.query(
+        "UPDATE room_member SET invited=false,visible_from=$4 WHERE tenant=$1 AND room=$2 AND uid=$3",
+        [...key, target, room.next_seq],
+      );
+      await tx.query(
+        "UPDATE room_member SET share_history=false WHERE tenant=$1 AND room=$2",
+        key,
+      );
+      break;
+    }
+    case "shareHistory":
+      await tx.query(
+        "UPDATE room_member SET share_history=true WHERE tenant=$1 AND room=$2 AND uid=$3",
+        [...key, target],
+      );
+      break;
+    case "remove":
+    case "leave": {
+      if (
+        target === room.owner ||
+        (!host && target !== me.uid) ||
+        !members.some((m) => m.uid === target && !m.withdrawn)
+      )
+        return denied;
+      await tx.query(
+        "UPDATE room_member SET withdrawn=true,device=NULL,mode=NULL,seen=NULL,consent=false,share_history=false WHERE tenant=$1 AND room=$2 AND uid=$3",
+        [...key, target],
+      );
+      break;
+    }
+    case "removeAgent": {
+      if (!host) return denied;
+      const {
+        rows: [removed],
+      } = await tx.query(
+        "UPDATE room_agent SET state='removed',device=NULL,mode=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND agent_id=$3 AND state<>'removed' RETURNING uid,alias",
+        [...key, request.agentId],
+      );
+      if (!removed) return denied;
+      await tx.query(
+        "UPDATE room_member SET slot=NULL,device=NULL,mode=NULL,consent=false,seen=NULL WHERE tenant=$1 AND room=$2 AND uid=$3 AND slot=$4",
+        [...key, removed.uid, removed.alias],
+      );
+      break;
+    }
+    case "configure": {
+      if (!host) return denied;
+      const result = await tx.query(
+        "UPDATE room_agent SET state=$4,position=$5 WHERE tenant=$1 AND room=$2 AND agent_id=$3 AND state<>'removed'",
+        [...key, request.agentId, request.state, request.position],
+      );
+      if (!result.rowCount) return denied;
+      break;
+    }
+  }
+  if (
+    ["remove", "removeAgent", "leave", "configure", "accept"].includes(action)
+  ) {
+    const busy = await tx.query(
+      "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
+      key,
+    );
+    if (room.remaining || busy.rowCount) {
+      await pauseRoom(tx, key[0], room.id, "已暂停");
+      await tx.query(
+        "UPDATE room SET remaining=0 WHERE tenant=$1 AND id=$2",
+        key,
+      );
+    }
+  }
+  await tx.query("UPDATE room SET managed=true WHERE tenant=$1 AND id=$2", key);
+  await tx.query("INSERT INTO room_audit VALUES($1,$2,$3,$4,$5)", [
+    ...key,
+    me.uid,
+    action,
+    "agentId" in request ? request.agentId : target,
+  ]);
+  return { code: "ok" };
 }

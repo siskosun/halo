@@ -240,7 +240,7 @@ try {
         (await write(ask, { ...headers, "x-wb-csrf": "" })).statusCode,
         404,
       );
-      assert.equal((await write({ ...ask, target: "C" })).statusCode, 400);
+      assert.equal((await write({ ...ask, target: "G" })).statusCode, 400);
       assert.equal((await get(path + "/events?limit=101")).statusCode, 400);
       const list = await get("/rooms");
       assert.match(String(list.headers["cache-control"]), /no-store/);

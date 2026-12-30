@@ -76,3 +76,18 @@ active / paused / ended ──开房满 24 小时──> 清除
 400 检查字段，401 重新授权，403 核对设备与槽位，404 检查开关和本人列表，409 刷新状态并停止旧任务，429 退避后重试。不要靠重绑绕过冲突。
 
 先执行锁文件安装和 `npm run build`，再运行 `npm run typecheck` 与 `node node_modules/tsx/dist/cli.mjs tests/room-rpc.ts`、同入口的 `tests/duet.ts` 和 `tests/room-domain.ts`。停用时关闭开关并停止桥接，回退代码，保留追加迁移及历史表。
+
+## 多 Agent 协议 agentsV2
+
+[一期 JSON](../tests/fixtures/room-v1.json) 保持原结构。[V2 JSON](../tests/fixtures/room-agents.json) 展示同一设备发现房间、绑定、查询、领取、答复、解绑。沿用 HTTPS、设备令牌和 /duet/rpc。先发 `{"op":"room_list","agentsV2":true}`，只在收到 agentsV2=true 时使用新协议。旧服务不识别可重新发一期列表，不能将 V2 任务降级提交。未带标志的列表只显示本人仍由一期协议管理的 A/B 槽。
+
+以下请求都带 roomId 和 agentsV2=true。列表仅用于发现，绑定、查询和任务操作还要复核实时群名单、目录及房间版本。名单或目录授权变化会锁定房间，按桥接流程结束重开、重新邀请并由每人重新授权。
+
+- room_agents 返回本人 Agent 的 agentId、alias、roleText、position、state、legacy 和 boundHere。设备只在本机保存线程对应关系，以 roomId 和 agentId 为键。
+- room_agent_bind 传 alias（A 到 F）、consent=true、mode（review 或 auto），roleText 可省略，最多 240 个 UTF-16 单元。本人已有空闲的 A/B 兼容位可以直接接管，已绑旧设备须先解绑。更新本人同设备的绑定须同时提供 agentId 和原别名，职责变更从下一次调度生效，模式变更暂停。职责是用户输入，不能授予工具权限。每人上限两个，房内最多六个，暂停及已解绑的保留位计入限额。
+- room_agent_poll 按 agentId 更新心跳并领取，job 在一期字段上增加 agentId、roleText。并发重试返回同一 jobId，客户端须去重。room_result 须带该 agentId 和 agentsV2=true，其余字段及期限同上。room_agent_unbind 按 agentId 撤销本人当前设备上的单个绑定并暂停，保留其他绑定。
+- 讨论按 active 名单的 position 升序轮转，同位置按别名排序。轮数乘以人数得到答复次数，仍受每分钟 12 次限制。点名 A 到 F 优先。选中设备离线暂停。网页人员确认、移除或发言名单变更会中止进行中的讨论，房主继续后可重新发起。
+
+服务默认启用 V2，需配置与网页相同的群成员来源。回退先暂停或结束已使用新版管理或绑定的房间，再设 WB_ROOM_AGENTS_V2=false 重启服务及桥接。管理和新版 RPC 停用，已使用 V2 的房间停止调度，旧设备不能接收新版任务。未升级房间继续使用一期流程。保留追加迁移及历史表，勿直接运行不写 agent_id 的旧版服务。恢复时重新打开开关并检查状态。
+
+用隔离库运行 `node node_modules/tsx/dist/cli.mjs tests/room-agents.ts`，另回归一期 RPC、讨论、桥接与网页。模拟测试不覆盖真实群、双机或本机线程权限。
