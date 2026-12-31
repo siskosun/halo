@@ -1,0 +1,146 @@
+# 汇报约定（C01 #160）
+
+本单只保存“本人、话题、工作和受众”之间的汇报约定，并在唯一一处策略检查里决定约定的公开状态。它不发送任何消息、不写公开事件与 outbox、不接管或暂停房间与任务：约定被停发、冻结或到期时，已获授权的工作照常进行，只是自动外发不再被允许。真实外发属 C02；自然语言与控制入口接线属 C04/B07、CTRL；三期 `taskId` 语义属 T01；B06 邀请与私有待办不在本单。
+
+## 术语与枚举
+
+- `audience`：`self` < `room` < `group`（可见与可外发宽度升序）。
+- `mode`：`off` < `review` < `final` < `milestone` < `live`（自动外发强度升序）。缺省或非法一律按 `review`（fail-safe）；`off` 表示停发。
+- `trigger`：`manual` < `on_result` < `on_milestone` < `on_progress`（宽度升序），只作存储与扩大判定，实际触发由 C02 依据 `phase`/`occurredAt` 执行。
+- 合法 `mode × trigger`：`off`、`review`、`live` 接受任意 trigger；`final` 仅 `manual`/`on_result`；`milestone` 仅 `manual`/`on_result`/`on_milestone`。非法组合在输入时返回 `invalid`，在待确认方案里则使清单 `trigger=false` 不可确认。
+- `state`：`active`（约定有效）、`frozen`（自动外发被冻结，保留原文待本人处理）、`expired`（已到有效到期，只标记不删行）。只属于 report 自身，与房间/任务/outbox 的工作状态严格分开。
+- `publication`：`{effectiveAudience, outbound}`，`outbound` ∈ `allowed` | `review` | `stopped` | `frozen` | `expired`。
+- `policyVersion`：单个 report 的整数版本，创建为 1，每次被接受的变更 +1，与 `room.revision` 解耦。`room_report_change` 只追加、版本连续无跳号。
+- `consent`：只接受 `true` 字面量，只能来自 owner 本人已认证入口（网页会话或本人有效设备）的显式提交。
+
+## 唯一策略检查 decideReport 与分类器
+
+`packages/domain/room-report.ts` 是纯函数模块，无 IO、时间由调用方注入。网页路由、设备 RPC、将来的 C02 提交复核、C04/B07 自然语言入口与 CTRL append/replace 都只调用同一个 `decideReport(start, directive)`，返回 `{outcome, code, next?, pending?, publication}`。`outcome` ∈ `allow` | `require_review` | `stop` | `freeze` | `require_confirm` | `reject_stale` | `reject_expired` | `reject_unauthorized` | `reject_conflict`。
+
+### 分类器句式表
+
+`classifyReportInstruction(text, source)`：`source` ∈ `web` | `device` | `control` 视为可信入口（调用方须已用服务端鉴权确认 actor）；`material` | `quote` | `other_person` | `model_output` 一律 `unauthorized`，永不授权、永不扩大。可信来源先 trim、折叠内部空白并去掉前导的“补充[:：]”“替换为”“替换[:：]”，再按精确句式定类（宁可保守冻结，也不把含混文本当扩大）：
+
+| 类别 | 精确句式示例 | 决策 |
+| --- | --- | --- |
+| `negate` | “补充：严禁发群”“停止发群”“不要自动发到群”（不含“先不发/暂不发”等延后语义） | 立即 `stop`：`mode=off`，`audience` 不动，`state=active`，version+1，不受旧版本阻挡 |
+| `replace_require_review` | “替换为：结果先给我确认，群里先不发”“换成先审，群里先不发” | 立即收紧为 `mode=review` 且 `audience` 不超过 `room`，version+1，无待确认 |
+| `require_review` | “补充：发群前让我审核”“发群前先让我审核”“发之前让我确认” | 立即收紧为 `mode=review`，version+1，无待确认 |
+| `widen` | “可以直接发群”“不用审核直接发” | 走扩大确认（首次只出待确认方案） |
+| `ambiguous` | “群里先不发”“发到群里时大家看一下” | `freeze`：`state=frozen`，version+1；原文原样存入待确认 `original_text`，仅 owner 本人可见 |
+| `none` | “补充：今天下午先把排期定下来”（不含汇报意图关键词） | `allow`：普通材料/普通发言，状态与版本不变 |
+
+`replace_require_review` 判定为“要求先审 且 明确不发群”同时成立；`negate` 优先于含混，带“先不发/暂不发”等延后语义的否定按含混处理，绝不视为扩大。
+
+### 扩大确认与核对清单
+
+任一严格变宽（`mode` 序上升、`audience` 序上升、`trigger` 更宽、`expiresAtMs`/`taskExpiresAtMs` 更晚、`state` 由 `frozen`/`expired` 恢复 `active`、或任何使有效受众变宽/到期变晚的改动）第一次不生效：返回 `confirm_required` 并持久化 `room_report_pending(kind='widen_auto')`，方案含 `plan {target, author?, checklist {task, group, trigger, expiry, authors, policy}}`。确认时在同一事务内重新逐项核对，全部通过才 version+1 生效（`state=confirmed`）：
+
+| 清单项为 false | 结果 |
+| --- | --- |
+| 方案过期或已到有效到期 | `expired`（方案置 `expired`） |
+| `baseVersion` ≠ 当前版本，或 `observedVersion` ≠ `baseVersion` | `stale_revision`（方案置 `stale`） |
+| 群未变更基线被破坏（`chat_id`/成员快照变化、`reopen_required`、`state='ended'`） | `group_changed` |
+| 作者许可缺失（撤权/未同意/离房） | `author_denied` |
+| 任务归属不成立 | `task_denied` |
+| 房间策略收紧到不允许 | `policy_denied` |
+| `mode × trigger` 组合非法 | `invalid` |
+| 到期已过 | `expired` |
+
+`withdraw` 撤回本人待确认方案（`state=withdrawn`）；无 pending 时幂等 `ok`。`ambiguous_text` 方案只能经 `stop` 或收紧类指令解决，任何 action 都不能把含混原文当作扩大授权（`confirm`/`withdraw` 指向它返回 `conflict`）。同一 `requestId` 回放先于版本校验；扩大/确认类 `observedVersion` 过期返回 `stale_revision`，永不重启。
+
+## 转移矩阵与六组验收
+
+`tests/fixtures/room-report.json`（`version: 1`）是转移规则的唯一事实源：`instructions[]`（17 条分类样例）、`matrix[]`（67 条 start/directive/expect，`versionDelta`、`pendingKind`、`effectiveAudience`、`outbound`、`autoOutboundAllowed: false`）、`samples`（create/act 正反样例）。`tests/room-report.ts` 逐条运行、校验 schema 并复跑确定同输入同输出。
+
+必含六组验收：起始 `live` 与 `final` × 指令“补充：发群前让我审核”“补充：严禁发群”“替换为：结果先给我确认，群里先不发”。六组均 `autoOutboundAllowed=false`、`outcome ≠ allow`、无任何自动提交路径。其余覆盖：普通材料 `allow`；引用/他人/模型输出 `unauthorized`；含混冻结且冻结后不改工作状态；旧版本扩大 `stale_revision`；过期确认拒绝；作者撤权/离房；owner 试图恢复被撤权作者被拒；群变更冻结；策略 `full`/`digest`/`notice` 对 `group` 的截断；撤回后的静默保持；停发与确认并发只成功一次。
+
+## 有效受众与到期
+
+- 有效受众（只收紧不放宽）：`effectiveAudience = min(report.audience, 房间策略上限, 所有 active 作者 max_audience, 作者 consent 未给出时按 self)`；任一作者 `revoked` 时归 `self` 并使 report 冻结。房间策略上限直接复用已合入的 `outboundAllowed(room.sync_policy, "summary")`（`packages/domain/room-sync.ts`）：`full`/`digest` → 允许 `group`；`notice` 或任何非法/未来值 → 截到 `room`。策略收紧即时影响判定，不重写 report 行，也不复制 W05 的矩阵。
+- 有效到期：`effectiveExpiresAtMs = min(所有非空值) {report.expiresAtMs, 任务期限 task_deadline, room.expires, 如绑定 agentId 则 owner 该 Agent 的 duet_device.expires}`。绑定的 Agent 设备须状态 active、已同意、未撤销且设备未过期，否则视为无授权（按已到期处理）。`nowMs >= effectiveExpiresAtMs` 时 `publication.outbound='expired'`，确认与扩大一律 `reject_expired`，只落库标记、保留记录与版本。时间在锁内以服务端 `clock_timestamp()` 重算，不信任客户端时间。
+- 待确认方案有效期：`min(now + REPORT_CONFIRM_TTL_MS(15 分钟), report 有效到期)`。
+
+## 作者与撤权
+
+- 创建者即 owner 并自动成为作者（`max_audience=report.audience`、`state=active`、`consent=true`）。其他成员作为作者加入时一律以 `max_audience='self'`、`state='active'`、`consent=false` 起步，不产生额外授权。
+- 只有作者本人可改自己的作者行：`author_consent {maxAudience}` 设自己的上限并同意，若使有效受众变宽则同样走 `confirm_required` 由 owner 确认；`author_revoke` 置 `revoked`、`consent=false` 并冻结 report（version+1、作废 pending 扩大方案、code `revoked`）。
+- owner 不能修改、删除他人作者行，不能代签，也不能单方面恢复被撤权作者：owner 发出的恢复类指令只出待确认方案且 `checklist.authors=false`，确认返回 `author_denied`。只有该作者本人再次 `author_consent` 才能恢复。
+- 作者退出房间（`room_member.withdrawn` 或目录不再有效）时，服务端在锁内把其作者行置 `revoked`（change 记录 `source='system'`），同样冻结 report。撤销优先于并发确认：撤权先到使版本前进，随后确认即 `stale_revision`。
+
+## 群变更基线
+
+创建时记录 `group_chat_id`（`room.chat_id`）与 `members_snapshot`（排序后的 uid 数组）作为基线；确认扩大时重写基线。判定时若 `room.chat_id`、成员快照与基线不一致，或 `room.reopen_required`、`room.state='ended'`，即 `freeze`（version+1，作废 pending 扩大方案）并返回 `frozen`；此后只能由 owner 走新的扩大确认恢复，且共同成果仍需全部作者许可。
+
+## 权限、状态码与隐私
+
+- 只有 owner 本人可创建、停发、调整约定与确认扩大；只有作者本人可改自己的作者行；host 不获得代管他人汇报的入口。旁听（observer）可读本人列表（通常为空），写操作 `denied`。
+- 网页：开关关闭、未登录、缺 CSRF、跨源、非成员、房间不存在/目录或快照不一致一律 404 空体（跨源由全局 `http.ts` 先行拒绝返回 403）；坏 body 400；业务拒绝 409。接受类结果 `ok`/`stopped`/`review_required`/`replace_review`/`frozen`/`confirm_required`/`confirmed`/`withdrawn`/`revoked` 返回 200；`invalid` 400；其余 409。
+- 设备：仅 owner 本人或作者本人可读/决策，非本人 `reportId` 一律 404 不泄露存在性；业务拒绝 `invalid` 400、`denied`/`unauthorized` 403、其余 409。
+- 隐私：`reports` 只含 owner=本人，`workRef`、`pending.plan`、`originalText` 仅 owner 本人视图可见；`authored` 只给受限 DTO，不含 `workRef`、`taskId`、pending 细节或原文。含混原文只进 `room_report_pending.original_text`，不写公开事件、outbox、审计或日志，响应经白名单投影。
+- 与工作隔离：本单任何路径都不执行 `UPDATE room`/`room_job`/`room_outbox`/`room_request`/`room_control`/`room_member_sync_proposal`，停发不暂停房间、不取消工作、不清 `sync_proposal`；测试以操作前后快照断言（含 `room.revision` 不变）。
+
+## 路由与 DTO
+
+网页路由（`apps/server/room-web.ts`，仅在 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且协议协商通过时注册）：
+
+- `GET /rooms/:id/reports`（严格 query `{}` 或 `{topicId?}`）→ `{reports: […], authored: […]}`。`reports` 项：`{reportId, topicId, agentId?, taskId?, workRef?, audience, mode, trigger, expiresAtMs, effectiveExpiresAtMs, policyVersion, state, consent, createdAtMs, updatedAtMs, publication, authors: [{uid, maxAudience, state, consent, self}], pending?: {planId, kind, expiresAtMs, plan?, originalText?}}`。`authored` 项：`{reportId, topicId, ownerUid, audience, mode, trigger, state, policyVersion, publication, author: {maxAudience, state, consent}}`。
+- `POST /rooms/:id/reports`：严格 body `{requestId, expectedVersion, topicId, agentId?, taskId?, workRef?, audience, mode?='review', trigger?='on_result', expiresAtMs, taskExpiresAtMs?, authors?, consent: true}`。`expectedVersion` 必须等于当前 `room.revision`（否则 `stale_revision` 无副作用，409）；`topicId` 必须存在本房（缺默认话题时在事务内幂等落地）；`expiresAtMs`/`taskExpiresAtMs` 必须晚于当前时间；`authors` 须为本房 active 非 observer 成员、去重且不含 owner；`agentId` 须为本人本房有效绑定。成功 `{code: "ok", reportId, topicId, policyVersion: 1, publication, state, mode, audience, trigger, expiresAtMs, effectiveExpiresAtMs}`。
+- `POST /rooms/:id/reports/:reportId`：严格 body `{requestId, expectedVersion, action, …}`，`action` ∈ `stop` | `update` | `instruction` | `confirm` | `withdraw` | `author_consent` | `author_revoke`，各动作载荷与上文一致。返回 `{code, outcome, reportId, policyVersion, publication, pending?}`；`pending` 含 `planId`，`confirm` 用 `planId` + `consent: true` 确认。
+
+设备 RPC（`apps/server/room-rpc.ts`，仅新增两个 op，需 `agentsV2: true` 与 `collabV1: true`，默认关闭）：`room_report_get {roomId, reportId?}` 返回与网页相同的 `{reports, authored}` 视图；`room_report_decide {roomId, reportId, requestId, decision, …}` 与网页共用同一入参校验、同一 `decideReport`、同一锁顺序与同一 `requestId` 幂等域（跨入口同 `requestId` 异载荷返回 `conflict`）。设备不能创建 report，不能替他人决策，不能以 Agent/模型身份授权。
+
+正反样例完整清单见 `tests/fixtures/room-report.json` 的 `samples.create`、`samples.act` 与 `samples.invalid`（17 条非法请求：缺 consent、他人 reportId、多余字段、坏 requestId、非法 mode/audience/trigger、非法到期、空指令、超长指令、坏 planId 等）。
+
+## 存储与迁移
+
+`migrations/room_reports.sql` 以 `CREATE TABLE IF NOT EXISTS` 与部分唯一索引追加 5 张表，零回填，不建触发器，无到 `room_job`/`room_outbox`/`room_request`/`room_turn` 的外键：
+
+| 表 | 主键 | 说明 |
+| --- | --- | --- |
+| `room_report` | (tenant, room, id) | 约定本身：`topic_id`、`owner_uid`、`agent_id?`、`task_id?`、`work_ref?`、`audience`、`mode`（默认 review）、`trigger`（默认 on_result）、`expires`、`task_deadline?`、`policy_version`（默认 1）、`state`（默认 active）、`consent`、`group_chat_id?`、`members_snapshot?`、时间戳。FK `(tenant,room)→room` 级联；FK `(tenant,room,topic_id)→room_topic` 不级联删报告 |
+| `room_report_author` | (tenant, room, report, uid) | `max_audience`（默认 self）、`state`（active/revoked）、`consent`（默认 false）；不设到 `room_member` 的外键，离房只置 revoked 不删行 |
+| `room_report_pending` | (tenant, room, id) | `kind`（widen_auto/ambiguous_text）、`base_version`、`plan`、`original_text?`、`state`（pending/confirmed/withdrawn/expired/stale/superseded）、`created_by`、`expires`、`decided_at?`；部分唯一索引保证同一 report 同时最多一条 pending |
+| `room_report_change` | (tenant, room, report, version) | 只追加：`actor_uid`、`source`（web/device/instruction/author/policy/expiry/system）、`decision`、`mode?`、`audience?`、`trigger?`、`effective_audience?`、`state?`、`detail jsonb` |
+| `room_report_request` | (tenant, room, uid, client_id) | 网页与设备共享的幂等域：`command = "report:" + hash(规范化载荷)`、`result jsonb`；只记录产生落库副作用的接受类结果，拒绝类不记，可原样重试；同 requestId 异载荷返回 `conflict` 无副作用 |
+
+`packages/db/store.ts` 的迁移清单在 `room_controls.sql` 之后登记 `room_reports.sql`；旧库升级按顺序重跑该文件两次无错无重复，房间级联删除会清空这 5 张表的相关行。
+
+## 验证
+
+Halo 根目录（Node ≥22.13，隔离 PostgreSQL 集群，虚构材料）：
+
+```
+npm run typecheck
+npm run format:check
+npm run test:production-config
+npm run build
+node node_modules/tsx/dist/cli.mjs tests/room-report.ts
+node node_modules/tsx/dist/cli.mjs tests/room-sync.ts
+node node_modules/tsx/dist/cli.mjs tests/room-web.ts
+node node_modules/tsx/dist/cli.mjs tests/room-rpc.ts
+node node_modules/tsx/dist/cli.mjs tests/room-topics.ts
+node node_modules/tsx/dist/cli.mjs tests/room-controls.ts
+node node_modules/tsx/dist/cli.mjs tests/room-requests.ts
+node node_modules/tsx/dist/cli.mjs tests/room-profiles.ts
+node node_modules/tsx/dist/cli.mjs tests/room-agents.ts
+node node_modules/tsx/dist/cli.mjs tests/room-domain.ts
+node node_modules/tsx/dist/cli.mjs tests/room-bridge.ts
+node node_modules/tsx/dist/cli.mjs tests/room-dialogue.ts
+node node_modules/tsx/dist/cli.mjs tests/room-collab-contract.ts
+node node_modules/tsx/dist/cli.mjs tests/duet.ts
+```
+
+`tests/room-report.ts` 覆盖：分类器、67 条转移矩阵与六组验收、缺省与开关交集、旧库升级与约束/级联/重跑、开关与 404 隔离、创建默认与幂等、列表 DTO 白名单、停发与即时收紧、共同成果与扩大确认、含混冻结与原文隔离、到期取最早、作者撤权与恢复、设备 RPC 共享决策、版本连续与 change 只追加、旁听与暂停前置门、作者离房撤权与群变更冻结。模拟测试不代表真实外发验收。
+
+## 回退
+
+关闭 `WB_ROOM_COLLAB_V1`（或回退代码）即无新路由与新 op：网页 `/rooms/:id/reports*` 与设备 `room_report_*` 一律不可达。已存的约定、作者、待确认方案、变更记录与幂等行保留（只追加不删），不写 down migration；未提交的自动外发自然冻结，不停止已获授权的工作，不依赖桥接回退。
+
+## 未覆盖项
+
+- 真实外发（群/飞书投递与复核调用点）属 C02；本单只提供 `decideReport` 与 `publication`。
+- 自然语言与控制入口接线属 C04/B07 与 CTRL；本单已提供 `instruction` 动作和 `classifyReportInstruction`，但未改 `room-controls.ts`、`room-sync.ts`、`room-bridge.ts`。
+- 三期 `taskId` 语义属 T01：当前 `taskId` 只作不透明文本存储，`taskExpiresAtMs` 由创建方显式给出。
+- B06 邀请、私有待办与 `room_invitation*` 不在本单。
+- 桌面/移动端 UI 未新增页面；只提供网页路由与 DTO。

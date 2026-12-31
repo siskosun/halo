@@ -38,6 +38,20 @@ import {
   summaryDraftText,
 } from "../../packages/domain/room-sync.ts";
 import { need } from "../../packages/domain/model.ts";
+import {
+  deviceReportDecide,
+  deviceReportGet,
+  loadReportRoom,
+  reportAct,
+  reportCodeStatus,
+  reportsEnabled,
+} from "../../packages/db/room-report.ts";
+import {
+  reportAudience,
+  reportInstructionText,
+  reportMode,
+  reportTrigger,
+} from "../../packages/domain/room-report.ts";
 import type { Slot } from "../../packages/contracts/room.ts";
 import type { Device } from "./duet.ts";
 
@@ -75,6 +89,41 @@ export const roomCommand = z.discriminatedUnion("op", [
     collabV1: z.literal(true).optional(),
     profileId: z.union([profileIdSchema, z.null()]).optional(),
     topicId: z.uuid().optional(),
+  }),
+  // C01 (#160): report conventions. Both operations require the literal
+  // agentsV2 + collabV1 negotiation bits; payload strictness for the decision
+  // is re-checked against the shared reportAct schema before any write.
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_report_get"),
+    collabV1: z.literal(true),
+    reportId: z.uuid().optional(),
+  }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_report_decide"),
+    collabV1: z.literal(true),
+    reportId: z.uuid(),
+    requestId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+    expectedVersion: z.int().min(1).optional(),
+    decision: z.enum([
+      "stop",
+      "update",
+      "confirm",
+      "withdraw",
+      "instruction",
+      "author_consent",
+      "author_revoke",
+    ]),
+    mode: reportMode.optional(),
+    audience: reportAudience.optional(),
+    trigger: reportTrigger.optional(),
+    expiresAtMs: z.int().min(1).optional(),
+    taskExpiresAtMs: z.int().min(1).optional(),
+    text: reportInstructionText.optional(),
+    planId: z.uuid().optional(),
+    maxAudience: reportAudience.optional(),
+    consent: z.literal(true).optional(),
   }),
   z.strictObject({
     ...v2,
@@ -117,6 +166,22 @@ export const roomCommand = z.discriminatedUnion("op", [
 ]);
 type Command = z.infer<typeof roomCommand>;
 const ok = { ok: true };
+
+// Business rejections of the report decision keep the existing Problem
+// conventions: invalid input 400, unauthorised 403, stale/conflict/expired 409.
+const reportRpcRejects: Record<string, { status: number; message: string }> = {
+  invalid: { status: 400, message: "协议不匹配" },
+  denied: { status: 403, message: "未授权" },
+  unauthorized: { status: 403, message: "未授权" },
+  group_changed: { status: 409, message: "群或名单已变更" },
+  author_denied: { status: 409, message: "作者未同意" },
+  policy_denied: { status: 409, message: "房间策略不允许" },
+  task_denied: { status: 409, message: "任务不可用" },
+  stale_revision: { status: 409, message: "版本已变更" },
+  conflict: { status: 409, message: "请求冲突" },
+  expired: { status: 409, message: "已过期" },
+  no_pending: { status: 409, message: "没有待确认方案" },
+};
 
 // Serialize the discovery of a device's rooms with any new binding, including
 // a binding in a room that wasn't visible when revocation began.
@@ -396,6 +461,65 @@ export async function roomRpc(
       };
     }
     return { ok: true, agentId: id, agentsV2: true };
+  }
+  if (b.op === "room_report_get" || b.op === "room_report_decide") {
+    need(
+      reportsEnabled() &&
+        negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
+        collabSchedulingEnabled(),
+      "协议不匹配",
+      400,
+    );
+    // The room row is already locked FOR UPDATE by refreshRoom above; this
+    // read only adds the columns the report decision needs (chat_id, roster
+    // snapshot, sync_policy, expiry).
+    const reportRoom = await loadReportRoom(tx, t, b.roomId);
+    need(reportRoom, "未找到", 404);
+    if (b.op === "room_report_get") {
+      const view = await deviceReportGet(tx, t, me.uid, reportRoom, b.reportId);
+      need(view, "未找到", 404);
+      return view;
+    }
+    // Strict schemas reject unrecognised keys even when their value is
+    // undefined, so only defined payload fields are forwarded.
+    const actPayload: Record<string, unknown> = {
+      action: b.decision,
+      requestId: b.requestId,
+    };
+    const optionalActFields = [
+      "expectedVersion",
+      "mode",
+      "audience",
+      "trigger",
+      "expiresAtMs",
+      "taskExpiresAtMs",
+      "text",
+      "planId",
+      "maxAudience",
+      "consent",
+    ] as const;
+    for (const key of optionalActFields) {
+      if (b[key] !== undefined) actPayload[key] = b[key];
+    }
+    const parsed = reportAct.safeParse(actPayload);
+    need(parsed.success, "协议不匹配", 400);
+    const result = await deviceReportDecide(
+      tx,
+      t,
+      me.uid,
+      reportRoom,
+      b.reportId,
+      parsed.data,
+    );
+    need(result, "未找到", 404);
+    if (reportCodeStatus(result.code) !== 200) {
+      const info = reportRpcRejects[result.code] ?? {
+        status: 409,
+        message: "请求被拒绝",
+      };
+      need(false, info.message, info.status);
+    }
+    return result;
   }
   const m = mine.find((a) =>
     v2Call ? !a.legacy && "agentId" in b && a.agentId === b.agentId : a.legacy,

@@ -1,0 +1,4543 @@
+{
+  "version": 1,
+  "instructions": [
+    {
+      "text": "补充：发群前让我审核",
+      "source": "web",
+      "expect": {
+        "kind": "require_review"
+      }
+    },
+    {
+      "text": "发群前先让我审核",
+      "source": "web",
+      "expect": {
+        "kind": "require_review"
+      }
+    },
+    {
+      "text": "发之前让我确认",
+      "source": "device",
+      "expect": {
+        "kind": "require_review"
+      }
+    },
+    {
+      "text": "补充：严禁发群",
+      "source": "web",
+      "expect": {
+        "kind": "negate"
+      }
+    },
+    {
+      "text": "停止发群",
+      "source": "web",
+      "expect": {
+        "kind": "negate"
+      }
+    },
+    {
+      "text": "不要自动发到群",
+      "source": "control",
+      "expect": {
+        "kind": "negate"
+      }
+    },
+    {
+      "text": "替换为：结果先给我确认，群里先不发",
+      "source": "web",
+      "expect": {
+        "kind": "replace_require_review"
+      }
+    },
+    {
+      "text": "换成先审，群里先不发",
+      "source": "web",
+      "expect": {
+        "kind": "replace_require_review"
+      }
+    },
+    {
+      "text": "群里先不发",
+      "source": "web",
+      "expect": {
+        "kind": "ambiguous"
+      }
+    },
+    {
+      "text": "发到群里时大家看一下",
+      "source": "web",
+      "expect": {
+        "kind": "ambiguous"
+      }
+    },
+    {
+      "text": "可以直接发群",
+      "source": "web",
+      "expect": {
+        "kind": "widen"
+      }
+    },
+    {
+      "text": "不用审核直接发",
+      "source": "device",
+      "expect": {
+        "kind": "widen"
+      }
+    },
+    {
+      "text": "补充：今天下午先把排期定下来",
+      "source": "web",
+      "expect": {
+        "kind": "none"
+      }
+    },
+    {
+      "text": "可以发群",
+      "source": "quote",
+      "expect": {
+        "kind": "unauthorized"
+      }
+    },
+    {
+      "text": "可以直接发群",
+      "source": "other_person",
+      "expect": {
+        "kind": "unauthorized"
+      }
+    },
+    {
+      "text": "补充：发群前让我审核",
+      "source": "model_output",
+      "expect": {
+        "kind": "unauthorized"
+      }
+    },
+    {
+      "text": "严禁发群",
+      "source": "material",
+      "expect": {
+        "kind": "unauthorized"
+      }
+    }
+  ],
+  "matrix": [
+    {
+      "id": "live-review-instruction",
+      "note": "live 起始：补充：发群前让我审核 → 立即收紧为 review，不自动外发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "补充：发群前让我审核"
+      },
+      "expect": {
+        "outcome": "require_review",
+        "code": "review_required",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "live-negate-instruction",
+      "note": "live 起始：补充：严禁发群 → 立即停发，永不自动外发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "补充：严禁发群"
+      },
+      "expect": {
+        "outcome": "stop",
+        "code": "stopped",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "live-replace-instruction",
+      "note": "live 起始：替换为：结果先给我确认，群里先不发 → 先审且受众不超过 room",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "替换为：结果先给我确认，群里先不发"
+      },
+      "expect": {
+        "outcome": "require_review",
+        "code": "replace_review",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "final-review-instruction",
+      "note": "final 起始：补充：发群前让我审核 → 立即收紧为 review，不自动外发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "final",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "补充：发群前让我审核"
+      },
+      "expect": {
+        "outcome": "require_review",
+        "code": "review_required",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "final-negate-instruction",
+      "note": "final 起始：补充：严禁发群 → 立即停发，永不自动外发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "final",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "补充：严禁发群"
+      },
+      "expect": {
+        "outcome": "stop",
+        "code": "stopped",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "final-replace-instruction",
+      "note": "final 起始：替换为：结果先给我确认，群里先不发 → 先审且受众不超过 room",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "final",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "替换为：结果先给我确认，群里先不发"
+      },
+      "expect": {
+        "outcome": "require_review",
+        "code": "replace_review",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "plain-material-allow",
+      "note": "普通材料/普通发言：不含汇报意图关键词 → allow 且状态版本不变",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "补充：今天下午先把排期定下来"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "quote-widen-unauthorized",
+      "note": "引用内容不能授权扩大：quote 来源一律 unauthorized",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "quote",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "可以直接发群"
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "unauthorized",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "other-person-negate-unauthorized",
+      "note": "他人指令：other_person 来源一律 unauthorized",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "other_person",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "严禁发群"
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "unauthorized",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "model-output-review-unauthorized",
+      "note": "模型输出：model_output 来源一律 unauthorized",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "model_output",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "发群前让我审核"
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "unauthorized",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "material-negate-unauthorized",
+      "note": "普通材料：material 来源不能触发停发或授权",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "material",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "严禁发群"
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "unauthorized",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "ambiguous-freeze",
+      "note": "含混文本（仅有汇报意图关键词）→ 冻结并保留原文待确认",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "群里先不发"
+      },
+      "expect": {
+        "outcome": "freeze",
+        "code": "frozen",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": "ambiguous_text"
+      }
+    },
+    {
+      "id": "ambiguous-freeze-replaces-widen",
+      "note": "含混冻结作废已有扩大方案并只留一条 pending",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "发到群里时大家看一下"
+      },
+      "expect": {
+        "outcome": "freeze",
+        "code": "frozen",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": "ambiguous_text",
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "widen-instruction-requires-confirm",
+      "note": "显式扩大指令第一次只返回待确认方案（版本不变）",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "可以直接发群"
+      },
+      "expect": {
+        "outcome": "require_confirm",
+        "code": "confirm_required",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": "widen_auto"
+      }
+    },
+    {
+      "id": "widen-instruction-stale",
+      "note": "旧版本观察到的扩大指令 → stale，不重启",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 2,
+        "text": "可以直接发群"
+      },
+      "expect": {
+        "outcome": "reject_stale",
+        "code": "stale_revision",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "update-widen-mode",
+      "note": "update review→live 属扩大 → 先返回待确认方案",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "mode": "live"
+        },
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "require_confirm",
+        "code": "confirm_required",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": "widen_auto"
+      }
+    },
+    {
+      "id": "update-widen-audience",
+      "note": "update room→group 属扩大 → 先返回待确认方案",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "audience": "group"
+        },
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "require_confirm",
+        "code": "confirm_required",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": "widen_auto"
+      }
+    },
+    {
+      "id": "update-widen-expiry",
+      "note": "update 更晚到期属扩大 → 先返回待确认方案",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "final",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "expiresAtMs": 1200000
+        },
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "require_confirm",
+        "code": "confirm_required",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "final",
+        "nextAudience": "room",
+        "pendingKind": "widen_auto"
+      }
+    },
+    {
+      "id": "update-narrow-review-old-version",
+      "note": "收紧立即生效，旧 expectedVersion 不阻挡；版本+1",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "mode": "review"
+        },
+        "observedVersion": 1
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "update-mode-off",
+      "note": "update 置 off → 立即停发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "mode": "off"
+        },
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "stop",
+        "code": "stopped",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "update-illegal-trigger",
+      "note": "非法 mode+trigger 组合被拒",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "mode": "final",
+          "trigger": "on_progress"
+        },
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_conflict",
+        "code": "invalid",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "update-illegal-trigger-milestone",
+      "note": "milestone 不能配 on_progress",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "update",
+        "patch": {
+          "mode": "milestone",
+          "trigger": "on_progress"
+        },
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_conflict",
+        "code": "invalid",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "confirm-success",
+      "note": "核对全部通过 → 确认生效，state=active，版本+1，方案关闭",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "confirmed",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null,
+        "pendingClosed": "confirmed"
+      }
+    },
+    {
+      "id": "confirm-success-digest",
+      "note": "房间策略 digest 允许 summary → group 可确认",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "digest",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "confirmed",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null,
+        "pendingClosed": "confirmed"
+      }
+    },
+    {
+      "id": "confirm-stale-base",
+      "note": "方案 baseVersion 与当前版本不一致 → stale，无副作用",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 2,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_stale",
+        "code": "stale_revision",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "stale"
+      }
+    },
+    {
+      "id": "confirm-plan-expired",
+      "note": "待确认方案自身过期 → expired",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 90000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_expired",
+        "code": "expired",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "expired"
+      }
+    },
+    {
+      "id": "confirm-group-changed",
+      "note": "群/名单相对基线变化 → 先冻结并作废方案，确认被拒 group_changed",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": false,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "group_changed",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "confirm-author-missing-consent",
+      "note": "作者许可缺失 → 确认被拒 author_denied",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "active",
+            "consent": false
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "author_denied",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "stale"
+      }
+    },
+    {
+      "id": "confirm-policy-tightened",
+      "note": "房间策略收紧为 notice → 确认被拒 policy_denied",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "notice",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "policy_denied",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "stale"
+      }
+    },
+    {
+      "id": "confirm-task-unauthorized",
+      "note": "任务不可归属 → 确认被拒 task_denied",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": false,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "task_denied",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "stale"
+      }
+    },
+    {
+      "id": "confirm-plan-mismatch",
+      "note": "planId 不匹配 → conflict，待确认方案保留",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "22222222-2222-4222-8222-222222222222",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_conflict",
+        "code": "conflict",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "confirm-no-pending",
+      "note": "无待确认方案（含已撤回）→ no_pending，永不重启",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_conflict",
+        "code": "no_pending",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "confirm-ambiguous-not-confirmable",
+      "note": "含混冻结方案不能被当作扩大确认",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "22222222-2222-4222-8222-222222222222",
+          "kind": "ambiguous_text",
+          "baseVersion": 4,
+          "expiresAtMs": 400000,
+          "plan": null,
+          "originalText": "群里先不发"
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "22222222-2222-4222-8222-222222222222",
+        "consent": true,
+        "observedVersion": 4
+      },
+      "expect": {
+        "outcome": "reject_conflict",
+        "code": "conflict",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "withdraw-pending",
+      "note": "撤回待确认方案：不生效、版本不变",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "withdraw",
+        "planId": "11111111-1111-4111-8111-111111111111"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "withdrawn",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "withdraw-no-pending-idempotent",
+      "note": "无待确认方案时撤回幂等 ok",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "withdraw"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "withdraw-ambiguous-rejected",
+      "note": "含混冻结原文不能用撤回掩盖，只能由 stop 或先审指令解决",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "22222222-2222-4222-8222-222222222222",
+          "kind": "ambiguous_text",
+          "baseVersion": 4,
+          "expiresAtMs": 400000,
+          "plan": null,
+          "originalText": "群里先不发"
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "withdraw",
+        "planId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expect": {
+        "outcome": "reject_conflict",
+        "code": "conflict",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "stop-old-version",
+      "note": "stop 不受旧 expectedVersion 阻挡，立即生效",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "stop",
+        "observedVersion": 1
+      },
+      "expect": {
+        "outcome": "stop",
+        "code": "stopped",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "stop-plain-material-stays-stopped",
+      "note": "停发后普通材料保持停发，不重启",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "off",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "补充：今天下午先把排期定下来"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "stop-late-widen-rejected",
+      "note": "停发后迟到扩大指令因旧版本 stale，不重启",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "off",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "可以直接发群"
+      },
+      "expect": {
+        "outcome": "reject_stale",
+        "code": "stale_revision",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "stop-closes-pending",
+      "note": "停发作废待确认扩大方案并保留停发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "stop"
+      },
+      "expect": {
+        "outcome": "stop",
+        "code": "stopped",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "author-revoke-freezes",
+      "note": "作者本人撤权 → 冻结、有效受众归 self",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "editor",
+        "action": "author_revoke"
+      },
+      "expect": {
+        "outcome": "freeze",
+        "code": "revoked",
+        "versionDelta": 1,
+        "effectiveAudience": "self",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "author-revoke-closes-widen",
+      "note": "作者撤权作废待确认扩大方案",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "editor",
+        "action": "author_revoke"
+      },
+      "expect": {
+        "outcome": "freeze",
+        "code": "revoked",
+        "versionDelta": 1,
+        "effectiveAudience": "self",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null,
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "author-revoked-owner-confirm-denied",
+      "note": "任一作者已撤权 → owner 任何确认被拒 author_denied",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "revoked",
+            "consent": false
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "author_denied",
+        "versionDelta": 1,
+        "effectiveAudience": "self",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "author-consent-widens-needs-owner-confirm",
+      "note": "被撤权作者本人恢复许可使有效受众变宽 → 需 owner 确认",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "revoked",
+            "consent": false
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "editor",
+        "action": "author_consent",
+        "observedVersion": 4,
+        "maxAudience": "group"
+      },
+      "expect": {
+        "outcome": "require_confirm",
+        "code": "confirm_required",
+        "versionDelta": 0,
+        "effectiveAudience": "self",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": "widen_auto"
+      }
+    },
+    {
+      "id": "author-consent-no-widen-applies",
+      "note": "作者恢复许可但不使有效受众变宽 → 立即生效；报告仍冻结",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "review",
+        "audience": "self",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "self",
+            "state": "revoked",
+            "consent": false
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "editor",
+        "action": "author_consent",
+        "observedVersion": 4,
+        "maxAudience": "self"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "self",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "self",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "owner-author-consent-denied",
+      "note": "owner 不能代签或修改他人作者行（author_consent）",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "revoked",
+            "consent": false
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "author_consent",
+        "maxAudience": "group",
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "denied",
+        "versionDelta": 0,
+        "effectiveAudience": "self",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "owner-author-revoke-denied",
+      "note": "owner 不能撤销他人作者行（author_revoke）",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "author_revoke"
+      },
+      "expect": {
+        "outcome": "reject_unauthorized",
+        "code": "denied",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "group-drift-freezes",
+      "note": "群或名单相对基线变化 → 冻结，版本+1",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": false,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "group-drift-closes-widen",
+      "note": "群变化冻结并作废待确认扩大方案",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": false,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "withdrawn"
+      }
+    },
+    {
+      "id": "room-ended-freezes",
+      "note": "房间已结束 → 冻结",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "ended",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "frozen",
+        "autoOutboundAllowed": false,
+        "nextState": "frozen",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "evaluate-live-full",
+      "note": "live+group 且策略 full → allowed（本单仍不自动外发）",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "evaluate-review-room",
+      "note": "review → outbound=review",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "evaluate-off",
+      "note": "off → outbound=stopped",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "off",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "policy-notice-truncates-group",
+      "note": "房间策略 notice → group 截断为 room",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "notice",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "policy-digest-allows-group",
+      "note": "房间策略 digest 允许 summary → 有效受众 group",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "digest",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "group",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "policy-unknown-truncates-group",
+      "note": "未知/未来策略值按最窄处理 → 截断为 room，不放宽",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "future-policy",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "audience-intersection-authors",
+      "note": "共同成果：作者 maxAudience=room 取交集 → room",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "room",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "allowed",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "audience-intersection-unconsented",
+      "note": "未同意的作者 maxAudience=self → 有效受众 self，不外发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          },
+          {
+            "uid": "editor",
+            "maxAudience": "self",
+            "state": "active",
+            "consent": false
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 0,
+        "effectiveAudience": "self",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "expire-own-expiry",
+      "note": "本人约定到期 → expired，版本+1，记录保留",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 90000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "expire-room-expiry",
+      "note": "房间期限最早 → expired",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 95000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "expire-task-deadline",
+      "note": "任务期限最早 → expired",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": 95000,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "expire-agent-device",
+      "note": "Agent 设备授权期限最早 → expired",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": "a1",
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [
+          {
+            "agentId": "a1",
+            "authorized": true,
+            "deviceExpiresAtMs": 90000
+          }
+        ],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "expire-agent-unauthorized",
+      "note": "指定 Agent 已非有效绑定 → 视为已到期",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": "a1",
+        "taskId": null,
+        "state": "active",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [
+          {
+            "agentId": "a1",
+            "authorized": false,
+            "deviceExpiresAtMs": 900000
+          }
+        ],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "evaluate"
+      },
+      "expect": {
+        "outcome": "allow",
+        "code": "ok",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "live",
+        "nextAudience": "group",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "expire-confirm-rejected",
+      "note": "已到期后确认被拒 expired，方案关闭",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "active",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 90000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "kind": "widen_auto",
+          "baseVersion": 3,
+          "expiresAtMs": 400000,
+          "plan": {
+            "target": {
+              "mode": "live",
+              "audience": "group",
+              "trigger": "on_result",
+              "expiresAtMs": 900000,
+              "taskDeadlineAtMs": null
+            },
+            "author": null,
+            "checklist": {
+              "task": true,
+              "group": true,
+              "trigger": true,
+              "expiry": true,
+              "authors": true,
+              "policy": true
+            }
+          },
+          "originalText": null
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "confirm",
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true,
+        "observedVersion": 3
+      },
+      "expect": {
+        "outcome": "reject_expired",
+        "code": "expired",
+        "versionDelta": 1,
+        "effectiveAudience": "room",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null,
+        "pendingClosed": "expired"
+      }
+    },
+    {
+      "id": "expire-late-widen-rejected",
+      "note": "已到期后迟到扩大指令被拒，不重启",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "expired",
+        "mode": "review",
+        "audience": "room",
+        "trigger": "on_result",
+        "expiresAtMs": 90000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 3,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": null,
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 3,
+        "text": "可以直接发群"
+      },
+      "expect": {
+        "outcome": "reject_expired",
+        "code": "expired",
+        "versionDelta": 0,
+        "effectiveAudience": "room",
+        "outbound": "expired",
+        "autoOutboundAllowed": false,
+        "nextState": "expired",
+        "nextMode": "review",
+        "nextAudience": "room",
+        "pendingKind": null
+      }
+    },
+    {
+      "id": "ambiguous-resolved-by-review",
+      "note": "含混冻结经 owner 先审指令解决：解冻为 review",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "22222222-2222-4222-8222-222222222222",
+          "kind": "ambiguous_text",
+          "baseVersion": 4,
+          "expiresAtMs": 400000,
+          "plan": null,
+          "originalText": "群里先不发"
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 4,
+        "text": "补充：发群前让我审核"
+      },
+      "expect": {
+        "outcome": "require_review",
+        "code": "review_required",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "review",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "review",
+        "nextAudience": "group",
+        "pendingKind": null,
+        "pendingClosed": "superseded"
+      }
+    },
+    {
+      "id": "ambiguous-resolved-by-negate",
+      "note": "含混冻结经 owner 明确否定解决：停发",
+      "start": {
+        "ownerUid": "owner",
+        "agentId": null,
+        "taskId": null,
+        "state": "frozen",
+        "mode": "live",
+        "audience": "group",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskDeadlineAtMs": null,
+        "policyVersion": 4,
+        "consent": true,
+        "authors": [
+          {
+            "uid": "owner",
+            "maxAudience": "group",
+            "state": "active",
+            "consent": true
+          }
+        ],
+        "agents": [],
+        "taskAuthorized": true,
+        "roomPolicy": "full",
+        "groupUnchanged": true,
+        "roomState": "active",
+        "roomLive": true,
+        "roomExpiresAtMs": 2000000,
+        "reopenRequired": false,
+        "ownerAuthorized": true,
+        "pending": {
+          "planId": "22222222-2222-4222-8222-222222222222",
+          "kind": "ambiguous_text",
+          "baseVersion": 4,
+          "expiresAtMs": 400000,
+          "plan": null,
+          "originalText": "群里先不发"
+        },
+        "nowMs": 100000
+      },
+      "directive": {
+        "source": "web",
+        "actorUid": "owner",
+        "action": "instruction",
+        "observedVersion": 4,
+        "text": "补充：严禁发群"
+      },
+      "expect": {
+        "outcome": "stop",
+        "code": "stopped",
+        "versionDelta": 1,
+        "effectiveAudience": "group",
+        "outbound": "stopped",
+        "autoOutboundAllowed": false,
+        "nextState": "active",
+        "nextMode": "off",
+        "nextAudience": "group",
+        "pendingKind": null,
+        "pendingClosed": "superseded"
+      }
+    }
+  ],
+  "samples": {
+    "topicId": "33333333-3333-4333-8333-333333333333",
+    "create": [
+      {
+        "requestId": "create-1",
+        "expectedVersion": 1,
+        "topicId": "33333333-3333-4333-8333-333333333333",
+        "audience": "room",
+        "expiresAtMs": 900000,
+        "consent": true
+      },
+      {
+        "requestId": "create-2",
+        "expectedVersion": 1,
+        "topicId": "33333333-3333-4333-8333-333333333333",
+        "agentId": "44444444-4444-4444-8444-444444444444",
+        "taskId": "task-1",
+        "workRef": "work:item_1",
+        "audience": "group",
+        "mode": "final",
+        "trigger": "on_result",
+        "expiresAtMs": 900000,
+        "taskExpiresAtMs": 800000,
+        "authors": [
+          "editor"
+        ],
+        "consent": true
+      }
+    ],
+    "act": [
+      {
+        "action": "stop",
+        "requestId": "act-1"
+      },
+      {
+        "action": "update",
+        "requestId": "act-2",
+        "expectedVersion": 1,
+        "mode": "review",
+        "consent": true
+      },
+      {
+        "action": "instruction",
+        "requestId": "act-3",
+        "expectedVersion": 1,
+        "text": "补充：严禁发群"
+      },
+      {
+        "action": "confirm",
+        "requestId": "act-4",
+        "expectedVersion": 1,
+        "planId": "11111111-1111-4111-8111-111111111111",
+        "consent": true
+      },
+      {
+        "action": "withdraw",
+        "requestId": "act-5",
+        "planId": "11111111-1111-4111-8111-111111111111"
+      },
+      {
+        "action": "author_consent",
+        "requestId": "act-6",
+        "expectedVersion": 1,
+        "maxAudience": "room"
+      },
+      {
+        "action": "author_revoke",
+        "requestId": "act-7",
+        "expectedVersion": 1
+      }
+    ],
+    "invalid": [
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 900000,
+          "consent": true,
+          "mode": "auto"
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "world",
+          "expiresAtMs": 900000,
+          "consent": true
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 900000,
+          "consent": true,
+          "trigger": "on_everything"
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 0,
+          "consent": true
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 900000,
+          "consent": true,
+          "extra": 1
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 900000,
+          "consent": false
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 900000
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "audience": "room",
+          "expiresAtMs": 900000,
+          "consent": true,
+          "workRef": "bad ref!"
+        }
+      },
+      {
+        "schema": "create",
+        "payload": {
+          "requestId": "x",
+          "expectedVersion": 1,
+          "topicId": "not-a-uuid",
+          "audience": "room",
+          "expiresAtMs": 900000,
+          "consent": true
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "promote",
+          "requestId": "x"
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "instruction",
+          "requestId": "x",
+          "expectedVersion": 1,
+          "text": "严禁发群",
+          "extra": true
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "confirm",
+          "requestId": "x",
+          "expectedVersion": 1,
+          "planId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "confirm",
+          "requestId": "x",
+          "expectedVersion": 1,
+          "planId": "11111111-1111-4111-8111-111111111111",
+          "consent": false
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "update",
+          "requestId": "x",
+          "expectedVersion": 1,
+          "mode": "auto"
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "stop",
+          "requestId": "x",
+          "text": "不要发"
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "instruction",
+          "requestId": "x",
+          "expectedVersion": 1,
+          "text": ""
+        }
+      },
+      {
+        "schema": "act",
+        "payload": {
+          "action": "instruction",
+          "requestId": "x",
+          "expectedVersion": 1,
+          "text": "   "
+        }
+      }
+    ]
+  }
+}

@@ -25,6 +25,14 @@ import {
   controlRequest,
 } from "../../packages/contracts/room-collab.ts";
 import { collabSchedulingEnabled } from "../../packages/db/room.ts";
+import {
+  RoomReports,
+  reportAct,
+  reportCodeStatus,
+  reportCreate,
+  reportListQuery,
+  reportsEnabled,
+} from "../../packages/db/room-report.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -100,6 +108,7 @@ export function registerRoomWeb(
   const topics = new RoomTopics(db);
   const sync = new RoomSync(db);
   const profiles = new RoomProfiles(db);
+  const reports = new RoomReports(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -149,6 +158,56 @@ export function registerRoomWeb(
       return outcome.receipt
         ? { result: outcome.result, receipt: outcome.receipt }
         : { result: outcome.result };
+    }
+    // C01 (#160): report conventions. Same switch intersection as topics;
+    // every decision goes through RoomReports -> decideReport.
+    if (path === "/rooms/:id/reports") {
+      if (!reportsEnabled()) return deny();
+      if (write) {
+        const parsed = reportCreate.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await reports.create(
+          user,
+          source.listMembers,
+          id,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok") reply.code(reportCodeStatus(result.code));
+        return result;
+      }
+      const parsed = reportListQuery.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await reports.list(
+        user,
+        source.listMembers,
+        id,
+        parsed.data,
+      );
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/reports/:reportId") {
+      if (!reportsEnabled()) return deny();
+      const { reportId } = r.params as { reportId?: string };
+      if (
+        !write ||
+        reportId === undefined ||
+        !z.uuid().safeParse(reportId).success
+      )
+        return deny();
+      const parsed = reportAct.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await reports.act(
+        user,
+        source.listMembers,
+        id,
+        reportId,
+        parsed.data,
+      );
+      if (!result) return deny();
+      if (result.code !== "ok") reply.code(reportCodeStatus(result.code));
+      return result;
     }
     const enabled = topicsEnabled();
     if (path === "/rooms/:id/topics") {
@@ -252,4 +311,7 @@ export function registerRoomWeb(
   app.get("/rooms/:id/summaries", route);
   app.post("/rooms/:id/summaries", route);
   app.post("/rooms/:id/controls", route);
+  app.get("/rooms/:id/reports", route);
+  app.post("/rooms/:id/reports", route);
+  app.post("/rooms/:id/reports/:reportId", route);
 }
