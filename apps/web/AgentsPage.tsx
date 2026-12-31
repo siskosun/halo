@@ -18,7 +18,58 @@ type DraftRow = Home["drafts"][number] & {
 };
 import { f, memo, multi, pick, yes } from "./forms.tsx";
 import { Empty } from "./shared.tsx";
+import { go } from "./client.ts";
 import type { Desk } from "./main.tsx";
+
+// B03 (#154): own room binding view. Only display data; the server returns
+// nothing for other members and never includes device credentials.
+type RoomBinding = {
+  roomId: string;
+  label: string;
+  roomState: string;
+  agentId: string;
+  alias: string;
+  roleText: string;
+  state: string;
+  legacy: boolean;
+  profileId?: string;
+  displayName: string;
+  topicId: string | null;
+  topicTitle: string | null;
+  availability: "online" | "offline" | "rechecking" | "revoked";
+  lastSeenAt: number | null;
+};
+const availabilityText: Record<string, string> = {
+  online: "在线",
+  offline: "离线",
+  rechecking: "待核对",
+  revoked: "已撤销",
+};
+const availabilityChip = (value: string) =>
+  value === "online" ? "ok" : value === "rechecking" ? "draft" : "paused";
+const seenAgo = (ms: number | null) => {
+  if (ms === null) return "暂无心跳";
+  const diff = Date.now() - ms;
+  if (diff < 60000) return "刚刚";
+  if (diff < 3600000) return Math.floor(diff / 60000) + " 分钟前";
+  if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
+  return Math.floor(diff / 86400000) + " 天前";
+};
+const bindingRows = (rows: RoomBinding[]) =>
+  rows.map((b) => (
+    <li key={b.agentId + ":" + (b.topicId ?? "")} className="line">
+      <span className="chip">{b.label}</span>
+      <span>{b.topicTitle || "全房"}</span>
+      <small>
+        {b.displayName} · {b.alias}
+        {b.roleText ? " · " + b.roleText : ""}
+      </small>
+      <span className={"chip " + availabilityChip(b.availability)}>
+        {availabilityText[b.availability] || b.availability}
+      </span>
+      <small>心跳 {seenAgo(b.lastSeenAt)}</small>
+    </li>
+  ));
 
 const toneOptions: [string, string][] = [
   ["indigo", "星蓝"],
@@ -59,6 +110,7 @@ export function AgentsPage({
   const [domainFilter, setDomainFilter] = useState("");
   const [modelFilter, setModelFilter] = useState("");
   const [confirmDraftId, setConfirmDraftId] = useState("");
+  const [bindings, setBindings] = useState<RoomBinding[]>([]);
 
   const draftRows = (home.drafts || []) as DraftRow[];
   const shareRows: MyShareSummary[] = home.myShares || [];
@@ -83,6 +135,20 @@ export function AgentsPage({
     );
   };
   const showDirectory = pageFocus === "active";
+  useEffect(() => {
+    if (page !== "agents") return;
+    let alive = true;
+    // Silent on 404 / feature off / network errors: the block stays hidden and
+    // the rest of the page is unaffected.
+    go<{ bindings?: RoomBinding[] }>("/rooms/profile-bindings")
+      .then((data) => {
+        if (alive && Array.isArray(data?.bindings)) setBindings(data.bindings);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [page]);
   useEffect(() => {
     if (page !== "agents" || !showDirectory) return;
     document
@@ -119,6 +185,7 @@ export function AgentsPage({
         .flatMap((sp) => sp.subtopics || []),
     ]),
   );
+  const temporaryBindings = bindings.filter((b) => !b.profileId);
 
   const createAgent = () =>
     form(
@@ -345,6 +412,14 @@ export function AgentsPage({
           </div>
         ) : null}
       </div>
+      {isMine && bindings.some((b) => b.profileId === a.id) && (
+        <div className="agentRoomBindings" data-testid="agent-room-bindings">
+          <small className="modelLabel">协作室绑定：</small>
+          <ul className="bindingList">
+            {bindingRows(bindings.filter((b) => b.profileId === a.id))}
+          </ul>
+        </div>
+      )}
       {!isMine &&
         a.active &&
         a.acceptCollab &&
@@ -594,6 +669,24 @@ export function AgentsPage({
           <Empty text="还没有创建专属 Agent 身份，点击上方「创建 Agent 身份」开始" />
         )}
       </section>
+
+      {temporaryBindings.length > 0 && (
+        <section
+          className="sheet pad agentSection"
+          data-testid="temp-room-bindings"
+        >
+          <header>
+            <h2>
+              临时房间绑定（未关联名片） <em>{temporaryBindings.length}</em>
+            </h2>
+            <small>
+              这些房间绑定使用「我的
+              Codex」临时名称，不自动创建名片，也不改变任何授权
+            </small>
+          </header>
+          <ul className="bindingList">{bindingRows(temporaryBindings)}</ul>
+        </section>
+      )}
 
       {!showDirectory && (
         <section className="sheet pad agentSection">

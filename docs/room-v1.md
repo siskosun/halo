@@ -109,3 +109,16 @@ active / paused / ended ──开房满 24 小时──> 清除
 ## collabV1（默认关闭）
 
 新增话题、回答、控制与私有待办的跨端合同见 [collabV1 合同](room-collab.md)。功能位 `WB_ROOM_COLLAB_V1` 默认关闭，仅当值为 `true` 且请求同时带 `agentsV2=true` 与 `collabV1=true` 时启用并回显 `collabV1=true`。一期与 agentsV2 的字段、事件、任务与 fixture 保持不变；未声明 `collabV1` 的客户端不会收到新版字段、任务、事件或待办。本文档单不接生产路由、不新增迁移，仅冻结合同与样例。回退先关闭开关并撤销新增重导出与文档，旧协议不变。
+
+
+## 名片绑定、可用性与话题收窄（B03）
+
+功能复用 collabV1 开关与协商：仅当 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且请求带 `agentsV2=true` 与 `collabV1=true` 时生效；否则 `room_agents` / `room_agent_bind` 保持旧形状，`room_agent_poll` / `room_result` 不附 `collabV1`。
+
+- `room_agent_bind` 新增可选 `profileId`（形如 `AG-<uuid>` 的本人星环名片，或 `null`）与 `topicId`。带任一新字段却没有 `collabV1=true`，或开关关闭，返回 400 协议不匹配且在任何写入之前拒绝。名片必须存在、`active=true`、`owner` 为本人（403/409）；同一房间内一张名片只能绑定一个 Agent（409）；`topicId` 必须是本房 active 话题（409）。省略 `profileId` 保留原值，`null` 清除；`topicId` 每次追加一条关联（`room_agent_topic`），同 Agent 可关联多题。拒绝场景不写 `room_agent`、`room_agent_topic`，不自动创建名片，不写任务或 outbox。
+- `room_agents` 协商后按话题展开，每项含 `agentId`、`alias`、`roleText`、`state`、`position`、`boundHere`、`legacy`、`profileId?`（仅名片合法时）、`displayName`、`topicId`、`availability`、`lastSeenAt`。显示名：名片合法时用昵称，否则（无名片、名片停用或归属不符）显示临时名“我的 Codex”；重名不去重。
+- 可用性 `availability` 优先级：授权失效（未同意、设备缺失/撤销/过期/代际不符、成员 inactive 或角色不符、名片归属不符）为 `revoked`；心跳不在最近 45 秒内为 `offline`（优先于待核对）；同设备重连锁存为 `rechecking`；否则 `online`。`lastSeenAt` 为毫秒时间戳，不返回设备号或令牌。
+- 同设备心跳：`room_agent_poll` 更新同 `(房间, 用户, 设备)` 全部非 legacy 绑定的心跳。之前离线且存在未决任务（非 legacy 的 pending/claimed 且未过期）时置 `recheck=true`；轮询无未决或 `room_result`（含总结）结清后清除。待核对期间拒绝新派发（缺口 `agent_rechecking`，调度暂停 `agent_rechecking`），恢复继续不建新 job。
+- 话题关联：`room_agent_topic` 为零时沿用全话题可选（兼容旧绑定与无名片临时 Agent）；至少一条关联后只对关联话题可用，其余返回缺口 `agent_not_in_topic`。名片归属不符返回 `profile_mismatch`。三个新缺口都在原有全部缺口之后判定，原有缺口顺序与文案不变。
+- 回退：关闭 `WB_ROOM_COLLAB_V1` 后新字段被拒、旧形状返回；`migrations/room_profiles.sql` 追加的列、表、索引与重建的 `room_binding` 视图保留，历史数据不删除。
+- 验证：隔离库运行 `node node_modules/tsx/dist/cli.mjs tests/room-profiles.ts`（旧库升级与幂等、名片归属与拒绝无副作用、同人两 Agent / 同 Agent 三题、重名、设备撤销、同设备心跳与重连待核对、旧协议兼容与开关关闭、公开名单隐私），并回归 `tests/room-agents.ts`、`tests/room-rpc.ts`、`tests/room-web.ts`、`tests/room-sync.ts`、`tests/room-topics.ts`、`tests/room-domain.ts`、`tests/room-bridge.ts`、`tests/room-dialogue.ts`、`tests/room-requests.ts`。模拟测试不代表真实群验收。
