@@ -2,6 +2,38 @@ import { agentsEnabled } from "../domain/room-agents.ts";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Store } from "./store.ts";
+import {
+  collabRequest,
+  collabResult,
+  retryFor,
+  type CollabAlias,
+  type CollabMode,
+  type CollabRequest,
+  type CollabResult,
+  type ResultCode,
+  type TurnSees,
+} from "../contracts/room-collab.ts";
+import {
+  agentAnswerEventText,
+  buildTurnInput,
+  collabNotices,
+  parseHumanAnswerText,
+  planTurns,
+  publicEventAccepted,
+  requestDigest,
+  snapshotOf,
+  terminalReasonForMode,
+  validateSource,
+  validateTargets,
+  validateTurnTarget,
+  type CollabRoster,
+  type CollabSnapshot,
+  type SourceGapReason,
+  type TargetGap,
+  type TargetGapReason,
+  type TurnEvent,
+} from "../domain/room-request.ts";
+import { commitPublicEvent, topicsEnabled } from "./room-topics.ts";
 import type {
   RoomInput,
   RoomResult,
@@ -399,10 +431,17 @@ export class RoomQueue {
         );
         room.revision++;
         await cancelWork(tx, key);
+        await syncCollabOnStop(tx, tenant, room.id, command.kind);
         return ended ? reply("ended", "已结束") : reply("paused", "已暂停");
       }
       case "继续": {
         if (!owner || room.state !== "paused") return denied;
+        if (collabSchedulingEnabled()) {
+          const resumed = await resumeCollabTx(tx, tenant, room.id);
+          if (resumed.status === "resumed") return reply("resumed", "已继续");
+          if (resumed.status === "paused")
+            return { code: "paused", roomId: room.id };
+        }
         if (
           room.remaining &&
           !(await schedule(tx, tenant, room.id, room.next_slot, "relay"))
@@ -417,6 +456,20 @@ export class RoomQueue {
       case "discussion":
       case "supplement":
       case "question": {
+        // A collab request owns the room's dispatch slot while active: legacy
+        // asks must not cancel its in-flight job. Rooms without collab rows
+        // keep the old branch byte for byte.
+        if (
+          collabSchedulingEnabled() &&
+          command.kind !== "supplement" &&
+          (
+            await tx.query(
+              "SELECT 1 FROM room_request WHERE tenant=$1 AND room=$2 AND state IN ('active','paused') LIMIT 1",
+              [tenant, room.id],
+            )
+          ).rowCount
+        )
+          return reply("busy", "正在回答，请稍后再问");
         // Commands can beat the timeout sweep. Under the room lock also
         // recognize pending failure receipts from before the RPC upgrade.
         const {
@@ -590,6 +643,75 @@ export class RoomQueue {
       });
     }
   }
+
+  // ----- B02 (#153): transaction wrappers around the shared collab service.
+  // The service functions themselves run inside a caller transaction that
+  // already holds the chat advisory lock and the room row lock; these wrappers
+  // only acquire the same locks in the same order for standalone callers.
+  async submitCollab(input: {
+    request: unknown;
+    actorUid: string;
+    actorEpoch: number;
+    source: "web" | "feishu";
+    roster?: string[];
+  }): Promise<CollabSubmitOutcome> {
+    if (!collabSchedulingEnabled()) return { code: "denied", result: null };
+    const parsed = collabRequest.safeParse(input.request);
+    if (!parsed.success) return { code: "invalid", result: null };
+    return this.transaction(async (tx) => {
+      const {
+        rows: [found],
+      } = await tx.query<{ chat_id: string }>(
+        "SELECT chat_id FROM room WHERE tenant=$1 AND id=$2",
+        [this.db.tenant, parsed.data.roomId],
+      );
+      if (!found) return { code: "denied" as const, result: null };
+      await this.lockChat(tx, found.chat_id);
+      return submitCollabTx(tx, this.db.tenant, input);
+    });
+  }
+
+  async deliverHumanAnswer(input: {
+    roomId: string;
+    uid: string;
+    text: string;
+    requestUid?: string;
+    turnIndex?: number;
+    source?: "web" | "feishu";
+  }): Promise<CollabHumanOutcome> {
+    if (!collabSchedulingEnabled()) return { code: "denied" };
+    return this.transaction(async (tx) => {
+      const {
+        rows: [found],
+      } = await tx.query<{ chat_id: string }>(
+        "SELECT chat_id FROM room WHERE tenant=$1 AND id=$2",
+        [this.db.tenant, input.roomId],
+      );
+      if (!found) return { code: "denied" as const };
+      await this.lockChat(tx, found.chat_id);
+      return deliverHumanAnswerTx(tx, this.db.tenant, input.roomId, input);
+    });
+  }
+
+  async declineHumanTurn(input: {
+    roomId: string;
+    uid: string;
+    requestUid?: string;
+    turnIndex?: number;
+  }): Promise<CollabDeclineOutcome> {
+    if (!collabSchedulingEnabled()) return { code: "denied" };
+    return this.transaction(async (tx) => {
+      const {
+        rows: [found],
+      } = await tx.query<{ chat_id: string }>(
+        "SELECT chat_id FROM room WHERE tenant=$1 AND id=$2",
+        [this.db.tenant, input.roomId],
+      );
+      if (!found) return { code: "denied" as const };
+      await this.lockChat(tx, found.chat_id);
+      return declineHumanTurnTx(tx, this.db.tenant, input.roomId, input);
+    });
+  }
 }
 
 // The room row serializes commands, RPCs and delivery. Never wait for this
@@ -621,6 +743,7 @@ export async function pauseRoom(
  SELECT tenant,id,$3,$4,$5,$6,$7 FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
     [...key, randomUUID(), r.revision, r.seq, notice, randomUUID()],
   );
+  await pauseCollabOnRoomPause(tx, tenant, id);
 }
 
 export async function refreshRoom(tx: PoolClient, tenant: string, id: string) {
@@ -836,12 +959,1642 @@ export async function failJob(
   id: string,
   job: string,
 ) {
-  await tx.query(
-    "UPDATE room_job SET state='failed' WHERE tenant=$1 AND room=$2 AND id=$3",
+  const failed = await tx.query<{
+    request: string | null;
+    turn: number | null;
+  }>(
+    "UPDATE room_job SET state='failed' WHERE tenant=$1 AND room=$2 AND id=$3 RETURNING request::text AS request,turn",
     [tenant, id, job],
   );
   await tx.query("UPDATE room SET state='paused' WHERE tenant=$1 AND id=$2", [
     tenant,
     id,
   ]);
+  // Collab failure receipts keep the fixed notice, mark the turn failed, pause
+  // the request and never advance the cursor or substitute another target.
+  const row = failed.rows[0];
+  if (row?.request && row.turn !== null && collabSchedulingEnabled()) {
+    await tx.query(
+      `UPDATE room_request_turn SET state='failed', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4
+         AND state IN ('pending','scheduled','submitted','awaiting_human')`,
+      [tenant, id, row.request, row.turn],
+    );
+    await tx.query(
+      `UPDATE room_request SET state='paused', pause_reason='agent_failed', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND id=$3 AND state='active'`,
+      [tenant, id, row.request],
+    );
+  }
+}
+
+// ===== B02 (#153): unified collab scheduling service =====
+
+// Same switch intersection as B01 topics: WB_ROOM_COLLAB_V1 must be strictly
+// "true", WB_ROOM_ENABLED strictly "true" and agentsV2 not disabled. When off,
+// every entry returns before touching room_request* / room_job.request/turn /
+// room_event.agent_id, so legacy behavior stays byte for byte.
+export function collabSchedulingEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return topicsEnabled(env);
+}
+
+type CollabRoom = {
+  id: string;
+  chat_id: string;
+  owner: string;
+  state: string;
+  revision: number;
+  managed: boolean;
+  reopen_required: boolean;
+  members_snapshot: string[];
+  next_seq: number;
+  remaining: number;
+  next_slot: string | null;
+  topic_seq: number | null;
+  instruction_seq: number | null;
+  expires: Date;
+  live: boolean;
+};
+
+type CollabRequestRow = {
+  id: string;
+  tenant: string;
+  room: string;
+  topic_id: string;
+  request_id: string;
+  requester_uid: string;
+  digest: string;
+  mode: CollabMode;
+  rounds: number;
+  snapshot: CollabSnapshot;
+  state: string;
+  next_turn: number;
+  total_turns: number;
+  terminal: string | null;
+  pause_reason: string | null;
+  result: CollabResult | null;
+};
+
+type CollabTurnRow = {
+  turn_index: number;
+  round: number;
+  uid: string;
+  agent_id: string | null;
+  sees: TurnSees;
+  state: string;
+  job_id: string | null;
+  seq: number | null;
+  previous_seq: number | null;
+};
+
+export type CollabGap = {
+  index: number;
+  uid: string;
+  agentId?: string;
+  reason: TargetGapReason | SourceGapReason;
+};
+
+export type CollabSubmitOutcome = {
+  code: ResultCode;
+  result: CollabResult | null;
+  gaps?: (TargetGap | CollabGap)[];
+  occupant?: { topicId: string; requestId: string };
+  paused?: boolean;
+  notice?: string;
+};
+
+export type CollabHumanOutcome =
+  | {
+      code: "ok" | "replayed";
+      seq: number;
+      requestUid: string;
+      turnIndex: number;
+      revision: number;
+    }
+  | { code: "invalid" | "denied" | "closed" | "expired" | "conflict" };
+
+export type CollabDeclineOutcome = {
+  code: "ok" | "replayed" | "denied" | "closed" | "expired";
+  notice?: string;
+  revision?: number;
+};
+
+export type CollabResumeOutcome = {
+  status: "none" | "resumed" | "paused";
+  notice?: string;
+};
+
+export function collabPauseNotice(reason: string | null | undefined): string {
+  switch (reason) {
+    case "rate_limited":
+      return "调度过快，已暂停";
+    case "authorization_lost":
+    case "requester_unavailable":
+      return "授权失效，已暂停";
+    case "target_offline":
+    case "target_unavailable":
+    case "agent_not_bound":
+    case "agent_legacy":
+    case "agent_inactive":
+    case "agent_no_consent":
+    case "agent_not_owned":
+    case "device_invalid":
+    case "device_revoked":
+    case "device_epoch":
+      return "离线或未绑定，已暂停";
+    case "previous_not_delivered":
+    case "declined":
+      return collabNotices.previous_not_delivered;
+    case "submitted_pending":
+      return collabNotices.submitted_pending;
+    default:
+      return "已暂停";
+  }
+}
+
+function collabResultOf(
+  requestId: string,
+  roomId: string,
+  topicId: string,
+  revision: number,
+  code: ResultCode,
+  extra: { seq?: number; outcome?: string } = {},
+): CollabResult {
+  const candidate: Record<string, unknown> = {
+    requestId,
+    roomId,
+    topicId,
+    code,
+    revision,
+    retry: retryFor(code),
+  };
+  if (extra.seq !== undefined) candidate.seq = extra.seq;
+  if (extra.outcome !== undefined) candidate.outcome = extra.outcome;
+  const parsed = collabResult.safeParse(candidate);
+  if (!parsed.success)
+    throw new Error(
+      "invalid collab result: " + JSON.stringify(parsed.error.issues),
+    );
+  return parsed.data;
+}
+
+async function collabRevision(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  fallback: number,
+): Promise<number> {
+  const {
+    rows: [row],
+  } = await tx.query<{ revision: number }>(
+    "SELECT revision FROM room WHERE tenant=$1 AND id=$2",
+    [tenant, roomId],
+  );
+  return row?.revision ?? fallback;
+}
+
+async function collabDirectoryFresh(
+  tx: PoolClient,
+  tenant: string,
+): Promise<boolean> {
+  const result = await tx.query(
+    `SELECT 1 FROM record WHERE tenant=$1 AND kind='policies' AND id='system'
+     AND (body->>'lastSync')::bigint > extract(epoch from clock_timestamp()-interval '60 seconds')*1000
+     AND (body#>>'{directorySync,state}') IS DISTINCT FROM 'failed' FOR SHARE`,
+    [tenant],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+// Builds the pure roster snapshot (directory person state, membership, agent
+// bindings and device state) used by validateTargets/validateTurnTarget.
+async function loadCollabRoster(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<CollabRoster> {
+  const { rows: members } = await tx.query<{
+    uid: string;
+    epoch: number;
+    role: string;
+    withdrawn: boolean;
+    invited: boolean;
+    person_active: boolean | null;
+    person_epoch: number | null;
+  }>(
+    `SELECT m.uid,m.epoch,m.role,m.withdrawn,m.invited,
+            coalesce(p.body->>'active'='true',false) AS person_active,
+            (p.body->>'epoch')::int AS person_epoch
+     FROM room_member m
+     LEFT JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
+     WHERE m.tenant=$1 AND m.room=$2 ORDER BY m.uid`,
+    [tenant, roomId],
+  );
+  const { rows: agents } = await tx.query<{
+    agent_id: string;
+    uid: string;
+    state: string;
+    legacy: boolean;
+    consent: boolean;
+    device: string | null;
+    device_present: boolean;
+    device_revoked: boolean | null;
+    device_live: boolean;
+    device_epoch: boolean;
+  }>(
+    `SELECT a.agent_id::text AS agent_id,a.uid,a.state,a.legacy,a.consent,a.device,
+            d.id IS NOT NULL AS device_present,d.revoked AS device_revoked,
+            coalesce(d.expires>clock_timestamp(),false) AS device_live,
+            coalesce(d.uid=a.uid AND d.epoch=m.epoch,false) AS device_epoch
+     FROM room_agent a
+     JOIN room_member m ON m.tenant=a.tenant AND m.room=a.room AND m.uid=a.uid
+     LEFT JOIN duet_device d ON d.tenant=a.tenant AND d.id=a.device
+     WHERE a.tenant=$1 AND a.room=$2 ORDER BY a.agent_id`,
+    [tenant, roomId],
+  );
+  return {
+    members: members.map((m) => {
+      const active = m.person_active === true;
+      const epochMatched =
+        Number.isInteger(m.person_epoch) && m.person_epoch === m.epoch;
+      const roleOk = m.role === "host" || m.role === "member";
+      return {
+        uid: m.uid,
+        role: m.role,
+        withdrawn: m.withdrawn,
+        invited: m.invited,
+        active,
+        epochMatched,
+        authorized:
+          active && epochMatched && !m.withdrawn && !m.invited && roleOk,
+      };
+    }),
+    agents: agents.map((a) => ({
+      agentId: a.agent_id,
+      uid: a.uid,
+      state: a.state,
+      legacy: a.legacy === true,
+      consent: a.consent === true,
+      device:
+        a.device === null
+          ? null
+          : {
+              present: a.device_present === true,
+              revoked: a.device_revoked === true,
+              expired: !a.device_live,
+              epochMatched: a.device_epoch === true,
+            },
+    })),
+  };
+}
+
+// Roster consistency: the member snapshot must equal the directory roster
+// when the caller supplied one, and every active member must have an active
+// directory person with a matching epoch.
+async function collabRosterSynced(
+  tx: PoolClient,
+  tenant: string,
+  room: CollabRoom,
+  roster: string[] | undefined,
+): Promise<boolean> {
+  if (
+    roster !== undefined &&
+    JSON.stringify([...new Set(roster)].sort()) !==
+      JSON.stringify([...room.members_snapshot].sort())
+  )
+    return false;
+  const { rowCount } = await tx.query(
+    `SELECT 1 FROM room_member m
+     LEFT JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
+     WHERE m.tenant=$1 AND m.room=$2 AND NOT m.withdrawn
+       AND (p.id IS NULL OR p.body->>'active' IS DISTINCT FROM 'true'
+            OR (p.body->>'epoch')::int IS DISTINCT FROM m.epoch)
+     LIMIT 1`,
+    [tenant, room.id],
+  );
+  return !rowCount;
+}
+
+async function collabActor(
+  tx: PoolClient,
+  tenant: string,
+  room: CollabRoom,
+  uid: string,
+  epoch: number,
+): Promise<{ ok: boolean; slot: string | null; visibleFrom: number }> {
+  const {
+    rows: [me],
+  } = await tx.query<{
+    slot: string | null;
+    role: string;
+    epoch: number;
+    withdrawn: boolean;
+    invited: boolean;
+    visible_from: number;
+    person_active: boolean;
+    person_epoch: number | null;
+  }>(
+    `SELECT m.slot,m.role,m.epoch,m.withdrawn,m.invited,m.visible_from,
+            coalesce(p.body->>'active'='true',false) AS person_active,
+            (p.body->>'epoch')::int AS person_epoch
+     FROM room_member m
+     LEFT JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
+     WHERE m.tenant=$1 AND m.room=$2 AND m.uid=$3 FOR SHARE OF m`,
+    [tenant, room.id, uid],
+  );
+  const ok =
+    me !== undefined &&
+    !me.withdrawn &&
+    !me.invited &&
+    (me.role === "host" || me.role === "member") &&
+    me.epoch === epoch &&
+    me.person_active === true &&
+    me.person_epoch === me.epoch;
+  return {
+    ok,
+    slot: me?.slot ?? null,
+    visibleFrom: me?.visible_from ?? 1,
+  };
+}
+
+async function pauseCollabRequestTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  req: CollabRequestRow,
+  reason: string,
+  notice?: string,
+  publicNotice?: string,
+): Promise<void> {
+  await tx.query(
+    `UPDATE room_request SET state='paused', pause_reason=$4, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND id=$3 AND state='active'`,
+    [tenant, roomId, req.id, reason],
+  );
+  if (notice) await pauseRoom(tx, tenant, roomId, notice);
+  if (publicNotice) {
+    const revision = await collabRevision(tx, tenant, roomId, 1);
+    await commitPublicEvent(tx, {
+      tenant,
+      room: roomId,
+      topicId: req.topic_id,
+      actor: "system",
+      kind: "notice",
+      text: publicNotice,
+      revision,
+    });
+  }
+}
+
+// Room pause hook: an active collab request follows the room into paused and
+// its scheduled turn returns to pending so a later resume redispatches the
+// same cursor turn with a new jobId (the cursor never moves here).
+async function pauseCollabOnRoomPause(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<void> {
+  if (!collabSchedulingEnabled()) return;
+  const paused = await tx.query<{ id: string }>(
+    `UPDATE room_request SET state='paused', pause_reason=coalesce(pause_reason,'room_paused'), updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND state='active' RETURNING id`,
+    [tenant, roomId],
+  );
+  if (!paused.rowCount) return;
+  await tx.query(
+    `UPDATE room_request_turn SET state='pending', job_id=NULL, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND state='scheduled' AND request = ANY($3::uuid[])`,
+    [tenant, roomId, paused.rows.map((row) => row.id)],
+  );
+}
+
+// Legacy "暂停/结束/退出" receipts: pause keeps the cursor for resume, end and
+// exit cancel unfinished turns without touching delivered public answers.
+async function syncCollabOnStop(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  kind: "结束" | "退出" | "暂停",
+): Promise<void> {
+  if (!collabSchedulingEnabled()) return;
+  if (kind === "暂停") {
+    const paused = await tx.query<{ id: string }>(
+      `UPDATE room_request SET state='paused', pause_reason=coalesce(pause_reason,'room_paused'), updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND state='active' RETURNING id`,
+      [tenant, roomId],
+    );
+    if (!paused.rowCount) return;
+    await tx.query(
+      `UPDATE room_request_turn SET state='pending', job_id=NULL, updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND state='scheduled' AND request = ANY($3::uuid[])`,
+      [tenant, roomId, paused.rows.map((row) => row.id)],
+    );
+    return;
+  }
+  await tx.query(
+    `UPDATE room_request_turn SET state='cancelled', updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND state NOT IN ('delivered','declined','failed','submitted','cancelled')
+       AND request IN (SELECT id FROM room_request WHERE tenant=$1 AND room=$2 AND state IN ('draft','active','paused'))`,
+    [tenant, roomId],
+  );
+  await tx.query(
+    `UPDATE room_request SET state='cancelled', pause_reason=$3, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND state IN ('draft','active','paused')`,
+    [tenant, roomId, kind === "结束" ? "room_ended" : "room_exit"],
+  );
+}
+
+// Promotes the earliest draft request once the room is free: writes its single
+// public question event and records the seq on the original result.
+export async function promoteDraftTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<boolean> {
+  if (!collabSchedulingEnabled()) return false;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const {
+      rows: [room],
+    } = await tx.query<CollabRoom>(
+      `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+      [tenant, roomId],
+    );
+    if (!room || room.state !== "active" || room.reopen_required || !room.live)
+      return false;
+    const busy = await tx.query(
+      "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed') LIMIT 1",
+      [tenant, roomId],
+    );
+    if (busy.rowCount) return false;
+    const active = await tx.query(
+      "SELECT 1 FROM room_request WHERE tenant=$1 AND room=$2 AND state='active' LIMIT 1",
+      [tenant, roomId],
+    );
+    if (active.rowCount) return false;
+    const {
+      rows: [draft],
+    } = await tx.query<CollabRequestRow>(
+      `SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND state='draft' ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
+      [tenant, roomId],
+    );
+    if (!draft) return false;
+    const {
+      rows: [me],
+    } = await tx.query<{
+      slot: string | null;
+      role: string;
+      withdrawn: boolean;
+      invited: boolean;
+      epoch: number;
+      person_active: boolean;
+      person_epoch: number | null;
+    }>(
+      `SELECT m.slot,m.role,m.withdrawn,m.invited,m.epoch,
+              coalesce(p.body->>'active'='true',false) AS person_active,
+              (p.body->>'epoch')::int AS person_epoch
+       FROM room_member m
+       LEFT JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
+       WHERE m.tenant=$1 AND m.room=$2 AND m.uid=$3`,
+      [tenant, roomId, draft.requester_uid],
+    );
+    const valid =
+      me &&
+      !me.withdrawn &&
+      !me.invited &&
+      (me.role === "host" || me.role === "member") &&
+      me.person_active === true &&
+      me.person_epoch === me.epoch;
+    if (!valid) {
+      await tx.query(
+        `UPDATE room_request SET state='cancelled', pause_reason='requester_unavailable', updated_at=clock_timestamp()
+         WHERE tenant=$1 AND room=$2 AND id=$3`,
+        [tenant, roomId, draft.id],
+      );
+      continue;
+    }
+    const event = await commitPublicEvent(tx, {
+      tenant,
+      room: roomId,
+      topicId: draft.topic_id,
+      authorUid: draft.requester_uid,
+      actor: me.slot ?? "member",
+      kind: "question",
+      text: draft.snapshot.question,
+      revision: room.revision,
+    });
+    await tx.query(
+      `UPDATE room_request SET state='active', pause_reason=NULL,
+         result=coalesce(result,'{}'::jsonb)||jsonb_build_object('seq',$4::int,'revision',$5::int),
+         updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND id=$3`,
+      [tenant, roomId, draft.id, event.seq, room.revision],
+    );
+    return true;
+  }
+  return false;
+}
+
+async function activeCollabRequest(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<CollabRequestRow | undefined> {
+  const {
+    rows: [row],
+  } = await tx.query<CollabRequestRow>(
+    `SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND state='active' ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  return row;
+}
+
+// The single dispatcher shared by web, group and worker paths. Caller holds
+// the chat advisory lock and the room row lock in the same transaction.
+export async function scheduleCollabTurnTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<boolean> {
+  if (!collabSchedulingEnabled()) return false;
+  const {
+    rows: [initial],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (
+    !initial ||
+    initial.state !== "active" ||
+    initial.reopen_required ||
+    !initial.live
+  )
+    return false;
+  let req = await activeCollabRequest(tx, tenant, roomId);
+  if (!req) {
+    if (!(await promoteDraftTx(tx, tenant, roomId))) return false;
+    req = await activeCollabRequest(tx, tenant, roomId);
+    if (!req) return false;
+  }
+  const {
+    rows: [room],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (!room || room.state !== "active" || !room.live) return false;
+  const busy = await tx.query(
+    "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed') LIMIT 1",
+    [tenant, roomId],
+  );
+  if (busy.rowCount) return false;
+  const {
+    rows: [turn],
+  } = await tx.query<CollabTurnRow>(
+    `SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 FOR UPDATE`,
+    [tenant, roomId, req.id, req.next_turn],
+  );
+  if (!turn || turn.state !== "pending") return false;
+  const {
+    rows: [rate],
+  } = await tx.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM room_job WHERE tenant=$1 AND room=$2 AND scheduled_at>statement_timestamp()-interval '1 minute'`,
+    [tenant, roomId],
+  );
+  if (rate.count >= 12) {
+    await pauseCollabRequestTx(
+      tx,
+      tenant,
+      roomId,
+      req,
+      "rate_limited",
+      "调度过快，已暂停",
+    );
+    return false;
+  }
+  const roster = await loadCollabRoster(tx, tenant, roomId);
+  const gap = validateTurnTarget(
+    roster,
+    turn.agent_id === null
+      ? { uid: turn.uid }
+      : { uid: turn.uid, agentId: turn.agent_id },
+    req.next_turn,
+  );
+  if (gap) {
+    const memberGap = [
+      "not_member",
+      "invited",
+      "withdrawn",
+      "observer",
+      "inactive",
+      "unauthorized",
+    ].includes(gap.reason);
+    await pauseCollabRequestTx(
+      tx,
+      tenant,
+      roomId,
+      req,
+      gap.reason,
+      memberGap ? "授权失效，已暂停" : "离线或未绑定，已暂停",
+    );
+    return false;
+  }
+  let agent:
+    | {
+        agent_id: string;
+        alias: string;
+        device: string;
+        role_text: string;
+        online: boolean;
+      }
+    | undefined;
+  if (turn.agent_id !== null) {
+    const {
+      rows: [found],
+    } = await tx.query<{
+      agent_id: string;
+      alias: string;
+      device: string | null;
+      role_text: string;
+      online: boolean;
+    }>(
+      `SELECT a.agent_id::text AS agent_id,a.alias,a.device,a.role_text,
+              (a.seen BETWEEN clock_timestamp()-interval '45 seconds' AND clock_timestamp()) AS online
+       FROM room_agent a WHERE a.tenant=$1 AND a.room=$2 AND a.agent_id=$3 FOR SHARE`,
+      [tenant, roomId, turn.agent_id],
+    );
+    if (!found || !found.device) {
+      await pauseCollabRequestTx(
+        tx,
+        tenant,
+        roomId,
+        req,
+        "target_unavailable",
+        "离线或未绑定，已暂停",
+      );
+      return false;
+    }
+    if (!found.online) {
+      await pauseCollabRequestTx(
+        tx,
+        tenant,
+        roomId,
+        req,
+        "target_offline",
+        "离线或未绑定，已暂停",
+      );
+      return false;
+    }
+    agent = {
+      agent_id: found.agent_id,
+      alias: found.alias,
+      device: found.device,
+      role_text: found.role_text,
+      online: found.online,
+    };
+  } else {
+    // Human target: no job, the turn waits for the member's own final answer.
+    const updated = await tx.query(
+      `UPDATE room_request_turn SET state='awaiting_human', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 AND state='pending'`,
+      [tenant, roomId, req.id, turn.turn_index],
+    );
+    return updated.rowCount === 1;
+  }
+  const questionSeq = Number((req.result as { seq?: number } | null)?.seq ?? 0);
+  let questionEvent: TurnEvent | undefined;
+  if (questionSeq >= 1) {
+    const {
+      rows: [question],
+    } = await tx.query<TurnEvent>(
+      `SELECT seq,actor,coalesce(public_text,text) AS text FROM room_event
+       WHERE tenant=$1 AND room=$2 AND seq=$3 AND topic_id=$4 AND kind='question'`,
+      [tenant, roomId, questionSeq, req.topic_id],
+    );
+    if (question) questionEvent = question;
+  }
+  if (!questionEvent) {
+    await pauseCollabRequestTx(
+      tx,
+      tenant,
+      roomId,
+      req,
+      "missing_question",
+      "已暂停",
+    );
+    return false;
+  }
+  let previous: TurnEvent | undefined;
+  if (turn.sees === "previous_delivered") {
+    const {
+      rows: [prev],
+    } = await tx.query<CollabTurnRow>(
+      `SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4`,
+      [tenant, roomId, req.id, turn.turn_index - 1],
+    );
+    if (prev && prev.state === "delivered" && prev.seq !== null) {
+      const {
+        rows: [event],
+      } = await tx.query<TurnEvent>(
+        `SELECT e.seq,e.actor,coalesce(e.public_text,e.text) AS text
+         FROM room_event e
+         LEFT JOIN room_outbox o ON o.tenant=e.tenant AND o.room=e.room AND o.seq=e.seq
+         WHERE e.tenant=$1 AND e.room=$2 AND e.seq=$3 AND e.topic_id=$4
+           AND coalesce(o.state,'delivered')='delivered'
+           AND NOT coalesce(o.needs_check,false)`,
+        [tenant, roomId, prev.seq, req.topic_id],
+      );
+      if (event) previous = event;
+    }
+    if (!previous) {
+      await pauseCollabRequestTx(
+        tx,
+        tenant,
+        roomId,
+        req,
+        "previous_not_delivered",
+        "已暂停",
+        collabNotices.previous_not_delivered,
+      );
+      return false;
+    }
+  }
+  let context: TurnEvent[] | undefined;
+  if (req.mode === "discuss") {
+    const {
+      rows: [targetMember],
+    } = await tx.query<{ visible_from: number }>(
+      "SELECT visible_from FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3",
+      [tenant, roomId, turn.uid],
+    );
+    const floor = targetMember?.visible_from ?? 1;
+    const { rows } = await tx.query<TurnEvent>(
+      `SELECT e.seq,e.actor,coalesce(e.public_text,e.text) AS text
+       FROM room_event e
+       LEFT JOIN room_outbox o ON o.tenant=e.tenant AND o.room=e.room AND o.seq=e.seq
+       WHERE e.tenant=$1 AND e.room=$2 AND e.topic_id=$3 AND e.seq>=$4
+         AND e.kind IN ('question','answer')
+         AND coalesce(o.state,'delivered')='delivered'
+         AND NOT coalesce(o.needs_check,false)
+       ORDER BY e.seq DESC LIMIT 40`,
+      [tenant, roomId, req.topic_id, floor],
+    );
+    context = rows;
+  }
+  const {
+    rows: [requester],
+  } = await tx.query<{ slot: string | null }>(
+    "SELECT slot FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3",
+    [tenant, roomId, req.requester_uid],
+  );
+  const material = req.snapshot.material
+    ? {
+        text: req.snapshot.material.text,
+        actor: requester?.slot ?? "member",
+      }
+    : undefined;
+  const events = buildTurnInput({
+    mode: req.mode,
+    sees: turn.sees,
+    question: questionEvent,
+    ...(material ? { material } : {}),
+    ...(previous ? { previous } : {}),
+    ...(context ? { context } : {}),
+  });
+  if (!events) {
+    await pauseCollabRequestTx(
+      tx,
+      tenant,
+      roomId,
+      req,
+      "previous_not_delivered",
+      "已暂停",
+      collabNotices.previous_not_delivered,
+    );
+    return false;
+  }
+  const jobId = randomUUID();
+  const inserted = await tx.query(
+    `INSERT INTO room_job(tenant,room,id,revision,slot,events,device,agent_id,role_text,legacy,request,turn)
+     SELECT tenant,id,$3,revision,$4,$5,$6,$7,$8,$9,$10,$11 FROM room WHERE tenant=$1 AND id=$2
+     ON CONFLICT DO NOTHING`,
+    [
+      tenant,
+      roomId,
+      jobId,
+      agent.alias,
+      JSON.stringify(events),
+      agent.device,
+      agent.agent_id,
+      agent.role_text,
+      false,
+      req.id,
+      turn.turn_index,
+    ],
+  );
+  if (inserted.rowCount !== 1) return false;
+  await tx.query(
+    `UPDATE room_request_turn SET state='scheduled', job_id=$5::uuid, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 AND state='pending'`,
+    [tenant, roomId, req.id, turn.turn_index, jobId],
+  );
+  return true;
+}
+
+// Marks the turn delivered exactly once, moves next_turn once, and either
+// dispatches the next turn or completes the request (then promotes a draft).
+async function finishCollabTurnTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  room: CollabRoom,
+  req: CollabRequestRow,
+  turn: CollabTurnRow,
+  seq: number,
+): Promise<void> {
+  const {
+    rows: [prev],
+  } = await tx.query<{ seq: number | null }>(
+    "SELECT seq FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4",
+    [tenant, roomId, req.id, turn.turn_index - 1],
+  );
+  const updated = await tx.query(
+    `UPDATE room_request_turn SET state='delivered', seq=$5, previous_seq=$6, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4
+       AND state IN ('scheduled','submitted','awaiting_human')`,
+    [tenant, roomId, req.id, turn.turn_index, seq, prev?.seq ?? null],
+  );
+  if (updated.rowCount !== 1)
+    throw new Error("collab turn already finalized or not deliverable");
+  const next = turn.turn_index + 1;
+  const cursor = await tx.query(
+    `UPDATE room_request SET next_turn=$4, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND id=$3 AND next_turn=$5 AND state='active'`,
+    [tenant, roomId, req.id, next, turn.turn_index],
+  );
+  if (cursor.rowCount !== 1)
+    throw new Error("collab cursor moved concurrently");
+  if (next > req.total_turns) {
+    const terminal = terminalReasonForMode(req.mode);
+    await tx.query(
+      `UPDATE room_request SET state='completed', terminal=$4, pause_reason=NULL,
+         result=coalesce(result,'{}'::jsonb)||jsonb_build_object('outcome',$4::text,'revision',$5::int),
+         updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND id=$3`,
+      [tenant, roomId, req.id, terminal, room.revision],
+    );
+  }
+  // Next turn dispatch, or (after completion) promotion of the earliest draft.
+  await scheduleCollabTurnTx(tx, tenant, roomId);
+}
+
+// Advances a collab request only after the bridge confirmed public delivery.
+// Duplicate or late receipts find a finalized turn and change nothing.
+export async function advanceCollabTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  jobId: string,
+  _outcome: string,
+): Promise<boolean> {
+  if (!collabSchedulingEnabled()) return false;
+  const {
+    rows: [room],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (!room || !room.live) return false;
+  const {
+    rows: [job],
+  } = await tx.query<{
+    id: string;
+    revision: number;
+    slot: string;
+    agent_id: string | null;
+    request: string | null;
+    turn: number | null;
+    state: string;
+  }>(
+    `SELECT id,revision,slot,agent_id::text AS agent_id,request::text AS request,turn,state
+     FROM room_job WHERE tenant=$1 AND room=$2 AND id=$3`,
+    [tenant, roomId, jobId],
+  );
+  if (!job || !job.request || job.turn === null || job.turn === undefined)
+    return false;
+  const {
+    rows: [req],
+  } = await tx.query<CollabRequestRow>(
+    "SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND id=$3 FOR UPDATE",
+    [tenant, roomId, job.request],
+  );
+  if (!req) return false;
+  const {
+    rows: [turn],
+  } = await tx.query<CollabTurnRow>(
+    `SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 FOR UPDATE`,
+    [tenant, roomId, job.request, job.turn],
+  );
+  if (!turn) return false;
+  // Only a still-open scheduled/submitted turn can be advanced, once.
+  if (turn.state !== "scheduled" && turn.state !== "submitted") return false;
+  if (job.revision !== room.revision) return false;
+  if (req.state !== "active") return false;
+  if (!job.agent_id) return false;
+  const {
+    rows: [outbox],
+  } = await tx.query<{ text: string; seq: number }>(
+    "SELECT text,seq FROM room_outbox WHERE tenant=$1 AND room=$2 AND id=$3",
+    [tenant, roomId, jobId],
+  );
+  if (!outbox) return false;
+  const eventText = agentAnswerEventText(job.slot as CollabAlias, outbox.text);
+  if (eventText === undefined) {
+    // Delivered text cannot become a public agent answer: never publish it,
+    // never advance the cursor, pause the request for an explicit new intent.
+    await tx.query(
+      `UPDATE room_request_turn SET state='failed', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4`,
+      [tenant, roomId, job.request, turn.turn_index],
+    );
+    await tx.query(
+      `UPDATE room_request SET state='paused', pause_reason='invalid_answer_text', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND id=$3 AND state='active'`,
+      [tenant, roomId, req.id],
+    );
+    return false;
+  }
+  if (
+    !publicEventAccepted({
+      seq: 1,
+      topicId: req.topic_id,
+      author: {
+        kind: "agent",
+        uid: turn.uid,
+        alias: job.slot as CollabAlias,
+      },
+      agentId: job.agent_id,
+      kind: "answer",
+      text: eventText,
+      createdAtMs: Date.now(),
+      delivery: "delivered",
+    })
+  )
+    return false;
+  // The public answer fills the seq room_result already reserved on the
+  // outbox row, so the timeline has no unfilled hole and the answer keeps the
+  // same public seq legacy delivery would give it.
+  const committed = await commitPublicEvent(tx, {
+    tenant,
+    room: roomId,
+    topicId: req.topic_id,
+    authorUid: turn.uid,
+    actor: job.slot,
+    kind: "answer",
+    text: eventText,
+    revision: room.revision,
+    agentId: job.agent_id,
+    seq: outbox.seq,
+  });
+  await finishCollabTurnTx(tx, tenant, roomId, room, req, turn, committed.seq);
+  return true;
+}
+
+// Explicit human final answer for an awaiting_human turn. Only the final
+// submitted text is stored; drafts never reach the server.
+export async function deliverHumanAnswerTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  input: {
+    uid: string;
+    text: string;
+    requestUid?: string;
+    turnIndex?: number;
+    source?: "web" | "feishu";
+  },
+): Promise<CollabHumanOutcome> {
+  if (!collabSchedulingEnabled()) return { code: "denied" };
+  const text = parseHumanAnswerText(input.text);
+  if (text === undefined) return { code: "invalid" };
+  const {
+    rows: [room],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (!room) return { code: "closed" };
+  if (!room.live) return { code: "expired" };
+  if (room.reopen_required) return { code: "closed" };
+  let req: CollabRequestRow | undefined;
+  if (input.requestUid) {
+    const {
+      rows: [found],
+    } = await tx.query<CollabRequestRow>(
+      "SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND id=$3 FOR UPDATE",
+      [tenant, roomId, input.requestUid],
+    );
+    if (!found) return { code: "denied" };
+    req = found;
+  } else {
+    const {
+      rows: [found],
+    } = await tx.query<CollabRequestRow>(
+      `SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND state IN ('active','paused') ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
+      [tenant, roomId],
+    );
+    req = found;
+  }
+  if (!req) {
+    // Same final text retry after the request completed returns the recorded
+    // seq without writing a second event.
+    const {
+      rows: [latest],
+    } = await tx.query<CollabRequestRow>(
+      "SELECT * FROM room_request WHERE tenant=$1 AND room=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+      [tenant, roomId],
+    );
+    if (!latest) return { code: "closed" };
+    const { rows } = await tx.query<CollabTurnRow>(
+      `SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND uid=$4
+       AND state='delivered' AND seq IS NOT NULL ORDER BY turn_index DESC LIMIT 5`,
+      [tenant, roomId, latest.id, input.uid],
+    );
+    for (const candidate of rows) {
+      const {
+        rows: [event],
+      } = await tx.query<{ text: string }>(
+        "SELECT coalesce(public_text,text) AS text FROM room_event WHERE tenant=$1 AND room=$2 AND seq=$3",
+        [tenant, roomId, candidate.seq],
+      );
+      if (event?.text === text)
+        return {
+          code: "replayed",
+          seq: candidate.seq!,
+          requestUid: latest.id,
+          turnIndex: candidate.turn_index,
+          revision: room.revision,
+        };
+    }
+    return { code: "closed" };
+  }
+  const turnIndex = input.turnIndex ?? req.next_turn;
+  const {
+    rows: [turn],
+  } = await tx.query<CollabTurnRow>(
+    "SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 FOR UPDATE",
+    [tenant, roomId, req.id, turnIndex],
+  );
+  if (!turn) return { code: "denied" };
+  const delivered = async (
+    deliveredIndex: number,
+    seq: number,
+  ): Promise<CollabHumanOutcome> => {
+    const {
+      rows: [event],
+    } = await tx.query<{ text: string }>(
+      "SELECT coalesce(public_text,text) AS text FROM room_event WHERE tenant=$1 AND room=$2 AND seq=$3",
+      [tenant, roomId, seq],
+    );
+    return event?.text === text
+      ? {
+          code: "replayed",
+          seq,
+          requestUid: req.id,
+          turnIndex: deliveredIndex,
+          revision: room.revision,
+        }
+      : { code: "conflict" };
+  };
+  if (turn.uid !== input.uid || turn.agent_id !== null) {
+    // The cursor may already sit on a later turn (another person or an
+    // agent). A retry of the caller's own delivered final answer is still a
+    // replay (or conflict on different text); anything else stays denied.
+    if (input.turnIndex !== undefined) return { code: "denied" };
+    const {
+      rows: [mine],
+    } = await tx.query<CollabTurnRow>(
+      `SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3
+       AND uid=$4 AND agent_id IS NULL AND state='delivered' AND seq IS NOT NULL
+       ORDER BY turn_index DESC LIMIT 1`,
+      [tenant, roomId, req.id, input.uid],
+    );
+    if (!mine) return { code: "denied" };
+    return delivered(mine.turn_index, mine.seq!);
+  }
+  if (turn.state === "delivered" && turn.seq !== null)
+    return delivered(turnIndex, turn.seq);
+  if (turn.state !== "awaiting_human") return { code: "denied" };
+  if (
+    room.state !== "active" ||
+    req.state !== "active" ||
+    turnIndex !== req.next_turn
+  )
+    return { code: "closed" };
+  const {
+    rows: [me],
+  } = await tx.query<{
+    slot: string | null;
+    role: string;
+    withdrawn: boolean;
+    invited: boolean;
+  }>(
+    "SELECT slot,role,withdrawn,invited FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3",
+    [tenant, roomId, input.uid],
+  );
+  if (
+    !me ||
+    me.withdrawn ||
+    me.invited ||
+    (me.role !== "host" && me.role !== "member")
+  )
+    return { code: "denied" };
+  if (
+    !publicEventAccepted({
+      seq: 1,
+      topicId: req.topic_id,
+      author: { kind: "member", uid: input.uid },
+      kind: "answer",
+      text,
+      createdAtMs: Date.now(),
+      delivery: "delivered",
+    })
+  )
+    return { code: "invalid" };
+  const committed = await commitPublicEvent(tx, {
+    tenant,
+    room: roomId,
+    topicId: req.topic_id,
+    authorUid: input.uid,
+    actor: me.slot ?? "member",
+    kind: "answer",
+    text,
+    revision: room.revision,
+    source: input.source ?? "feishu",
+  });
+  await finishCollabTurnTx(tx, tenant, roomId, room, req, turn, committed.seq);
+  return {
+    code: "ok",
+    seq: committed.seq,
+    requestUid: req.id,
+    turnIndex,
+    revision: await collabRevision(tx, tenant, roomId, room.revision),
+  };
+}
+
+// Explicit decline of the caller's own awaiting_human turn: no public body,
+// no draft stored, other people's delivered answers stay untouched, and no
+// later turn is dispatched. Chain pauses with a deterministic question.
+export async function declineHumanTurnTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  input: { uid: string; requestUid?: string; turnIndex?: number },
+): Promise<CollabDeclineOutcome> {
+  if (!collabSchedulingEnabled()) return { code: "denied" };
+  const {
+    rows: [room],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (!room) return { code: "closed" };
+  if (!room.live) return { code: "expired" };
+  if (room.reopen_required) return { code: "closed" };
+  let req: CollabRequestRow | undefined;
+  if (input.requestUid) {
+    const {
+      rows: [found],
+    } = await tx.query<CollabRequestRow>(
+      "SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND id=$3 FOR UPDATE",
+      [tenant, roomId, input.requestUid],
+    );
+    if (!found) return { code: "denied" };
+    req = found;
+  } else {
+    const {
+      rows: [found],
+    } = await tx.query<CollabRequestRow>(
+      `SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND state IN ('active','paused') ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
+      [tenant, roomId],
+    );
+    req = found;
+  }
+  if (!req) return { code: "closed" };
+  const turnIndex = input.turnIndex ?? req.next_turn;
+  const {
+    rows: [turn],
+  } = await tx.query<CollabTurnRow>(
+    "SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 FOR UPDATE",
+    [tenant, roomId, req.id, turnIndex],
+  );
+  if (!turn) return { code: "denied" };
+  if (turn.uid !== input.uid || turn.agent_id !== null)
+    return { code: "denied" };
+  if (turn.state === "declined")
+    return {
+      code: "replayed",
+      notice: collabPauseNotice(req.pause_reason),
+      revision: room.revision,
+    };
+  if (turn.state !== "awaiting_human") return { code: "denied" };
+  if (
+    room.state !== "active" ||
+    req.state !== "active" ||
+    turnIndex !== req.next_turn
+  )
+    return { code: "closed" };
+  await tx.query(
+    `UPDATE room_request_turn SET state='declined', updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 AND state='awaiting_human'`,
+    [tenant, roomId, req.id, turn.turn_index],
+  );
+  const chain = req.mode === "chain";
+  await tx.query(
+    `UPDATE room_request SET state='paused', pause_reason=$4, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND id=$3 AND state='active'`,
+    [tenant, roomId, req.id, chain ? "previous_not_delivered" : "declined"],
+  );
+  await pauseRoom(tx, tenant, roomId, "已暂停");
+  let notice: string | undefined;
+  if (chain) {
+    notice = collabNotices.previous_not_delivered;
+    const revision = await collabRevision(tx, tenant, roomId, 1);
+    await commitPublicEvent(tx, {
+      tenant,
+      room: roomId,
+      topicId: req.topic_id,
+      actor: "system",
+      kind: "notice",
+      text: notice,
+      revision,
+    });
+  }
+  return {
+    code: "ok",
+    ...(notice ? { notice } : {}),
+    revision: await collabRevision(tx, tenant, roomId, room.revision),
+  };
+}
+
+// Legacy host "继续": when a paused collab request is the occupant, re-verify
+// the room, requester and target readiness and redispatch the same cursor turn
+// with a new jobId (the cursor never moves). Declined/failed/submitted turns
+// stay paused with a deterministic notice.
+export async function resumeCollabTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<CollabResumeOutcome> {
+  if (!collabSchedulingEnabled()) return { status: "none" };
+  const {
+    rows: [room],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (!room) return { status: "none" };
+  const {
+    rows: [req],
+  } = await tx.query<CollabRequestRow>(
+    `SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND state IN ('paused','active') ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
+    [tenant, roomId],
+  );
+  if (!req) return { status: "none" };
+  if (room.reopen_required || !room.live || room.state === "ended")
+    return { status: "paused", notice: "已暂停" };
+  const {
+    rows: [me],
+  } = await tx.query<{
+    role: string;
+    withdrawn: boolean;
+    invited: boolean;
+    epoch: number;
+    person_active: boolean;
+    person_epoch: number | null;
+  }>(
+    `SELECT m.role,m.withdrawn,m.invited,m.epoch,
+            coalesce(p.body->>'active'='true',false) AS person_active,
+            (p.body->>'epoch')::int AS person_epoch
+     FROM room_member m
+     LEFT JOIN record p ON p.tenant=m.tenant AND p.kind='people' AND p.id=m.uid
+     WHERE m.tenant=$1 AND m.room=$2 AND m.uid=$3`,
+    [tenant, roomId, req.requester_uid],
+  );
+  if (
+    !me ||
+    me.withdrawn ||
+    me.invited ||
+    (me.role !== "host" && me.role !== "member") ||
+    me.person_active !== true ||
+    me.person_epoch !== me.epoch
+  )
+    return { status: "paused", notice: "授权失效，已暂停" };
+  const {
+    rows: [turn],
+  } = await tx.query<CollabTurnRow>(
+    "SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 FOR UPDATE",
+    [tenant, roomId, req.id, req.next_turn],
+  );
+  if (!turn) return { status: "paused", notice: "已暂停" };
+  if (turn.state === "declined" || turn.state === "failed") {
+    const notice = collabPauseNotice(
+      turn.state === "declined"
+        ? (req.pause_reason ?? "declined")
+        : "agent_failed",
+    );
+    return { status: "paused", notice };
+  }
+  if (turn.state === "submitted")
+    return { status: "paused", notice: collabNotices.submitted_pending };
+  if (turn.state !== "pending" && turn.state !== "awaiting_human")
+    return { status: "paused", notice: "已暂停" };
+  await tx.query("UPDATE room SET state='active' WHERE tenant=$1 AND id=$2", [
+    tenant,
+    roomId,
+  ]);
+  await tx.query(
+    `UPDATE room_request SET state='active', pause_reason=NULL, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND id=$3`,
+    [tenant, roomId, req.id],
+  );
+  if (turn.state === "pending") await scheduleCollabTurnTx(tx, tenant, roomId);
+  const {
+    rows: [after],
+  } = await tx.query<{ state: string }>(
+    "SELECT state FROM room WHERE tenant=$1 AND id=$2",
+    [tenant, roomId],
+  );
+  if (after?.state === "active") return { status: "resumed" };
+  return { status: "paused", notice: "已暂停" };
+}
+
+// Shared submit entry: called by RoomQueue.submitCollab (standalone) and by
+// BridgeQueue.web (same transaction, already held locks).
+export async function submitCollabTx(
+  tx: PoolClient,
+  tenant: string,
+  input: {
+    request: unknown;
+    actorUid: string;
+    actorEpoch: number;
+    source: "web" | "feishu";
+    roster?: string[];
+  },
+): Promise<CollabSubmitOutcome> {
+  if (!collabSchedulingEnabled()) return { code: "denied", result: null };
+  const parsed = collabRequest.safeParse(input.request);
+  if (!parsed.success) return { code: "invalid", result: null };
+  const request: CollabRequest = parsed.data;
+  const {
+    rows: [room],
+  } = await tx.query<CollabRoom>(
+    `SELECT *,expires>clock_timestamp() AS live FROM room WHERE tenant=$1 AND id=$2 FOR UPDATE`,
+    [tenant, request.roomId],
+  );
+  if (!room) return { code: "denied", result: null };
+  const resultOf = async (
+    code: ResultCode,
+    extra: { seq?: number; outcome?: string } = {},
+  ) =>
+    collabResultOf(
+      request.requestId,
+      request.roomId,
+      request.topicId,
+      await collabRevision(tx, tenant, room.id, room.revision),
+      code,
+      extra,
+    );
+  // Idempotency scope: tenant + room + topic + requester + requestId.
+  const {
+    rows: [stored],
+  } = await tx.query<CollabRequestRow>(
+    `SELECT * FROM room_request WHERE tenant=$1 AND room=$2 AND topic_id=$3 AND requester_uid=$4 AND request_id=$5`,
+    [tenant, room.id, request.topicId, input.actorUid, request.requestId],
+  );
+  if (stored) {
+    if (stored.digest !== requestDigest(request))
+      return { code: "conflict", result: await resultOf("conflict") };
+    const prior = stored.result;
+    return {
+      code: "replayed",
+      result: await resultOf("replayed", {
+        ...(prior?.seq !== undefined ? { seq: prior.seq } : {}),
+        ...(prior?.outcome !== undefined ? { outcome: prior.outcome } : {}),
+      }),
+    };
+  }
+  if (!(await collabDirectoryFresh(tx, tenant)))
+    return { code: "denied", result: await resultOf("denied") };
+  if (!(await collabRosterSynced(tx, tenant, room, input.roster)))
+    return { code: "denied", result: await resultOf("denied") };
+  const actor = await collabActor(
+    tx,
+    tenant,
+    room,
+    input.actorUid,
+    input.actorEpoch,
+  );
+  if (!actor.ok) return { code: "denied", result: await resultOf("denied") };
+  const {
+    rows: [topic],
+  } = await tx.query<{ state: string }>(
+    "SELECT state FROM room_topic WHERE tenant=$1 AND room=$2 AND id=$3",
+    [tenant, room.id, request.topicId],
+  );
+  if (!topic) return { code: "denied", result: await resultOf("denied") };
+  if (!room.live) return { code: "expired", result: await resultOf("expired") };
+  if (room.state === "ended")
+    return { code: "closed", result: await resultOf("closed") };
+  if (room.reopen_required)
+    return { code: "denied", result: await resultOf("denied") };
+  if (topic.state === "ended")
+    return { code: "closed", result: await resultOf("closed") };
+  if (request.expectedRevision !== room.revision)
+    return {
+      code: "stale_revision",
+      result: await resultOf("stale_revision"),
+    };
+  const roster = await loadCollabRoster(tx, tenant, room.id);
+  const gaps = validateTargets(request, roster);
+  if (gaps.length)
+    return { code: "denied", result: await resultOf("denied"), gaps };
+  if (request.sourceSeq !== undefined) {
+    const {
+      rows: [event],
+    } = await tx.query<{ topic_id: string; delivery: string }>(
+      `SELECT e.topic_id::text AS topic_id,
+              CASE WHEN o.needs_check THEN 'uncertain' ELSE coalesce(o.state,'delivered') END AS delivery
+       FROM room_event e LEFT JOIN room_outbox o ON o.tenant=e.tenant AND o.room=e.room AND o.seq=e.seq
+       WHERE e.tenant=$1 AND e.room=$2 AND e.seq=$3`,
+      [tenant, room.id, request.sourceSeq],
+    );
+    const visible =
+      event !== undefined && request.sourceSeq >= actor.visibleFrom;
+    const gap = validateSource(
+      request.topicId,
+      request.sourceSeq,
+      visible
+        ? [
+            {
+              seq: request.sourceSeq,
+              topicId: event.topic_id,
+              delivery: event.delivery,
+            },
+          ]
+        : [],
+    );
+    if (gap)
+      return {
+        code: "denied",
+        result: await resultOf("denied"),
+        gaps: [
+          {
+            index: -1,
+            uid: input.actorUid,
+            reason: gap.reason,
+          },
+        ],
+      };
+  }
+  const plan = planTurns(request);
+  const snapshot = snapshotOf(request);
+  const requestUuid = randomUUID();
+  const busy = await tx.query(
+    "SELECT 1 FROM room_job WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed') LIMIT 1",
+    [tenant, room.id],
+  );
+  const {
+    rows: [earlier],
+  } = await tx.query<{
+    id: string;
+    topic_id: string;
+    request_id: string;
+    state: string;
+  }>(
+    `SELECT id,topic_id::text AS topic_id,request_id,state FROM room_request
+     WHERE tenant=$1 AND room=$2 AND state IN ('active','draft')
+     ORDER BY created_at,id LIMIT 1`,
+    [tenant, room.id],
+  );
+  const free = room.state === "active" && !busy.rowCount && !earlier;
+  const occupant = earlier
+    ? { topicId: earlier.topic_id, requestId: earlier.request_id }
+    : undefined;
+  await tx.query(
+    `INSERT INTO room_request(tenant,room,id,topic_id,request_id,requester_uid,digest,mode,rounds,snapshot,state,next_turn,total_turns,expires)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1,$12,$13)`,
+    [
+      tenant,
+      room.id,
+      requestUuid,
+      request.topicId,
+      request.requestId,
+      input.actorUid,
+      requestDigest(request),
+      request.mode,
+      request.rounds ?? 1,
+      JSON.stringify(snapshot),
+      free ? "active" : "draft",
+      plan.totalTurns,
+      room.expires,
+    ],
+  );
+  for (const [index, target] of request.targets.entries())
+    await tx.query(
+      `INSERT INTO room_request_target(tenant,room,request,position,uid,agent_id) VALUES($1,$2,$3,$4,$5,$6)`,
+      [
+        tenant,
+        room.id,
+        requestUuid,
+        index + 1,
+        target.uid,
+        target.agentId ?? null,
+      ],
+    );
+  for (const turn of plan.turns)
+    await tx.query(
+      `INSERT INTO room_request_turn(tenant,room,request,turn_index,round,uid,agent_id,sees) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        tenant,
+        room.id,
+        requestUuid,
+        turn.index,
+        turn.round,
+        turn.uid,
+        turn.agentId ?? null,
+        turn.sees,
+      ],
+    );
+  if (!free) {
+    const result = await resultOf("ok");
+    await tx.query(
+      "UPDATE room_request SET result=$4, updated_at=clock_timestamp() WHERE tenant=$1 AND room=$2 AND id=$3",
+      [tenant, room.id, requestUuid, JSON.stringify(result)],
+    );
+    return {
+      code: "ok",
+      result,
+      ...(occupant ? { occupant } : {}),
+    };
+  }
+  const event = await commitPublicEvent(tx, {
+    tenant,
+    room: room.id,
+    topicId: request.topicId,
+    authorUid: input.actorUid,
+    actor: actor.slot ?? "member",
+    kind: "question",
+    text: request.question,
+    revision: room.revision,
+    source: input.source === "web" ? "web" : "feishu",
+  });
+  let result = collabResultOf(
+    request.requestId,
+    request.roomId,
+    request.topicId,
+    room.revision,
+    "ok",
+    { seq: event.seq },
+  );
+  await tx.query(
+    "UPDATE room_request SET result=$4, updated_at=clock_timestamp() WHERE tenant=$1 AND room=$2 AND id=$3",
+    [tenant, room.id, requestUuid, JSON.stringify(result)],
+  );
+  await scheduleCollabTurnTx(tx, tenant, room.id);
+  const finalRevision = await collabRevision(
+    tx,
+    tenant,
+    room.id,
+    room.revision,
+  );
+  if (finalRevision !== result.revision) {
+    result = collabResultOf(
+      request.requestId,
+      request.roomId,
+      request.topicId,
+      finalRevision,
+      "ok",
+      { seq: event.seq },
+    );
+    await tx.query(
+      "UPDATE room_request SET result=$4, updated_at=clock_timestamp() WHERE tenant=$1 AND room=$2 AND id=$3",
+      [tenant, room.id, requestUuid, JSON.stringify(result)],
+    );
+  }
+  const {
+    rows: [state],
+  } = await tx.query<{ state: string; pause_reason: string | null }>(
+    "SELECT state,pause_reason FROM room_request WHERE tenant=$1 AND room=$2 AND id=$3",
+    [tenant, room.id, requestUuid],
+  );
+  if (state?.state === "paused")
+    return {
+      code: "ok",
+      result,
+      paused: true,
+      notice: collabPauseNotice(state.pause_reason),
+    };
+  return { code: "ok", result };
 }
