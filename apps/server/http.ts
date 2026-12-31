@@ -1,3 +1,4 @@
+import { roomFeishu } from "../../packages/adapters/room-feishu.ts";
 import { registerDuet } from "./duet.ts";
 import { legacyPublicRead } from "../../packages/adapters/legacy-public-read.ts";
 import Fastify, { type FastifyRequest, type FastifyReply } from "fastify";
@@ -586,20 +587,26 @@ export async function application({
       failures: auditHookFailures(db.tenant),
     };
   });
+  const source =
+    process.env.WB_ROOM_ENABLED === "true" &&
+    process.env.WB_DUET_DISABLED !== "true"
+      ? demo
+        ? roomSource
+        : base.protocol === "https:" &&
+            provider?.mode === "feishu" &&
+            process.env.WB_ROOM_EXCLUSIVE === "true"
+          ? {
+              tenantKey: process.env.WB_ROOM_TENANT_KEY!,
+              listMembers: roomFeishu(async () => {}).listMembers,
+            }
+          : undefined
+      : undefined;
   if (
     (demo || base.protocol === "https:") &&
     process.env.WB_DUET_DISABLED !== "true"
   )
-    registerDuet(app, db, sessionUser);
-  if (
-    process.env.WB_ROOM_ENABLED === "true" &&
-    process.env.WB_DUET_DISABLED !== "true" &&
-    (demo
-      ? roomSource
-      : base.protocol === "https:" &&
-        provider?.mode === "feishu" &&
-        process.env.WB_ROOM_EXCLUSIVE === "true")
-  )
+    registerDuet(app, db, sessionUser, source);
+  if (source)
     registerRoomWeb(
       app,
       db,
@@ -618,7 +625,7 @@ export async function application({
             sessionHash: hash(sessionKey(r)!),
           };
       },
-      demo ? roomSource : undefined,
+      source,
     );
   app.get("/auth/session", async (r, reply) => {
     const key = sessionKey(r),

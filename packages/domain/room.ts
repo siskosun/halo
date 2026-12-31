@@ -31,7 +31,7 @@ export function parseRoom(text: string) {
         } as const)
       : ({ kind: "supplement", question } as const);
   }
-  const match = /^([AB])(?:[ \t　]+([\s\S]*))?$/.exec(command);
+  const match = /^([A-F])(?:[ \t　]+([\s\S]*))?$/.exec(command);
   if (!match) return { kind: "help" } as const;
   const question = match[2]?.trim();
   if (!question || Array.from(question).length > 800)

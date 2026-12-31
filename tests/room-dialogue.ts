@@ -144,6 +144,20 @@ try {
       assert.equal(await poll("A"), null);
       await send("讨论 2轮 主题");
       assert.equal((await send("讨论 重复")).code, "busy");
+      const beforeMistake = await info();
+      const original = await poll("A");
+      assert.equal((await send("F 无此人")).code, "unbound");
+      assert.deepEqual(await poll("A"), original);
+      const afterMistake = await info();
+      for (const key of [
+        "state",
+        "revision",
+        "remaining",
+        "next_slot",
+        "instruction_seq",
+        "topic_seq",
+      ])
+        assert.equal(afterMistake[key], beforeMistake[key]);
       await deliver("A", "A1", ["主题"]);
       await deliver("B", "B1", ["主题", "A1"]);
       await deliver("A", "A2", ["主题", "B1"]);

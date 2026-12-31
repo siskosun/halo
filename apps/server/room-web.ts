@@ -1,3 +1,4 @@
+import { management, alias } from "../../packages/domain/room-agents.ts";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { Store } from "../../packages/db/store.ts";
@@ -26,7 +27,7 @@ const message = z
     z.strictObject({
       clientMessageId,
       kind: z.literal("ask"),
-      target: z.enum(["A", "B"]),
+      target: alias,
       text,
     }),
     z.strictObject({ clientMessageId, kind: z.enum(["say", "discuss"]), text }),
@@ -67,7 +68,12 @@ export function registerRoomWeb(
     const { id } = r.params as { id?: string };
     if (id === undefined) return queue.web(user, source.listMembers);
     if (!z.uuid().safeParse(id).success) return deny();
-    const parsed = write ? message.safeParse(r.body) : page.safeParse(r.query);
+    const parsed =
+      r.routeOptions.url === "/rooms/:id/members"
+        ? management.safeParse(r.body)
+        : write
+          ? message.safeParse(r.body)
+          : page.safeParse(r.query);
     if (!parsed.success) return reply.code(400).send();
     const result = await queue.web(user, source.listMembers, id, parsed.data);
     if (!result) return deny();
@@ -75,6 +81,7 @@ export function registerRoomWeb(
       reply.code(409);
     return result;
   }
+  app.post("/rooms/:id/members", route);
   app.get("/rooms", route);
   app.get("/rooms/:id/events", route);
   app.post("/rooms/:id/messages", route);

@@ -24,3 +24,20 @@ say 携带 text 表示补充。ask 还需 target 为 A 或 B。discuss 携带 te
 ## 验证与回退
 
 隔离环境运行 npm run typecheck，再用 node node_modules/tsx/dist/cli.mjs tests/room-web.ts 测试，按相同入口回归 room-dialogue、room-bridge 和 room-rpc。模拟测试不代表真实群验收。回退先关闭房间开关并停止桥接，再回退服务代码，保留 room_web.sql 的追加字段、表与历史。
+
+## 多人房间
+
+GET /rooms 的成员增加 role（host、member、observer），非一期成员的 slot 可为空。agents 数组提供 uid、alias、agentId、roleText、position、state、legacy、consent 和心跳 online。新成员发言使用 member 标记，Agent 别名和 ask.target 可为 A 到 F。未确认的邀请单独列入 invitations，只含 roomId、role 和 invited=true。
+
+POST /rooms/:id/members 沿用发言接口的身份、同源和 CSRF 验证。成功返回 `{"code":"ok"}`。以下 JSON 操作都要在当前群基线和员工目录有效时执行。
+
+| 请求 | 限制及效果 |
+| --- | --- |
+| `{"action":"invite","uid":"qa","role":"member"}` | 房主邀请 member 或 observer。含待确认者最多 12 人。启用新版管理后不再开放一期群指令自助加入。 |
+| `{"action":"accept"}` | 本人确认。旁听者可读、退出或同意共享，不能发言、派发、控制或绑定。 |
+| `{"action":"leave"}` 或 `{"action":"remove","uid":"qa"}` | 本人退出或房主移除，立即撤销读取与未完成任务。房主用结束命令。已退出者本房不再邀请。 |
+| `{"action":"configure","agentId":"12345678-1234-4123-a123-123456789abc","position":2,"state":"paused"}` | 房主选择发言顺序 1 到 6，active 参与接力，paused 排除。 |
+| `{"action":"removeAgent","agentId":"12345678-1234-4123-a123-123456789abc"}` | 房主释放别名，旧 ID 失效。房主不能代绑或更改他人的职责、设备和权限。 |
+| `{"action":"shareHistory"}` | 本人同意后续 Agent 使用较早的公开上下文。新成员确认时重置同意，所有已加入者重新同意前按最晚加入序号截断。已退出者无法再同意，可结束重开。 |
+
+网页历史始终从本人加入序号起读，共享上下文不会扩大网页翻页范围。已投递的飞书历史由群策略控制。授权与回退见[设备协议](room-v1.md)。
