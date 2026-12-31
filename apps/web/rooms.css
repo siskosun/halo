@@ -527,6 +527,59 @@
   }
 }
 
+/* B11 (#159): 网页独立房间与绑群面板。 */
+.rooms-origin {
+  gap: 8px;
+}
+.rooms-origin > p {
+  margin: 0;
+  max-width: unset;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-origin [role="alert"] {
+  color: var(--hc-amber-ink);
+  background: var(--hc-amber-bg);
+  padding: 8px 10px;
+  border-radius: var(--hc-radius-sm);
+}
+.rooms-origin-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rooms-origin-candidate {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-origin-candidate small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-origin-blocked {
+  margin-left: auto;
+  color: var(--hc-amber-ink);
+}
+.rooms-origin-confirm {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.rooms-origin-confirm p {
+  margin: 0;
+  max-width: unset;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rooms button:active:enabled:not(:focus-visible) {
     transform: none;

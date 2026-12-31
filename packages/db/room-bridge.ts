@@ -12,6 +12,14 @@ import {
   submitCollabTx,
 } from "./room.ts";
 import { submitControlTx } from "./room-controls.ts";
+import {
+  activeEmployeeEpoch,
+  lockKeyFor,
+  pauseWebRoom,
+  verifyOriginRoom,
+  webLockKey,
+  webOriginEnabled,
+} from "./room-origin.ts";
 import { entryTx, parseGroupEntry } from "./room-entry.ts";
 import {
   cancelReportPendingForChat,
@@ -56,6 +64,9 @@ type Delivery = {
 };
 type Room = {
   id: string;
+  chat_id: string | null;
+  origin: string;
+  link_start_seq: number | null;
   state: string;
   managed: boolean;
   owner: string;
@@ -69,7 +80,7 @@ type Room = {
 };
 type Member = {
   uid: string;
-  slot: string;
+  slot: string | null;
   epoch: number;
   device: string | null;
   consent: boolean;
@@ -90,6 +101,14 @@ const safe = new Set([
 const failures = new Set(["答复已拦截", "已拒绝答复", "答复失败"]);
 
 async function pause(tx: PoolClient, tenant: string, room: Room) {
+  // B11 (#159): a web-origin room has no chat. Pausing it keeps the group
+  // semantics (paused, revision+1, reopen_required=true, unfinished work
+  // cancelled) through the shared service, whose fixed notice is written on
+  // the web channel and never enters a group queue.
+  if (room.origin === "web") {
+    await pauseWebRoom(tx, tenant, room.id);
+    return;
+  }
   const key = [tenant, room.id];
   await tx.query(
     "UPDATE room SET state='paused',revision=revision+1,reopen_required=true WHERE tenant=$1 AND id=$2 AND state<>'ended' AND NOT reopen_required",
@@ -429,8 +448,28 @@ export class BridgeQueue {
       chat,
     ]);
   }
-  private async verify(tx: PoolClient, room: Room | undefined, ids: string[]) {
+  private async verify(
+    tx: PoolClient,
+    room: Room | undefined,
+    ids: string[] | undefined,
+  ) {
     const tenant = this.db.tenant;
+    // B11 (#159): a web-origin room is verified from the directory and its own
+    // member rows only; the live group roster is neither needed nor fetched.
+    if (room?.origin === "web") {
+      const { epochs, members, synced } = await verifyOriginRoom(
+        tx,
+        tenant,
+        room,
+        undefined,
+      );
+      return {
+        epochs,
+        members,
+        synced,
+        valid: synced && !room.reopen_required,
+      };
+    }
     const directory = await tx.query(
       `SELECT 1 FROM record WHERE tenant=$1 AND kind='policies' AND id='system'
  AND (body->>'lastSync')::bigint > extract(epoch from clock_timestamp()-interval '60 seconds')*1000
@@ -438,6 +477,7 @@ export class BridgeQueue {
       [tenant],
     );
     if (!directory.rowCount) ids = [];
+    ids = ids ?? [];
     const { rows } = await tx.query<{ id: string; epoch: number }>(
       `SELECT p.id,(p.body->>'epoch')::int epoch FROM record p JOIN workspace w ON w.tenant=p.tenant AND w.ready
  WHERE p.tenant=$1 AND p.kind='people' AND p.id=ANY($2::text[]) AND p.body->>'active'='true' ORDER BY p.id FOR SHARE OF p,w`,
@@ -462,7 +502,7 @@ export class BridgeQueue {
           members.every((m) => m.withdrawn || epochs.get(m.uid) === m.epoch)));
     return { epochs, members, synced, valid: synced && !room?.reopen_required };
   }
-  async reauthorize(tx: PoolClient, id: string, ids: string[]) {
+  async reauthorize(tx: PoolClient, id: string, ids: string[] | undefined) {
     const {
       rows: [room],
     } = await tx.query<Room>(
@@ -470,6 +510,9 @@ export class BridgeQueue {
       [this.db.tenant, id],
     );
     if (!room) return false;
+    // A web-origin room is only writable while the capability is on; with the
+    // switch off the device path fails closed (404) without pausing the room.
+    if (room.origin === "web" && !webOriginEnabled()) return false;
     const { valid } = await this.verify(tx, room, ids);
     if (!valid) await pause(tx, this.db.tenant, room);
     return valid;
@@ -488,10 +531,11 @@ export class BridgeQueue {
     const tenant = this.db.tenant;
     const candidates = await this.db.pool.query<{
       id: string;
-      chat_id: string;
+      chat_id: string | null;
+      origin: string;
     }>(
       `
-      SELECT r.id,r.chat_id FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+      SELECT r.id,r.chat_id,r.origin FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
       WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.withdrawn AND r.expires>now()
       AND ($4::text IS NULL OR r.id=$4) ORDER BY r.expires DESC`,
       [tenant, user.uid, user.epoch, id],
@@ -501,19 +545,28 @@ export class BridgeQueue {
     const rosters = new Map<string, string[]>();
     for (const candidate of candidates.rows) {
       const chat = candidate.chat_id;
-      if (!rosters.has(chat))
-        rosters.set(chat, await listMembers(chat).catch(() => []));
-      const ids = rosters.get(chat)!;
+      // B11 (#159): a web-origin room has no chat id and never consults the
+      // group member list; it serializes on its own web:<roomId> lock key.
+      const web = candidate.origin === "web";
+      let ids: string[] | undefined;
+      if (!web && chat !== null) {
+        if (!rosters.has(chat))
+          rosters.set(chat, await listMembers(chat).catch(() => []));
+        ids = rosters.get(chat)!;
+      }
 
       const value = await this.queue.transaction(async (tx) => {
-        await this.lock(tx, chat);
+        await this.lock(tx, web ? webLockKey(candidate.id) : chat!);
         const key = [tenant, candidate.id];
         const {
           rows: [room],
         } = await tx.query<Room & { expiresAtMs: number }>(
           `
           SELECT *,floor(extract(epoch FROM expires)*1000)::float8 AS "expiresAtMs"
-          FROM room WHERE tenant=$1 AND id=$2 AND chat_id=$3 AND expires>clock_timestamp() FOR UPDATE`,
+          FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()
+            AND (($3::text IS NOT NULL AND chat_id=$3)
+              OR ($3::text IS NULL AND origin='web' AND chat_id IS NULL))
+          FOR UPDATE`,
           [...key, chat],
         );
         if (!room) return;
@@ -541,13 +594,59 @@ export class BridgeQueue {
           ).rowCount
         )
           return;
+        // B11 (#159): with the switch off an existing web room stays readable
+        // (list item, timeline) but every write is denied without pausing it
+        // or changing its state.
+        if (room.origin === "web" && !webOriginEnabled()) {
+          if (me.invited)
+            return request
+              ? undefined
+              : {
+                  roomId: room.id,
+                  invited: true,
+                  role: me.role,
+                  origin: "web" as const,
+                };
+          if (request && !("after" in request)) return;
+          if (!request)
+            return {
+              roomId: room.id,
+              label: room.id.slice(0, 8),
+              state: room.state,
+              revision: room.revision,
+              expiresAtMs: room.expiresAtMs,
+              origin: "web" as const,
+              members: members
+                .filter((m) => !m.withdrawn && !m.invited)
+                .map(({ uid, slot, role, share_history }) => ({
+                  uid,
+                  slot,
+                  role,
+                  shareHistory: share_history,
+                })),
+            };
+        }
         if (me.invited) {
           if (!request)
-            return { roomId: room.id, invited: true, role: me.role };
+            return {
+              roomId: room.id,
+              invited: true,
+              role: me.role,
+              ...(room.origin === "web" ? { origin: "web" as const } : {}),
+            };
           if (!("action" in request && request.action === "accept")) return;
         }
         if (request && "action" in request)
-          return manage(tx, key, room, members, me, epochs, request);
+          return manage(
+            tx,
+            key,
+            room,
+            members,
+            me,
+            epochs,
+            request,
+            room.origin === "web",
+          );
         if (!request)
           return {
             roomId: room.id,
@@ -555,6 +654,10 @@ export class BridgeQueue {
             state: room.state,
             revision: room.revision,
             expiresAtMs: room.expiresAtMs,
+            ...(room.origin === "web" ? { origin: "web" as const } : {}),
+            ...(room.link_start_seq !== null
+              ? { linkStartSeq: room.link_start_seq }
+              : {}),
             members: members
               .filter((m) => !m.withdrawn && !m.invited)
               .map(({ uid, slot, role, share_history }) => ({
@@ -624,7 +727,9 @@ export class BridgeQueue {
             actorUid: user.uid,
             actorEpoch: user.epoch,
             source: "web",
-            roster: ids,
+            // B11 (#159): a web-origin room has no group roster; the shared
+            // service still checks every member's directory person and epoch.
+            roster: room.origin === "web" ? undefined : ids,
           });
           return { collab: outcome };
         }
@@ -639,11 +744,16 @@ export class BridgeQueue {
             actorUid: user.uid,
             actorEpoch: user.epoch,
             source: "web",
-            roster: ids,
+            roster: room.origin === "web" ? undefined : ids,
             sessionHash: user.sessionHash,
           });
           return { collabControl: outcome };
         }
+        // B11 (#159): the legacy /messages text commands belong to the group
+        // A/B slot scheduler. A web-origin room converses through topics and
+        // collaboration requests; pause/resume/end go through /controls, so a
+        // slot-less web room is never pushed into a spurious pause.
+        if (room.origin === "web" || chat === null) return { code: "denied" };
         const client = [...key, user.uid, request.clientMessageId];
         const {
           rows: [prior],
@@ -678,7 +788,7 @@ export class BridgeQueue {
             createdAtMs: Date.now(),
           },
           { tenant, uid: user.uid, epoch: user.epoch },
-          { tenantKey: this.tenantKey, chatId: chat, uids: ids },
+          { tenantKey: this.tenantKey, chatId: chat, uids: ids ?? [] },
           room.id,
         );
         // Under a policy that does not allow human bodies in the group, the
@@ -1055,6 +1165,7 @@ async function manage(
   me: Member,
   epochs: Map<string, number>,
   request: Management,
+  web = false,
 ) {
   const denied = { code: "denied" };
   if (!agentsEnabled() || room.state === "ended" || room.reopen_required)
@@ -1064,7 +1175,11 @@ async function manage(
   const target = "uid" in request ? request.uid : me.uid;
   switch (request.action) {
     case "invite": {
-      const epoch = epochs.get(target);
+      // B11 (#159): a web room has no group roster; an invite target must be
+      // an active directory person of the same tenant with an integer epoch.
+      const epoch = web
+        ? await activeEmployeeEpoch(tx, key[0], target)
+        : epochs.get(target);
       if (
         !host ||
         epoch === undefined ||

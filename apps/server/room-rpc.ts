@@ -377,14 +377,16 @@ export async function roomRpc(
     const {
       rows: [locked],
     } = await tx.query(
-      "SELECT managed FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' AND expires>now() FOR UPDATE",
+      "SELECT managed,origin FROM room WHERE tenant=$1 AND id=$2 AND state<>'ended' AND expires>now() FOR UPDATE",
       key,
     );
     if (locked?.managed || (locked && "agentsV2" in b))
       need(
         bridge &&
-          roster &&
           agentsEnabled() &&
+          // B11 (#159): a web-origin room has no group roster to fetch; the
+          // bridge verifies it from the directory and its own member rows.
+          (locked?.origin === "web" ? roster === undefined : !!roster) &&
           (await bridge.reauthorize(tx, b.roomId, roster)),
       );
   }
@@ -852,11 +854,15 @@ export async function roomRpc(
   );
   const {
     rows: [policyRow],
-  } = await tx.query<{ sync_policy: string }>(
-    "SELECT sync_policy FROM room WHERE tenant=$1 AND id=$2",
+  } = await tx.query<{ sync_policy: string; origin: string }>(
+    "SELECT sync_policy,origin FROM room WHERE tenant=$1 AND id=$2",
     key,
   );
   const syncPolicy = policyRow?.sync_policy ?? "full";
+  // B11 (#159): a web-origin room never waits for a group confirmation. Its
+  // answers and its fixed failure receipts are confirmed for web delivery in
+  // this same transaction (channel 'web', state 'delivered', remote_id NULL).
+  const webOrigin = policyRow?.origin === "web";
   // W05 (#133): a summary job only produces a private draft. It allocates no
   // public seq, writes no outbox row, does not advance any cursor and cannot
   // fail or decline into a partial draft.
@@ -932,11 +938,19 @@ export async function roomRpc(
   const restricted =
     b.status === "ok" &&
     claimedJob.purpose !== "summary" &&
-    syncPolicy !== "full";
+    (syncPolicy !== "full" || webOrigin);
   if (restricted)
     await tx.query(
       `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid,category,channel,state,remote_id)
        VALUES($1,$2,$3,$4,$5,$6,$7,'answer','web','delivered',NULL)`,
+      [...key, b.jobId, revision, allocated.seq, text, randomUUID()],
+    );
+  else if (webOrigin)
+    // Failure receipt of a web-origin room: same shape as a web-delivered
+    // notice. failJob already paused the room; nothing is queued for Feishu.
+    await tx.query(
+      `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid,category,channel,state,remote_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,'status','web','delivered',NULL)`,
       [...key, b.jobId, revision, allocated.seq, text, randomUUID()],
     );
   else

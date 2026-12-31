@@ -99,6 +99,40 @@ let state = "active",
 const sends: Record<string, string>[] = [];
 const receipts = new Map<string, { code: string; seq: number }>();
 const seen: number[] = [];
+// B11 (#159): 网页独立房间、绑群与解绑的 mock 状态。
+const webId = "5a3f2c1e-264b-4f82-bf14-5a624fb9405b";
+const webTopic = "6b4f3d2e-264b-4f82-bf14-5a624fb9405b";
+const webDigest = "a".repeat(64);
+let webRoom: {
+  origin: "web" | "feishu";
+  linkStartSeq: number | null;
+  revision: number;
+} | null = null;
+const webState = () => webRoom;
+let webDisabled = false;
+let failNextLink = false;
+let busyUnlink = false;
+let webCollab = false;
+const createPosts: string[] = [];
+const originPosts: Record<string, unknown>[] = [];
+const webEvents = [
+  {
+    seq: 1,
+    text: "网页独立房间已开启",
+    delivery: "delivered",
+    actor: "system",
+    source: "system",
+    kind: "opened",
+  },
+  {
+    seq: 2,
+    text: "网页房里的公开提问",
+    delivery: "delivered",
+    actor: "member",
+    source: "web",
+    kind: "question",
+  },
+];
 async function mock(page: Page, uid: string) {
   const csrf = await page.evaluate(() =>
     sessionStorage.getItem("contract-test-csrf"),
@@ -107,6 +141,24 @@ async function mock(page: Page, uid: string) {
     const req = r.request(),
       url = new URL(req.url());
     if (url.pathname === "/rooms") {
+      if (req.method() === "POST") {
+        assert.equal(req.headers()["x-wb-csrf"], csrf);
+        assert.deepEqual(req.postDataJSON(), {});
+        createPosts.push(uid);
+        if (webDisabled) return r.fulfill({ status: 404, body: "" });
+        webRoom ??= { origin: "web", linkStartSeq: null, revision: 1 };
+        return r.fulfill({
+          json: {
+            code: "created",
+            roomId: webId,
+            label: webId.slice(0, 8),
+            state: "active",
+            revision: webRoom.revision,
+            expiresAtMs: Date.now() + 600000,
+            origin: "web",
+          },
+        });
+      }
       if (failList) return r.fulfill({ status: 503, json: {} });
       const rooms = [
         {
@@ -138,12 +190,159 @@ async function mock(page: Page, uid: string) {
                   members: [{ uid: "ops", slot: "A" }],
                 },
               ];
+      const webEntry =
+        webRoom && (uid === "ops" || uid === "qa")
+          ? [
+              {
+                roomId: webId,
+                label: webId.slice(0, 8),
+                revision: webRoom.revision,
+                state: "active",
+                expiresAtMs: Date.now() + 600000,
+                members: [
+                  { uid: "ops", slot: null, role: "host" },
+                  { uid: "qa", slot: null, role: "member" },
+                ],
+                origin: webRoom.origin,
+                ...(webRoom.linkStartSeq !== null
+                  ? { linkStartSeq: webRoom.linkStartSeq }
+                  : {}),
+              },
+            ]
+          : [];
       return r.fulfill({
         json: {
-          rooms: listed,
+          rooms: [...listed, ...webEntry],
           ...(invitations.length ? { invitations } : {}),
         },
       });
+    }
+    // B11 (#159): 网页独立房间的绑群、解绑、时间线与话题。
+    if (url.pathname.includes(webId)) {
+      if (req.method() === "POST") {
+        assert.equal(req.headers()["x-wb-csrf"], csrf);
+        const data = req.postDataJSON();
+        if (!url.pathname.endsWith("/link-group"))
+          return r.fulfill({ status: 404, body: "" });
+        originPosts.push({ actor: uid, ...data });
+        if (!webRoom) return r.fulfill({ status: 404, body: "" });
+        if (data.action === "preview")
+          return r.fulfill({
+            json: {
+              roomId: webId,
+              origin: webRoom.origin,
+              revision: webRoom.revision,
+              linked: webRoom.origin === "feishu",
+              startSeq: webRoom.linkStartSeq ?? 5,
+              candidates:
+                webRoom.origin === "web"
+                  ? [
+                      {
+                        chatId: "group",
+                        groupSize: 3,
+                        diff: { missingInGroup: [], notInRoom: [] },
+                        canLink: true,
+                        digest: webDigest,
+                      },
+                      {
+                        chatId: "group2",
+                        groupSize: 2,
+                        diff: { missingInGroup: ["qa"], notInRoom: [] },
+                        canLink: false,
+                        reason: "members_not_in_group",
+                        digest: "b".repeat(64),
+                      },
+                    ]
+                  : [],
+            },
+          });
+        if (data.action === "link") {
+          if (failNextLink) {
+            failNextLink = false;
+            return r.fulfill({ status: 409, json: { code: "stale_group" } });
+          }
+          if (
+            data.expectedDigest !== webDigest ||
+            data.expectedRevision !== webRoom.revision ||
+            webRoom.origin !== "web"
+          )
+            return r.fulfill({ status: 409, json: { code: "stale_group" } });
+          webRoom = {
+            origin: "feishu",
+            linkStartSeq: 5,
+            revision: webRoom.revision + 1,
+          };
+          return r.fulfill({
+            json: {
+              code: "ok",
+              roomId: webId,
+              origin: "feishu",
+              chatId: data.chatId,
+              linkStartSeq: 5,
+              revision: webRoom.revision,
+            },
+          });
+        }
+        if (data.action === "unlink") {
+          if (busyUnlink)
+            return r.fulfill({ status: 409, json: { code: "busy" } });
+          if (
+            data.expectedRevision !== webRoom.revision ||
+            webRoom.origin !== "feishu"
+          )
+            return r.fulfill({ status: 409, json: { code: "stale_revision" } });
+          webRoom = {
+            origin: "web",
+            linkStartSeq: null,
+            revision: webRoom.revision + 1,
+          };
+          return r.fulfill({
+            json: {
+              code: "ok",
+              roomId: webId,
+              origin: "web",
+              revision: webRoom.revision,
+            },
+          });
+        }
+        return r.fulfill({ status: 400, body: "" });
+      }
+      if (url.pathname.endsWith("/events")) {
+        const after = Number(url.searchParams.get("after"));
+        const rows = webEvents.filter((e) => e.seq > after);
+        return r.fulfill({
+          json: {
+            items: rows,
+            nextAfter: rows.at(-1)?.seq ?? after,
+            hasMore: false,
+          },
+        });
+      }
+      if (url.pathname.endsWith("/topics"))
+        return webCollab
+          ? r.fulfill({
+              json: {
+                topics: [
+                  {
+                    topicId: webTopic,
+                    title: "网页独立话题",
+                    ownerUid: "ops",
+                    revision: 1,
+                    state: "active",
+                    createdAtMs: Date.now(),
+                    expiresAtMs: Date.now() + 600000,
+                  },
+                ],
+              },
+            })
+          : r.fulfill({ status: 404, body: "" });
+      if (url.pathname.endsWith("/invitations"))
+        return webCollab
+          ? r.fulfill({ json: { invitations: [], waiting: null } })
+          : r.fulfill({ status: 404, body: "" });
+      if (url.pathname.endsWith("/agents"))
+        return r.fulfill({ json: { agents: [] } });
+      return r.fulfill({ status: 404, body: "" });
     }
     if (
       url.pathname.endsWith("/sync") ||
@@ -819,8 +1018,161 @@ try {
   await host.getByRole("button", { name: /参与者.*展开/ }).waitFor();
   await s.shot(host, "rooms-360-panels");
   await host.close();
+
+  // ---------- B11 (#159): 网页独立发起、绑群与解绑 ----------
+  empty = true;
+  const webHost = await s.login("ops", 1440);
+  await mock(webHost, "ops");
+  await nav(webHost).click();
+  await webHost.getByRole("heading", { name: "暂无可访问的房间" }).waitFor();
+  // 功能未开放（空 404）时静默失败：不弹错误，空态原样保留。
+  webDisabled = true;
+  const deniedCreate = webHost.waitForResponse(
+    (r) => r.url().endsWith("/rooms") && r.request().method() === "POST",
+  );
+  await webHost.getByRole("button", { name: "发起网页房间" }).click();
+  assert.equal((await deniedCreate).status(), 404);
+  await webHost.getByRole("button", { name: "发起网页房间" }).waitFor();
+  assert.equal(await webHost.locator(".rooms [role=alert]").count(), 0);
+  assert.equal(await webHost.getByText("暂无可访问的房间").count(), 1);
+  webDisabled = false;
+  const created = webHost.waitForResponse(
+    (r) => r.url().endsWith("/rooms") && r.request().method() === "POST",
+  );
+  await webHost.getByRole("button", { name: "发起网页房间" }).click();
+  assert.equal((await created).status(), 200);
+  const origin = webHost.getByRole("region", { name: "网页独立房间" });
+  await origin.waitFor();
+  assert.deepEqual(createPosts, ["ops", "ops"]);
+  // 网页房没有同步策略、阶段总结与旧发言区，只有房间内的公开讨论。
+  assert.equal(await webHost.getByLabel("同步策略").count(), 0);
+  assert.equal(await webHost.getByLabel("阶段总结").count(), 0);
+  assert.equal(await webHost.getByLabel("公开发言").count(), 0);
+  assert.match(await origin.innerText(), /不绑定任何飞书群/);
+  const webList = webHost.getByRole("list", { name: "公开时间线" });
+  await webList.getByText("网页房里的公开提问").waitFor();
+  // 绑群预览：白名单群逐个列出成员差异；缺成员的群给出原因且不可绑定。
+  const previewed = webHost.waitForResponse((r) =>
+    r.url().endsWith("/link-group"),
+  );
+  await origin.getByRole("button", { name: "绑定飞书群" }).click();
+  await previewed;
+  assert.deepEqual(originPosts.at(-1), { actor: "ops", action: "preview" });
+  await origin
+    .getByRole("button", { name: "绑定 group", exact: true })
+    .waitFor();
+  assert.equal(
+    await origin
+      .getByRole("button", { name: "绑定 group2", exact: true })
+      .count(),
+    0,
+  );
+  await origin.getByText("不在群里的房间成员：qa").waitFor();
+  await origin.getByText("房间成员不在群中").waitFor();
+  await s.shot(webHost, "rooms-web-1440");
+  // 群成员刚变化：409 stale_group 翻成提示，网页房保持原状。
+  failNextLink = true;
+  await origin.getByRole("button", { name: "绑定 group", exact: true }).click();
+  await origin
+    .getByText("绑定后只有新消息会同步到 group，此前的讨论不会补发。")
+    .waitFor();
+  const stale = webHost.waitForResponse((r) => r.url().endsWith("/link-group"));
+  await origin.getByRole("button", { name: "确认绑定" }).click();
+  assert.equal((await stale).status(), 409);
+  await origin.getByText("群成员刚刚变化，请重新核对差异后再确认。").waitFor();
+  assert.equal(originPosts.at(-1)?.action, "link");
+  assert.equal(originPosts.at(-1)?.expectedDigest, webDigest);
+  assert.equal(webState()?.origin, "web");
+  // 重新核对后确认绑定：只同步之后的新消息。
+  const again = webHost.waitForResponse((r) => r.url().endsWith("/link-group"));
+  await origin.getByRole("button", { name: "重新核对群成员" }).click();
+  await again;
+  await origin.getByRole("button", { name: "绑定 group", exact: true }).click();
+  const linked = webHost.waitForResponse((r) =>
+    r.url().endsWith("/link-group"),
+  );
+  await origin.getByRole("button", { name: "确认绑定" }).click();
+  assert.equal((await linked).status(), 200);
+  assert.deepEqual(originPosts.at(-1), {
+    actor: "ops",
+    action: "link",
+    chatId: "group",
+    expectedRevision: 1,
+    expectedDigest: webDigest,
+  });
+  const bound = webHost.getByRole("region", { name: "飞书群绑定" });
+  await bound.waitFor();
+  assert.match(await bound.innerText(), /只有 #5 及之后的新消息会同步到群里/);
+  assert.equal(
+    await webHost.getByRole("region", { name: "网页独立房间" }).count(),
+    0,
+  );
+  await s.shot(webHost, "rooms-web-linked-1440");
+  // 还有待送达飞书消息：409 busy，保持已绑定。
+  busyUnlink = true;
+  await bound.getByRole("button", { name: "解除绑定" }).click();
+  await bound.getByText("解除后新消息只在网页送达，不再发到群里。").waitFor();
+  const busyResp = webHost.waitForResponse((r) =>
+    r.url().endsWith("/link-group"),
+  );
+  await bound.getByRole("button", { name: "确认解除" }).click();
+  assert.equal((await busyResp).status(), 409);
+  await bound.getByText("还有待送达的飞书消息，请稍后再解除绑定。").waitFor();
+  assert.equal(webState()?.origin, "feishu");
+  busyUnlink = false;
+  await bound.getByRole("button", { name: "解除绑定" }).click();
+  const freed = webHost.waitForResponse((r) => r.url().endsWith("/link-group"));
+  await bound.getByRole("button", { name: "确认解除" }).click();
+  assert.equal((await freed).status(), 200);
+  assert.deepEqual(originPosts.at(-1), {
+    actor: "ops",
+    action: "unlink",
+    expectedRevision: 2,
+  });
+  await webHost.getByRole("region", { name: "网页独立房间" }).waitFor();
+  assert.equal(webState()?.origin, "web");
+  assert.equal(webState()?.linkStartSeq, null);
+  // 窄屏 360：网页独立房间与候选群不溢出。
+  await webHost.setViewportSize({ width: 360, height: 820 });
+  const narrowPreview = webHost.waitForResponse((r) =>
+    r.url().endsWith("/link-group"),
+  );
+  await webHost
+    .getByRole("region", { name: "网页独立房间" })
+    .getByRole("button", { name: "绑定飞书群" })
+    .click();
+  await narrowPreview;
+  await webHost
+    .getByRole("button", { name: "绑定 group", exact: true })
+    .waitFor();
+  await s.shot(webHost, "rooms-web-360");
+  // 话题能力开启后：网页房仍不出现同步策略与阶段总结，只多出话题与请求面板。
+  webCollab = true;
+  await webHost.setViewportSize({ width: 1440, height: 900 });
+  await webHost.reload();
+  await webHost.getByLabel("选择房间").selectOption(webId);
+  await webHost.getByLabel("选择话题").waitFor();
+  await webHost.getByRole("region", { name: "网页独立房间" }).waitFor();
+  await webHost.getByText("网页房里的公开提问").waitFor();
+  assert.equal(await webHost.getByLabel("同步策略").count(), 0);
+  assert.equal(await webHost.getByLabel("阶段总结").count(), 0);
+  assert.equal(await webHost.getByLabel("公开发言").count(), 0);
+  await webHost.close();
+  // 非房主只能看到网页房状态，没有绑定入口。
+  const webMember = await s.login("qa", 1440);
+  await mock(webMember, "qa");
+  await nav(webMember).click();
+  await webMember.getByLabel("选择房间").selectOption(webId);
+  const memberOrigin = webMember.getByRole("region", { name: "网页独立房间" });
+  await memberOrigin.waitFor();
+  await memberOrigin.getByText("仅房主可绑定飞书群。").waitFor();
+  assert.equal(
+    await memberOrigin.getByRole("button", { name: "绑定飞书群" }).count(),
+    0,
+  );
+  await webMember.close();
   console.log(
-    "rooms-ui passed: 3 identities, 100 long messages, pagination, receipts, reconnect, permissions, cross-channel controls, switching, expiry, 1440/360; W05 invitations, member/agent management, sync policy and summary drafts",
+    "rooms-ui passed: 3 identities, 100 long messages, pagination, receipts, reconnect, permissions, cross-channel controls, switching, expiry, 1440/360; W05 invitations, member/agent management, sync policy and summary drafts; B11 web-origin create, link-group preview/confirm, unlink, 1440/360",
   );
 } finally {
   await s.stop();
