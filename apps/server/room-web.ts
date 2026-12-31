@@ -21,6 +21,7 @@ import {
 import { roomFeishu } from "../../packages/adapters/room-feishu.ts";
 import { parseRoom } from "../../packages/domain/room.ts";
 import {
+  collabRequest,
   negotiate,
   controlRequest,
 } from "../../packages/contracts/room-collab.ts";
@@ -216,6 +217,40 @@ export function registerRoomWeb(
       if (result.code !== "ok") reply.code(reportCodeStatus(result.code));
       return result;
     }
+    // B09 (#158): the web entry for a collab request. Same switch intersection
+    // as /invitations; the frozen collabRequest minus roomId (taken from the
+    // path, a body that carries roomId is a 400) is a strict object, so any
+    // extra key (tid, draft, agentsV2, collabV1, ...) is a 400. The request is
+    // handed to the single shared submit service through the BridgeQueue web
+    // path; there is no new table, migration or environment variable.
+    if (path === "/rooms/:id/requests") {
+      if (!invitationsEnabled() || !write) return deny();
+      const body = r.body;
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.prototype.hasOwnProperty.call(body, "roomId")
+      )
+        return reply.code(400).send();
+      const parsed = collabRequest.safeParse({ ...body, roomId: id });
+      if (!parsed.success) return reply.code(400).send();
+      const value = await queue.web(user, source.listMembers, id, {
+        collab: parsed.data,
+      });
+      if (!value || typeof value !== "object" || !("collab" in value))
+        return deny();
+      const outcome = value.collab;
+      if (!outcome.result)
+        return outcome.code === "invalid" ? reply.code(400).send() : deny();
+      if (outcome.result.code !== "ok" && outcome.result.code !== "replayed")
+        reply.code(409);
+      return {
+        result: outcome.result,
+        queued: outcome.occupant !== undefined,
+        ...(outcome.gaps ? { gaps: outcome.gaps } : {}),
+      };
+    }
     // B06 (#155): own private invitations / todos. Same switch intersection as
     // topics/agents; every failure is an empty 404.
     if (path === "/rooms/:id/invitations") {
@@ -350,6 +385,7 @@ export function registerRoomWeb(
   app.get("/rooms/:id/summaries", route);
   app.post("/rooms/:id/summaries", route);
   app.post("/rooms/:id/controls", route);
+  app.post("/rooms/:id/requests", route);
   app.get("/rooms/:id/reports", route);
   app.post("/rooms/:id/reports", route);
   app.post("/rooms/:id/reports/:reportId", route);

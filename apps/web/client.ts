@@ -143,6 +143,10 @@ export async function go<T>(
     throw Object.assign(Error(message), {
       status: response.status,
       code,
+      // B09 (#158): 409 业务响应体（{result,receipt} / {result,invitation}）
+      // 必须随错误对象返回，调用方据此展示回执阶段与待办终态；原有字段与
+      // 抛出语义不变。
+      body: result,
       ambiguous: response.status === 408 || response.status >= 500,
     });
   }
@@ -414,4 +418,158 @@ export function loginReturnPath(current: {
 }
 export function loginEntryUrl(target?: string): string {
   return "/auth/login" + (target ? "?next=" + encodeURIComponent(target) : "");
+}
+// ---------- 协作室（B09 #158）：身份命名空间的缓存与邀约动作幂等 id ----------
+// 所有房间相关的浏览器缓存键都以 uid 命名空间开头，身份切换或撤权时按 uid
+// 清理；localStorage 只保存随机 requestId 与过期时间，不保存正文。
+const ROOM_INTENT_TTL_MS = 30 * 60 * 1000;
+const ROOM_INTENT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+function roomStore(kind: "local" | "session"): Storage | undefined {
+  try {
+    return kind === "local" ? window.localStorage : window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+export function readSession(key: string): string | null {
+  try {
+    return roomStore("session")?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+export function writeSession(key: string, value: string | null): void {
+  try {
+    const store = roomStore("session");
+    if (!store) return;
+    if (value === null) store.removeItem(key);
+    else store.setItem(key, value);
+  } catch {}
+}
+export function readLocal(key: string): string | null {
+  try {
+    return roomStore("local")?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+export function writeLocal(key: string, value: string | null): void {
+  try {
+    const store = roomStore("local");
+    if (!store) return;
+    if (value === null) store.removeItem(key);
+    else store.setItem(key, value);
+  } catch {}
+}
+function roomStoreKeys(kind: "local" | "session"): string[] {
+  try {
+    const store = roomStore(kind);
+    if (!store) return [];
+    const keys: string[] = [];
+    for (let index = 0; index < store.length; index++) {
+      const key = store.key(index);
+      if (key) keys.push(key);
+    }
+    return keys;
+  } catch {
+    return [];
+  }
+}
+export function roomDraftKey(uid: string, roomId: string, scope: string) {
+  return "wb-room-draft:v1:" + uid + ":" + roomId + ":" + scope;
+}
+export function roomTopicKey(uid: string, roomId: string) {
+  return "wb-room-topic:v1:" + uid + ":" + roomId;
+}
+export function roomTargetKey(uid: string) {
+  return "wb-room-target:" + uid;
+}
+export function roomControlKey(uid: string, roomId: string, topicId: string) {
+  return "wb-room-ctl:v1:" + uid + ":" + roomId + ":" + topicId;
+}
+// 仅用于区分同一待办的不同载荷（文本/agentId），不可逆且不落原文。
+function roomTextDigest(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ code, 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
+// 待办动作幂等 id：同一浏览器标签页/多个标签页对同一待办、同一动作、同一载荷
+// 得到同一个随机 requestId，服务端按 requestId 重放，只发布一次。返回前稍等
+// 再读，避免两个标签同时读到空值各写一个 id。
+export async function intentId(
+  uid: string,
+  roomId: string,
+  inviteId: string,
+  action: string,
+  text = "",
+): Promise<string> {
+  const key =
+    "wb-room-intent:v1:" +
+    [uid, roomId, inviteId, action, roomTextDigest(text)].join(":");
+  const now = Date.now();
+  const current = () => {
+    const raw = readLocal(key);
+    if (!raw) return undefined;
+    try {
+      const value = JSON.parse(raw) as { id?: unknown; exp?: unknown };
+      if (
+        typeof value?.id === "string" &&
+        ROOM_INTENT_ID.test(value.id) &&
+        typeof value.exp === "number" &&
+        value.exp > now
+      )
+        return value.id;
+    } catch {}
+    return undefined;
+  };
+  const existing = current();
+  if (existing) return existing;
+  const created = { id: newId(), exp: now + ROOM_INTENT_TTL_MS };
+  writeLocal(key, JSON.stringify(created));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  return current() ?? created.id;
+}
+export function forgetIntent(uid: string, roomId: string, inviteId?: string) {
+  const prefix =
+    "wb-room-intent:v1:" +
+    uid +
+    ":" +
+    roomId +
+    ":" +
+    (inviteId === undefined ? "" : inviteId + ":");
+  for (const key of roomStoreKeys("local"))
+    if (key.startsWith(prefix)) writeLocal(key, null);
+}
+// 撤权或身份切换：清除该房草稿、选中话题、未决控制 id 与待办幂等键。
+export function clearRoomCaches(uid: string, roomId: string) {
+  const draft = "wb-room-draft:v1:" + uid + ":" + roomId + ":";
+  const control = "wb-room-ctl:v1:" + uid + ":" + roomId + ":";
+  const topic = roomTopicKey(uid, roomId);
+  for (const key of roomStoreKeys("session"))
+    if (key.startsWith(draft) || key.startsWith(control) || key === topic)
+      writeSession(key, null);
+  forgetIntent(uid, roomId);
+}
+// 身份切换：移除 wb-room-* 中不属于当前 uid 的键（draft / intent / target /
+// topic / ctl）。
+export function pruneRoomStorage(uid: string) {
+  const stale = (key: string) => {
+    if (!key.startsWith("wb-room-")) return false;
+    const parts = key.split(":");
+    let owner: string | undefined;
+    if (parts[0] === "wb-room-target") owner = parts[1];
+    else if (parts[1] === "v1") owner = parts[2];
+    return owner !== undefined && owner !== uid;
+  };
+  for (const kind of ["local", "session"] as const)
+    for (const key of roomStoreKeys(kind))
+      if (stale(key)) {
+        if (kind === "local") writeLocal(key, null);
+        else writeSession(key, null);
+      }
 }

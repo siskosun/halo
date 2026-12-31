@@ -7,7 +7,16 @@ import {
 } from "react";
 import { ArrowDown, Users, Send, Pause, Play, Square } from "lucide-react";
 import type { Desk } from "./main.tsx";
-import { go, newId } from "./client.ts";
+import {
+  go,
+  newId,
+  clearRoomCaches,
+  pruneRoomStorage,
+  readSession,
+  writeSession,
+  roomTargetKey,
+  roomTopicKey,
+} from "./client.ts";
 import {
   accessLost,
   poll,
@@ -22,7 +31,10 @@ import {
   type SyncPolicy,
   type SummaryDraft,
   type SummaryList,
+  type TopicView,
 } from "./roomTimeline.ts";
+import { RoomRequestPanel, type PickedEvent } from "./RoomRequestPanel.tsx";
+import { RoomInbox, useInbox } from "./RoomInbox.tsx";
 import {
   audiencePreview,
   policyText,
@@ -82,11 +94,46 @@ function Rooms({ uid }: { uid: string }) {
   const [selected, select] = useState<string>();
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const [initialTopic, setInitialTopic] = useState<string>();
+  const [target, setTarget] = useState<{ roomId: string; topicId?: string }>();
+  const selectedRef = useRef<string | undefined>(undefined);
+  selectedRef.current = selected;
   const refresh = useRef(() => {});
-  const revoke = useCallback((message = denied) => {
-    select("");
-    setNotice(message);
-  }, []);
+  const revoke = useCallback(
+    (message = denied) => {
+      // 撤权即时清屏：卸载房间内容前先清掉该房的草稿、选中话题与幂等键。
+      const id = selectedRef.current;
+      if (id) clearRoomCaches(uid, id);
+      select("");
+      setNotice(message);
+    },
+    [uid],
+  );
+  useEffect(() => {
+    // 以 uid 为 key 重新挂载：身份切换时清除不属于当前身份的协作室缓存。
+    pruneRoomStorage(uid);
+    const raw = readSession(roomTargetKey(uid));
+    if (!raw) return;
+    try {
+      const value = JSON.parse(raw) as { roomId?: unknown; topicId?: unknown };
+      if (typeof value?.roomId === "string" && value.roomId)
+        setTarget({
+          roomId: value.roomId,
+          topicId:
+            typeof value.topicId === "string" ? value.topicId : undefined,
+        });
+    } catch {}
+  }, [uid]);
+  useEffect(() => {
+    if (!target || !rooms) return;
+    // 「去原题」：只定位到本人可见的房间与话题，随后删除该一次性键。
+    if (rooms.some((r) => r.roomId === target.roomId)) {
+      select(target.roomId);
+      if (target.topicId) setInitialTopic(target.topicId);
+    }
+    writeSession(roomTargetKey(uid), null);
+    setTarget(undefined);
+  }, [target, rooms, uid]);
   useEffect(() => {
     const read = poll(
       async (signal) => {
@@ -184,6 +231,7 @@ function Rooms({ uid }: { uid: string }) {
             在已开通协作的飞书群里
             @星环，发送「开房」或「加入」。再用桌面连接器绑定本人的专用会话。
           </p>
+          <p>没有可用的网页会话时，只在本人设备待办中处理，不请他人代按。</p>
         </div>
       )}
       {!!rooms?.length && (
@@ -221,6 +269,7 @@ function Rooms({ uid }: { uid: string }) {
               uid={uid}
               revoke={revoke}
               refreshList={refresh}
+              initialTopic={initialTopic}
             />
           )}
         </>
@@ -435,6 +484,35 @@ function Participants({
   );
 }
 
+function normalizeTopics(value: unknown): TopicView[] {
+  if (!Array.isArray(value)) return [];
+  const list: TopicView[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Record<string, unknown>;
+    if (
+      typeof raw.topicId !== "string" ||
+      typeof raw.title !== "string" ||
+      typeof raw.ownerUid !== "string" ||
+      typeof raw.revision !== "number" ||
+      typeof raw.state !== "string" ||
+      typeof raw.expiresAtMs !== "number"
+    )
+      continue;
+    list.push({
+      topicId: raw.topicId,
+      title: raw.title,
+      ownerUid: raw.ownerUid,
+      revision: raw.revision,
+      state: raw.state,
+      createdAtMs: typeof raw.createdAtMs === "number" ? raw.createdAtMs : null,
+      expiresAtMs: raw.expiresAtMs,
+    });
+  }
+  return list;
+}
+const topicState = (state: string) =>
+  state === "active" ? "进行中" : state === "ended" ? "已结束" : state;
 const source = { feishu: "飞书", web: "网页", agent: "Agent", system: "系统" };
 const delivery = {
   pending: "待送达",
@@ -442,7 +520,13 @@ const delivery = {
   cancelled: "已取消",
   delivered: "已送达",
 };
-function Messages({ events }: { events: RoomEvent[] | undefined }) {
+function Messages({
+  events,
+  onPick,
+}: {
+  events: RoomEvent[] | undefined;
+  onPick?: (event: RoomEvent) => void;
+}) {
   const list = useRef<HTMLOListElement>(null);
   const bottom = useRef(true);
   const [seen, setSeen] = useState(0);
@@ -495,6 +579,16 @@ function Messages({ events }: { events: RoomEvent[] | undefined }) {
               <small className="rooms-receipt" data-state={e.delivery}>
                 {delivery[e.delivery] ?? "送达未知"}
               </small>
+              {onPick && (
+                <button
+                  type="button"
+                  className="rooms-pick"
+                  aria-label={"用这条提问 #" + e.seq}
+                  onClick={() => onPick(e)}
+                >
+                  用这条提问
+                </button>
+              )}
             </div>
             <p>{e.text}</p>
           </li>
@@ -861,11 +955,13 @@ function Discussion({
   uid,
   revoke,
   refreshList,
+  initialTopic,
 }: {
   room: Room;
   uid: string;
   revoke: () => void;
   refreshList: React.RefObject<() => void>;
+  initialTopic?: string;
 }) {
   const path = "/rooms/" + encodeURIComponent(room.roomId);
   const [events, setEvents] = useState<RoomEvent[]>();
@@ -876,6 +972,27 @@ function Discussion({
   const [confirm, setConfirm] = useState(false);
   const [sending, setSending] = useState(false);
   const [sync, setSync] = useState<SyncState>();
+  // B09 (#158): collabV1 网页模式。能力探测仅在既有时间线首次加载成功后进行，
+  // 旧部署（404）与旧 mock 的异形响应都按「未开启」处理，旧界面逐行保持现状。
+  const [eventsLoaded, setEventsLoaded] = useState(false);
+  const [capability, setCapability] = useState<"unknown" | "off" | "on">(
+    "unknown",
+  );
+  const [topics, setTopics] = useState<TopicView[]>([]);
+  const [topicId, setTopicId] = useState<string>();
+  const topicRef = useRef<string | undefined>(undefined);
+  topicRef.current = topicId;
+  const collab = capability === "on";
+  const [view, setView] = useState<"form" | "list">("form");
+  const [newTopic, setNewTopic] = useState(false);
+  const [pick, setPick] = useState<PickedEvent>();
+  const pickNonce = useRef(0);
+  const newTopicButton = useRef<HTMLButtonElement>(null);
+  const listButton = useRef<HTMLButtonElement>(null);
+  const previousNewTopic = useRef(false);
+  const previousView = useRef(view);
+  const refreshTopics = useRef(() => {});
+  const inbox = useInbox(collab, path, revoke);
   const sendingRef = useRef<AbortController | null>(null);
   const retry = useRef(
     new Map<
@@ -912,6 +1029,8 @@ function Discussion({
   const refresh = useRef(() => {});
   const refreshSync = useRef(() => {});
   useEffect(() => {
+    // 旧模式（无话题能力）沿用原时间线；collab 开启后卸载这条轮询。
+    if (collab) return;
     const load = timeline(path);
     const read = poll(
       async (signal) => {
@@ -919,6 +1038,7 @@ function Discussion({
         if (!signal.aborted) {
           setEvents(rows);
           setFailed(false);
+          setEventsLoaded(true);
         }
       },
       (error) => {
@@ -931,7 +1051,96 @@ function Discussion({
       read.dispose();
       sendingRef.current?.abort();
     };
-  }, [path, revoke]);
+  }, [path, revoke, collab]);
+  useEffect(() => {
+    if (!eventsLoaded) return;
+    const read = poll(
+      async (signal) => {
+        const result = await roomRead<{ topics?: unknown }>(
+          path + "/topics",
+          signal,
+        );
+        if (signal.aborted) return;
+        const list = normalizeTopics(result?.topics);
+        if (list.length) {
+          setTopics(list);
+          setCapability("on");
+        } else {
+          setTopics((old) => (old.length ? [] : old));
+          setCapability((old) => (old === "off" ? old : "off"));
+        }
+      },
+      (error) => {
+        const status = (error as { status?: number })?.status;
+        if (status === 404) {
+          // 开关关闭或旧部署：保持旧界面，不报错、不撤销。
+          setTopics((old) => (old.length ? [] : old));
+          setCapability((old) => (old === "off" ? old : "off"));
+        } else if (status === 401 || status === 403 || status === 410) revoke();
+        // 其它未预期响应（旧 mock 的异形 JSON、网络瞬断）：不改判断、不报错。
+      },
+    );
+    refreshTopics.current = read.refresh;
+    return read.dispose;
+  }, [eventsLoaded, path, revoke]);
+  useEffect(() => {
+    if (capability !== "on" || !topics.length || topicId) return;
+    const stored = readSession(roomTopicKey(uid, room.roomId));
+    const chosen =
+      [stored, initialTopic].find(
+        (id): id is string =>
+          !!id && topics.some((topic) => topic.topicId === id),
+      ) ??
+      topics.find((topic) => topic.state === "active")?.topicId ??
+      topics[0].topicId;
+    setTopicId(chosen);
+  }, [capability, topics, topicId, uid, room.roomId, initialTopic]);
+  useEffect(() => {
+    if (topicId) writeSession(roomTopicKey(uid, room.roomId), topicId);
+  }, [topicId, uid, room.roomId]);
+  useEffect(() => {
+    if (capability === "off") setTopicId(undefined);
+  }, [capability]);
+  useEffect(() => {
+    // 话题能力已确认但尚未选定话题：不把旧的全房时间线误当话题内容展示。
+    if (capability === "on" && !topicId) setEvents(undefined);
+  }, [capability, topicId]);
+  useEffect(() => {
+    // 话题作用域事件流：切题时中止上一轮加载，并按闭包 topicId 丢弃迟到响应。
+    if (!collab || !topicId) return;
+    const wanted = topicId;
+    const load = timeline(path, { topicId: wanted });
+    setEvents(undefined);
+    setFailed(false);
+    const read = poll(
+      async (signal) => {
+        const rows = await load(signal);
+        if (signal.aborted || topicRef.current !== wanted) return;
+        setEvents(rows);
+        setFailed(false);
+      },
+      (error) => {
+        if (topicRef.current !== wanted) return;
+        if (accessLost(error)) revoke();
+        else setFailed(true);
+      },
+    );
+    refresh.current = read.refresh;
+    return () => {
+      read.dispose();
+    };
+  }, [collab, topicId, path, revoke]);
+  useEffect(() => {
+    // 取消新建话题后焦点回到触发按钮。
+    if (previousNewTopic.current && !newTopic) newTopicButton.current?.focus();
+    previousNewTopic.current = newTopic;
+  }, [newTopic]);
+  useEffect(() => {
+    // 关闭列表回到原题后焦点回到「查看列表」触发按钮。
+    if (previousView.current === "list" && view === "form")
+      listButton.current?.focus();
+    previousView.current = view;
+  }, [view]);
   const hasAgents = room.agents !== undefined;
   useEffect(() => {
     if (!hasAgents) return;
@@ -1081,127 +1290,307 @@ function Discussion({
     refresh.current();
     refreshList.current();
   };
+  // B09: 协作面板的写操作会改变房间 revision、话题、事件流与待办，一并刷新。
+  const collabChanged = () => {
+    refresh.current();
+    refreshList.current();
+    refreshTopics.current();
+    inbox.refresh.current();
+  };
+  const chooseTopic = (next: string) => {
+    if (!next || next === topicId) return;
+    setTopicId(next);
+    setPick(undefined);
+    setNewTopic(false);
+  };
+  const handlePick = (event: RoomEvent) => {
+    pickNonce.current += 1;
+    setPick({ event, nonce: pickNonce.current });
+    setView("form");
+    setNewTopic(false);
+  };
+  const observer = role === "observer";
+  const currentTopic = topics.find((item) => item.topicId === topicId);
+  const waiting = inbox.inbox?.waiting ?? null;
+  const needsMe = (inbox.inbox?.invitations ?? []).some(
+    (item) =>
+      ["pending", "later", "accepted"].includes(item.state) &&
+      item.actions.length > 0,
+  );
+  const waitText = ended
+    ? "房间已结束，只读"
+    : observer
+      ? "旁听只读，等待其他成员处理"
+      : waiting
+        ? waiting.uid === uid
+          ? "等待本人操作"
+          : "等待 " + waiting.uid
+        : "当前没有待人工回应的轮次";
+  const statusPolicy: SyncPolicy = sync?.policy ?? "full";
+  const statusPreview = audiencePreview(statusPolicy, "human");
+  const answerPreview = audiencePreview(statusPolicy, "answer");
   return (
     <>
       <div className="rooms-grid">
         <Participants room={room} uid={uid} onChange={changed} />
         <div className="rooms-discussion">
-          <div className="rooms-tools">
-            <div>
-              <strong>{roles[role]} · 待办</strong> {todo}
+          {collab && (
+            <nav className="rooms-topics" aria-label="话题">
+              <label>
+                <small>选择话题</small>
+                <select
+                  aria-label="选择话题"
+                  value={topicId ?? ""}
+                  onChange={(e) => chooseTopic(e.target.value)}
+                >
+                  {topics.map((item) => (
+                    <option key={item.topicId} value={item.topicId}>
+                      {item.title}（{topicState(item.state)}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                ref={newTopicButton}
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  setNewTopic(true);
+                  setView("form");
+                }}
+              >
+                ＋新建话题
+              </button>
+              <button
+                ref={listButton}
+                type="button"
+                onClick={() => {
+                  setView(view === "list" ? "form" : "list");
+                  setNewTopic(false);
+                }}
+              >
+                {view === "list" ? "切回原题" : "查看列表"}
+              </button>
+            </nav>
+          )}
+          {collab && (
+            <div role="status" className="rooms-collab-status">
+              <span>{waitText}</span>
+              <span>
+                {needsMe && !readOnly ? "需要你处理" : "当前无需你操作"}
+              </span>
+              <span>问题：{statusPreview}</span>
+              <span>答复：{answerPreview}</span>
             </div>
-            {confirm ? (
-              <div className="rooms-row">
-                <span>结束后无法继续</span>
-                <button
-                  disabled={disabled || !host}
-                  onClick={() => void send({ kind: "end" })}
-                >
-                  确认结束
-                </button>
-                <button onClick={() => setConfirm(false)}>取消</button>
+          )}
+          {!collab && (
+            <div className="rooms-tools">
+              <div>
+                <strong>{roles[role]} · 待办</strong> {todo}
               </div>
-            ) : (
-              <div className="rooms-row">
-                <button
-                  disabled={disabled || (paused && !host)}
-                  onClick={() =>
-                    void send({ kind: paused ? "resume" : "pause" })
-                  }
-                >
-                  {paused ? <Play /> : <Pause />}
-                  {paused ? "继续" : "暂停"}
-                </button>
-                <button
-                  disabled={disabled || !host}
-                  onClick={() => setConfirm(true)}
-                >
-                  <Square />
-                  结束
-                </button>
-              </div>
-            )}
-          </div>
+              {confirm ? (
+                <div className="rooms-row">
+                  <span>结束后无法继续</span>
+                  <button
+                    disabled={disabled || !host}
+                    onClick={() => void send({ kind: "end" })}
+                  >
+                    确认结束
+                  </button>
+                  <button onClick={() => setConfirm(false)}>取消</button>
+                </div>
+              ) : (
+                <div className="rooms-row">
+                  <button
+                    disabled={disabled || (paused && !host)}
+                    onClick={() =>
+                      void send({ kind: paused ? "resume" : "pause" })
+                    }
+                  >
+                    {paused ? <Play /> : <Pause />}
+                    {paused ? "继续" : "暂停"}
+                  </button>
+                  <button
+                    disabled={disabled || !host}
+                    onClick={() => setConfirm(true)}
+                  >
+                    <Square />
+                    结束
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {failed && (
             <div role="alert" className="rooms-note">
               时间线更新失败，正在自动重试。
               <button onClick={() => refresh.current()}>重试</button>
             </div>
           )}
-          <Messages events={events} />
-          <div className="rooms-compose">
-            {feedback && <div role="alert">{feedback.message}</div>}
-            <textarea
-              rows={2}
-              aria-label="公开发言"
-              value={text}
-              disabled={disabled}
-              placeholder={
-                readOnly
-                  ? "仅可阅读公开讨论"
-                  : mode === "discuss"
-                    ? "输入主题，可用「2轮 主题」指定 1 至 3 轮"
-                    : "写下公开内容…"
-              }
-              onChange={(e) => {
-                const draft = e.target.value;
-                setText(draft);
-                // Editing away from the unresolved attempt starts a new
-                // operation; an untouched resend stays idempotent.
-                for (const [pending, entry] of [...retry.current])
-                  if (entry.text !== undefined && entry.text !== draft.trim())
-                    retire(pending);
+          {collab && view === "list" && (
+            <section className="rooms-topic-list" aria-label="话题列表">
+              <h2>话题列表</h2>
+              <ul>
+                {topics.map((item) => (
+                  <li key={item.topicId}>
+                    <button
+                      type="button"
+                      className={
+                        item.topicId === topicId
+                          ? "rooms-topic rooms-topic-current"
+                          : "rooms-topic"
+                      }
+                      aria-current={
+                        item.topicId === topicId ? "true" : undefined
+                      }
+                      onClick={() => {
+                        chooseTopic(item.topicId);
+                        setView("form");
+                      }}
+                    >
+                      <b>{item.title}</b>
+                      <small>
+                        {item.ownerUid === uid ? "我的话题" : "话题"} ·{" "}
+                        {topicState(item.state)} · 到期{" "}
+                        {deadline(item.expiresAtMs)}
+                      </small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p>
+                <small>选择任一条回到原题继续编辑；未提交的草稿会保留。</small>
+              </p>
+            </section>
+          )}
+          <Messages
+            events={events}
+            onPick={
+              collab && !readOnly && !newTopic && view === "form"
+                ? handlePick
+                : undefined
+            }
+          />
+          {collab && (
+            <RoomRequestPanel
+              uid={uid}
+              room={room}
+              path={path}
+              topicId={topicId}
+              topic={currentTopic}
+              host={host}
+              member={member}
+              observer={observer}
+              ended={ended}
+              view={view}
+              newTopic={newTopic}
+              pick={pick}
+              onChanged={collabChanged}
+              onRevoke={revoke}
+              onCreatedTopic={(next) => {
+                setTopicId(next);
+                setNewTopic(false);
+                setView("form");
+                setPick(undefined);
+                refreshTopics.current();
+                inbox.refresh.current();
               }}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  (e.ctrlKey || e.metaKey) &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  submit();
-                }
+              onCancelledNewTopic={() => setNewTopic(false)}
+              onSubmitted={() => {
+                refreshTopics.current();
+                inbox.refresh.current();
               }}
             />
-            <p className="rooms-audience" data-policy={policy}>
-              受众预览：{preview}
-            </p>
-            <div className="rooms-tools">
-              <select
-                aria-label="发言方式"
+          )}
+          {collab && (
+            <RoomInbox
+              uid={uid}
+              room={room}
+              path={path}
+              readOnly={readOnly}
+              inbox={inbox.inbox}
+              available={inbox.available}
+              topics={topics}
+              events={events}
+              onChanged={collabChanged}
+              onRevoke={revoke}
+            />
+          )}
+          {!collab && (
+            <div className="rooms-compose">
+              {feedback && <div role="alert">{feedback.message}</div>}
+              <textarea
+                rows={2}
+                aria-label="公开发言"
+                value={text}
                 disabled={disabled}
-                value={mode}
-                onChange={(e) => setMode(e.target.value)}
-              >
-                <option value="say">补充</option>
-                {targets.map((t) => (
-                  <option key={t} value={t} disabled={paused}>
-                    点名 {t}
+                placeholder={
+                  readOnly
+                    ? "仅可阅读公开讨论"
+                    : mode === "discuss"
+                      ? "输入主题，可用「2轮 主题」指定 1 至 3 轮"
+                      : "写下公开内容…"
+                }
+                onChange={(e) => {
+                  const draft = e.target.value;
+                  setText(draft);
+                  // Editing away from the unresolved attempt starts a new
+                  // operation; an untouched resend stays idempotent.
+                  for (const [pending, entry] of [...retry.current])
+                    if (entry.text !== undefined && entry.text !== draft.trim())
+                      retire(pending);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    (e.ctrlKey || e.metaKey) &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+              <p className="rooms-audience" data-policy={policy}>
+                受众预览：{preview}
+              </p>
+              <div className="rooms-tools">
+                <select
+                  aria-label="发言方式"
+                  disabled={disabled}
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  <option value="say">补充</option>
+                  {targets.map((t) => (
+                    <option key={t} value={t} disabled={paused}>
+                      点名 {t}
+                    </option>
+                  ))}
+                  <option value="discuss" disabled={paused || !canDiscuss}>
+                    开始讨论
                   </option>
-                ))}
-                <option value="discuss" disabled={paused || !canDiscuss}>
-                  开始讨论
-                </option>
-                {!valid && !paused && mode !== "discuss" && (
-                  <option disabled value={mode}>
-                    点名 {mode}（不可用）
-                  </option>
-                )}
-              </select>
-              <small>
-                {length}/800 <span> · Ctrl + Enter 发送</span>
-              </small>
-              <button
-                className="primary"
-                disabled={!canSend}
-                aria-busy={sending}
-                onClick={submit}
-              >
-                <Send />
-                {sending ? "发送中" : "发送"}
-              </button>
+                  {!valid && !paused && mode !== "discuss" && (
+                    <option disabled value={mode}>
+                      点名 {mode}（不可用）
+                    </option>
+                  )}
+                </select>
+                <small>
+                  {length}/800 <span> · Ctrl + Enter 发送</span>
+                </small>
+                <button
+                  className="primary"
+                  disabled={!canSend}
+                  aria-busy={sending}
+                  onClick={submit}
+                >
+                  <Send />
+                  {sending ? "发送中" : "发送"}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
       <div className="rooms-panels">

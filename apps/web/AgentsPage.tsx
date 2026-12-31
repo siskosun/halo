@@ -18,7 +18,7 @@ type DraftRow = Home["drafts"][number] & {
 };
 import { f, memo, multi, pick, yes } from "./forms.tsx";
 import { Empty } from "./shared.tsx";
-import { go } from "./client.ts";
+import { go, roomTargetKey, writeSession } from "./client.ts";
 import type { Desk } from "./main.tsx";
 
 // B03 (#154): own room binding view. Only display data; the server returns
@@ -55,7 +55,10 @@ const seenAgo = (ms: number | null) => {
   if (diff < 86400000) return Math.floor(diff / 3600000) + " 小时前";
   return Math.floor(diff / 86400000) + " 天前";
 };
-const bindingRows = (rows: RoomBinding[]) =>
+const bindingRows = (
+  rows: RoomBinding[],
+  onGoRoom?: (binding: RoomBinding) => void,
+) =>
   rows.map((b) => (
     <li key={b.agentId + ":" + (b.topicId ?? "")} className="line">
       <span className="chip">{b.label}</span>
@@ -68,6 +71,16 @@ const bindingRows = (rows: RoomBinding[]) =>
         {availabilityText[b.availability] || b.availability}
       </span>
       <small>心跳 {seenAgo(b.lastSeenAt)}</small>
+      {b.availability !== "online" && (
+        <small className="bindingHint">
+          网页不能据此改用 AI；本人仍可手动回复或到桌面待办处理
+        </small>
+      )}
+      {onGoRoom && b.roomId && (
+        <button type="button" onClick={() => onGoRoom(b)}>
+          去原题
+        </button>
+      )}
     </li>
   ));
 
@@ -186,6 +199,17 @@ export function AgentsPage({
     ]),
   );
   const temporaryBindings = bindings.filter((b) => !b.profileId);
+  // B09 (#158): 从绑定回到协作室里的一期原话题；RoomsPage 读取一次即删除该键。
+  const goRoom = (binding: RoomBinding) => {
+    writeSession(
+      roomTargetKey(home.user.id),
+      JSON.stringify({
+        roomId: binding.roomId,
+        ...(binding.topicId ? { topicId: binding.topicId } : {}),
+      }),
+    );
+    navTo("rooms");
+  };
 
   const createAgent = () =>
     form(
@@ -416,7 +440,10 @@ export function AgentsPage({
         <div className="agentRoomBindings" data-testid="agent-room-bindings">
           <small className="modelLabel">协作室绑定：</small>
           <ul className="bindingList">
-            {bindingRows(bindings.filter((b) => b.profileId === a.id))}
+            {bindingRows(
+              bindings.filter((b) => b.profileId === a.id),
+              goRoom,
+            )}
           </ul>
         </div>
       )}
@@ -684,7 +711,9 @@ export function AgentsPage({
               Codex」临时名称，不自动创建名片，也不改变任何授权
             </small>
           </header>
-          <ul className="bindingList">{bindingRows(temporaryBindings)}</ul>
+          <ul className="bindingList">
+            {bindingRows(temporaryBindings, goRoom)}
+          </ul>
         </section>
       )}
 
