@@ -105,3 +105,13 @@ Agent 总结结果经 `room_result` 返回时只写私有草稿 `room_summary`�
 - `POST /rooms/:id/controls`：仅当 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"`，且与冻结合同 `negotiate(process.env,{agentsV2:true,collabV1:true}).pushCollab` 协商通过时注册；开关关闭、未登录、非成员、目录或快照不一致、房间不存在/过期或已结束统一返回 404 空体。请求体为严格对象 `{agentsV2:true, collabV1:true, control}`，`control` 沿用 [collabV1 合同](room-collab.md) 的 `ControlRequest`（`roomId`、`topicId`、`requestId`、`expectedRevision`、`action` 为 `append`/`replace`/`interrupt`/`pause`/`resume`/`end`、`text?`、`sourceSeq?`）；字段非法、缺能力位、多余字段或 `control` 不合法返回 400。
 - 成功返回 `{result, receipt}`（`result` 为冻结 `CollabResult`，`receipt` 字段与确定性提示规则见 [collabV1 合同](room-collab.md) 的「控制回执与暂存」小节）。`result.code` 为 `ok` 或 `replayed` 时返回 200；`denied`、`closed`、`expired`、`stale_revision`、`conflict`、`uncertain` 返回 409 并在 `result.code` 中给出原因（`uncertain` 仅核对原回执，可用同一 `requestId` 重放原结果）。响应不包含草稿正文、被拒正文、`tid`、设备或 `profileId`。
 - 旧客户端未协商 `collabV1`/`agentsV2` 时不调用该路由；`POST /rooms/:id/messages`、`GET /rooms/:id/events`、`/rooms/:id/topics` 等既有接口的请求与响应完全不变，旧“补充/暂停/继续/结束”命令仍走原合同。回退只需关闭 `WB_ROOM_COLLAB_V1`，保留 `room_control` 回执表、追加列与历史事件即可恢复旧行为。
+
+## 汇报约定（C01 #160）
+
+本组能力沿用网页房间的登录 Cookie、同源 Origin、X-WB-CSRF 与成员/目录校验；仅当 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且与冻结合同协商通过时注册，默认关闭时三条路由均返回 404 空体。规则、枚举、分类器与转移矩阵见 [汇报约定](room-reports.md)。
+
+- `GET /rooms/:id/reports`（严格 query `{}` 或 `{topicId?}`）返回 `{reports, authored}`：`reports` 仅含本人作为 owner 的约定，`authored` 仅含本人作为作者的受限视图；`workRef`、待确认方案与含混原文只见于本人 owner 视图。非成员、越权与不存在统一 404 空体。
+- `POST /rooms/:id/reports` 创建约定，严格 body `{requestId, expectedVersion, topicId, agentId?, taskId?, workRef?, audience, mode?, trigger?, expiresAtMs, taskExpiresAtMs?, authors?, consent:true}`；`mode` 缺省 `review`、`trigger` 缺省 `on_result`，`expectedVersion` 须等于当前 `room.revision`，`requestId` 幂等。
+- `POST /rooms/:id/reports/:reportId` 调整约定，严格 body `{requestId, expectedVersion, action, …}`，`action` 为 `stop`、`update`、`instruction`、`confirm`、`withdraw`、`author_consent`、`author_revoke`。接受类结果（`ok`、`stopped`、`review_required`、`replace_review`、`frozen`、`confirm_required`、`confirmed`、`withdrawn`、`revoked`）返回 200；参数非法返回 400；stale、过期、拒绝与冲突返回 409 并在 `code` 中给出原因；坏 body 返回 400。扩大第一次不生效，先返回 `confirm_required` 与核对清单，由本人 `confirm` 后再生效。
+- 设备侧仅新增 `room_report_get` 与 `room_report_decide` 两个 op，与网页共用同一决策与同一 `requestId` 幂等域；设备不能创建约定，也不能替他人决策。
+- 停发、冻结与到期只影响约定自身的公开状态，不暂停房间、不取消已授权工作、不改 `room.revision`。回退只需关闭 `WB_ROOM_COLLAB_V1`，保留 `room_reports.sql` 追加的 5 张表与历史记录；验证命令见 [汇报约定](room-reports.md)。
