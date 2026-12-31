@@ -72,6 +72,40 @@ const agentReasons =
   "没有可用 AI：设备离线、已重连待核对、名片归属不符、未授权或未关联本题";
 const privateDraftNote =
   "公开回复会立即公开；私稿只在本人获准设备 / 桌面待办保存与预览，网页不显示。";
+// B12 (#165): 本人待办定位与安装入口的全部文案集中在这里，供界面与测试
+// 直接断言；不改任何既有待办动作的名称、结构与请求路径。
+export const returnNotices = {
+  accept: "尚未接受房间邀请：请先在「待接受的邀请」中点接受邀请，再回到原题。",
+  stale:
+    "成员或目录信息正在核对，房间可能已暂停：请稍后重试，或联系房主重新开房。",
+  locked: "房间已结束、已过期或需房主重新开房；公开记录仍可在协作室只读查看。",
+  expired: "定位引用已过期：请在本人待办中重新点「回到原题」。",
+  failed: "定位已失效或无权使用：请在本人待办中重新进入；不要转发定位引用。",
+  issueFailed: "定位入口未开放或待办已失效，请刷新后重试",
+  entryMissing: "未配置安装入口，请联系管理员获取员工可访问的安装方式",
+  privateNote:
+    "飞书群内不提供私有按钮；私有动作只能在已登录网页或桌面待办由本人完成，不请他人代按。",
+} as const;
+// 每张本人待办卡片的一行「本人下一步」短句；终态只需「无需再处理」。
+export function nextStepText(state: TodoState): string {
+  if (state === "pending" || state === "later")
+    return "下一步：点回到原题查看公开原文，再本人回复或稍后/不参与";
+  if (state === "accepted")
+    return "下一步：点回到原题查看公开原文，再本人回复或撤回";
+  return "无需再处理";
+}
+const returnRefPattern = /^rr_[A-Za-z0-9_-]{32}$/;
+// 安装入口只认配置返回的绝对 HTTPS 地址；404、旧 mock 的异形响应或任何
+// 其它形状一律按未配置处理，不报错、不撤销、不出现硬编码地址。
+export function installEntryOf(value: unknown): {
+  status: "ready" | "none";
+  url?: string;
+} {
+  const install = (value as { install?: unknown } | undefined)?.install;
+  return typeof install === "string" && /^https:\/\//.test(install)
+    ? { status: "ready", url: install }
+    : { status: "none" };
+}
 
 function asTodo(value: unknown): PrivateTodo | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -206,6 +240,8 @@ type Props = {
   events: RoomEvent[] | undefined;
   onChanged: () => void;
   onRevoke: () => void;
+  // B12 (#165): 签发定位引用后交给协作室解析「回到原题」。
+  onLocate?: (ref: string) => void;
 };
 
 export function RoomInbox({
@@ -219,9 +255,15 @@ export function RoomInbox({
   events,
   onChanged,
   onRevoke,
+  onLocate,
 }: Props) {
   const [replies, setReplies] = useState<Record<string, string>>({});
   const [agentChoice, setAgentChoice] = useState<Record<string, string>>({});
+  const [locatingId, setLocatingId] = useState<string>();
+  const [entry, setEntry] = useState<{
+    status: "ready" | "none";
+    url?: string;
+  }>();
   const [agents, setAgents] = useState<
     Record<
       string,
@@ -304,6 +346,29 @@ export function RoomInbox({
       if (isTerminalTodo(todo.state))
         forgetIntent(uid, room.roomId, todo.todoId);
   }, [inbox, uid, room.roomId]);
+
+  // B12 (#165): 只要存在可交给 AI 的待办，就读取一次可选的桌面安装入口。
+  // 404、旧 mock 的异形响应或网络失败都静默按未配置处理，不撤销房间视图。
+  const wantsAgent = (inbox?.invitations ?? []).some((todo) =>
+    todo.actions.includes("useAgent"),
+  );
+  useEffect(() => {
+    if (!available || !wantsAgent) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const result = await roomRead<{ install?: unknown }>(
+          "/rooms/return/entry",
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setEntry(installEntryOf(result));
+      } catch {
+        if (!controller.signal.aborted) setEntry({ status: "none" });
+      }
+    })();
+    return () => controller.abort();
+  }, [available, wantsAgent]);
 
   if (!available || !inbox) return null;
 
@@ -397,6 +462,37 @@ export function RoomInbox({
     }
   }
 
+  // B12 (#165): 为本人这条待办签发一个短期定位引用并交给上层解析。签发
+  // 失败（404/网络）只在待办区提示，不撤销房间视图；401/403/410 才撤权。
+  async function locate(todo: PrivateTodo) {
+    if (locatingId || !onLocate) return;
+    setNote("");
+    setError("");
+    setLocatingId(todo.todoId);
+    try {
+      const result = await go<{ ref?: unknown }>(
+        path + "/invitations/" + encodeURIComponent(todo.todoId) + "/ref",
+        {},
+        "",
+      );
+      const ref = result?.ref;
+      if (typeof ref !== "string" || !returnRefPattern.test(ref)) {
+        setError(returnNotices.issueFailed);
+        return;
+      }
+      onLocate(ref);
+    } catch (caught) {
+      const status = (caught as { status?: number })?.status;
+      if (status === 401 || status === 403 || status === 410) {
+        onRevoke();
+        return;
+      }
+      setError(returnNotices.issueFailed);
+    } finally {
+      setLocatingId(undefined);
+    }
+  }
+
   const talker = (event: RoomEvent) =>
     event.actor === "member"
       ? "成员"
@@ -435,6 +531,8 @@ export function RoomInbox({
           online.some((agent) => agent.agentId === agentChoice[todo.todoId])
             ? agentChoice[todo.todoId]
             : online[0]?.agentId;
+        const locating = locatingId === todo.todoId;
+        const canLocate = !!onLocate && !readOnly && todo.actions.length > 0;
         return (
           <article
             className="rooms-todo"
@@ -459,6 +557,22 @@ export function RoomInbox({
                   source.text
                 : "原文请在公开时间线查看 #" + (todo.publicSeq ?? "（待公开）")}
             </p>
+            <p className="rooms-todo-next">
+              <small>{nextStepText(todo.state)}</small>
+            </p>
+            {canLocate && (
+              <div className="rooms-row">
+                <button
+                  type="button"
+                  aria-label={"回到原题 #" + (todo.publicSeq ?? "待公开")}
+                  disabled={locating}
+                  aria-busy={locating}
+                  onClick={() => void locate(todo)}
+                >
+                  回到原题
+                </button>
+              </div>
+            )}
             {canReply && (
               <div className="rooms-todo-reply">
                 <textarea
@@ -533,6 +647,18 @@ export function RoomInbox({
                         重新核对 AI 就绪
                       </button>
                     </p>
+                    {entry?.status === "ready" && entry.url && (
+                      <p className="rooms-row">
+                        <a href={entry.url} target="_blank" rel="noreferrer">
+                          安装桌面端
+                        </a>
+                      </p>
+                    )}
+                    {entry?.status === "none" && (
+                      <p>
+                        <small>{returnNotices.entryMissing}</small>
+                      </p>
+                    )}
                   </>
                 )}
                 {agentState?.status === "ready" && online.length === 1 && (
@@ -618,6 +744,9 @@ export function RoomInbox({
           </article>
         );
       })}
+      <p className="rooms-todo-note">
+        <small>{returnNotices.privateNote}</small>
+      </p>
     </section>
   );
 }

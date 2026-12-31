@@ -2,6 +2,25 @@ import { EventDispatcher, WSClient } from "@larksuiteoapi/node-sdk";
 import { z } from "zod";
 import { feishuClient } from "./feishu.ts";
 
+// B12 (#165): audited Feishu private-operation capabilities. None of the
+// three has been verified against a real tenant, so all of them stay off in
+// this adapter with no enable switch: group-private card visibility (a card
+// or message only one member can see in the group), the trusted identity of a
+// callback operator (mapping a callback sender to a Halo employee uid across
+// user_id/union_id/open_id), and reading the body of a quoted message. The
+// adapter only sends plain text (the fixed group receipt and one fixed minimal
+// direct notice), lists chat members and checks whether the bot is still in
+// the chat: it never builds a card message, never registers a callback and
+// never reads group history or quoted bodies (parent_id/root_id are used only
+// as a locator id). The trustworthy owner paths are the signed-in web and the
+// desktop todo; the group carries no consumable private token. Enabling any
+// capability needs its own issue and a real-group authorisation review.
+export const FEISHU_PRIVATE_CAPABILITIES = Object.freeze({
+  groupCardPrivate: false,
+  cardCallbackIdentity: false,
+  quotedBodyRead: false,
+});
+
 const receiveEvent = "im.message.receive_v1";
 const id = z.string().regex(/^\S+$/);
 const idField = z.enum(["user_id", "open_id", "union_id"]);

@@ -34,7 +34,7 @@ import {
   type TopicView,
 } from "./roomTimeline.ts";
 import { RoomRequestPanel, type PickedEvent } from "./RoomRequestPanel.tsx";
-import { RoomInbox, useInbox } from "./RoomInbox.tsx";
+import { RoomInbox, returnNotices, useInbox } from "./RoomInbox.tsx";
 import { RoomOriginPanel } from "./RoomOriginPanel.tsx";
 import {
   audiencePreview,
@@ -45,6 +45,23 @@ import {
 import "./rooms.css";
 
 const states = { active: "讨论中", paused: "已暂停", ended: "已结束" };
+// B12 (#165): 本人待办定位引用的本机会话键与解析响应白名单投影。定位键
+// 一次性：解析成功后清除，404/400 或撤权时清除，切账号由 pruneRoomStorage
+// 按 v1 属主自动清除；草稿键 wb-room-draft:v1:* 原样保留、不上传。
+const returnKey = (uid: string) => "wb-room-return:v1:" + uid;
+const returnRefPattern = /^rr_[A-Za-z0-9_-]{32}$/;
+type ReturnResult = {
+  code?: string;
+  roomId?: string;
+  topicId?: string;
+  publicSeq?: number;
+};
+type LocateTarget = {
+  roomId: string;
+  topicId?: string;
+  seq?: number;
+  nonce: number;
+};
 const roles = { host: "房主", member: "成员", observer: "旁听" };
 // W01 assigned A to the opener. V2 membership is independent of agent slots.
 const roleOf = (m: Member) => m.role ?? (m.slot === "A" ? "host" : "member");
@@ -100,6 +117,14 @@ function Rooms({ uid }: { uid: string }) {
   // B11 (#159): 发起网页房间后等列表刷新再选中它；创建失败保持静默。
   const [picked, setPicked] = useState<string>();
   const [creating, setCreating] = useState(false);
+  // B12 (#165): 本人待办「回到原题」解析结果，等房间列表就绪后再选中与定位。
+  const [located, setLocated] = useState<{
+    roomId: string;
+    topicId?: string;
+    seq?: number;
+  }>();
+  const [locate, setLocate] = useState<LocateTarget>();
+  const locateNonce = useRef(0);
   const selectedRef = useRef<string | undefined>(undefined);
   selectedRef.current = selected;
   const refresh = useRef(() => {});
@@ -108,6 +133,8 @@ function Rooms({ uid }: { uid: string }) {
       // 撤权即时清屏：卸载房间内容前先清掉该房的草稿、选中话题与幂等键。
       const id = selectedRef.current;
       if (id) clearRoomCaches(uid, id);
+      // 本人定位键随撤权一次性清除，不在撤权后自动重试。
+      writeSession(returnKey(uid), null);
       select("");
       setNotice(message);
     },
@@ -117,17 +144,48 @@ function Rooms({ uid }: { uid: string }) {
     // 以 uid 为 key 重新挂载：身份切换时清除不属于当前身份的协作室缓存。
     pruneRoomStorage(uid);
     const raw = readSession(roomTargetKey(uid));
-    if (!raw) return;
-    try {
-      const value = JSON.parse(raw) as { roomId?: unknown; topicId?: unknown };
-      if (typeof value?.roomId === "string" && value.roomId)
-        setTarget({
-          roomId: value.roomId,
-          topicId:
-            typeof value.topicId === "string" ? value.topicId : undefined,
-        });
-    } catch {}
+    if (raw) {
+      try {
+        const value = JSON.parse(raw) as {
+          roomId?: unknown;
+          topicId?: unknown;
+        };
+        if (typeof value?.roomId === "string" && value.roomId)
+          setTarget({
+            roomId: value.roomId,
+            topicId:
+              typeof value.topicId === "string" ? value.topicId : undefined,
+          });
+      } catch {}
+    }
+    // B12 (#165): 页面重新挂载（含重新登录后）若仍有本人定位键，自动解析
+    // 一次；服务端按当前新会话重新核验 tenant、uid、邀请、期限与成员。
+    const pending = readSession(returnKey(uid));
+    if (pending && returnRefPattern.test(pending)) void locateRef(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
+  useEffect(() => {
+    // B12 (#165): 房间列表就绪后才选中目标房，避免选中尚未可见的房间。
+    if (!located || !rooms) return;
+    const target = located;
+    setLocated(undefined);
+    if (!rooms.some((r) => r.roomId === target.roomId)) {
+      setNotice(returnNotices.failed);
+      return;
+    }
+    select(target.roomId);
+    if (target.topicId) {
+      writeSession(roomTopicKey(uid, target.roomId), target.topicId);
+      setInitialTopic(target.topicId);
+    }
+    locateNonce.current += 1;
+    setLocate({
+      roomId: target.roomId,
+      topicId: target.topicId,
+      seq: target.seq,
+      nonce: locateNonce.current,
+    });
+  }, [located, rooms, uid]);
   useEffect(() => {
     if (!target || !rooms) return;
     // 「去原题」：只定位到本人可见的房间与话题，随后删除该一次性键。
@@ -208,6 +266,46 @@ function Rooms({ uid }: { uid: string }) {
       else setProblem("接受邀请失败，请稍后重试。");
     } finally {
       refresh.current();
+    }
+  }
+  // B12 (#165): 解析本人待办定位引用并回到原题。就绪时选房、固定话题、把
+  // 定位交给 Discussion（房间→话题→公开序号），不离开协作室、不唤起桌面、
+  // 不迁移本机草稿；未就绪只提示本人下一步，404/网络失败只提示、不清屏。
+  async function locateRef(ref: string) {
+    if (!returnRefPattern.test(ref)) {
+      setNotice(returnNotices.failed);
+      return;
+    }
+    writeSession(returnKey(uid), ref);
+    try {
+      const result = await go<ReturnResult>(
+        "/rooms/return?ref=" + encodeURIComponent(ref),
+      );
+      const code = result?.code;
+      if (
+        code === "ok" &&
+        typeof result.roomId === "string" &&
+        typeof result.topicId === "string"
+      ) {
+        writeSession(returnKey(uid), null);
+        setNotice("");
+        setLocated({
+          roomId: result.roomId,
+          topicId: result.topicId,
+          seq:
+            typeof result.publicSeq === "number" ? result.publicSeq : undefined,
+        });
+        return;
+      }
+      if (code === "accept") setNotice(returnNotices.accept);
+      else if (code === "stale") setNotice(returnNotices.stale);
+      else if (code === "locked") setNotice(returnNotices.locked);
+      else if (code === "expired") setNotice(returnNotices.expired);
+      else setNotice(returnNotices.failed);
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      if (status === 400 || status === 404) writeSession(returnKey(uid), null);
+      setNotice(returnNotices.failed);
     }
   }
   // B11 (#159): 网页独立发起。功能未开放（空 404）或暂时失败时静默处理，
@@ -328,6 +426,8 @@ function Rooms({ uid }: { uid: string }) {
               revoke={revoke}
               refreshList={refresh}
               initialTopic={initialTopic}
+              locate={locate?.roomId === room.roomId ? locate : undefined}
+              onLocate={(ref) => void locateRef(ref)}
             />
           )}
         </>
@@ -622,7 +722,7 @@ function Messages({
         }}
       >
         {events?.map((e) => (
-          <li key={e.seq}>
+          <li key={e.seq} data-seq={e.seq}>
             <div className="rooms-row">
               <b>
                 {e.actor === "member"
@@ -1014,12 +1114,17 @@ function Discussion({
   revoke,
   refreshList,
   initialTopic,
+  locate,
+  onLocate,
 }: {
   room: Room;
   uid: string;
   revoke: () => void;
   refreshList: React.RefObject<() => void>;
   initialTopic?: string;
+  // B12 (#165): 本人待办「回到原题」的定位目标（房间→话题→公开序号）。
+  locate?: { topicId?: string; seq?: number; nonce: number };
+  onLocate?: (ref: string) => void;
 }) {
   const path = "/rooms/" + encodeURIComponent(room.roomId);
   // B11 (#159): 网页独立房间不接飞书群：没有同步策略与阶段总结，只有房间内
@@ -1054,6 +1159,30 @@ function Discussion({
   const listButton = useRef<HTMLButtonElement>(null);
   const previousNewTopic = useRef(false);
   const previousView = useRef(view);
+  // B12 (#165): 收到新的定位（回到原题）：切到待办话题、回到编辑视图并清除
+  // 待引用事件；时间线渲染出目标序号后滚动到对应 li[data-seq]。
+  const locateSeen = useRef(0);
+  const locateSeq = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!locate || locate.nonce === locateSeen.current) return;
+    locateSeen.current = locate.nonce;
+    locateSeq.current = locate.seq;
+    if (locate.topicId) setTopicId(locate.topicId);
+    setView("form");
+    setPick(undefined);
+    setNewTopic(false);
+  }, [locate]);
+  useEffect(() => {
+    const seq = locateSeq.current;
+    if (seq === undefined || view !== "form" || newTopic) return;
+    if (!events?.some((event) => event.seq === seq)) return;
+    const target = document.querySelector<HTMLElement>(
+      'ol[aria-label="公开时间线"] li[data-seq="' + seq + '"]',
+    );
+    if (!target) return;
+    locateSeq.current = undefined;
+    target.scrollIntoView({ block: "center" });
+  }, [events, topicId, view, newTopic, locate]);
   const refreshTopics = useRef(() => {});
   const inbox = useInbox(collab, path, revoke);
   const sendingRef = useRef<AbortController | null>(null);
@@ -1582,6 +1711,7 @@ function Discussion({
               events={events}
               onChanged={collabChanged}
               onRevoke={revoke}
+              onLocate={onLocate}
             />
           )}
           {!collab && !webRoom && (
