@@ -80,9 +80,11 @@ export async function go<T>(
   path: string,
   data?: unknown,
   csrf = "",
+  signal?: AbortSignal,
 ): Promise<T> {
   const send = (token: string) =>
     fetch(path, {
+      signal,
       method: data ? "POST" : "GET",
       credentials: "same-origin",
       cache: "no-store",
@@ -258,6 +260,7 @@ export function route() {
     "topics",
     "inbox",
     "coop",
+    "rooms",
     "agents",
     "verify",
     "review",
