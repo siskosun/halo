@@ -112,3 +112,32 @@ node node_modules/tsx/dist/cli.mjs ops/room-probe.ts --live-test --confirm-isola
 
 - 复用现有开关交集：`WB_ROOM_COLLAB_V1=true`、`WB_ROOM_ENABLED=true` 且 `WB_ROOM_AGENTS_V2` 不为 `false` 时入口才生效，默认关闭，不新增任何环境变量。
 - 关闭时同一段文本按旧路径处理（回落到旧通用帮助/旧命令），不写 `room_entry` / `room_entry_outbox`，旧 `@` 语法与旧群范围不变；已建房间、请求、邀请保留，回退只需关闭开关并重启，无需迁移或删表。迁移只在 `room_group_entry.sql` 中追加两张表，可重复执行，也适用于从旧库升级。
+
+## 群内私有操作能力核对与安装入口（B12 #165）
+
+本人待办（B06）只在已登录网页与桌面待办由本人处理；群内不提供私有按钮，也不放任何可消费的私人令牌、链接或 `rr_` 引用。本单逐项核对飞书私有操作能力，未验证的能力全部默认关闭。
+
+### 已用 SDK 与已授能力（离线可核对）
+
+- 已用 SDK：`@larksuiteoapi/node-sdk@1.78.0`。只使用长连接（`WSClient`）与 `EventDispatcher` 注册 `im.message.receive_v1`；出站只用 `im/v1/messages` 的 `msg_type:"text"`（群内固定回执 `sendText`、一条固定最小私聊提示 `sendDirect`）、`chats/:id/members` 与 `members/is_in_chat`。SDK 类型里虽有 `CardActionHandler` 与 `card.action.trigger`，本工程未接入，也没有 HTTP 卡片回调端点。
+- 已授能力（见上文实群前检查）：`im:message.group_at_msg:readonly`、`im:message:send_as_bot`、查看群成员权限、可选 `contact:user.employee_id:readonly`。未申请全群消息读取、私聊读取或卡片回调所需权限。
+
+### 逐项结论（均未验证 → 默认关闭）
+
+适配器导出只读常量 `FEISHU_PRIVATE_CAPABILITIES = Object.freeze({ groupCardPrivate:false, cardCallbackIdentity:false, quotedBodyRead:false })`，三项恒为 `false` 且不可修改，不提供启用开关；启用任一项须另立单并按实群授权重新验证。
+
+| 能力 | 核对结论 | 未具备时的行为 |
+|---|---|---|
+| 群卡片私有可见性 | 未验证。适配器不构造卡片消息，不发送任何群内私有卡片。 | 群内只发送 B08 既有固定文本回执与一条固定最小私聊提示（不含房间/邀请 ID、正文、链接、引用或令牌）；私人内容只出现在已登录网页与桌面待办。 |
+| 回调身份 | 未验证。`card.action.trigger` 的 operator 与 Halo 员工 uid 的可信映射尚未验证（`FEISHU_ID_FIELD` 可为 `user_id`/`union_id`/`open_id`，事件与接口字段必须一致）。适配器不注册卡片回调，不信任卡片回传的任何身份字段，不做 open_id/user_id 互推。 | 群内不提供「本人接收/拒绝/转待办」按钮；私有动作（本人待办、回复、拒绝、转待办）只在已登录网页或桌面待办由本人完成，不请他人代按。 |
+| 引用正文可取性 | 未验证且未授权。适配器只用 `parent_id`/`root_id` 作为 `selection.messageId` 定位，不向飞书读取被引用或历史消息正文。 | 引用来源仍只接受本房间已公开、已送达且本人可见的公开事件（B08 既有口径），否则固定提示粘贴原文。 |
+| 可信本人交互路径（已具备，非新增能力） | 群内固定回执与一条固定最小私聊提示（`sendDirect`）；已登录星环网页（Cookie + 同源 + `X-WB-CSRF` + 成员/目录/会话核验）；桌面本人待办。 | 群内任何文案都不放可消费的私人令牌；`rr_` 定位引用只在本人已登录网页签发与解析，不进群消息或私聊提示。 |
+
+### 安装入口（WB_ROOM_INSTALL_URL）与回退
+
+- 普通成员阅读与手写回复零安装要求；未安装桌面端时，本人待办（存在「用我的 AI」动作）在无可用在线 AI 的分支展示单个可配置的员工可访问 HTTPS 安装入口。
+- `GET /rooms/return/entry` 与 `WB_ROOM_INSTALL_URL` 沿用 B06 同一开关交集（`WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且协商通过）；关闭或未登录返回 404 空体。已配置返回 `{install:url}`，未配置返回 `{}`。
+- `WB_ROOM_INSTALL_URL` 可选、默认未配置：只接受绝对 `https` 地址，不含用户名密码、空白与控制字符、长度不超过 512；未设置、空串或任何非法值都按未配置处理，绝不回显原值。未配置时网页只提示「未配置安装入口，请联系管理员获取员工可访问的安装方式」，不硬编码发布地址；配置后只展示链接（`target="_blank" rel="noreferrer"`），不校验可达性、不代理安装包、不发布任何产物。登记见 `.env.example` 与[部署与恢复](部署与恢复.md)变量表。
+- 安装后重入路径：未安装 → 网页「安装桌面端」→ 安装并绑定本人设备 → 重新登录网页协作室 → 本人待办「回到原题」或继续用「用我的 AI」。
+- 回退：删除 `WB_ROOM_INSTALL_URL` 即不再展示链接（回到引导管理员）；关闭 `WB_ROOM_COLLAB_V1` 即三条 B12 路由 404 空体，既有待办与公开历史保留。
+- 离线边界：本单所有测试只用假客户端与合成材料，断言运行期无卡片、回调或引用正文读取调用；模拟测试不代表真实群的私有卡片可见性、回调身份或权限验收。

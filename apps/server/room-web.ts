@@ -41,6 +41,12 @@ import {
   invitationsEnabled,
 } from "../../packages/db/room-invitations.ts";
 import { RoomOrigins } from "../../packages/db/room-origin.ts";
+import {
+  RoomReturns,
+  installUrl,
+  returnEnabled,
+  returnRefPattern,
+} from "../../packages/db/room-return.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -59,6 +65,11 @@ const topicEventsPage = z.strictObject({
   topicId: z.uuid().optional(),
 });
 const emptyQuery = z.strictObject({});
+// B12 (#165): GET /rooms/return takes exactly one opaque reference and
+// GET /rooms/return/entry takes no query at all; anything else is a 400.
+const returnQuery = z.strictObject({
+  ref: z.string().regex(returnRefPattern),
+});
 // B11 (#159): POST /rooms takes a strict empty object; unknown keys are 400.
 const emptyBody = z.strictObject({});
 // B11 (#159): POST /rooms/:id/link-group is a strict discriminated union on
@@ -136,6 +147,7 @@ export function registerRoomWeb(
   const reports = new RoomReports(db);
   const invitations = new RoomInvitations(db);
   const origins = new RoomOrigins(db, source.tenantKey);
+  const returns = new RoomReturns(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -159,6 +171,27 @@ export function registerRoomWeb(
       const result = await profiles.myProfileBindings(user, source.listMembers);
       if (!result) return deny();
       return result;
+    }
+    // B12 (#165): resolve one short-lived opaque return reference of the
+    // caller's own todo, or read the single optional install entry. Same
+    // switch intersection as B06; off, signed out or any miss is an empty 404.
+    if (path === "/rooms/return") {
+      if (!returnEnabled() || write) return deny();
+      const parsed = returnQuery.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await returns.locate(
+        user,
+        source.listMembers,
+        parsed.data.ref,
+      );
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/return/entry") {
+      if (!returnEnabled() || write) return deny();
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const url = installUrl();
+      return url === undefined ? {} : { install: url };
     }
     if (id === undefined) return queue.web(user, source.listMembers);
     if (!z.uuid().safeParse(id).success) return deny();
@@ -334,6 +367,35 @@ export function registerRoomWeb(
         reply.code(invitationCodeStatus(result.result.code));
       return result;
     }
+    // B12 (#165): issue a short-lived opaque reference for the caller's own
+    // invitation. The invitation must exist and belong to the caller (both
+    // map to an empty 404); the query must be empty and the body absent or
+    // exactly {}. Only {ref, expiresAtMs} is returned.
+    if (path === "/rooms/:id/invitations/:inviteId/ref") {
+      if (!returnEnabled()) return deny();
+      const { inviteId } = r.params as { inviteId?: string };
+      if (
+        !write ||
+        inviteId === undefined ||
+        !z.uuid().safeParse(inviteId).success
+      )
+        return deny();
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      if (
+        r.body !== undefined &&
+        r.body !== null &&
+        !emptyBody.safeParse(r.body).success
+      )
+        return reply.code(400).send();
+      const result = await returns.issue(
+        user,
+        source.listMembers,
+        id,
+        inviteId,
+      );
+      if (!result) return deny();
+      return result;
+    }
     const enabled = topicsEnabled();
     if (path === "/rooms/:id/topics") {
       if (!enabled) return deny();
@@ -427,6 +489,8 @@ export function registerRoomWeb(
   app.post("/rooms/:id/link-group", route);
   app.post("/rooms/:id/members", route);
   app.get("/rooms", route);
+  app.get("/rooms/return", route);
+  app.get("/rooms/return/entry", route);
   app.get("/rooms/profile-bindings", route);
   app.get("/rooms/:id/agents", route);
   app.get("/rooms/:id/events", route);
@@ -444,6 +508,7 @@ export function registerRoomWeb(
   app.post("/rooms/:id/reports/:reportId", route);
   app.get("/rooms/:id/invitations", route);
   app.post("/rooms/:id/invitations/:inviteId/actions", route);
+  app.post("/rooms/:id/invitations/:inviteId/ref", route);
   // B11 (#159): expired web-origin rooms have no group bridge to clean them
   // up. A single unref'd 60-second sweep reuses the shared, idempotent room
   // cleanup; concurrent ticks and the worker bridge are safe because every

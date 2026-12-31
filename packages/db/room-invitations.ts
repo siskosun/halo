@@ -25,7 +25,13 @@ import {
   scheduleCollabTurnTx,
 } from "./room.ts";
 import type { Store } from "./store.ts";
-import { pauseWebRoom, verifyOriginRoom, webLockKey } from "./room-origin.ts";
+import {
+  activeEmployeeEpoch,
+  pauseWebRoom,
+  sessionValid,
+  verifyOriginRoom,
+  webLockKey,
+} from "./room-origin.ts";
 
 // B06 (#155): private invitations / todos for human targets of a collab
 // request. One row per (request, human target) is created inside the shared
@@ -234,7 +240,7 @@ export function receiptStateOf(facts: ReceiptFacts): {
 
 // ---------- Database helpers ----------
 
-type InvitationRoomRow = {
+export type InvitationRoomRow = {
   id: string;
   chat_id: string | null;
   origin: string;
@@ -248,14 +254,14 @@ type InvitationRoomRow = {
   live: boolean;
 };
 
-type InvitationRequestRow = {
+export type InvitationRequestRow = {
   id: string;
   topic_id: string;
   state: string;
   next_turn: number;
 };
 
-type InvitationMember = {
+export type InvitationMember = {
   uid: string;
   epoch: number;
   role: string;
@@ -843,51 +849,190 @@ export async function receiptTx(
   };
 }
 
+// ---------- Shared access chain (single implementation) ----------
+
+// B12 (#165): the B06 chain is the only place where membership, directory,
+// epoch, roster snapshot, session row and invited state are checked. The
+// web entry (list / act), the B12 return resolver and the B12 ref issuer all
+// call this one function. `invited: "deny"` keeps the original behaviour byte
+// for byte; `"report"` only tells the owner's own resolver whether the next
+// step is accepting the invitation (it never returns any id or other data).
+export type InvitationAccessOptions = {
+  allowExpired: boolean;
+  invited?: "deny" | "report";
+};
+
+export type InvitationAccessFailure = "denied" | "stale" | "locked" | "invited";
+
+export type InvitationAccessResult<T> =
+  { ok: true; value: T } | { ok: false; reason: InvitationAccessFailure };
+
+async function invitationTransaction<T>(
+  db: Store,
+  action: (tx: PoolClient) => Promise<T>,
+): Promise<T> {
+  const tx = await db.pool.connect();
+  try {
+    await tx.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    const value = await action(tx);
+    await tx.query("COMMIT");
+    return value;
+  } catch (error) {
+    await tx.query("ROLLBACK");
+    throw error;
+  } finally {
+    tx.release();
+  }
+}
+
+async function pauseGroupRoom(
+  tx: PoolClient,
+  tenant: string,
+  room: InvitationRoomRow,
+) {
+  const key = [tenant, room.id];
+  await tx.query(
+    "UPDATE room SET state='paused',revision=revision+1,reopen_required=true WHERE tenant=$1 AND id=$2 AND state<>'ended' AND NOT reopen_required",
+    key,
+  );
+  await tx.query(
+    "UPDATE room_job SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
+    key,
+  );
+  await tx.query(
+    "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending'",
+    key,
+  );
+}
+
+// Same verification chain as RoomTopics/RoomProfiles: directory freshness,
+// member epochs, roster snapshot, invited members and the session row; source
+// aware for B11 web-origin rooms (no group list, lock on web:<roomId>).
+// Any failure is mapped by the caller: list/act map every failure to an empty
+// 404, the B12 return resolver maps "stale" / "locked" / "invited" to the
+// owner's own next step. Unauthorized callers always end up as "denied".
+export async function invitationAccess<T>(
+  db: Store,
+  user: InvitationUser,
+  listMembers: (chat: string) => Promise<string[]>,
+  roomId: string,
+  options: InvitationAccessOptions,
+  action: (
+    tx: PoolClient,
+    room: InvitationRoomRow,
+    me: InvitationMember,
+  ) => Promise<T>,
+): Promise<InvitationAccessResult<T>> {
+  const denied: InvitationAccessResult<T> = { ok: false, reason: "denied" };
+  if (!invitationsEnabled()) return denied;
+  const tenant = db.tenant;
+  const candidates = await db.pool.query<{
+    id: string;
+    chat_id: string | null;
+    origin: string;
+  }>(
+    `SELECT r.id,r.chat_id,r.origin FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+       WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.withdrawn
+       AND ($4::boolean OR r.expires>now()) AND r.id=$5 ORDER BY r.expires DESC`,
+    [tenant, user.uid, user.epoch, options.allowExpired, roomId],
+  );
+  const candidate = candidates.rows[0];
+  if (!candidate) return denied;
+  const chat = candidate.chat_id;
+  // B11 (#159): a web-origin room has no chat id: it locks on web:<roomId>
+  // and never calls the group member list.
+  const lock = chat ?? webLockKey(candidate.id);
+  const ids =
+    candidate.origin === "web" || chat === null
+      ? undefined
+      : await listMembers(chat).catch(() => []);
+  return invitationTransaction(db, async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
+      tenant,
+      lock,
+    ]);
+    const {
+      rows: [room],
+    } = await tx.query<InvitationRoomRow>(
+      `SELECT ${roomColumns}
+         FROM room WHERE tenant=$1 AND id=$2
+           AND (($3::text IS NOT NULL AND chat_id=$3)
+             OR ($3::text IS NULL AND origin='web' AND chat_id IS NULL))
+           AND ($4::boolean OR expires>clock_timestamp()) FOR UPDATE`,
+      [tenant, candidate.id, chat, options.allowExpired],
+    );
+    if (!room) return denied;
+    const { members, synced } = await verifyOriginRoom(
+      tx,
+      tenant,
+      room as unknown as Parameters<typeof verifyOriginRoom>[2],
+      ids,
+    );
+    if (
+      !synced &&
+      room.managed &&
+      room.state !== "ended" &&
+      !room.reopen_required &&
+      room.live
+    )
+      await (room.origin === "web"
+        ? pauseWebRoom(tx, tenant, room.id)
+        : pauseGroupRoom(tx, tenant, room));
+    // The caller must first be a live member with the current epoch, then hold
+    // a valid session row and an active directory person with the same epoch.
+    // Only after that do "stale" (not synchronised), "locked" (managed room
+    // needs a reopen) and "invited" (not yet accepted) become visible; every
+    // unauthorized caller still gets the same "denied".
+    const me = members.find(
+      (m) => m.uid === user.uid && !m.withdrawn && m.epoch === user.epoch,
+    );
+    if (!me) return denied;
+    if (!(await sessionValid(tx, tenant, user))) return denied;
+    const directoryEpoch = await activeEmployeeEpoch(tx, tenant, user.uid);
+    if (directoryEpoch === undefined || directoryEpoch !== user.epoch)
+      return denied;
+    if (!synced) return { ok: false, reason: "stale" };
+    if (room.managed && (!agentsEnabled() || room.reopen_required))
+      return { ok: false, reason: "locked" };
+    if (me.invited)
+      return options.invited === "report"
+        ? { ok: false, reason: "invited" }
+        : denied;
+    return { ok: true, value: await action(tx, room, me) };
+  });
+}
+
+// Reads one invitation that must belong to the caller, together with its
+// source request. Missing, other-owner and malformed ids are all undefined.
+export async function ownInvitationTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  inviteId: string,
+  ownerUid: string,
+  lock = false,
+): Promise<
+  { invitation: InvitationRow; request: InvitationRequestRow } | undefined
+> {
+  const invite = inviteId.toLowerCase();
+  if (!UUID_RE.test(invite)) return undefined;
+  const invitation = lock
+    ? await lockInvitation(tx, tenant, roomId, invite)
+    : await loadInvitation(tx, tenant, roomId, invite);
+  if (!invitation || invitation.owner_uid !== ownerUid) return undefined;
+  const request = await loadRequest(tx, tenant, roomId, invitation.request);
+  if (!request) return undefined;
+  return { invitation, request };
+}
+
 // ---------- Web entry (self-contained access chain) ----------
 
 export class RoomInvitations {
   constructor(private db: Store) {}
 
-  private async transaction<T>(action: (tx: PoolClient) => Promise<T>) {
-    const tx = await this.db.pool.connect();
-    try {
-      await tx.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-      const value = await action(tx);
-      await tx.query("COMMIT");
-      return value;
-    } catch (error) {
-      await tx.query("ROLLBACK");
-      throw error;
-    } finally {
-      tx.release();
-    }
-  }
-
-  private async lock(tx: PoolClient, chat: string) {
-    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
-      this.db.tenant,
-      chat,
-    ]);
-  }
-
-  private async pause(tx: PoolClient, tenant: string, room: InvitationRoomRow) {
-    const key = [tenant, room.id];
-    await tx.query(
-      "UPDATE room SET state='paused',revision=revision+1,reopen_required=true WHERE tenant=$1 AND id=$2 AND state<>'ended' AND NOT reopen_required",
-      key,
-    );
-    await tx.query(
-      "UPDATE room_job SET state='cancelled' WHERE tenant=$1 AND room=$2 AND state IN ('pending','claimed')",
-      key,
-    );
-    await tx.query(
-      "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending'",
-      key,
-    );
-  }
-
   // Any failure returns undefined so the route answers 404 with an empty body
-  // and never reveals whether the room, member or invitation exists.
+  // and never reveals whether the room, member or invitation exists. list and
+  // act keep the original `invited: "deny"` behaviour byte for byte.
   private async access<T>(
     user: InvitationUser,
     listMembers: (chat: string) => Promise<string[]>,
@@ -899,77 +1044,15 @@ export class RoomInvitations {
       me: InvitationMember,
     ) => Promise<T>,
   ): Promise<T | undefined> {
-    if (!invitationsEnabled()) return undefined;
-    const tenant = this.db.tenant;
-    const candidates = await this.db.pool.query<{
-      id: string;
-      chat_id: string | null;
-      origin: string;
-    }>(
-      `SELECT r.id,r.chat_id,r.origin FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
-       WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.withdrawn
-       AND ($4::boolean OR r.expires>now()) AND r.id=$5 ORDER BY r.expires DESC`,
-      [tenant, user.uid, user.epoch, options.allowExpired, roomId],
+    const result = await invitationAccess(
+      this.db,
+      user,
+      listMembers,
+      roomId,
+      { ...options, invited: "deny" },
+      action,
     );
-    const candidate = candidates.rows[0];
-    if (!candidate) return undefined;
-    const chat = candidate.chat_id;
-    // B11 (#159): a web-origin room has no chat id: it locks on web:<roomId>
-    // and never calls the group member list.
-    const lock = chat ?? webLockKey(candidate.id);
-    const ids =
-      candidate.origin === "web" || chat === null
-        ? undefined
-        : await listMembers(chat).catch(() => []);
-    return this.transaction(async (tx) => {
-      await this.lock(tx, lock);
-      const {
-        rows: [room],
-      } = await tx.query<InvitationRoomRow>(
-        `SELECT ${roomColumns}
-         FROM room WHERE tenant=$1 AND id=$2
-           AND (($3::text IS NOT NULL AND chat_id=$3)
-             OR ($3::text IS NULL AND origin='web' AND chat_id IS NULL))
-           AND ($4::boolean OR expires>clock_timestamp()) FOR UPDATE`,
-        [tenant, candidate.id, chat, options.allowExpired],
-      );
-      if (!room) return undefined;
-      const { members, synced } = await verifyOriginRoom(
-        tx,
-        tenant,
-        room as unknown as Parameters<typeof verifyOriginRoom>[2],
-        ids,
-      );
-      if (
-        !synced &&
-        room.managed &&
-        room.state !== "ended" &&
-        !room.reopen_required &&
-        room.live
-      )
-        await (room.origin === "web"
-          ? pauseWebRoom(tx, tenant, room.id)
-          : this.pause(tx, tenant, room));
-      if (room.managed && (!agentsEnabled() || room.reopen_required))
-        return undefined;
-      const me = members.find(
-        (m) => m.uid === user.uid && !m.withdrawn && m.epoch === user.epoch,
-      );
-      if (!synced || !me) return undefined;
-      if (
-        !(
-          await tx.query(
-            `SELECT 1 FROM sessions WHERE tenant=$1 AND token_hash=$2
-        AND until_at>clock_timestamp() AND absolute_until>clock_timestamp()
-        AND profile->>'uid'=$3 AND (profile->>'epoch')::int=$4 FOR SHARE`,
-            [tenant, user.sessionHash, user.uid, user.epoch],
-          )
-        ).rowCount
-      )
-        return undefined;
-      if (me.invited) return undefined;
-      return action(tx, room, me);
-    });
+    return result.ok ? result.value : undefined;
   }
 
   async list(

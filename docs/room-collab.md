@@ -301,3 +301,23 @@ B06 在不修改上述冻结合同的前提下，为每名人工目标参与人�
 - 幂等范围：`(tenant, room, 动作 requestId, 调用者)`，记录在追加表 `room_invitation_action`（仅摘要与结果）；被拒动作不写表。不同 `requestId` 视为两个独立意图：同一邀请当前等待轮次上，网页与设备并发只生效一次——另一侧得到 `replayed`/`denied`/`closed`/`conflict`，绝不产生第二份公开事件、第二个 job 或第二次暂停（房间行锁 + B02 条件更新 + `room_job_turn` 唯一索引）。
 - 回退：关闭 `WB_ROOM_COLLAB_V1` 即网页两条路由 404 空体、设备三个 op 404，旧协议/旧路由/旧 fixture 不变；保留追加迁移 `migrations/room_invitations.sql` 创建的 `room_invitation`、`room_invitation_action` 与已写入邀请、回执和既有公开事件（群桥接既有回执不受影响），不删除数据；重新开启后原邀请与同载荷幂等重放仍可用。
 - 旧库升级：迁移可重复执行，只按 `room_request_turn` 中 `agent_id IS NULL` 的轮次去重回填邀请（已存在的 `(request, owner_uid)` 冲突跳过、不伪造动作历史），空库为空操作，不伪造历史行。
+
+## 本人待办定位引用与恢复（B12 #165）
+
+本单在冻结合同与 PrivateTodo 形状不变的前提下，为 B06 本人待办增加短期、不透明的定位引用，供已登录网页「回到原题」；定位引用作为独立端点返回，绝不给 `PrivateTodo` 或 `InboxView` 增加 `ref` 字段，不改既有 fixture 与合同测试。
+
+### 恢复查找字段
+
+- 签发（`POST /rooms/:id/invitations/:inviteId/ref`）：响应固定为 `{ref, expiresAtMs}`。`ref` 形如 `rr_` + 32 个 base64url 字符（24 字节随机数），服务端 `room_todo_ref` 只存其 SHA-256 摘要，不存原值；期限 `expiresAtMs = min(当前 + 30 分钟, 邀请期限, 房间期限)`；每个邀请至多保留最近 5 条，超出按 `created_at` 删除旧行，旧引用随即失效。
+- 解析（`GET /rooms/return?ref=<ref>`）：就绪返回 `{code:"ok", roomId, inviteId, topicId, publicSeq?, state, roomState, revision, expiresAtMs}`；未就绪返回 `{code:"accept"}`、`{code:"stale"}`、`{code:"locked"}`、`{code:"expired"}`（均不带任何 id）。404 空体只表示引用无效、非本人、无成员资格或功能未开放，不泄露存在性，前端不得据此清屏。
+- 判定顺序（任一失败即返回对应结果）：tenant → uid（必须本人）→ 本人邀请与来源请求 → 期限（引用、邀请、房间过期或来源请求已取消已失败 → `expired`）→ 成员与目录（目录 60 秒新鲜、workspace ready、people active 且 epoch 一致、成员未退出、快照一致、会话行有效；未同步按既有语义暂停并返回 `stale`；撤权与代际变化 404）→ 尚未接受邀请（`accept`）→ 房间状态（已结束、需重新开房、非 live 或停用 V2 → `locked`）→ 当前房间 `revision`（引用不携带也不接受版本；旧版本由既有 B06 409 `stale_revision` 拒绝）。
+
+### 无客户端唤起、草稿只留本机与安装后重入
+
+- 无客户端唤起：已登录网页就绪时直接定位「房间→话题→公开事件序号」（切换话题、回到编辑视图并滚动到对应公开事件），不强制切端、不唤起桌面客户端、不跳转他页、不调用 `window.open`。未就绪只向本人显示下一步（尚未接受邀请、成员或目录正在核对、房间已结束或锁定、引用已过期）。
+- 草稿只留本机：草稿键 `wb-room-draft:v1:*` 原样保留，定位既不上传也不迁移本机草稿；页面重新挂载或重新登录后若仍有本人定位键（`wb-room-return:v1:<uid>`，一次性）会自动解析一次，服务端按新会话重新核验；成功后清除，404 或撤权时清除，切账号由现有缓存清理按 `v1` 属主自动清除。
+- 重入路径：未安装桌面端 → 网页「安装桌面端」（`WB_ROOM_INSTALL_URL`，未配置则联系管理员，不硬编码发布地址）→ 安装并绑定本人设备 → 重新登录网页协作室 → 本人待办「回到原题」或继续用「用我的 AI」。普通成员阅读与手写回复零安装要求，私有动作不出现在公开流。
+
+### 回退
+
+关闭 `WB_ROOM_COLLAB_V1` 即三条新路由 404 空体，既有待办与公开历史保留；保留追加迁移 `migrations/room_return.sql` 的 `room_todo_ref` 表与已签发引用（开关重开后未过期且仍满足条件者仍可解析，过期或超出保留条数即失效）。`WB_ROOM_INSTALL_URL` 未设置即不展示安装链接，删除配置即可回退为引导管理员。本单不新增设备 op、不改群内固定文案、不改冻结合同与既有 fixture。
