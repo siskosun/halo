@@ -31,6 +31,7 @@ export type RoomInput = {
   senderId: string;
   text: string;
   createdAtMs: number;
+  selection?: { messageId: string; text?: string };
 };
 
 export class RoomFeishuError extends Error {
@@ -71,6 +72,10 @@ const incoming = z.object({
     chat_type: z.literal("group"),
     message_type: z.literal("text"),
     message_id: id,
+    // 飞书事件体同时带 parent_id/root_id，非回复消息为空串；只宽松读取，
+    // 是否可用由 input() 按 id 规则判定，绝不因可选定位字段丢弃整条消息。
+    parent_id: z.unknown().optional(),
+    root_id: z.unknown().optional(),
     create_time: z.string().regex(/^[1-9]\d{12}$/),
     content: z.string().max(16384),
     mentions: z.array(
@@ -81,6 +86,12 @@ const incoming = z.object({
     ),
   }),
 });
+
+// 可选定位字段：空串、null、缺失或畸形值都视为「无该定位」，不拒绝整条消息。
+function locatorId(value: unknown): string | undefined {
+  const parsed = id.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
 
 function input(data: unknown, cfg: Config): RoomInput | undefined {
   const parsed = incoming.safeParse(data);
@@ -124,6 +135,9 @@ function input(data: unknown, cfg: Config): RoomInput | undefined {
     })
     .trim();
   if (!mentioned || !text) return;
+  // 只带引用定位（被回复消息或话题根消息），不带正文，不额外读取群历史。
+  const selectionId =
+    locatorId(message.parent_id) ?? locatorId(message.root_id);
   return {
     tenantKey: tenant_key,
     chatId: message.chat_id,
@@ -132,6 +146,9 @@ function input(data: unknown, cfg: Config): RoomInput | undefined {
     senderId,
     text,
     createdAtMs: Number(message.create_time),
+    ...(selectionId !== undefined
+      ? { selection: { messageId: selectionId } }
+      : {}),
   };
 }
 

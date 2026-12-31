@@ -45,6 +45,9 @@ const fixture = {
       chat_id: "oc_test",
       message_type: "text",
       message_id: "om_1",
+      // 真实事件体同时带两键，普通消息通常为空串。
+      parent_id: "",
+      root_id: "",
       content: content("@_user_1 自检"),
       create_time: "1700000000001",
       mentions: [mention],
@@ -546,6 +549,77 @@ async function testProbe() {
   assert.equal(calls.length, 2);
 }
 
+// 仅追加：可选引用定位字段（parent_id/root_id）只带定位、不带正文。
+async function testSelection() {
+  const ws = fakeWS();
+  const inputs: RoomInput[] = [];
+  const room = roomFeishu(async (event) => {
+    inputs.push(event);
+  }, ws.options);
+  await room.start();
+  await ws.dispatch({ parent_id: "om_parent" });
+  assert.deepEqual(inputs.pop()?.selection, { messageId: "om_parent" });
+  await ws.dispatch({ root_id: "om_root" });
+  assert.deepEqual(inputs.pop()?.selection, { messageId: "om_root" });
+  await ws.dispatch({ parent_id: "om_parent", root_id: "om_root" });
+  assert.deepEqual(inputs.pop()?.selection, { messageId: "om_parent" });
+  await ws.dispatch({ parent_id: "om_parent", root_id: "om_root" });
+  const located = inputs.pop()!;
+  assert.deepEqual(Object.keys(located), [
+    "tenantKey",
+    "chatId",
+    "messageId",
+    "eventId",
+    "senderId",
+    "text",
+    "createdAtMs",
+    "selection",
+  ]);
+  assert.deepEqual(Object.keys(located.selection!), ["messageId"]);
+  // 缺省时返回对象与旧断言完全一致，不含 selection 键。
+  await ws.dispatch({});
+  const plain = inputs.pop()!;
+  assert.equal("selection" in plain, false);
+  assert.deepEqual(Object.keys(plain), [
+    "tenantKey",
+    "chatId",
+    "messageId",
+    "eventId",
+    "senderId",
+    "text",
+    "createdAtMs",
+  ]);
+  // 真实普通消息两键均为空串：仍正常处理，对象与缺省时完全一致。
+  await ws.dispatch({ parent_id: "", root_id: "" });
+  const emptyBoth = inputs.pop()!;
+  assert.equal("selection" in emptyBoth, false);
+  assert.equal(emptyBoth.text, "自检");
+  assert.deepEqual(emptyBoth, plain);
+  // parent_id 为空时回退到有效 root_id；root_id 为空不影响有效 parent_id。
+  await ws.dispatch({ parent_id: "", root_id: "om_root" });
+  assert.deepEqual(inputs.pop()?.selection, { messageId: "om_root" });
+  await ws.dispatch({ parent_id: "om_parent", root_id: "" });
+  assert.deepEqual(inputs.pop()?.selection, { messageId: "om_parent" });
+  // 空串/null/畸形值只忽略该定位字段，不丢弃整条消息。
+  for (const [message, expected] of [
+    [{ parent_id: null, root_id: null }, undefined],
+    [{ parent_id: "om parent", root_id: "" }, undefined],
+    [{ parent_id: "", root_id: "om\troot" }, undefined],
+    [{ parent_id: "om parent", root_id: "om_root" }, "om_root"],
+    [{ parent_id: "om_parent", root_id: "om\troot" }, "om_parent"],
+  ] as const) {
+    await ws.dispatch(message);
+    const got = inputs.pop();
+    assert.ok(got, "畸形可选定位不得丢弃消息");
+    if (expected === undefined) {
+      assert.equal("selection" in got, false);
+      assert.equal(got.text, "自检");
+    } else assert.deepEqual(got.selection, { messageId: expected });
+  }
+  assert.equal(inputs.length, 0);
+  room.stop();
+}
+
 const originalFetch = globalThis.fetch;
 const methods = ["info", "debug", "trace", "error", "warn", "log"] as const;
 const original = { ...console };
@@ -566,6 +640,7 @@ try {
   await testSend();
   await testHttp();
   await testProbe();
+  await testSelection();
   assert.equal(external, 0);
   assert.equal(logs.length, 0);
 } finally {
