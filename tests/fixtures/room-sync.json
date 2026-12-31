@@ -1,0 +1,129 @@
+{
+  "policies": ["full", "digest", "notice"],
+  "categories": ["status", "human", "answer", "summary"],
+  "matrix": {
+    "full": { "status": true, "human": true, "answer": true, "summary": true },
+    "digest": {
+      "status": true,
+      "human": true,
+      "answer": false,
+      "summary": true
+    },
+    "notice": {
+      "status": true,
+      "human": false,
+      "answer": false,
+      "summary": false
+    }
+  },
+  "widening": [
+    ["notice", "digest"],
+    ["digest", "full"],
+    ["notice", "full"]
+  ],
+  "notWidening": [
+    ["full", "digest"],
+    ["full", "notice"],
+    ["digest", "notice"],
+    ["full", "full"],
+    ["digest", "digest"],
+    ["notice", "notice"]
+  ],
+  "audiencePreview": {
+    "full": {
+      "status": "飞书群（固定状态通知）",
+      "human": "网页成员 + 飞书群（全群可见）",
+      "answer": "网页成员 + 飞书群（全群可见）",
+      "summary": "网页成员 + 飞书群（全群可见）"
+    },
+    "digest": {
+      "status": "飞书群（固定状态通知）",
+      "human": "网页成员 + 飞书群（全群可见）",
+      "answer": "仅网页可见（Agent 答复不自动发群）",
+      "summary": "网页成员 + 飞书群（全群可见）"
+    },
+    "notice": {
+      "status": "飞书群仅收到固定状态通知（无正文）",
+      "human": "仅网页房间成员可见",
+      "answer": "仅网页可见（Agent 答复不自动发群）",
+      "summary": "仅网页房间成员可见"
+    }
+  },
+  "syncRequests": {
+    "valid": [
+      {
+        "action": "set",
+        "requestId": "sync-set-1",
+        "expectedRevision": 3,
+        "policy": "digest"
+      },
+      {
+        "action": "propose",
+        "requestId": "sync-propose-1",
+        "expectedRevision": 4,
+        "policy": "full"
+      },
+      {
+        "action": "confirm",
+        "requestId": "sync-confirm-1",
+        "expectedRevision": 4
+      },
+      {
+        "action": "withdraw",
+        "requestId": "sync-withdraw-1",
+        "expectedRevision": 4
+      }
+    ],
+    "invalid": [
+      { "action": "set", "requestId": "bad policy", "expectedRevision": 3, "policy": "digest" },
+      { "action": "set", "requestId": "sync-set-2", "expectedRevision": 0, "policy": "digest" },
+      { "action": "set", "requestId": "sync-set-3", "expectedRevision": 3, "policy": "all" },
+      { "action": "set", "requestId": "sync-set-4", "expectedRevision": 3 },
+      { "action": "set", "requestId": "sync-set-5", "expectedRevision": 3, "policy": "full", "extra": 1 },
+      { "action": "confirm", "requestId": "sync-confirm-2", "expectedRevision": 4, "policy": "full" },
+      { "action": "confirm", "requestId": "sync-confirm-3", "expectedRevision": 4.5 },
+      { "action": "approve", "requestId": "sync-approve-1", "expectedRevision": 4 },
+      { "action": "withdraw", "requestId": "", "expectedRevision": 4 }
+    ]
+  },
+  "summaryRequests": {
+    "valid": [
+      {
+        "action": "request",
+        "requestId": "sum-request-1",
+        "expectedRevision": 5,
+        "agentId": "12345678-1234-4234-a234-123456789abc"
+      },
+      {
+        "action": "request",
+        "requestId": "sum-request-2",
+        "expectedRevision": 5,
+        "agentId": "12345678-1234-4234-a234-123456789abc",
+        "fromSeq": 3,
+        "toSeq": 9
+      },
+      {
+        "action": "confirm",
+        "requestId": "sum-confirm-1",
+        "expectedRevision": 5,
+        "draftId": "22345678-1234-4234-a234-123456789abc"
+      },
+      {
+        "action": "discard",
+        "requestId": "sum-discard-1",
+        "draftId": "22345678-1234-4234-a234-123456789abc"
+      }
+    ],
+    "invalid": [
+      { "action": "request", "requestId": "sum-request-3", "expectedRevision": 5, "agentId": "not-a-uuid" },
+      { "action": "request", "requestId": "sum-request-4", "expectedRevision": 5, "agentId": "12345678-1234-4234-a234-123456789abc", "fromSeq": 0 },
+      { "action": "request", "requestId": "sum-request-5", "expectedRevision": 5, "agentId": "12345678-1234-4234-a234-123456789abc", "toSeq": -1 },
+      { "action": "request", "requestId": "sum request", "expectedRevision": 5, "agentId": "12345678-1234-4234-a234-123456789abc" },
+      { "action": "request", "requestId": "sum-request-6", "expectedRevision": 5, "agentId": "12345678-1234-4234-a234-123456789abc", "mode": "chain" },
+      { "action": "confirm", "requestId": "sum-confirm-2", "expectedRevision": 5 },
+      { "action": "confirm", "requestId": "sum-confirm-3", "expectedRevision": 5, "draftId": "draft-1" },
+      { "action": "discard", "requestId": "sum-discard-2", "draftId": "22345678-1234-4234-a234-123456789abc", "expectedRevision": 5 },
+      { "action": "publish", "requestId": "sum-publish-1", "draftId": "22345678-1234-4234-a234-123456789abc" }
+    ]
+  }
+}

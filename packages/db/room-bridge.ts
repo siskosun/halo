@@ -1,4 +1,5 @@
 import { agentsEnabled, type Management } from "../domain/room-agents.ts";
+import { outboundAllowed } from "../domain/room-sync.ts";
 import type { PoolClient } from "pg";
 import { hash } from "../domain/model.ts";
 import type { Store } from "./store.ts";
@@ -23,6 +24,8 @@ type Delivery = {
   uuid: string;
   seq: number;
   expired: boolean;
+  category: string;
+  channel: string;
 };
 type Room = {
   id: string;
@@ -35,6 +38,7 @@ type Room = {
   reopen_required: boolean;
   members_snapshot: string[];
   valid: boolean;
+  sync_policy: string;
 };
 type Member = {
   uid: string;
@@ -46,6 +50,7 @@ type Member = {
   invited: boolean;
   role: string;
   visible_from: number;
+  share_history: boolean;
 };
 const safe = new Set([
   "已暂停",
@@ -114,7 +119,7 @@ export class BridgeQueue {
     } = await this.db.pool.query<{ id: string; room: string; due: boolean }>(
       `SELECT o.id,o.room,o.retry_at IS NULL OR o.retry_at<=clock_timestamp() AS due
  FROM room_outbox o JOIN room r ON r.tenant=o.tenant AND r.id=o.room
- WHERE r.tenant=$1 AND r.chat_id=$2 AND o.state='pending'
+ WHERE r.tenant=$1 AND r.chat_id=$2 AND o.state='pending' AND o.channel='feishu'
  ORDER BY (r.state='ended') DESC,r.expires,o.seq LIMIT 1`,
       [this.db.tenant, chat],
     );
@@ -253,7 +258,12 @@ export class BridgeQueue {
             expiresAtMs: room.expiresAtMs,
             members: members
               .filter((m) => !m.withdrawn && !m.invited)
-              .map(({ uid, slot, role }) => ({ uid, slot, role })),
+              .map(({ uid, slot, role, share_history }) => ({
+                uid,
+                slot,
+                role,
+                shareHistory: share_history,
+              })),
             ...(agentsEnabled()
               ? {
                   agents: (
@@ -356,6 +366,19 @@ export class BridgeQueue {
           { tenantKey: this.tenantKey, chatId: chat, uids: ids },
           room.id,
         );
+        // Under a policy that does not allow human bodies in the group, the
+        // web message is confirmed for web delivery in this same transaction:
+        // it is already public to room members, and the bridge must never send
+        // it to Feishu. No Feishu receipt is invented; remote_id stays NULL.
+        if (
+          result.seq !== undefined &&
+          !outboundAllowed(room.sync_policy, "human")
+        )
+          await tx.query(
+            `UPDATE room_outbox SET state='delivered',channel='web',remote_id=NULL
+             WHERE tenant=$1 AND room=$2 AND seq=$3 AND state='pending' AND category='human' AND channel='feishu'`,
+            [tenant, room.id, result.seq],
+          );
         await tx.query(
           "INSERT INTO room_web_request(tenant,room,uid,client_id,command,result) VALUES($1,$2,$3,$4,$5,$6)",
           [...client, hash(request.text), result],
@@ -502,6 +525,20 @@ export class BridgeQueue {
       );
       if (!o || (attempt !== undefined && attempt !== o.attempts)) return;
       const id = [tenant, o.id];
+      // Rows confirmed for web delivery never reach the Feishu bridge.
+      if (o.channel !== "feishu") return;
+      // Outbound policy gate: re-read the current policy and revision on every
+      // claim/check. A row that is no longer allowed is cancelled; an attempt
+      // that may already be in flight is marked for manual check, never
+      // reported as delivered or withdrawn. Returning here makes the worker's
+      // check yield before the adapter sends anything.
+      if (!outboundAllowed(room.sync_policy, o.category)) {
+        await tx.query(
+          "UPDATE room_outbox SET state='cancelled',needs_check=(attempts>0) WHERE tenant=$1 AND id=$2 AND state='pending'",
+          id,
+        );
+        return;
+      }
       if (!room.valid || room.revision !== o.revision) {
         await tx.query(
           "UPDATE room_outbox SET state='cancelled' WHERE tenant=$1 AND id=$2",

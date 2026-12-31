@@ -1,9 +1,48 @@
 import { go } from "./client.ts";
 
+export type SyncPolicy = "full" | "digest" | "notice";
+export type SyncProposal = {
+  id: string;
+  policy: SyncPolicy;
+  baseRevision: number;
+  createdBy: string;
+  createdAtMs: number;
+  required: string[];
+  confirmed: string[];
+};
+export type SyncState = {
+  policy: SyncPolicy;
+  revision: number;
+  pending?: SyncProposal;
+};
+export type SummaryDraft = {
+  draftId: string;
+  agentId: string | null;
+  floorSeq: number;
+  fromSeq: number;
+  toSeq: number;
+  state: "draft" | "invalid";
+  text: string;
+  citations: number[];
+  createdAtMs: number;
+};
+export type SummaryList = { revision: number; summaries: SummaryDraft[] };
+export type Invitation = { roomId: string; role: string; invited: true };
 export type Member = {
   uid: string;
   slot: string | null;
   role?: "host" | "member" | "observer";
+  shareHistory?: boolean;
+};
+export type RoomAgent = {
+  uid: string;
+  alias: string;
+  agentId?: string;
+  roleText: string;
+  position?: number;
+  online: boolean;
+  consent: boolean;
+  state: "active" | "paused" | "removed";
 };
 export type Room = {
   roomId: string;
@@ -12,14 +51,7 @@ export type Room = {
   state: "active" | "paused" | "ended";
   expiresAtMs: number;
   members: Member[];
-  agents?: {
-    uid: string;
-    alias: string;
-    roleText: string;
-    online: boolean;
-    consent: boolean;
-    state: "active" | "paused";
-  }[];
+  agents?: RoomAgent[];
 };
 export type RoomEvent = {
   seq: number;

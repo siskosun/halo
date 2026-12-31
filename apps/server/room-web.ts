@@ -8,6 +8,12 @@ import {
   topicCreate,
   topicsEnabled,
 } from "../../packages/db/room-topics.ts";
+import { RoomSync } from "../../packages/db/room-sync.ts";
+import {
+  summaryAction,
+  syncAction,
+  syncEnabled,
+} from "../../packages/domain/room-sync.ts";
 import { roomFeishu } from "../../packages/adapters/room-feishu.ts";
 import { parseRoom } from "../../packages/domain/room.ts";
 
@@ -74,6 +80,7 @@ export function registerRoomWeb(
 ) {
   const queue = new BridgeQueue(db, source.tenantKey);
   const topics = new RoomTopics(db);
+  const sync = new RoomSync(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -101,6 +108,46 @@ export function registerRoomWeb(
       }
       if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
       const result = await topics.list(user, source.listMembers, id);
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/sync") {
+      if (!syncEnabled()) return deny();
+      if (write) {
+        const parsed = syncAction.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await sync.act(
+          user,
+          source.listMembers,
+          id,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok") reply.code(409);
+        return result;
+      }
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await sync.state(user, source.listMembers, id);
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/summaries") {
+      if (!syncEnabled()) return deny();
+      if (write) {
+        const parsed = summaryAction.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await sync.summariesAct(
+          user,
+          source.listMembers,
+          id,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok") reply.code(409);
+        return result;
+      }
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await sync.summaries(user, source.listMembers, id);
       if (!result) return deny();
       return result;
     }
@@ -138,4 +185,8 @@ export function registerRoomWeb(
   app.post("/rooms/:id/messages", route);
   app.get("/rooms/:id/topics", route);
   app.post("/rooms/:id/topics", route);
+  app.get("/rooms/:id/sync", route);
+  app.post("/rooms/:id/sync", route);
+  app.get("/rooms/:id/summaries", route);
+  app.post("/rooms/:id/summaries", route);
 }

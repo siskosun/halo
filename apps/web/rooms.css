@@ -181,6 +181,97 @@
     height: clamp(225px, calc(100dvh - 510px), 500px);
   }
 }
+
+.rooms-panels {
+  border-top: 1px solid var(--border);
+}
+.rooms-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px var(--room-gap);
+  border-bottom: 1px solid var(--border);
+}
+.rooms-panel h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.rooms-panel input,
+.rooms-panel select {
+  max-width: 100%;
+  min-width: 0;
+}
+.rooms-panel [role="status"] {
+  margin: 0;
+  color: var(--muted);
+}
+.rooms-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.rooms-invite input {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.rooms-people .rooms-row button,
+.rooms-agent-ops button {
+  width: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  justify-content: center;
+}
+.rooms-agent-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.rooms-sync-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--hc-amber-ink);
+  background: var(--hc-amber-bg);
+  padding: 8px 10px;
+  border-radius: var(--hc-radius-sm);
+}
+.rooms-audience {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rooms-draft {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-draft p {
+  margin: 0;
+  max-width: unset;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .rooms-panel {
+    padding-block: 10px;
+  }
+  .rooms-panel .rooms-tools select,
+  .rooms-panel .rooms-tools input {
+    flex: 1 1 100px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rooms button:active:enabled:not(:focus-visible) {
     transform: none;
