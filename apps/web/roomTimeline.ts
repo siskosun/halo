@@ -117,17 +117,26 @@ export function roomRead<T>(path: string, signal: AbortSignal) {
 
 // One instance per mounted room. Revisit unsettled pages even after the tail
 // cursor has advanced past them. A reserved but unseen seq must never be skipped.
-export function timeline(path: string) {
+// B09 (#158): an optional topicId scopes the same paging, revisit and cursor
+// rules to one collab topic; without it the request URL is unchanged.
+export function timeline(path: string, options?: { topicId?: string }) {
   const events = new Map<number, RoomEvent>();
   const pageSize = 50;
   let after = 0;
+  const topicQuery =
+    options?.topicId === undefined
+      ? ""
+      : "&topicId=" + encodeURIComponent(options.topicId);
   return async (signal: AbortSignal) => {
     async function page(cursor: number) {
       const result = await roomRead<{
         items: RoomEvent[];
         nextAfter: number;
         hasMore: boolean;
-      }>(path + "/events?after=" + cursor + "&limit=" + pageSize, signal);
+      }>(
+        path + "/events?after=" + cursor + "&limit=" + pageSize + topicQuery,
+        signal,
+      );
       signal.throwIfAborted();
       if (result.hasMore && result.nextAfter <= cursor)
         throw Error("时间线游标未推进");
@@ -153,3 +162,66 @@ export function timeline(path: string) {
     return [...events.values()].sort((a, b) => a.seq - b.seq);
   };
 }
+
+// ---------- 协作室 collabV1 网页读模型（B09 #158） ----------
+// 只包含公开字段；私有待办只回本人元数据，不含草稿、拒绝原因、tid、设备。
+export type TopicView = {
+  topicId: string;
+  title: string;
+  ownerUid: string;
+  revision: number;
+  state: string;
+  createdAtMs: number | null;
+  expiresAtMs: number;
+};
+export type TodoAction =
+  "reply" | "useAgent" | "later" | "decline" | "withdraw";
+export type TodoState =
+  | "pending"
+  | "later"
+  | "accepted"
+  | "declined"
+  | "withdrawn"
+  | "done"
+  | "expired";
+export type PrivateTodo = {
+  todoId: string;
+  roomId: string;
+  topicId: string;
+  requestId: string;
+  ownerUid: string;
+  state: TodoState;
+  revision: number;
+  expiresAtMs: number;
+  publicSeq?: number;
+  actions: TodoAction[];
+};
+export type InvitationInbox = {
+  invitations: PrivateTodo[];
+  waiting: { uid: string; expiresAtMs: number } | null;
+};
+export type PublicAgentView = {
+  uid: string;
+  agentId: string;
+  displayName: string;
+  status: "online" | "offline" | "unavailable";
+};
+export type CollabResultView = {
+  requestId?: string;
+  roomId?: string;
+  topicId?: string;
+  code: string;
+  revision?: number;
+  seq?: number;
+  outcome?: string;
+};
+export type ControlReceiptView = {
+  action: string;
+  phase: "generating" | "previewing" | "submitted" | "delivered";
+  outcome: string;
+  resultCode?: string;
+  remainingTurns: number;
+  notice: string;
+  stagedUntilMs?: number;
+};
+export type CollabTargetView = { uid: string; agentId?: string };
