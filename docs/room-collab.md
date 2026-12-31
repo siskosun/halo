@@ -197,3 +197,31 @@ npm run test:production-config
 `tests/room-collab-contract.ts` 纯离线（无数据库、浏览器、网络），解析正反 fixture，校验旧 `room-v1.json` 与 `room-agents.json` 字节不变且不含新字段、开关矩阵、协商、Request/Control 正反例与权限边界、`expectedTurns`、公开事件与隐私扫描、6 动作 × 4 阶段状态表与四类边界、结果码与重试映射、私有待办本人可读与统一 404、文档与 `.env.example`/部署表登记一致。`tests/production-config.ts` 扫描 `packages` 中的 `WB_*` 字面量，要求 `.env.example` 与部署表同时登记 `WB_ROOM_COLLAB_V1`。
 
 本单不接生产路由、不改库表、不新增迁移，不连真实群或设备。回退仅撤销 `packages/contracts/room-collab.ts`、`packages/contracts/room.ts` 中新增重导出、两份协议文档新增小节、两份配置登记以及新增 fixture 与测试；已发布一期与 agentsV2 协议保持不变。下游扩展按新版本追加，不得静默放宽授权或隐私边界。
+
+## 控制回执与暂存（CTRL #149）
+
+CTRL 在不修改上述冻结合同的前提下，为已进入对话的协作请求提供生产入口（`RoomQueue.submitControl`、`BridgeQueue.web` 的 `{collabControl}` 分支与 `POST /rooms/:id/controls`）。动作严格为 `append` / `replace` / `interrupt` / `pause` / `resume` / `end`，请求体沿用冻结的 `ControlRequest` 严格对象（`roomId`、`topicId`、`requestId`、`expectedRevision`、`action`、`text?`、`sourceSeq?`）。控制入口仅在 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且请求协商 `agentsV2=true` 与 `collabV1=true` 时可用；开关关闭或未协商时路由返回 404 空体，旧客户端、旧 fixture 与旧“补充/暂停/继续/结束”命令完全保持原语义。
+
+### 外层 DTO 与回执
+
+- 控制返回外层 DTO `{ result: CollabResult, receipt }`（`replayed` 与 `conflict` 无新回执，`result` 仍通过冻结的 `collabResult` 校验；`retry` 必须与 `code` 一致）。`result.code` 为 `ok` / `replayed` / `conflict` / `stale_revision` / `denied` / `closed` / `expired` / `invalid` / `uncertain`；`result.revision` 取动作生效后的房间 revision，`result.outcome` 取 `controlMatrix[action][phase].code`（`end` 落到 `submitted` 时 `code` 同步为 `uncertain`、`retry` 为 `reconcile_receipt`）。
+- `receipt` 固定字段：`{ action, phase, outcome, resultCode, invalidated, reissued, next, remainingTurns, stagedUntilMs?, notice }`。`phase` 为四时点之一：`generating`（在途生成）、`previewing`（`awaiting_human` 待人工草稿）、`submitted`（已提交待送达，含 `turn.state='scheduled'` + `job.state='claimed'` + `job.deadline IS NULL` + 存在 outbox 的等价识别）、`delivered`（已送达）。`invalidated` / `next` 为 `{uid, agentId?}` 或 `null`；`reissued` 表示本次是否真的以新 jobId 重新派发；`remainingTurns` 只计尚未送达的轮次，绝不因控制而增加；`stagedUntilMs` 仅在暂停/继续需要暂存草稿时出现。
+- 幂等作用域为 tenant + room + topic + actor + requestId，记录在追加表 `room_control`（载荷 digest、`result`、`receipt`）。同载荷重放原样返回已存的 `result` 与 `receipt`，不要求 `expectedRevision` 仍为当前值，也不新增事件、任务或 revision；同 `requestId` 异载荷返回 `conflict` 且无副作用。被拒绝的控制（含 `denied` / `stale_revision` / `expired` / `closed` / `locked`）不写入回执表。
+- 各动作效果摘要：`append` / `replace` 只追加一条公开事件（`replace` 还记录被替换要求的 `sourceSeq`），不中断在途 job、不改写已提交/已送达、不递增 revision，从下一次生成生效（`replace` 只能替换调用者本人作者的要求，房主或主题所有者也不能代他人替换）；`interrupt` 仅作废未提交内容，生成中以新 jobId 重答同一轮一次（每轮至多一次），预览中记录作废提示而不读取草稿正文，已提交只核对原回执（`uncertain`，`reconcile_receipt`），已送达保持原样；`pause` 为协作暂停（房间 `paused`、不置 `reopen_required`、revision 加一），取消未提交 job 与未开始派发，已提交 job/outbox 保持 queued 并同步 revision；`resume` 仅房主，重核目标名单/授权/在线与暂存期限后以新 jobId 只派发当前未送达轮次一次，已提交/已送达不重发；`end` 仅房主，房间 `ended`、revision 加一，取消未提交请求/轮次/job 与未投递 outbox（尝试过但未确认者 `needs_check=true`），已送达历史保留。无 `active`/`paused` 请求时 `append`/`replace` 仅记录并提示“无在途草稿”，`interrupt` 返回 `preserved` 提示，`pause`/`end` 仍作用于房间，`resume` 仅重开房间而不新建轮次。
+- 权限与冻结 `controlVerdict` 一致：`append`/`replace` 需房主或主题所有者；`interrupt` 另允许当前轮次草稿所有者；`pause` 任意 active 成员；`resume`/`end` 仅房主；旁听者、非成员、代际不符或锁定/过期/已结束房间一律拒绝且无越权副作用。
+
+### 确定性提示与取消/拦截区分
+
+- `notice` 只由固定中文、参与者槽位字母（无槽位时为“成员”）与数字（剩余次数、暂存时间）组成，绝不包含 uid、草稿正文、被拒/被拦截正文、`tid`、设备 id、`profileId` 或令牌；同一状态永远生成同一提示。
+- 正常取消（`paused` / `interrupted` / `ended` / `auth_lost`）固定以“正常取消（原因），非拦截”表述；真正拦截沿用冻结 `failureNotices`（“答复已拦截”“已拒绝答复”“答复失败”）并以“真正拦截：……（不是正常取消）”表述，两者不混用。回执还携带 `receiptState` 对应的固定中文（待送达/回执不明/已送达）用于已提交场景。
+- 无后续轮次时明确输出“剩余次数：N；无后续轮次，不自动加轮”，任何控制都不会自动追加轮次或重复扣次数。
+
+### 暂存期限与继续前复核
+
+- 暂存草稿只存在于成员本机（服务端从不读取或存储草稿正文）。`stagedUntilMs` 取以下期限的最早值：房间过期时间、当前轮次 job 期限（如有）、目标成员的设备授权（`duet_device.expires`）最早到期，以及网页调用者个人会话（`sessions` 的 `until_at`/`absolute_until`）到期。
+- 暂停期间不派发新轮次、不自动提交草稿；人工提交入口在房间暂停时返回 `closed`（零提交）。`resume` 前复核房间未过期未结束未锁定、目标成员与绑定有效、Agent 在线且在 45 秒心跳内、暂存期限未过；任一失效则保持暂停、返回固定失效说明（“复核未通过/暂存已过期……请重新生成；不自动补发”）且不递增 revision、不自动补发。已提交轮次在暂停期间仍可由桥接确认送达并只推进一次；暂停期间不会因此派发下一轮次，最后一轮正常完成。失效后若仍直接提交旧任务，`room_result` 以 409 拒绝且不产生公开正文。
+
+### 旧客户端降级与回退
+
+- 未声明 `agentsV2=true` 与 `collabV1=true`、开关关闭或请求体不符合严格对象时，`POST /rooms/:id/controls` 分别返回 404 空体或 400；旧 `/messages`、`/topics`、`/events` 与旧命令响应保持不变，旧推送字段不变。
+- 回退时关闭 `WB_ROOM_COLLAB_V1` 并撤销 CTRL 代码即可恢复旧语义；保留追加迁移 `migrations/room_controls.sql` 创建的 `room_control` 表及 `room_request_turn.reissue_count`/`cancel_reason` 列、既有回执记录与公开历史事件，不删除数据。

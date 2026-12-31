@@ -14,6 +14,7 @@ import type { Store } from "./store.ts";
 import {
   collabRequest,
   collabResult,
+  controlRequest,
   retryFor,
   type CollabAlias,
   type CollabMode,
@@ -40,6 +41,15 @@ import {
   type TurnEvent,
 } from "../domain/room-request.ts";
 import { commitPublicEvent, topicsEnabled } from "./room-topics.ts";
+import {
+  effectiveRequirements,
+  type RequirementEvent,
+} from "../domain/room-controls.ts";
+import {
+  submitControlTx,
+  type CollabControlInput,
+  type CollabControlOutcome,
+} from "./room-controls.ts";
 import type {
   RoomInput,
   RoomResult,
@@ -718,6 +728,28 @@ export class RoomQueue {
       return declineHumanTurnTx(tx, this.db.tenant, input.roomId, input);
     });
   }
+
+  // CTRL (#149): standalone control entry with the same chat-lock + room-lock
+  // order as submitCollab. BridgeQueue.web calls submitControlTx inside its own
+  // transaction and already holds those locks.
+  async submitControl(
+    input: CollabControlInput,
+  ): Promise<CollabControlOutcome> {
+    if (!collabSchedulingEnabled()) return { code: "denied", result: null };
+    const parsed = controlRequest.safeParse(input.control);
+    if (!parsed.success) return { code: "invalid", result: null };
+    return this.transaction(async (tx) => {
+      const {
+        rows: [found],
+      } = await tx.query<{ chat_id: string }>(
+        "SELECT chat_id FROM room WHERE tenant=$1 AND id=$2",
+        [this.db.tenant, parsed.data.roomId],
+      );
+      if (!found) return { code: "denied" as const, result: null };
+      await this.lockChat(tx, found.chat_id);
+      return submitControlTx(tx, this.db.tenant, input);
+    });
+  }
 }
 
 // The room row serializes commands, RPCs and delivery. Never wait for this
@@ -1006,7 +1038,7 @@ export function collabSchedulingEnabled(
   return topicsEnabled(env);
 }
 
-type CollabRoom = {
+export type CollabRoom = {
   id: string;
   chat_id: string;
   owner: string;
@@ -1124,7 +1156,7 @@ export function collabPauseNotice(reason: string | null | undefined): string {
   }
 }
 
-function collabResultOf(
+export function collabResultOf(
   requestId: string,
   roomId: string,
   topicId: string,
@@ -1150,7 +1182,7 @@ function collabResultOf(
   return parsed.data;
 }
 
-async function collabRevision(
+export async function collabRevision(
   tx: PoolClient,
   tenant: string,
   roomId: string,
@@ -1165,7 +1197,7 @@ async function collabRevision(
   return row?.revision ?? fallback;
 }
 
-async function collabDirectoryFresh(
+export async function collabDirectoryFresh(
   tx: PoolClient,
   tenant: string,
 ): Promise<boolean> {
@@ -1181,7 +1213,7 @@ async function collabDirectoryFresh(
 // Builds the pure roster snapshot (directory person state, membership, agent
 // bindings, device state and the B03 profile / availability / topic facts)
 // used by validateAgentTarget(s) and validateAgentTurnTarget.
-async function loadCollabRoster(
+export async function loadCollabRoster(
   tx: PoolClient,
   tenant: string,
   roomId: string,
@@ -1248,7 +1280,7 @@ async function loadCollabRoster(
 // Roster consistency: the member snapshot must equal the directory roster
 // when the caller supplied one, and every active member must have an active
 // directory person with a matching epoch.
-async function collabRosterSynced(
+export async function collabRosterSynced(
   tx: PoolClient,
   tenant: string,
   room: CollabRoom,
@@ -1272,7 +1304,7 @@ async function collabRosterSynced(
   return !rowCount;
 }
 
-async function collabActor(
+export async function collabActor(
   tx: PoolClient,
   tenant: string,
   room: CollabRoom,
@@ -1743,6 +1775,39 @@ export async function scheduleCollabTurnTx(
     );
     context = rows;
   }
+  // CTRL (#149): delivered append/replace requirements of this topic take
+  // effect from the next generation. Only requirements the target member can
+  // see (seq >= own visible_from) that are publicly delivered (no pending or
+  // uncertain outbox) are handed over, oldest first; a requirement superseded
+  // by a delivered replace is kept in the timeline but not re-injected.
+  const {
+    rows: [targetFloor],
+  } = await tx.query<{ visible_from: number }>(
+    "SELECT visible_from FROM room_member WHERE tenant=$1 AND room=$2 AND uid=$3",
+    [tenant, roomId, turn.uid],
+  );
+  const requirementFloor = targetFloor?.visible_from ?? 1;
+  const { rows: requirementRows } = await tx.query<
+    RequirementEvent & { seq: number; actor: string; text: string }
+  >(
+    `SELECT e.seq,e.actor,e.kind,coalesce(e.public_text,e.text) AS text,
+            CASE WHEN o.needs_check THEN 'uncertain' ELSE coalesce(o.state,'delivered') END AS delivery,
+            c.source_seq AS "sourceSeq"
+     FROM room_event e
+     LEFT JOIN room_outbox o ON o.tenant=e.tenant AND o.room=e.room AND o.seq=e.seq
+     LEFT JOIN room_control c ON c.tenant=e.tenant AND c.room=e.room AND c.topic_id=e.topic_id
+       AND c.action='replace' AND (c.result->>'seq') IS NOT NULL AND (c.result->>'seq')::int=e.seq
+     WHERE e.tenant=$1 AND e.room=$2 AND e.topic_id=$3 AND e.kind IN ('append','replace')
+       AND e.seq >= $4
+     ORDER BY e.seq ASC LIMIT 40`,
+    [tenant, roomId, req.topic_id, requirementFloor],
+  );
+  const requirements: TurnEvent[] = effectiveRequirements(
+    requirementRows,
+    requirementFloor,
+  )
+    .slice(0, 8)
+    .map((row) => ({ seq: row.seq, actor: row.actor, text: row.text }));
   const {
     rows: [requester],
   } = await tx.query<{ slot: string | null }>(
@@ -1762,6 +1827,7 @@ export async function scheduleCollabTurnTx(
     ...(material ? { material } : {}),
     ...(previous ? { previous } : {}),
     ...(context ? { context } : {}),
+    ...(requirements.length ? { requirements } : {}),
   });
   if (!events) {
     await pauseCollabRequestTx(
@@ -1829,9 +1895,13 @@ async function finishCollabTurnTx(
   if (updated.rowCount !== 1)
     throw new Error("collab turn already finalized or not deliverable");
   const next = turn.turn_index + 1;
+  // CTRL (#149): a submitted answer may be confirmed while a collab control
+  // keeps the request paused. The cursor still moves exactly once; the next
+  // turn is only dispatched when the room is active again (schedule returns
+  // false while paused).
   const cursor = await tx.query(
     `UPDATE room_request SET next_turn=$4, updated_at=clock_timestamp()
-     WHERE tenant=$1 AND room=$2 AND id=$3 AND next_turn=$5 AND state='active'`,
+     WHERE tenant=$1 AND room=$2 AND id=$3 AND next_turn=$5 AND state IN ('active','paused')`,
     [tenant, roomId, req.id, next, turn.turn_index],
   );
   if (cursor.rowCount !== 1)
@@ -1901,7 +1971,13 @@ export async function advanceCollabTx(
   // Only a still-open scheduled/submitted turn can be advanced, once.
   if (turn.state !== "scheduled" && turn.state !== "submitted") return false;
   if (job.revision !== room.revision) return false;
-  if (req.state !== "active") return false;
+  // CTRL (#149): a collab control pause keeps an already submitted answer's
+  // delivery alive (its job/outbox revision is kept aligned with the room).
+  // The receipt is still reconciled exactly once here; the next turn is not
+  // dispatched until the host resumes.
+  const pausedConfirm = room.state === "paused" && !room.reopen_required;
+  if (req.state !== "active" && !(pausedConfirm && req.state === "paused"))
+    return false;
   if (!job.agent_id) return false;
   const {
     rows: [outbox],

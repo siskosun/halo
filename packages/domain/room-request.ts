@@ -237,6 +237,10 @@ export type TurnInputSpec = {
   previous?: TurnEvent;
   // discuss: delivered events of this topic (newest first).
   context?: TurnEvent[];
+  // CTRL (#149): delivered append/replace requirements of this topic, oldest
+  // first. Placed right after the question and material, inside the same
+  // roomContext budget (8 items / 4000 code points, priority order).
+  requirements?: TurnEvent[];
 };
 
 // Builds the frozen public input of one turn, bounded by roomContext
@@ -244,6 +248,7 @@ export type TurnInputSpec = {
 // chain turn has no publicly delivered upstream answer.
 export function buildTurnInput(spec: TurnInputSpec): TurnEvent[] | undefined {
   const { question, material } = spec;
+  const requirements = spec.requirements ?? [];
   const synthetic: TurnEvent[] = material
     ? [{ seq: 0, actor: material.actor, text: material.text }]
     : [];
@@ -251,11 +256,16 @@ export function buildTurnInput(spec: TurnInputSpec): TurnEvent[] | undefined {
     const previous = spec.previous;
     if (!previous || previous.seq < 1 || !previous.text.trim())
       return undefined;
-    return roomContext([previous]);
+    return roomContext([previous, ...requirements]);
   }
   if (spec.mode === "discuss")
-    return roomContext([question, ...synthetic, ...(spec.context ?? [])]);
-  return roomContext([question, ...synthetic]);
+    return roomContext([
+      question,
+      ...synthetic,
+      ...requirements,
+      ...(spec.context ?? []),
+    ]);
+  return roomContext([question, ...synthetic, ...requirements]);
 }
 
 // ---------- Public text validation ----------

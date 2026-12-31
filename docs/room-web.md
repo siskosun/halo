@@ -99,3 +99,9 @@ Agent 总结结果经 `room_result` 返回时只写私有草稿 `room_summary`�
 - `GET /rooms/:id/agents?topicId=`：房间公开 Agent 名单，只返回 `{uid,agentId,displayName,status}`。`status` 为 `online` / `offline` / `unavailable`：只有 active 绑定且未带 `topicId`、或零话题关联、或关联包含该话题时才可能为 online/offline，其余（待核对、暂停、撤销、名片归属不符、未关联该话题）均为 `unavailable`。不返回 profileId、设备、心跳时间、话题或令牌，不列出 legacy 槽位；响应 `Cache-Control: no-store`。
 - `GET /rooms/profile-bindings`：当前登录人跨房聚合的本人绑定 `{bindings:[{roomId,label,agentId,displayName,profileId?,topicId,topicTitle,availability,lastSeenAt}]}`，按 agentId×topic 展开；仅含本人绑定，仅合法名片带 `profileId`；成员快照与目录不一致的坏房整房跳过。
 - 网页 `/agents` 页对上述请求静默失败：功能关闭或 404 时仍显示原名片页，不弹出错误；功能开启时本人名片卡列出租内绑定，无名片绑定单独列出。
+
+## 控制接口（CTRL #149）
+
+- `POST /rooms/:id/controls`：仅当 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"`，且与冻结合同 `negotiate(process.env,{agentsV2:true,collabV1:true}).pushCollab` 协商通过时注册；开关关闭、未登录、非成员、目录或快照不一致、房间不存在/过期或已结束统一返回 404 空体。请求体为严格对象 `{agentsV2:true, collabV1:true, control}`，`control` 沿用 [collabV1 合同](room-collab.md) 的 `ControlRequest`（`roomId`、`topicId`、`requestId`、`expectedRevision`、`action` 为 `append`/`replace`/`interrupt`/`pause`/`resume`/`end`、`text?`、`sourceSeq?`）；字段非法、缺能力位、多余字段或 `control` 不合法返回 400。
+- 成功返回 `{result, receipt}`（`result` 为冻结 `CollabResult`，`receipt` 字段与确定性提示规则见 [collabV1 合同](room-collab.md) 的「控制回执与暂存」小节）。`result.code` 为 `ok` 或 `replayed` 时返回 200；`denied`、`closed`、`expired`、`stale_revision`、`conflict`、`uncertain` 返回 409 并在 `result.code` 中给出原因（`uncertain` 仅核对原回执，可用同一 `requestId` 重放原结果）。响应不包含草稿正文、被拒正文、`tid`、设备或 `profileId`。
+- 旧客户端未协商 `collabV1`/`agentsV2` 时不调用该路由；`POST /rooms/:id/messages`、`GET /rooms/:id/events`、`/rooms/:id/topics` 等既有接口的请求与响应完全不变，旧“补充/暂停/继续/结束”命令仍走原合同。回退只需关闭 `WB_ROOM_COLLAB_V1`，保留 `room_control` 回执表、追加列与历史事件即可恢复旧行为。
