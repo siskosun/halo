@@ -165,6 +165,7 @@ const membersPage = z.object({
   trigger_security_conf_limit: z.boolean().optional(),
 });
 const receipt = z.object({ message_id: id });
+const inChatResult = z.object({ is_in_chat: z.boolean() });
 
 type Socket = Pick<WSClient, "start" | "close">;
 export type RoomOptions = {
@@ -313,6 +314,15 @@ export function roomFeishu(
     }
   }
 
+  // Replace characters that could form mention tags; same escaping for every
+  // plain-text send (group reply and the minimal direct notice).
+  const plainText = (text: string) =>
+    text
+      .replaceAll("@", "＠")
+      .replaceAll("<", "＜")
+      .replaceAll(">", "＞")
+      .replaceAll("&", "＆");
+
   async function sendText(
     chatId: string,
     text: string,
@@ -322,23 +332,61 @@ export function roomFeishu(
     checkChat(chatId);
     if (!text.trim() || !id.safeParse(uuid).success || uuid.length > 50)
       throw new RoomFeishuError("denied");
-    const plain = text
-      .replaceAll("@", "＠")
-      .replaceAll("<", "＜")
-      .replaceAll(">", "＞")
-      .replaceAll("&", "＆");
     const sent = await api(
       receipt,
       "/open-apis/im/v1/messages?receive_id_type=chat_id",
       {
         receive_id: chatId,
         msg_type: "text",
-        content: JSON.stringify({ text: plain }),
+        content: JSON.stringify({ text: plainText(text) }),
         uuid,
       },
       guard,
     );
     return sent.message_id;
+  }
+
+  // Minimal one-to-one notice (private todo pointer). Never retried here; the
+  // caller keeps the same uuid for its own retries within the dedupe window.
+  async function sendDirect(
+    uid: string,
+    text: string,
+    uuid: string,
+    guard?: () => Promise<void>,
+  ) {
+    if (
+      !id.safeParse(uid).success ||
+      !text.trim() ||
+      !id.safeParse(uuid).success ||
+      uuid.length > 50
+    )
+      throw new RoomFeishuError("denied");
+    const sent = await api(
+      receipt,
+      "/open-apis/im/v1/messages?receive_id_type=" + cfg.FEISHU_ID_FIELD,
+      {
+        receive_id: uid,
+        msg_type: "text",
+        content: JSON.stringify({ text: plainText(text) }),
+        uuid,
+      },
+      guard,
+    );
+    return sent.message_id;
+  }
+
+  // Whether the bot itself is still a member of the (whitelisted) chat.
+  async function inChat(chatId: string) {
+    checkChat(chatId);
+    const query = new URLSearchParams({
+      member_id_type: "open_id",
+      member_id: cfg.WB_ROOM_BOT_OPEN_ID,
+    });
+    const data = await api(
+      inChatResult,
+      "/open-apis/im/v1/chats/" + chatId + "/members/is_in_chat?" + query,
+    );
+    return data.is_in_chat;
   }
 
   let active:
@@ -404,5 +452,5 @@ export function roomFeishu(
     return ready;
   }
 
-  return { start, stop, listMembers, sendText };
+  return { start, stop, listMembers, sendText, inChat, sendDirect };
 }

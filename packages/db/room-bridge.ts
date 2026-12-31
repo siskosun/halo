@@ -12,8 +12,27 @@ import {
   submitCollabTx,
 } from "./room.ts";
 import { submitControlTx } from "./room-controls.ts";
+import { entryTx, parseGroupEntry } from "./room-entry.ts";
 import type { RoomInput } from "../contracts/room.ts";
 import { RoomFeishuError } from "../adapters/room-feishu.ts";
+
+export type EntryOutbox = {
+  tenant: string;
+  id: string;
+  chat_id: string;
+  inbound_message_id: string;
+  kind: string;
+  target_uid: string | null;
+  uuid: string;
+  text: string;
+  state: string;
+  attempts: number;
+  first_attempt: Date | null;
+  retry_at: Date | null;
+  remote_id: string | null;
+  needs_check: boolean;
+  created_at: Date;
+};
 
 type Delivery = {
   id: string;
@@ -95,6 +114,104 @@ async function pause(tx: PoolClient, tenant: string, room: Room) {
   }
 }
 
+// B08 (#157): the entry outbound queue shares the same stop semantics as the
+// room outbox: cancel everything pending for the chat (never falsely report a
+// spent attempt as unsent), then pause the room and require re-opening.
+async function stopChatLocked(tx: PoolClient, tenant: string, chat: string) {
+  await tx.query(
+    `UPDATE room_entry_outbox SET state='cancelled',needs_check=(attempts>0)
+     WHERE tenant=$1 AND chat_id=$2 AND state='pending'`,
+    [tenant, chat],
+  );
+  const {
+    rows: [room],
+  } = await tx.query<Room>(
+    "SELECT * FROM room WHERE tenant=$1 AND chat_id=$2 AND state<>'ended' FOR UPDATE",
+    [tenant, chat],
+  );
+  if (!room) return;
+  await pause(tx, tenant, room);
+  await tx.query(
+    "UPDATE room SET reopen_required=true WHERE tenant=$1 AND id=$2 AND state<>'ended'",
+    [tenant, room.id],
+  );
+}
+
+// Directory fresh + every live member is an active person + the room snapshot
+// and member epochs still match. Fail-closed: any gap stops the chat.
+async function entrySynced(
+  tx: PoolClient,
+  tenant: string,
+  chat: string,
+  ids: string[],
+): Promise<boolean> {
+  const unique = [...new Set(ids)].sort();
+  if (!unique.length) return false;
+  const directory = await tx.query(
+    `SELECT 1 FROM record WHERE tenant=$1 AND kind='policies' AND id='system'
+ AND (body->>'lastSync')::bigint > extract(epoch from clock_timestamp()-interval '60 seconds')*1000
+ AND (body#>>'{directorySync,state}') IS DISTINCT FROM 'failed' FOR SHARE`,
+    [tenant],
+  );
+  if (!directory.rowCount) return false;
+  const { rows: people } = await tx.query<{ id: string; epoch: number }>(
+    `SELECT p.id,(p.body->>'epoch')::int epoch FROM record p JOIN workspace w ON w.tenant=p.tenant AND w.ready
+ WHERE p.tenant=$1 AND p.kind='people' AND p.id=ANY($2::text[]) AND p.body->>'active'='true' ORDER BY p.id FOR SHARE OF p,w`,
+    [tenant, unique],
+  );
+  if (
+    people.length !== unique.length ||
+    people.some((person) => !Number.isInteger(person.epoch))
+  )
+    return false;
+  const epochs = new Map(people.map((person) => [person.id, person.epoch]));
+  const {
+    rows: [room],
+  } = await tx.query<Room>(
+    "SELECT * FROM room WHERE tenant=$1 AND chat_id=$2 AND state<>'ended' FOR UPDATE",
+    [tenant, chat],
+  );
+  if (!room) return true;
+  if (
+    JSON.stringify([...room.members_snapshot].sort()) !== JSON.stringify(unique)
+  )
+    return false;
+  const { rows: members } = await tx.query<{
+    uid: string;
+    epoch: number;
+    withdrawn: boolean;
+  }>(
+    "SELECT uid,epoch,withdrawn FROM room_member WHERE tenant=$1 AND room=$2",
+    [tenant, room.id],
+  );
+  return !members.some(
+    (member) => !member.withdrawn && epochs.get(member.uid) !== member.epoch,
+  );
+}
+
+// A minimal private notice is only useful while the owner still has an open,
+// unexpired invitation in a live room of this chat.
+async function privateAllowed(
+  tx: PoolClient,
+  tenant: string,
+  chat: string,
+  id: string,
+): Promise<boolean> {
+  const result = await tx.query(
+    `SELECT 1 FROM room_entry_outbox o
+     JOIN room_invitation i ON i.tenant=o.tenant AND i.owner_uid=o.target_uid
+     JOIN room r ON r.tenant=i.tenant AND r.id=i.room AND r.chat_id=o.chat_id
+     JOIN room_request q ON q.tenant=i.tenant AND q.room=i.room AND q.id=i.request
+     WHERE o.tenant=$1 AND o.chat_id=$2 AND o.id=$3 AND o.target_uid IS NOT NULL
+       AND i.state IN ('pending','later','accepted') AND i.expires>clock_timestamp()
+       AND q.state NOT IN ('completed','cancelled','failed')
+       AND r.state<>'ended' AND r.expires>clock_timestamp() AND NOT r.reopen_required
+     LIMIT 1`,
+    [tenant, chat, id],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
 export class BridgeQueue {
   readonly queue: RoomQueue;
   constructor(
@@ -125,6 +242,142 @@ export class BridgeQueue {
       [this.db.tenant, chat],
     );
     return row?.due ? row : undefined;
+  }
+  // B08 (#157): entry outbound queue. Same due/backoff rule as the room
+  // outbox; rows are keyed by the inbound entry message.
+  async entryNext(chat: string) {
+    const {
+      rows: [row],
+    } = await this.db.pool.query<EntryOutbox & { due: boolean }>(
+      `SELECT *,coalesce(retry_at<=clock_timestamp(),true) AS due
+ FROM room_entry_outbox WHERE tenant=$1 AND chat_id=$2 AND state='pending'
+ ORDER BY created_at,target_uid NULLS FIRST,id LIMIT 1`,
+      [this.db.tenant, chat],
+    );
+    return row?.due ? row : undefined;
+  }
+  async entryReady(chat: string, ids: string[]) {
+    return this.queue.transaction(async (tx) => {
+      await this.lock(tx, chat);
+      return { ok: await entrySynced(tx, this.db.tenant, chat, ids) };
+    });
+  }
+  async entryTransition(
+    chat: string,
+    ref: { id: string },
+    ids: string[],
+    action: "claim" | "check" | "finish" | "cancel",
+    attempt?: number,
+    outcome?: string | RoomFeishuError,
+  ) {
+    const tenant = this.db.tenant;
+    return this.queue.transaction(async (tx) => {
+      await this.lock(tx, chat);
+      const {
+        rows: [o],
+      } = await tx.query<EntryOutbox & { expired: boolean }>(
+        `SELECT *,coalesce(first_attempt<=clock_timestamp()-interval '59 minutes',false) AS expired
+ FROM room_entry_outbox WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending' FOR UPDATE`,
+        [tenant, chat, ref.id],
+      );
+      if (!o) return;
+      if (attempt !== undefined && attempt !== o.attempts) return;
+      const drop = () =>
+        tx.query(
+          `UPDATE room_entry_outbox SET state='cancelled',needs_check=(attempts>0)
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'`,
+          [tenant, chat, o.id],
+        );
+      if (action === "cancel") {
+        await drop();
+        return;
+      }
+      // Every claim/check/finish is fenced by the same stop conditions as the
+      // worker gate, so a membership change committed mid-tick can never let
+      // a pending entry notice slip out.
+      if (!(await entrySynced(tx, tenant, chat, ids))) {
+        await stopChatLocked(tx, tenant, chat);
+        return;
+      }
+      if (o.target_uid && !(await privateAllowed(tx, tenant, chat, o.id))) {
+        await drop();
+        return;
+      }
+      if (action === "check") return o;
+      if (action === "claim") {
+        if (o.attempts >= 5 || o.expired) {
+          await tx.query(
+            `UPDATE room_entry_outbox SET state='uncertain',needs_check=true
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'`,
+            [tenant, chat, o.id],
+          );
+          return;
+        }
+        const {
+          rows: [claimed],
+        } = await tx.query<EntryOutbox>(
+          `UPDATE room_entry_outbox SET attempts=attempts+1,
+ first_attempt=coalesce(first_attempt,clock_timestamp()),
+ retry_at=clock_timestamp()+interval '30 seconds'
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'
+   AND (retry_at IS NULL OR retry_at<=clock_timestamp()) RETURNING *`,
+          [tenant, chat, o.id],
+        );
+        return claimed;
+      }
+      if (typeof outcome === "string") {
+        await tx.query(
+          `UPDATE room_entry_outbox SET state='delivered',remote_id=$4,retry_at=NULL
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'`,
+          [tenant, chat, o.id, outcome],
+        );
+        return;
+      }
+      if (!outcome || outcome.kind === "denied") {
+        if (outcome && outcome.kind === "denied") await drop();
+        else
+          await tx.query(
+            `UPDATE room_entry_outbox SET state='uncertain',needs_check=true
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'`,
+            [tenant, chat, o.id],
+          );
+        return;
+      }
+      if (o.attempts >= 5 || o.expired || outcome.retryMs >= 3540000) {
+        await tx.query(
+          `UPDATE room_entry_outbox SET state='uncertain',needs_check=true
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'`,
+          [tenant, chat, o.id],
+        );
+        return;
+      }
+      const delay = Math.max(
+        outcome.retryMs,
+        [1000, 3000, 10000, 30000][Math.max(0, o.attempts - 1)],
+      );
+      await tx.query(
+        `UPDATE room_entry_outbox SET retry_at=clock_timestamp()+$4*interval '1 millisecond'
+ WHERE tenant=$1 AND chat_id=$2 AND id=$3 AND state='pending'`,
+        [tenant, chat, o.id, delay],
+      );
+    });
+  }
+  // Bot removed / group unavailable / roster or directory gap: cancel every
+  // pending entry notice of the chat and pause the room for re-opening.
+  async stopChat(chat: string) {
+    return this.queue.transaction(async (tx) => {
+      await this.lock(tx, chat);
+      await stopChatLocked(tx, this.db.tenant, chat);
+    });
+  }
+  // After a private send was denied in this process, pending private notices
+  // are dropped instead of being attempted for other owners.
+  async cancelPrivate(chat: string) {
+    await this.db.pool.query(
+      `UPDATE room_entry_outbox SET state='cancelled',needs_check=(attempts>0)
+ WHERE tenant=$1 AND chat_id=$2 AND state='pending' AND target_uid IS NOT NULL`,
+      [this.db.tenant, chat],
+    );
   }
   private async lock(tx: PoolClient, chat: string) {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
@@ -411,7 +664,11 @@ export class BridgeQueue {
       ? undefined
       : { rooms, ...(invitations.length ? { invitations } : {}) };
   }
-  async consume(input: RoomInput, ids: string[]) {
+  async consume(
+    input: RoomInput,
+    ids: string[],
+    entry: { direct?: boolean } = {},
+  ) {
     const tenant = this.db.tenant,
       chat = input.chatId;
     return this.queue.transaction(async (tx) => {
@@ -441,6 +698,34 @@ export class BridgeQueue {
         [tenant, chat],
       );
       const fresh = head.fresh && input.createdAtMs >= Number(latest.ms);
+      // B08 (#157): the group entry ("一起看看") is only routed while the
+      // collab switch intersection is on. Otherwise the text falls through to
+      // the legacy path byte for byte (generic help).
+      const command = collabSchedulingEnabled()
+        ? parseGroupEntry(input.text)
+        : ({ kind: "none" } as const);
+      if (command.kind !== "none") {
+        // Entry commands verify members themselves (entryTx); a paused or
+        // re-open-required room still answers progress/cancel, and a confirm
+        // against it is refused by the reuse check with a fixed notice.
+        const outcome = fresh
+          ? await entryTx(tx, tenant, input, command, {
+              ids,
+              direct: entry.direct !== false,
+            })
+          : { code: "expired" };
+        await tx.query(
+          `UPDATE room_inbox SET state='done',input=NULL,result=$4
+ WHERE tenant=$1 AND chat_id=$2 AND message_id=$3`,
+          [tenant, chat, input.messageId, { code: outcome.code }],
+        );
+        if (outcome.roomId && head.fresh)
+          await tx.query(
+            "UPDATE room_inbox SET command_ms=$4 WHERE tenant=$1 AND chat_id=$2 AND message_id=$3",
+            [tenant, chat, input.messageId, input.createdAtMs],
+          );
+        return outcome.code;
+      }
       const result = await this.queue.apply(
         tx,
         input,
