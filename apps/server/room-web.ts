@@ -20,6 +20,11 @@ import {
 } from "../../packages/domain/room-sync.ts";
 import { roomFeishu } from "../../packages/adapters/room-feishu.ts";
 import { parseRoom } from "../../packages/domain/room.ts";
+import {
+  negotiate,
+  controlRequest,
+} from "../../packages/contracts/room-collab.ts";
+import { collabSchedulingEnabled } from "../../packages/db/room.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -38,6 +43,13 @@ const topicEventsPage = z.strictObject({
   topicId: z.uuid().optional(),
 });
 const emptyQuery = z.strictObject({});
+// CTRL (#149): strict opt-in envelope for control requests; legacy clients do
+// not know the route and old negotiation keeps it hidden.
+const controlBody = z.strictObject({
+  agentsV2: z.literal(true),
+  collabV1: z.literal(true),
+  control: controlRequest,
+});
 // B03 public roster query: only an optional topic filter, strict object.
 const publicAgentsQuery = z.strictObject({ topicId: z.uuid().optional() });
 const clientMessageId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
@@ -116,6 +128,27 @@ export function registerRoomWeb(
       );
       if (!result) return deny();
       return result;
+    }
+    if (path === "/rooms/:id/controls") {
+      const collab =
+        negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
+        collabSchedulingEnabled();
+      if (!collab || !write) return deny();
+      const parsed = controlBody.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const value = await queue.web(user, source.listMembers, id, {
+        collabControl: parsed.data.control,
+      });
+      if (!value || typeof value !== "object" || !("collabControl" in value))
+        return deny();
+      const outcome = value.collabControl;
+      if (!outcome.result)
+        return outcome.code === "invalid" ? reply.code(400).send() : deny();
+      if (outcome.result.code !== "ok" && outcome.result.code !== "replayed")
+        reply.code(409);
+      return outcome.receipt
+        ? { result: outcome.result, receipt: outcome.receipt }
+        : { result: outcome.result };
     }
     const enabled = topicsEnabled();
     if (path === "/rooms/:id/topics") {
@@ -218,4 +251,5 @@ export function registerRoomWeb(
   app.post("/rooms/:id/sync", route);
   app.get("/rooms/:id/summaries", route);
   app.post("/rooms/:id/summaries", route);
+  app.post("/rooms/:id/controls", route);
 }

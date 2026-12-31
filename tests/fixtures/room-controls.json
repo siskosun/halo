@@ -1,0 +1,301 @@
+{
+  "note": "#149 控制接口正反样例；全部为虚构 uid、槽位与文本，不含真实会话、设备或名片。",
+  "controls": [
+    {
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "expectedRevision": 3,
+      "requestId": "ctrl-append-001",
+      "action": "append",
+      "text": "虚构补充：只答要点"
+    },
+    {
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "expectedRevision": 3,
+      "requestId": "ctrl-replace-001",
+      "action": "replace",
+      "sourceSeq": 5,
+      "text": "虚构替换：改为列两点"
+    },
+    {
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "expectedRevision": 3,
+      "requestId": "ctrl-interrupt-001",
+      "action": "interrupt"
+    },
+    {
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "expectedRevision": 3,
+      "requestId": "ctrl-pause-001",
+      "action": "pause"
+    },
+    {
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "expectedRevision": 3,
+      "requestId": "ctrl-resume-001",
+      "action": "resume"
+    },
+    {
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "expectedRevision": 3,
+      "requestId": "ctrl-end-001",
+      "action": "end"
+    }
+  ],
+  "invalidControls": [
+    {
+      "name": "append 缺 text",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "bad-1",
+        "action": "append"
+      }
+    },
+    {
+      "name": "pause 带 text",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "bad-2",
+        "action": "pause",
+        "text": "不应出现"
+      }
+    },
+    {
+      "name": "interrupt 带 sourceSeq",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "bad-3",
+        "action": "interrupt",
+        "sourceSeq": 5
+      }
+    },
+    {
+      "name": "未知字段 tid",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "bad-4",
+        "action": "pause",
+        "tid": "tid-secret"
+      }
+    },
+    {
+      "name": "未知动作",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "bad-5",
+        "action": "rewrite"
+      }
+    },
+    {
+      "name": "非法 requestId",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "带空格 的 id",
+        "action": "pause"
+      }
+    },
+    {
+      "name": "缺 expectedRevision",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "bad-7",
+        "action": "pause"
+      }
+    },
+    {
+      "name": "text 超 800 码点",
+      "value": {
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "expectedRevision": 3,
+        "requestId": "bad-8",
+        "action": "append",
+        "text": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字"
+      }
+    }
+  ],
+  "results": [
+    {
+      "requestId": "ctrl-append-001",
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "code": "ok",
+      "revision": 3,
+      "seq": 6,
+      "outcome": "recorded",
+      "retry": "none"
+    },
+    {
+      "requestId": "ctrl-pause-001",
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "code": "ok",
+      "revision": 4,
+      "outcome": "paused",
+      "retry": "none"
+    },
+    {
+      "requestId": "ctrl-interrupt-001",
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "code": "uncertain",
+      "revision": 3,
+      "outcome": "uncertain",
+      "retry": "reconcile_receipt"
+    },
+    {
+      "requestId": "ctrl-pause-001",
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "22222222-2222-4222-8222-222222222222",
+      "code": "replayed",
+      "revision": 4,
+      "outcome": "paused",
+      "retry": "none"
+    },
+    {
+      "requestId": "ctrl-resume-001",
+      "roomId": "11111111-1111-4111-8111-111111111111",
+      "topicId": "33333333-3333-4333-8333-333333333333",
+      "code": "stale_revision",
+      "revision": 4,
+      "retry": "new_request_after_change"
+    }
+  ],
+  "invalidResults": [
+    {
+      "name": "code 与 retry 不一致",
+      "value": {
+        "requestId": "r-1",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "code": "stale_revision",
+        "revision": 4,
+        "retry": "none"
+      }
+    },
+    {
+      "name": "code 非法",
+      "value": {
+        "requestId": "r-2",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "code": "paused",
+        "revision": 4,
+        "retry": "none"
+      }
+    },
+    {
+      "name": "多带私有字段",
+      "value": {
+        "requestId": "r-3",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "code": "ok",
+        "revision": 4,
+        "retry": "none",
+        "tid": "tid-secret"
+      }
+    }
+  ],
+  "receipts": [
+    {
+      "action": "append",
+      "phase": "generating",
+      "outcome": "recorded",
+      "resultCode": "ok",
+      "invalidated": null,
+      "reissued": false,
+      "next": {
+        "uid": "u-qa-03",
+        "agentId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"
+      },
+      "remainingTurns": 2,
+      "notice": "已记录补充，不中断在途生成；新要求从下一次生成生效。下一位：B；剩余次数：2。"
+    },
+    {
+      "action": "interrupt",
+      "phase": "previewing",
+      "outcome": "discarded",
+      "resultCode": "ok",
+      "invalidated": {
+        "uid": "u-dev-02"
+      },
+      "reissued": false,
+      "next": {
+        "uid": "u-qa-03"
+      },
+      "remainingTurns": 1,
+      "notice": "正常取消（打断作废），非拦截。已打断：A 的草稿已作废；草稿只在本机，请丢弃后按最新要求重答一次。下一位：B；剩余次数：1。"
+    },
+    {
+      "action": "pause",
+      "phase": "previewing",
+      "outcome": "paused",
+      "resultCode": "ok",
+      "invalidated": null,
+      "reissued": false,
+      "next": {
+        "uid": "u-dev-02"
+      },
+      "remainingTurns": 1,
+      "stagedUntilMs": 1767225600000,
+      "notice": "已暂停：A 的草稿暂存保留，不自动提交，暂停期间零新提交。下一位：A；剩余次数：1。暂存至 2026-01-01T00:00:00.000Z。"
+    },
+    {
+      "action": "interrupt",
+      "phase": "submitted",
+      "outcome": "uncertain",
+      "resultCode": "uncertain",
+      "invalidated": null,
+      "reissued": false,
+      "next": {
+        "uid": "u-qa-03"
+      },
+      "remainingTurns": 1,
+      "notice": "已提交内容不可撤回，请先核对原回执（当前回执：待送达）；回执不明前不自动重发。下一位：B；剩余次数：1。"
+    }
+  ],
+  "invalidReceipts": [
+    {
+      "name": "缺少 notice 字段",
+      "value": {
+        "action": "pause",
+        "phase": "generating",
+        "outcome": "paused",
+        "resultCode": "ok"
+      }
+    },
+    {
+      "name": "phase 非法",
+      "value": {
+        "action": "pause",
+        "phase": "drafting",
+        "outcome": "paused",
+        "resultCode": "ok",
+        "invalidated": null,
+        "reissued": false,
+        "next": null,
+        "remainingTurns": 0,
+        "notice": "x"
+      }
+    }
+  ]
+}

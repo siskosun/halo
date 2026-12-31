@@ -11,6 +11,7 @@ import {
   RoomQueue,
   submitCollabTx,
 } from "./room.ts";
+import { submitControlTx } from "./room-controls.ts";
 import type { RoomInput } from "../contracts/room.ts";
 import { RoomFeishuError } from "../adapters/room-feishu.ts";
 
@@ -184,7 +185,8 @@ export class BridgeQueue {
       | Management
       | { after: number; limit: number }
       | { clientMessageId: string; text: string }
-      | { collab: unknown },
+      | { collab: unknown }
+      | { collabControl: unknown },
   ) {
     const tenant = this.db.tenant;
     const candidates = await this.db.pool.query<{
@@ -328,6 +330,22 @@ export class BridgeQueue {
             roster: ids,
           });
           return { collab: outcome };
+        }
+        // CTRL (#149): control requests (append / replace / interrupt / pause /
+        // resume / end) share the exact service the group entry and the tests
+        // use; the legacy /messages body never reaches this branch.
+        if ("collabControl" in request) {
+          if (!collabSchedulingEnabled())
+            return { collabControl: { code: "denied", result: null } };
+          const outcome = await submitControlTx(tx, tenant, {
+            control: request.collabControl,
+            actorUid: user.uid,
+            actorEpoch: user.epoch,
+            source: "web",
+            roster: ids,
+            sessionHash: user.sessionHash,
+          });
+          return { collabControl: outcome };
         }
         const client = [...key, user.uid, request.clientMessageId];
         const {
@@ -582,11 +600,25 @@ export class BridgeQueue {
               d.epoch === member.epoch,
           ) &&
           (answer || failures.has(o.text)));
+      // CTRL (#149): an explicit collab pause only stops dispatching new
+      // turns. An answer that was already submitted (room_control keeps its
+      // job/outbox revision aligned with the room) may still be delivered and
+      // its receipt confirmed exactly once; the next turn is not dispatched
+      // until the host resumes.
+      const collabHold =
+        !!job &&
+        !!job.request &&
+        room.state === "paused" &&
+        !room.reopen_required &&
+        job.state === "claimed" &&
+        job.deadline === null &&
+        job.revision === o.revision &&
+        o.channel === "feishu";
       if (
         !fixed &&
         (!valid ||
           (room.managed && !agentsEnabled()) ||
-          (room.state !== "active" && !failure && !web) ||
+          (room.state !== "active" && !failure && !web && !collabHold) ||
           !deviceOk)
       ) {
         if (room.state === "paused" && valid && !job)
