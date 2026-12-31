@@ -124,6 +124,7 @@ const VerificationPage = lazy(() =>
     default: m.VerificationPage,
   })),
 );
+const RoomsPage = lazy(() => import("./RoomsPage.tsx"));
 const CooperationPage = lazy(() =>
   import("./CooperationPage.tsx").then((m) => ({ default: m.CooperationPage })),
 );
@@ -3854,6 +3855,7 @@ function App() {
         review: ReviewPage,
         impact: ImpactPage,
         coop: CooperationPage,
+        rooms: RoomsPage,
         verify: VerificationPage,
         settings: SettingsPage,
       } as Record<string, React.ComponentType<Desk>>
