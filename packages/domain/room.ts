@@ -39,6 +39,11 @@ export function parseRoom(text: string) {
   return { kind: "question", slot: match[1] as Slot, question } as const;
 }
 
+// 供自然语言意图解析保留旧命令优先：parseRoom 只要不是 help 就仍是旧命令。
+export function isLegacyRoomCommand(text: string): boolean {
+  return parseRoom(text).kind !== "help";
+}
+
 export type RoomEntry = "single" | "relay";
 export type RoomEvent = PublicEvent & { kind: string };
 export type RoomCursor = {
