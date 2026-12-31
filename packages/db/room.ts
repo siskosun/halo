@@ -1518,6 +1518,12 @@ export async function promoteDraftTx(
        WHERE tenant=$1 AND room=$2 AND id=$3`,
       [tenant, roomId, draft.id, event.seq, room.revision],
     );
+    // B06 (#155): a promoted draft backfills the todo's publicSeq.
+    await tx.query(
+      `UPDATE room_invitation SET public_seq=$4, updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND request=$3 AND public_seq IS NULL`,
+      [tenant, roomId, draft.id, event.seq],
+    );
     return true;
   }
   return false;
@@ -1582,7 +1588,26 @@ export async function scheduleCollabTurnTx(
     `SELECT * FROM room_request_turn WHERE tenant=$1 AND room=$2 AND request=$3 AND turn_index=$4 FOR UPDATE`,
     [tenant, roomId, req.id, req.next_turn],
   );
-  if (!turn || turn.state !== "pending") return false;
+  if (!turn) return false;
+  // B06 (#155): a cursor turn declined or withdrawn by its owner before it was
+  // dispatched pauses the request deterministically (same fixed notice as an
+  // in-place decline) instead of stalling silently; nobody is substituted and
+  // the cursor does not move.
+  if (turn.state === "declined" || turn.state === "cancelled") {
+    if (req.state !== "active") return false;
+    const chain = req.mode === "chain";
+    await pauseCollabRequestTx(
+      tx,
+      tenant,
+      roomId,
+      req,
+      chain ? "previous_not_delivered" : "declined",
+      "已暂停",
+      chain ? collabNotices.previous_not_delivered : undefined,
+    );
+    return false;
+  }
+  if (turn.state !== "pending") return false;
   const {
     rows: [rate],
   } = await tx.query<{ count: number }>(
@@ -1916,6 +1941,24 @@ async function finishCollabTurnTx(
       [tenant, roomId, req.id, terminal, room.revision],
     );
   }
+  // B06 (#155): settle this turn owner's private invitation once no open turn
+  // of theirs remains on this request. Delivery is the single finish point for
+  // human answers, agent answers and bridge receipts alike.
+  await tx.query(
+    `UPDATE room_invitation i SET state='done', revision=$5, updated_at=clock_timestamp()
+     WHERE i.tenant=$1 AND i.room=$2 AND i.request=$3 AND i.owner_uid=$4
+       AND i.state IN ('pending','later','accepted')
+       AND NOT EXISTS (SELECT 1 FROM room_request_turn t
+         WHERE t.tenant=i.tenant AND t.room=i.room AND t.request=i.request AND t.uid=i.owner_uid
+           AND t.state NOT IN ('delivered','declined','failed','cancelled'))`,
+    [
+      tenant,
+      roomId,
+      req.id,
+      turn.uid,
+      await collabRevision(tx, tenant, roomId, room.revision),
+    ],
+  );
   // Next turn dispatch, or (after completion) promotion of the earliest draft.
   await scheduleCollabTurnTx(tx, tenant, roomId);
 }
@@ -2604,6 +2647,28 @@ export async function submitCollabTx(
         turn.sees,
       ],
     );
+  // B06 (#155): one private invitation per human target (agentId absent).
+  // Explicit Agent targets are claimed by the device directly and get none.
+  // Only a todo is created: no job, no event, no public text.
+  for (const target of request.targets) {
+    if (target.agentId !== undefined) continue;
+    await tx.query(
+      `INSERT INTO room_invitation(tenant,room,id,request,topic_id,owner_uid,request_id,state,revision,expires,public_seq,material_seq)
+       VALUES($1,$2,gen_random_uuid(),$3,$4,$5,$6,'pending',$7,$8,NULL,$9)
+       ON CONFLICT (tenant,room,request,owner_uid) DO NOTHING`,
+      [
+        tenant,
+        room.id,
+        requestUuid,
+        request.topicId,
+        target.uid,
+        request.requestId,
+        room.revision,
+        room.expires,
+        request.sourceSeq ?? null,
+      ],
+    );
+  }
   if (!free) {
     const result = await resultOf("ok");
     await tx.query(
@@ -2627,6 +2692,12 @@ export async function submitCollabTx(
     revision: room.revision,
     source: input.source === "web" ? "web" : "feishu",
   });
+  // B06 (#155): the public question seq becomes the todo's publicSeq.
+  await tx.query(
+    `UPDATE room_invitation SET public_seq=$4, updated_at=clock_timestamp()
+     WHERE tenant=$1 AND room=$2 AND request=$3 AND public_seq IS NULL`,
+    [tenant, room.id, requestUuid, event.seq],
+  );
   let result = collabResultOf(
     request.requestId,
     request.roomId,

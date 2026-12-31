@@ -225,3 +225,79 @@ CTRL 在不修改上述冻结合同的前提下，为已进入对话的协作请
 
 - 未声明 `agentsV2=true` 与 `collabV1=true`、开关关闭或请求体不符合严格对象时，`POST /rooms/:id/controls` 分别返回 404 空体或 400；旧 `/messages`、`/topics`、`/events` 与旧命令响应保持不变，旧推送字段不变。
 - 回退时关闭 `WB_ROOM_COLLAB_V1` 并撤销 CTRL 代码即可恢复旧语义；保留追加迁移 `migrations/room_controls.sql` 创建的 `room_control` 表及 `room_request_turn.reissue_count`/`cancel_reason` 列、既有回执记录与公开历史事件，不删除数据。
+
+## B06 私有待办接口返回 DTO（实施补充）
+
+B06 在不修改上述冻结合同的前提下，为每名人工目标参与人建立本人可见的私有邀请/待办，并提供网页入口与设备入口。只创建待办、不创建 `room_job`，不接受、不存储未确认草稿、线程标识或拒绝原因；旧协议、旧 fixture 与一期/agentsV2 行为不变。
+
+### 开关与入口
+
+- 开关沿用同一交集，不新增环境变量：`WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"`（网页同时要求已登录会话、同源与 `X-WB-CSRF`；设备要求声明 `agentsV2=true` 与 `collabV1=true`）。开关关闭时网页返回 404 空体、设备 RPC 返回 404，且不写入任何数据。
+- 网页：`GET /rooms/:id/invitations`（列表）与 `POST /rooms/:id/invitations/:inviteId/actions`（动作）。请求体不含能力位，与 `/topics`、`/agents` 一致；多余查询参数返回 400；`inviteId` 非 UUID 返回 404 空体。
+- 设备（新版 `/duet/rpc`）：`room_inbox`、`room_decide`、`room_receipt` 三个严格对象；缺任一能力位、未知键或字段非法返回 400；未授权/未登录/非成员/旁听/他人设备/不存在的邀请或 job 一律空 404（设备无效令牌为 401），不泄露存在性。
+- 网页与设备共用同一组事务函数（`packages/db/room-invitations.ts` 的 `inboxTx` / `actInvitationTx` / `receiptTx`）与同一个 `room` 行锁串行化；设备不取聊天 advisory 锁，也不新增设备行锁。
+
+### 列表信封
+
+`GET /rooms/:id/invitations` 与 `room_inbox` 返回同一形状：`{ invitations: PrivateTodo[], waiting: { uid, expiresAtMs } | null }`，只含调用者本人条目（他人、跨房、跨题一律不出现）。
+
+- `waiting`：仅当房间 `active`、存在 `active` 的请求，且其游标轮次为 `awaiting_human` 的人工轮次时，给出 `{ uid: 该轮目标 uid, expiresAtMs: 房间期限 }`；否则为 `null`。不含题目、正文或草稿。
+- 网页入口对已过期房间仍可读本人条目（看到 `expired` 态），但访问链仍要求目录 60 秒新鲜、名单/世代/会话有效，否则同样 404 空体；设备入口沿用 `refreshRoom` 门控（已结束或已过期返回 404）。
+
+### PrivateTodo 字段与 D-1 决定
+
+字段固定为 `{ todoId, roomId, topicId, requestId, ownerUid, state, revision, expiresAtMs, publicSeq?, actions }`，每次输出前经冻结的 `privateTodo` 严格校验（键白名单投影）。
+
+- `requestId` 是来源请求的 `requestId`（不是动作幂等键）；`publicSeq` 是公开提问事件的 `seq`，草稿期间省略，提升发布后回填；正文从公开时间线读取，不在待办重复。
+- `revision` 与动作的 `expectedRevision` 都是**当前房间 revision**（与上文 `revision` 的唯一定义、B02 Request/Result、CTRL Control 一致），是唯一的版本概念；数据库 `room_invitation.revision` 仅作审计（邀请最近一次状态变化时的房间 revision），不下发、不参与比对。
+- D-1（显式决定）：**不下发 `profileId`**。冻结合同里 `privateTodo.profileId` 为可选 UUID，而真实星环名片记录 id 形如 `AG-<uuid>`；省略可选字段即完全合规，因此不伪造、不截断、不修改冻结合同、fixture 或合同测试。若产品确认必须填充，须另立合同修订把该字段放宽为接受 `AG-<uuid>`（复用 `PROFILE_ID_RE`），再由后续单按新版本追加。
+- 不返回也不存储：草稿、正文以外的建议、`tid`/`threadId`、拒绝原因、`material_seq`、设备、token、他人条目。
+
+### 动作请求（严格对象，网页与设备共用 `invitationAction`）
+
+`{ requestId: [A-Za-z0-9_-]{1,128}, expectedRevision: int≥1, action, text?, agentId? }`：
+
+- `reply` 必须带 `text`（1..4096 Unicode 码点、trim 后非空、禁止 NUL 与孤立代理码，沿用 `humanAnswerText`）；`useAgent` 可带 `agentId`（UUID）；`later`、`decline`、`withdraw` 不得带 `text` 或 `agentId`。
+- `draft`、`tid`、`threadId`、`reason` 等任何多余键一律 400；服务端不接收、不存储未确认草稿或拒绝原因。
+
+### 裁决顺序与响应
+
+1. 动作幂等优先：按 `(tenant, room, 调用者, 动作 requestId)` 查 `room_invitation_action`。同载荷（载荷摘要含 `inviteId`、`requestId`、`expectedRevision`、`action` 及可选的 `text`/`agentId`）返回已存 `CollabResult` 原文（`result.code` 仍为首次值，不新增事件/任务/版本变化，不要求 `expectedRevision` 仍为当前值）并附当前重新推导的 `invitation` DTO；同 `requestId` 异载荷返回 `conflict` 且不写表。
+2. 邀请必须存在且 `ownerUid` 为调用者本人，否则统一 404 空体。
+3. 边界：房间已过期或请求 `cancelled`/`failed` → `expired`；房间非 `active`（暂停/结束）或锁定，或请求 `paused`/`completed`/`draft` → `closed`；`expectedRevision` 不等于当前房间 revision → `stale_revision`；动作不在当前状态的允许集合内 → `denied`。被拒一律无副作用、不写动作表。
+4. 执行动作并写入 `room_invitation_action`（仅载荷摘要与结果原文），返回 `{ result: CollabResult, invitation: PrivateTodo }`。
+5. HTTP 映射（网页）：`ok`/`replayed` 为 200；`invalid` 为 400；`stale_revision`/`conflict`/`denied`/`closed`/`expired`/`uncertain` 为 409 并仍返回 `{ result, invitation }`。设备 `room_decide` 恒为 HTTP 200，业务结果码在 `result.code`。结果码与重试策略完全沿用冻结 `retryByCode`，不新增结果码；重放语义与 CTRL `/controls` 一致（已存结果原文）。
+
+### 状态推导与动作迁移
+
+读时按固定顺序推导：存储态为 `declined`/`withdrawn` 原样；存储态为 `done` → `done`；请求 `completed` → `done`；请求 `cancelled`/`failed`，或房间不 `live`、`ended`、`reopen_required` → `expired`；其余保持存储态（`pending`/`later`/`accepted`）。房间 `paused`（含 CTRL 协作暂停，`reopen_required=false`）不推导为 `expired`，在此期间动作在裁决阶段返回 `closed`。
+
+| 动作 | 允许状态 | 效果 |
+| --- | --- | --- |
+| `reply` | pending、later、accepted | 本人无任何设备绑定也可用；写一份 `author.kind=member`、`source=web` 的人工公开答复事件，经共享 `deliverHumanAnswerTx` 推进游标并在同事务触发下一位派发；`result.seq` 为公开事件 seq，`outcome="replied"`；之后按本人是否仍有未完结轮次置 `accepted` 或 `done`。同文本重放得到 `replayed` 与同 seq，不写第二份事件。 |
+| `useAgent` | pending、later、accepted | 需本人有效绑定：`state=active`、非 legacy、`availability=online`（同意、设备有效且在线在 45 秒心跳内、未处于重连待核对）、名片归属非 `mismatch`、话题关联为空或包含本题。`agentId` 给出时必须命中本人合格绑定；缺省时仅在恰好 1 个合格绑定才选用，否则 `denied`。释放本人最早未完结人工作次（当前游标轮次置 `pending` 并经单一调度器建 job；后续轮次只改 `agent_id`，游标到达再派发）；不写公开事件，`outcome="use_agent"`，邀请置 `accepted`（或已无未完结轮次则 `done`）。 |
+| `later` | pending | 仅置 `later`；不写公开事件、不改房间/请求/轮次，之后仍可 `reply`/`useAgent`/`decline`/`withdraw`。 |
+| `decline` | pending、later | 若本人正是当前等待轮次：经共享 `declineHumanTurnTx` 把该轮置 `declined`、请求与房间暂停（固定文案），chain 追加固定系统 notice；本人其余未开始的人工作次置 `declined`。否则只把本人未开始的人工作次置 `declined` 且暂不改房间/请求；游标到达该轮时调度器按固定文案暂停、不派发、不跳人。邀请终态 `declined`，`outcome="declined"`，无 seq。 |
+| `withdraw` | pending、later、accepted | 调度效果与 `decline` 相同（不删已公开记录、不公开正文、chain 固定 notice）；区别是本人其余未开始的人工作次置 `cancelled`（当前等待轮次仍由共享 `declineHumanTurnTx` 置 `declined`），邀请终态 `withdrawn`，`outcome="withdrawn"`。 |
+
+`decline`/`withdraw` 都不取消已经由 `useAgent` 释放、仍在生成或待送达的 Agent 任务（那属 CTRL `interrupt`/`pause`/`end` 的职责），只让邀请进入终态并保证不再向本人派发后续人工作次。`reply` 不检查、不接收、不存储草稿。
+
+### room_receipt 四态
+
+`{ jobId, state, seq? }`，只查本设备在该房间的 job；job 不存在或属于他人设备返回 404。判定顺序（命中即返回）：
+
+1. 房间不 `live`、`ended`、`reopen_required`，或 `job.revision` 与房间 revision 不等 → `invalid`（失效）。
+2. `job.state=delivered` 且 outbox 为 `delivered`（含受限同步策略 `channel='web'` 的网页交付）→ `delivered`，附 `seq`。
+3. outbox `needs_check=true` 或 `state=uncertain`（被取消待核对者优先判此项）→ `checking`。
+4. outbox `state=pending`（已提交待群确认）→ `checking`。
+5. `job.state` 为 `cancelled`/`failed`，或 outbox 为 `cancelled`，或 `job.state=delivered` 而无 delivered outbox → `invalid`。
+6. `job.state=pending`，或 `job.state=claimed` 且期限未清 → `unsubmitted`。
+7. 其余异常残留 → `invalid`。
+
+`checking` 合并“已提交待送达”与“回执不明”两类，只按原 `jobId` 查询核对，绝不换号重派、不伪造回执；CTRL 暂停期间 job/outbox revision 与房间对齐，不会误判失效。
+
+### 两端竞争、幂等范围与回退
+
+- 幂等范围：`(tenant, room, 动作 requestId, 调用者)`，记录在追加表 `room_invitation_action`（仅摘要与结果）；被拒动作不写表。不同 `requestId` 视为两个独立意图：同一邀请当前等待轮次上，网页与设备并发只生效一次——另一侧得到 `replayed`/`denied`/`closed`/`conflict`，绝不产生第二份公开事件、第二个 job 或第二次暂停（房间行锁 + B02 条件更新 + `room_job_turn` 唯一索引）。
+- 回退：关闭 `WB_ROOM_COLLAB_V1` 即网页两条路由 404 空体、设备三个 op 404，旧协议/旧路由/旧 fixture 不变；保留追加迁移 `migrations/room_invitations.sql` 创建的 `room_invitation`、`room_invitation_action` 与已写入邀请、回执和既有公开事件（群桥接既有回执不受影响），不删除数据；重新开启后原邀请与同载荷幂等重放仍可用。
+- 旧库升级：迁移可重复执行，只按 `room_request_turn` 中 `agent_id IS NULL` 的轮次去重回填邀请（已存在的 `(request, owner_uid)` 冲突跳过、不伪造动作历史），空库为空操作，不伪造历史行。

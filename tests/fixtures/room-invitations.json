@@ -1,0 +1,680 @@
+{
+  "version": 1,
+  "ids": {
+    "room": "11111111-1111-4111-8111-111111111111",
+    "topic": "22222222-2222-4222-8222-222222222222",
+    "request": "33333333-3333-4333-8333-333333333333",
+    "invite": "44444444-4444-4444-8444-444444444444",
+    "other": "55555555-5555-4555-8555-555555555555",
+    "agent": "66666666-6666-4666-8666-666666666666"
+  },
+  "profileIdDecision": {
+    "omittedAccepted": true,
+    "rejectedProfileId": "AG-66666666-6666-4666-8666-666666666666"
+  },
+  "actions": {
+    "valid": [
+      {
+        "requestId": "act-reply",
+        "expectedRevision": 3,
+        "action": "reply",
+        "text": "我的最终答复"
+      },
+      {
+        "requestId": "act-use",
+        "expectedRevision": 3,
+        "action": "useAgent"
+      },
+      {
+        "requestId": "act-use-id",
+        "expectedRevision": 3,
+        "action": "useAgent",
+        "agentId": "66666666-6666-4666-8666-666666666666"
+      },
+      { "requestId": "act-later", "expectedRevision": 1, "action": "later" },
+      { "requestId": "act-decline", "expectedRevision": 3, "action": "decline" },
+      {
+        "requestId": "act-withdraw",
+        "expectedRevision": 3,
+        "action": "withdraw"
+      },
+      {
+        "requestId": "A-Z_a-z-0-9",
+        "expectedRevision": 2,
+        "action": "reply",
+        "text": "边界字符 ok"
+      }
+    ],
+    "invalid": [
+      {
+        "label": "reply 缺 text",
+        "payload": { "requestId": "a", "expectedRevision": 1, "action": "reply" }
+      },
+      {
+        "label": "reply text 空白",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "   "
+        }
+      },
+      {
+        "label": "reply text 含 NUL",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "a\u0000b"
+        }
+      },
+      {
+        "label": "reply text 含孤立代理码",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "a\ud800b"
+        }
+      },
+      {
+        "label": "reply text 超 4096 码点",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "<4097 个「超」>"
+        },
+        "expand": { "text": { "repeat": "超", "count": 4097 } }
+      },
+      {
+        "label": "非 reply 带 text",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "later",
+          "text": "草稿"
+        }
+      },
+      {
+        "label": "decline 带 reason",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "decline",
+          "reason": "不想答"
+        }
+      },
+      {
+        "label": "reply 带 draft",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "好",
+          "draft": "草稿"
+        }
+      },
+      {
+        "label": "reply 带 tid",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "好",
+          "tid": "t-1"
+        }
+      },
+      {
+        "label": "reply 带 threadId",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "reply",
+          "text": "好",
+          "threadId": "t-1"
+        }
+      },
+      {
+        "label": "非 useAgent 带 agentId",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "decline",
+          "agentId": "66666666-6666-4666-8666-666666666666"
+        }
+      },
+      {
+        "label": "useAgent 带 text",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "useAgent",
+          "text": "草稿"
+        }
+      },
+      {
+        "label": "agentId 非 UUID",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "useAgent",
+          "agentId": "AG-66666666-6666-4666-8666-666666666666"
+        }
+      },
+      {
+        "label": "requestId 非法字符",
+        "payload": { "requestId": "a b", "expectedRevision": 1, "action": "later" }
+      },
+      {
+        "label": "requestId 超长",
+        "payload": {
+          "requestId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "expectedRevision": 1,
+          "action": "later"
+        }
+      },
+      {
+        "label": "requestId 为空",
+        "payload": { "requestId": "", "expectedRevision": 1, "action": "later" }
+      },
+      {
+        "label": "expectedRevision 为 0",
+        "payload": { "requestId": "a", "expectedRevision": 0, "action": "later" }
+      },
+      {
+        "label": "expectedRevision 为小数",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1.5,
+          "action": "later"
+        }
+      },
+      {
+        "label": "未知动作",
+        "payload": { "requestId": "a", "expectedRevision": 1, "action": "delete" }
+      },
+      {
+        "label": "缺 expectedRevision",
+        "payload": { "requestId": "a", "action": "later" }
+      },
+      {
+        "label": "夹带能力位",
+        "payload": {
+          "requestId": "a",
+          "expectedRevision": 1,
+          "action": "later",
+          "collabV1": true
+        }
+      }
+    ]
+  },
+  "matrix": {
+    "pending": ["reply", "useAgent", "later", "decline", "withdraw"],
+    "later": ["reply", "useAgent", "decline", "withdraw"],
+    "accepted": ["reply", "useAgent", "withdraw"],
+    "declined": [],
+    "withdrawn": [],
+    "done": [],
+    "expired": []
+  },
+  "derive": [
+    {
+      "label": "活跃房 pending 保持",
+      "stored": "pending",
+      "request": "active",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "pending"
+    },
+    {
+      "label": "活跃房 later 保持",
+      "stored": "later",
+      "request": "active",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "later"
+    },
+    {
+      "label": "活跃房 accepted 保持",
+      "stored": "accepted",
+      "request": "active",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "accepted"
+    },
+    {
+      "label": "房间暂停不推导过期",
+      "stored": "pending",
+      "request": "paused",
+      "room": { "live": true, "state": "paused", "reopen_required": false },
+      "expect": "pending"
+    },
+    {
+      "label": "CTRL 协作暂停不推导过期",
+      "stored": "accepted",
+      "request": "paused",
+      "room": { "live": true, "state": "paused", "reopen_required": false },
+      "expect": "accepted"
+    },
+    {
+      "label": "reopen_required 锁定即过期",
+      "stored": "pending",
+      "request": "active",
+      "room": { "live": true, "state": "paused", "reopen_required": true },
+      "expect": "expired"
+    },
+    {
+      "label": "请求完成即 done",
+      "stored": "pending",
+      "request": "completed",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "done"
+    },
+    {
+      "label": "later 也随请求完成 done",
+      "stored": "later",
+      "request": "completed",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "done"
+    },
+    {
+      "label": "请求取消即过期",
+      "stored": "pending",
+      "request": "cancelled",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "请求失败即过期",
+      "stored": "accepted",
+      "request": "failed",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "草稿期保持存储态",
+      "stored": "pending",
+      "request": "draft",
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "pending"
+    },
+    {
+      "label": "房间结束即过期",
+      "stored": "pending",
+      "request": "active",
+      "room": { "live": true, "state": "ended", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "房间过期即过期",
+      "stored": "later",
+      "request": "active",
+      "room": { "live": false, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "存储 done 恒为 done",
+      "stored": "done",
+      "request": "cancelled",
+      "room": { "live": false, "state": "ended", "reopen_required": true },
+      "expect": "done"
+    },
+    {
+      "label": "存储 declined 恒原样",
+      "stored": "declined",
+      "request": "cancelled",
+      "room": { "live": false, "state": "ended", "reopen_required": true },
+      "expect": "declined"
+    },
+    {
+      "label": "存储 withdrawn 恒原样",
+      "stored": "withdrawn",
+      "request": "failed",
+      "room": { "live": false, "state": "ended", "reopen_required": false },
+      "expect": "withdrawn"
+    }
+  ],
+  "todos": [
+    {
+      "label": "pending 带 publicSeq",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": 7,
+        "expires_ms": 1700000000123.9
+      },
+      "state": "pending",
+      "revision": 3,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 3,
+        "expiresAtMs": 1700000000123,
+        "publicSeq": 7,
+        "actions": ["reply", "useAgent", "later", "decline", "withdraw"]
+      }
+    },
+    {
+      "label": "草稿期 pending 省略 publicSeq",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": null,
+        "expires_ms": 1700000000000
+      },
+      "state": "pending",
+      "revision": 1,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1700000000000,
+        "actions": ["reply", "useAgent", "later", "decline", "withdraw"]
+      }
+    },
+    {
+      "label": "later",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": 7,
+        "expires_ms": 1700000000000
+      },
+      "state": "later",
+      "revision": 4,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "later",
+        "revision": 4,
+        "expiresAtMs": 1700000000000,
+        "publicSeq": 7,
+        "actions": ["reply", "useAgent", "decline", "withdraw"]
+      }
+    },
+    {
+      "label": "accepted",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": 7,
+        "expires_ms": 1700000000000
+      },
+      "state": "accepted",
+      "revision": 4,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "accepted",
+        "revision": 4,
+        "expiresAtMs": 1700000000000,
+        "publicSeq": 7,
+        "actions": ["reply", "useAgent", "withdraw"]
+      }
+    },
+    {
+      "label": "declined",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": 7,
+        "expires_ms": 1700000000000
+      },
+      "state": "declined",
+      "revision": 5,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "declined",
+        "revision": 5,
+        "expiresAtMs": 1700000000000,
+        "publicSeq": 7,
+        "actions": []
+      }
+    },
+    {
+      "label": "withdrawn",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": 7,
+        "expires_ms": 1700000000000
+      },
+      "state": "withdrawn",
+      "revision": 5,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "withdrawn",
+        "revision": 5,
+        "expiresAtMs": 1700000000000,
+        "publicSeq": 7,
+        "actions": []
+      }
+    },
+    {
+      "label": "done",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": 7,
+        "expires_ms": 1700000000000
+      },
+      "state": "done",
+      "revision": 6,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "done",
+        "revision": 6,
+        "expiresAtMs": 1700000000000,
+        "publicSeq": 7,
+        "actions": []
+      }
+    },
+    {
+      "label": "expired",
+      "input": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "room": "11111111-1111-4111-8111-111111111111",
+        "topic_id": "22222222-2222-4222-8222-222222222222",
+        "request_id": "req-source",
+        "owner_uid": "qa",
+        "public_seq": null,
+        "expires_ms": 1700000000000
+      },
+      "state": "expired",
+      "revision": 6,
+      "expect": {
+        "todoId": "44444444-4444-4444-8444-444444444444",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "topicId": "22222222-2222-4222-8222-222222222222",
+        "requestId": "req-source",
+        "ownerUid": "qa",
+        "state": "expired",
+        "revision": 6,
+        "expiresAtMs": 1700000000000,
+        "actions": []
+      }
+    }
+  ],
+  "forbiddenKeys": [
+    "profileId",
+    "material_seq",
+    "materialSeq",
+    "material",
+    "text",
+    "draft",
+    "tid",
+    "threadId",
+    "reason",
+    "token",
+    "device",
+    "toolLog",
+    "suggestion",
+    "ownerEpoch"
+  ],
+  "receipts": [
+    {
+      "label": "job pending 未提交",
+      "job": { "state": "pending", "deadlineSet": false, "revision": 2 },
+      "outbox": null,
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "unsubmitted" }
+    },
+    {
+      "label": "job claimed 带期限 未提交",
+      "job": { "state": "claimed", "deadlineSet": true, "revision": 2 },
+      "outbox": null,
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "unsubmitted" }
+    },
+    {
+      "label": "outbox pending 核对中",
+      "job": { "state": "claimed", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "pending", "needs_check": false, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "checking" }
+    },
+    {
+      "label": "outbox uncertain 核对中",
+      "job": { "state": "claimed", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "uncertain", "needs_check": true, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "checking" }
+    },
+    {
+      "label": "outbox needs_check 未取消优先核对中",
+      "job": { "state": "claimed", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "pending", "needs_check": true, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "checking" }
+    },
+    {
+      "label": "outbox cancelled 且 needs_check 优先核对中",
+      "job": { "state": "cancelled", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "cancelled", "needs_check": true, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "checking" }
+    },
+    {
+      "label": "feishu 已送达",
+      "job": { "state": "delivered", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "delivered", "needs_check": false, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "delivered", "seq": 5 }
+    },
+    {
+      "label": "网页受限策略已送达",
+      "job": { "state": "delivered", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "delivered", "needs_check": true, "seq": 9 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "delivered", "seq": 9 }
+    },
+    {
+      "label": "job cancelled 失效",
+      "job": { "state": "cancelled", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "cancelled", "needs_check": false, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "job failed 失效",
+      "job": { "state": "failed", "deadlineSet": false, "revision": 2 },
+      "outbox": null,
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "outbox cancelled 未核对 失效",
+      "job": { "state": "claimed", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "cancelled", "needs_check": false, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "job delivered 但无 outbox 失效",
+      "job": { "state": "delivered", "deadlineSet": false, "revision": 2 },
+      "outbox": null,
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "房间版本前进失效",
+      "job": { "state": "claimed", "deadlineSet": false, "revision": 1 },
+      "outbox": { "state": "pending", "needs_check": false, "seq": 5 },
+      "room": { "live": true, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "房间已结束失效",
+      "job": { "state": "pending", "deadlineSet": false, "revision": 2 },
+      "outbox": null,
+      "room": { "live": true, "state": "ended", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "pause 暂停期间仍可核对",
+      "job": { "state": "claimed", "deadlineSet": false, "revision": 2 },
+      "outbox": { "state": "pending", "needs_check": false, "seq": 5 },
+      "room": { "live": true, "state": "paused", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "checking" }
+    },
+    {
+      "label": "reopen_required 失效",
+      "job": { "state": "pending", "deadlineSet": false, "revision": 2 },
+      "outbox": null,
+      "room": { "live": true, "state": "paused", "reopen_required": true, "revision": 2 },
+      "expect": { "state": "invalid" }
+    },
+    {
+      "label": "房间过期失效",
+      "job": { "state": "pending", "deadlineSet": false, "revision": 2 },
+      "outbox": null,
+      "room": { "live": false, "state": "active", "reopen_required": false, "revision": 2 },
+      "expect": { "state": "invalid" }
+    }
+  ]
+}
