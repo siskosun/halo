@@ -277,7 +277,19 @@ try {
       const [first, second] = await Promise.all([rpc(a, cp), rpc(a, cp)]);
       assert.equal(first.job.slot, "C");
       assert.deepEqual(first, second);
-      assert(first.job.events.some((e: any) => e.text === "旧答复"));
+      assert.deepEqual(
+        first.job.events.map((e: any) => e.text),
+        ["点名"],
+      );
+      assert.deepEqual(Object.keys(first.job).sort(), [
+        "agentId",
+        "events",
+        "jobId",
+        "revision",
+        "roleText",
+        "roomId",
+        "slot",
+      ]);
       assert.equal(await poll("A"), null);
       await rpc(a, { ...v, agentId, op: "room_agent_unbind" });
       assert.equal(
