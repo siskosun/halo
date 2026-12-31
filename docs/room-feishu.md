@@ -50,6 +50,8 @@ node node_modules/tsx/dist/cli.mjs ops/room-probe.ts --live-test --confirm-isola
 
 `roomFeishu(receive, options)` 返回 `start()`、`stop()`、`listMembers(chatId)` 和 `sendText(chatId, text, uuid)`。第一次握手成功后 `start()` 完成，SDK 自动重连并复用订阅。`stop()` 释放当前连接并使旧回调失效。可通过 `onReconnecting`、`onReconnected` 和 `onFailure` 观察连接状态。
 
+只有真实提及机器人且去掉该提及后正文非空的消息才会进入 `receive`；普通文本（如 `A 问题`）、只提及其他用户、手打 `@星环` 等同名文本均静默忽略，不产生输入或回复。其他用户的提及占位保留在文本中，由服务端给出格式提示（只需用飞书提及菜单选机器人，A/B 是普通文本）。适配器的接收与过滤行为不因该提示改变。
+
 - `receive` 只等待持久接收，入参为 `{tenantKey, chatId, messageId, eventId, senderId, text, createdAtMs}`。SDK 将 v2 事件头和事件内容展开为一层。适配器根据机器人 open_id 和正文中的提及占位符去除本机器人提及。持久接收失败应抛错。服务将事件持久去重并按群消费，桌面设备承担模型调用。自检只在本进程内限制一次回复。
 - `listMembers` 按指定 ID 类型逐页返回成员 ID，权限不足、成员信息缺失或翻页中断时整次失败。收发和查成员均检查群白名单。
 - 调用方将可信来源前缀（如“【A】”）和公开答复一起传给 `sendText`，目标使用原始输入的 chatId。[发消息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create)只发送 text，替换可能触发[提及标签](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/guide/faq)的字符，成功返回 message_id。适配器不自动重试。调用方若在飞书去重窗口内重试同一逻辑消息，须沿用同一个 uuid。

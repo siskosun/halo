@@ -4,12 +4,102 @@ import { cluster } from "../ops/postgres.ts";
 import { demoState } from "../ops/seed.ts";
 import { Store } from "../packages/db/store.ts";
 import { RoomQueue } from "../packages/db/room.ts";
-import { roomContext, parseRoom } from "../packages/domain/room.ts";
+import { roomContext, parseRoom, roomHint } from "../packages/domain/room.ts";
 import type { RoomInput, RoomResult } from "../packages/contracts/room.ts";
 
 const question = "😀".repeat(800);
 assert.equal(parseRoom("A " + question).kind, "question");
 assert.equal(parseRoom("A " + question + "字").kind, "invalid");
+// parseRoom 保持原语义：半角空格、全角空格、制表符都算分隔符。
+for (const text of ["A 问题", "A　问题", "A\t问题"])
+  assert.deepEqual(parseRoom(text), {
+    kind: "question",
+    slot: "A",
+    question: "问题",
+  });
+assert.deepEqual(parseRoom("讨论　主题"), {
+  kind: "discussion",
+  question: "主题",
+  rounds: 1,
+});
+assert.deepEqual(parseRoom("补充\t内容"), {
+  kind: "supplement",
+  question: "内容",
+});
+// 只有槽位/命令/轮数：parseRoom 仍为 invalid，提示指明缺少问题。
+for (const text of ["A", "A　", "B   ", "B\t", "讨论", "补充", "讨论 2轮"]) {
+  assert.deepEqual(parseRoom(text), { kind: "invalid" }, text);
+  assert.deepEqual(
+    roomHint(text),
+    {
+      kind: "empty_question",
+      example: text.startsWith("讨论")
+        ? "讨论 给虚构活动起名"
+        : text.startsWith("补充")
+          ? "补充 名称必须包含海字"
+          : "A 请只回答蓝色",
+    },
+    text,
+  );
+}
+// 普通英文、闲聊和无法识别的输入不误判为点名错误，回退通用帮助。
+for (const text of [
+  "hello",
+  "Can you help",
+  "About the plan",
+  "just chatting",
+]) {
+  assert.deepEqual(parseRoom(text), { kind: "help" }, text);
+  assert.equal(roomHint(text), undefined, text);
+}
+for (const [text, example] of [
+  ["A问题", "A 请只回答蓝色"],
+  ["A：问题", "A 请只回答蓝色"],
+  ["A、问题", "A 请只回答蓝色"],
+  ["A请只回答蓝色", "A 请只回答蓝色"],
+  ["讨论主题", "讨论 给虚构活动起名"],
+  ["补充内容", "补充 名称必须包含海字"],
+] as const) {
+  assert.deepEqual(parseRoom(text), { kind: "help" }, text);
+  assert.deepEqual(
+    roomHint(text),
+    { kind: "missing_separator", example },
+    text,
+  );
+}
+for (const text of ["@_user_2 请只回答蓝色", "@A 请只回答蓝色", "@B 问题"])
+  assert.deepEqual(
+    roomHint(text),
+    { kind: "wrong_mention", example: "A 请只回答蓝色" },
+    text,
+  );
+for (const text of [
+  "讨论 4轮 x",
+  "讨论 0轮 x",
+  "讨论 1.5轮 x",
+  "讨论 +2轮 x",
+]) {
+  assert.deepEqual(parseRoom(text), { kind: "invalid" }, text);
+  assert.deepEqual(
+    roomHint(text),
+    { kind: "invalid_rounds", example: "讨论 2轮 给虚构活动起名" },
+    text,
+  );
+}
+assert.deepEqual(roomHint("A 请" + "字".repeat(800)), {
+  kind: "too_long",
+  example: "请控制在 1–800 字",
+});
+// 合法命令与非点名类文本不产生针对性提示。
+for (const text of [
+  "@星环 结束",
+  "【A · Codex】暂停",
+  "结束\n暂停",
+  "随便聊聊",
+  "A 问题",
+  "开房",
+])
+  assert.equal(roomHint(text), undefined, text);
 const history = Array.from({ length: 10 }, (_, i) => ({
   seq: 10 - i,
   actor: "A",
@@ -61,6 +151,13 @@ try {
       return (await apply(msg, sender(msg), { ...members, chatId: chat })).code;
     }
     const rows = async (sql: string) => (await db.pool.query(sql)).rows;
+    const jobCount = async () =>
+      (await rows("SELECT count(*)::int AS n FROM room_job"))[0].n as number;
+    const outboxCount = async () =>
+      (await rows("SELECT count(*)::int AS n FROM room_outbox"))[0].n as number;
+    const lastOutbox = async () =>
+      (await rows("SELECT text FROM room_outbox ORDER BY seq DESC LIMIT 1"))[0]
+        .text as string;
     async function race(...msgs: RoomInput[]) {
       await Promise.all(msgs.map((msg) => queue.enqueue(msg)));
       return Promise.all(
@@ -100,6 +197,10 @@ try {
     ]);
     assert.equal((await rows("SELECT * FROM room")).length, 1);
     assert.equal(await send("A 单人"), "unbound");
+    assert.equal(
+      await lastOutbox(),
+      "A 未绑定，未派发。当前已选：A；例：A 请只回答蓝色",
+    );
     assert.equal(await send("A 跨群", "dev", "elsewhere"), "closed");
     const first = input("状态"),
       second = input("暂停后继续");
@@ -133,6 +234,35 @@ try {
       assert.equal(await send(cmd), "help");
     for (const cmd of ["A", "B   ", "A " + question + "a"])
       assert.equal(await send(cmd), "invalid");
+    // 无效命令与普通文本零派发，回执含示例、提及引导和按 position 的已选槽位。
+    for (const [cmd, kind, code, example] of [
+      ["A", "empty_question", "invalid", "A 请只回答蓝色"],
+      ["A　", "empty_question", "invalid", "A 请只回答蓝色"],
+      ["A问题", "missing_separator", "help", "A 请只回答蓝色"],
+      ["@_user_2 问题", "wrong_mention", "help", "A 请只回答蓝色"],
+      ["hello", undefined, "help", "A 请只回答蓝色"],
+    ] as const) {
+      assert.equal(roomHint(cmd)?.kind, kind, cmd);
+      assert.equal(await send(cmd), code, cmd);
+      const text = await lastOutbox();
+      assert.ok(text.includes(example), cmd + ": " + text);
+      assert.ok(text.includes("飞书提及菜单"), cmd + ": " + text);
+      assert.ok(text.includes("A/B 是普通文本"), cmd + ": " + text);
+      assert.ok(text.includes("当前已选：A"), cmd + ": " + text);
+      assert.equal(await jobCount(), 0, cmd);
+    }
+    // 未授权发送者的指令保持静默：denied，不新增事件或回执。
+    const silentOutbox = await outboxCount();
+    const silentEvents = (
+      await rows("SELECT count(*)::int AS n FROM room_event")
+    )[0].n;
+    for (const cmd of ["A问题", "A", "hello"])
+      assert.equal(await send(cmd, "other"), "denied", cmd);
+    assert.equal(await outboxCount(), silentOutbox);
+    assert.equal(
+      (await rows("SELECT count(*)::int AS n FROM room_event"))[0].n,
+      silentEvents,
+    );
     await db.pool
       .query(`INSERT INTO duet_device(tenant,id,uid,epoch,expires,token_hash,pub)
  VALUES('fixture','sample','dev',1,now()+interval '1 hour','fake','fake');
@@ -161,6 +291,19 @@ try {
       [question],
     );
     assert.equal(await send("A 再问"), "busy");
+    // 进行中的任务不受格式错误提示影响：不取消、不新增派发。
+    for (const [cmd, code] of [
+      ["A问题", "help"],
+      ["@_user_2 问题", "help"],
+      ["A　", "invalid"],
+      ["hello", "help"],
+    ] as const) {
+      assert.equal(await send(cmd), code, cmd);
+      assert.equal(await jobCount(), 1, cmd);
+      assert.deepEqual(await rows("SELECT state FROM room_job"), [
+        { state: "pending" },
+      ]);
+    }
     assert.equal(await send("暂停"), "paused");
     assert.equal(
       (
@@ -176,6 +319,56 @@ try {
       { state: "cancelled" },
     ]);
 
+    // 半角/全角空格与制表符都按合法点名处理：每次恰派发 1 个任务，只派一次。
+    for (const [cmd, expected] of [
+      ["A　问题", "问题"],
+      ["A\t问题", "问题"],
+    ] as const) {
+      const beforeIds = new Set(
+        (await rows("SELECT id FROM room_job")).map((r) => r.id),
+      );
+      const beforeCount = await jobCount();
+      assert.equal(await send(cmd), "queued", cmd);
+      assert.equal(await jobCount(), beforeCount + 1, cmd);
+      const created = (
+        await rows("SELECT id,slot,state,events FROM room_job")
+      ).filter((r) => !beforeIds.has(r.id));
+      assert.equal(created.length, 1, cmd);
+      assert.equal(created[0].slot, "A", cmd);
+      assert.equal(created[0].state, "pending", cmd);
+      assert.deepEqual(
+        created[0].events.map((e: { text: string }) => e.text),
+        [expected],
+        cmd,
+      );
+      assert.equal(await send("暂停"), "paused");
+      assert.equal(await send("继续"), "resumed");
+    }
+    // 同一 messageId 重复事件：入队返回 false、apply 重放同一结果、job/outbox 不新增。
+    {
+      const dup = input("A　重复事件");
+      const beforeIds = new Set(
+        (await rows("SELECT id FROM room_job")).map((r) => r.id),
+      );
+      const beforeOutbox = await outboxCount();
+      assert.equal(await queue.enqueue(dup), true);
+      assert.equal(await queue.enqueue(dup), false);
+      const onceReply = await apply(dup);
+      assert.equal(onceReply.code, "queued");
+      assert.equal(await jobCount(), beforeIds.size + 1);
+      assert.equal(await outboxCount(), beforeOutbox + 1);
+      assert.equal(await queue.enqueue(dup), false);
+      assert.deepEqual(await apply(dup), onceReply);
+      assert.equal(await jobCount(), beforeIds.size + 1);
+      assert.equal(await outboxCount(), beforeOutbox + 1);
+      const created = (await rows("SELECT id FROM room_job")).filter(
+        (r) => !beforeIds.has(r.id),
+      );
+      assert.equal(created.length, 1);
+      assert.equal(await send("暂停"), "paused");
+      assert.equal(await send("继续"), "resumed");
+    }
+
     assert.deepEqual(
       (await race(input("加入", "qa"), input("加入", "ops"))).sort(),
       ["denied", "joined"],
@@ -184,6 +377,10 @@ try {
     assert.equal(await send("结束", b === "qa" ? "ops" : "qa"), "denied");
     assert.equal(await send("结束", b), "denied");
     assert.equal(await send("B 请回答", b), "unbound");
+    assert.equal(
+      await lastOutbox(),
+      "B 未绑定，未派发。当前已选：A、B；例：A 请只回答蓝色",
+    );
     for (const update of [
       "revoked=true",
       "uid='qa'",

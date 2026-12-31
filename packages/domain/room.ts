@@ -44,6 +44,57 @@ export function isLegacyRoomCommand(text: string): boolean {
   return parseRoom(text).kind !== "help";
 }
 
+export type RoomHintKind =
+  | "missing_separator"
+  | "empty_question"
+  | "wrong_mention"
+  | "invalid_rounds"
+  | "too_long";
+export type RoomHint = { kind: RoomHintKind; example: string };
+
+export const ROOM_HELP_MENU =
+  "可用：加入、状态、A 问题、B 问题、讨论 [N轮] 主题、补充 内容、暂停、继续、结束、退出";
+export const ROOM_MENTION_GUIDE = "用飞书提及菜单选机器人，A/B 是普通文本";
+export const ROOM_HINT_EXAMPLE = "A 请只回答蓝色";
+
+// 只解释 parseRoom 无法执行的命令（help/invalid），不改动 parseRoom 的结果形状。
+// 命中时返回固定示例；其他输入返回 undefined，由调用方回退通用帮助或兜底文案。
+export function roomHint(text: string): RoomHint | undefined {
+  const parsed = parseRoom(text);
+  if (parsed.kind !== "help" && parsed.kind !== "invalid") return undefined;
+  const command = text.trim();
+  if (/^@_user_\d+/.test(command) || /^@[A-F](?![A-Za-z0-9_])/.test(command))
+    return { kind: "wrong_mention", example: ROOM_HINT_EXAMPLE };
+  // 槽位或讨论/补充命令后直接跟内容，缺空格；普通英文（如 About）不匹配。
+  if (/^[A-F](?:[：:、，,]|[.．)）]\s*[^\s]|[^\x00-\x7F\s])/.test(command))
+    return { kind: "missing_separator", example: ROOM_HINT_EXAMPLE };
+  if (/^(讨论|补充)[^\s]/.test(command))
+    return {
+      kind: "missing_separator",
+      example: command.startsWith("讨论")
+        ? "讨论 给虚构活动起名"
+        : "补充 名称必须包含海字",
+    };
+  if (parsed.kind !== "invalid") return undefined;
+  if (
+    /^[A-F][ \t　]*$/.test(command) ||
+    /^(讨论|补充)[ \t　]*$/.test(command) ||
+    /^讨论\s*[+-]?[\d.]+轮[ \t　]*$/.test(command)
+  )
+    return {
+      kind: "empty_question",
+      example: command.startsWith("讨论")
+        ? "讨论 给虚构活动起名"
+        : command.startsWith("补充")
+          ? "补充 名称必须包含海字"
+          : ROOM_HINT_EXAMPLE,
+    };
+  const rounds = /^讨论\s+([+-]?[\d.]+)轮(?=\s|$)/.exec(command);
+  if (rounds && !/^[123]$/.test(rounds[1]))
+    return { kind: "invalid_rounds", example: "讨论 2轮 给虚构活动起名" };
+  return { kind: "too_long", example: "请控制在 1–800 字" };
+}
+
 export type RoomEntry = "single" | "relay";
 export type RoomEvent = PublicEvent & { kind: string };
 export type RoomCursor = {

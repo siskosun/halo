@@ -11,10 +11,43 @@ import type {
 } from "../contracts/room.ts";
 import {
   parseRoom,
+  roomHint,
   roomMaterial,
+  ROOM_HELP_MENU,
+  ROOM_HINT_EXAMPLE,
+  ROOM_MENTION_GUIDE,
   type RoomEntry,
   type RoomEvent,
+  type RoomHint,
 } from "../domain/room.ts";
+
+// 只列已选槽位字母（按 room_binding.position,alias 顺序传入），不暴露身份信息。
+const roomSlots = (agents: { slot: string }[]) => {
+  const slots = [
+    ...new Set(
+      agents.map((a) => a.slot).filter((slot) => /^[A-F]$/.test(slot)),
+    ),
+  ];
+  return "当前已选：" + (slots.length ? slots.join("、") : "无");
+};
+
+const roomHintText = (hint: RoomHint, selected: string) => {
+  switch (hint.kind) {
+    case "missing_separator":
+      return `缺少分隔符：命令与内容之间加空格（半角、全角或制表符）；${ROOM_MENTION_GUIDE}；例：${hint.example}。${selected}`;
+    case "wrong_mention":
+      return `不用手动提及：${ROOM_MENTION_GUIDE}；例：${hint.example}。${selected}`;
+    case "empty_question":
+      return `缺少问题：${ROOM_MENTION_GUIDE}；例：${hint.example}。${selected}`;
+    case "invalid_rounds":
+      return `轮数只支持 1–3：${ROOM_MENTION_GUIDE}；例：${hint.example}。${selected}`;
+    case "too_long":
+      return `内容过长：${hint.example}；${ROOM_MENTION_GUIDE}。${selected}`;
+  }
+};
+
+const roomHelpText = (selected: string) =>
+  `${ROOM_HELP_MENU}。${ROOM_MENTION_GUIDE}；例：${ROOM_HINT_EXAMPLE}。${selected}`;
 
 type Room = {
   id: string;
@@ -433,7 +466,15 @@ export class RoomQueue {
           // A selected agent going offline during discussion still pauses via
           // schedule(), preserving the requested turn for a later resume.
           const status = await readiness(slot);
-          if (status === "未绑定") return reply("unbound", slot + " " + status);
+          if (status === "未绑定")
+            return reply(
+              "unbound",
+              slot +
+                " 未绑定，未派发。" +
+                roomSlots(agents) +
+                "；例：" +
+                ROOM_HINT_EXAMPLE,
+            );
           if (!busy && status === "离线") {
             if (!room.managed) return reply("offline", slot + " " + status);
             await pauseRoom(tx, tenant, room.id, "离线或未绑定，已暂停");
@@ -486,13 +527,24 @@ export class RoomQueue {
           return { ...result, code: "paused" };
         return result;
       }
-      case "invalid":
-        return reply("invalid", "请写 1–800 字，讨论限 1–3 轮");
-      case "help":
+      case "invalid": {
+        const hint = roomHint(input.text);
+        return reply(
+          "invalid",
+          hint
+            ? roomHintText(hint, roomSlots(agents))
+            : "请写 1–800 字，讨论限 1–3 轮",
+        );
+      }
+      case "help": {
+        const hint = roomHint(input.text);
         return reply(
           "help",
-          "可用：加入、状态、A 问题、B 问题、讨论 [N轮] 主题、补充 内容、暂停、继续、结束、退出",
+          hint
+            ? roomHintText(hint, roomSlots(agents))
+            : roomHelpText(roomSlots(agents)),
         );
+      }
     }
   }
 
