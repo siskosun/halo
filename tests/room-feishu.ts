@@ -181,6 +181,17 @@ async function testEvents() {
     [{ content: content("") }],
     [{ content: content("@_user_1 \n ") }],
     [{ content: content("@星环 自检") }],
+    // 未真实提及机器人：普通文本、只提及其他用户或手打同名文本均静默忽略。
+    [{ content: content("A 问题"), mentions: [] }],
+    [{ content: content("A 问题") }],
+    [{ content: content("@_user_2 A 问题"), mentions: [extra] }],
+    [
+      {
+        content: content("@_user_1 A 问题"),
+        mentions: [{ ...mention, id: { open_id: "ou_other" } }],
+      },
+    ],
+    [{ content: content("@星环 问题"), mentions: [] }],
     [{ mentions: undefined }],
     [{ mentions: [] }],
     [{ mentions: [{ ...mention, id: { open_id: "ou_other" } }] }],
@@ -205,6 +216,14 @@ async function testEvents() {
     await ws.dispatch(...args);
     assert.equal(inputs.length, 0, "refused input " + i);
   }
+  // 真实提及机器人且正文含其他用户提及占位：仍按现约定进入 receive，占位保留在文本中。
+  await ws.dispatch({
+    content: content("@_user_1 @_user_2 问题"),
+    mentions: [mention, { key: "@_user_2", id: { open_id: "ou_other" } }],
+  });
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].text, "@_user_2 问题");
+  inputs.length = 0;
   // Reuse the SDK session after a disconnect, then explicitly stop and restart.
   ws.callbacks.onReconnecting?.();
   ws.callbacks.onReconnected?.();

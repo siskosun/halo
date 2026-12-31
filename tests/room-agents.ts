@@ -324,6 +324,36 @@ try {
         "unbound",
       );
       assert.equal((await send("B 已移除")).code, "unbound");
+      // 无效目标只提示、不派发：不改任务、不改房间状态，已选槽位按 position 排序。
+      const beforeHint = await info();
+      const beforeHintJobs = (
+        await sql("SELECT count(*)::int AS n FROM room_job")
+      )[0].n;
+      for (const cmd of ["B 已移除", "D 问题"]) {
+        assert.equal((await send(cmd)).code, "unbound", cmd);
+        assert.equal(
+          (
+            await sql("SELECT text FROM room_outbox ORDER BY seq DESC LIMIT 1")
+          )[0].text,
+          cmd[0] + " 未绑定，未派发。当前已选：A、C；例：A 请只回答蓝色",
+          cmd,
+        );
+        const after = await info();
+        for (const key of [
+          "state",
+          "revision",
+          "remaining",
+          "next_slot",
+          "topic_seq",
+          "instruction_seq",
+        ])
+          assert.deepEqual(after[key], beforeHint[key], cmd + " " + key);
+        assert.equal(
+          (await sql("SELECT count(*)::int AS n FROM room_job"))[0].n,
+          beforeHintJobs,
+          cmd,
+        );
+      }
       assert.deepEqual(await poll("A"), active);
       assert.equal((await submit(active, "重开")).statusCode, 200);
       while (await bridge().next(chatId)) await flush();
@@ -343,7 +373,17 @@ try {
       await sql(
         "UPDATE room_agent SET seen=now()-interval '1 minute' WHERE alias='C'",
       );
-      assert.equal((await send("C 离线")).code, "paused");
+      {
+        const beforeOffline = (
+          await sql("SELECT count(*)::int AS n FROM room_job")
+        )[0].n;
+        assert.equal((await send("C 离线")).code, "paused");
+        assert.equal((await info()).state, "paused");
+        assert.equal(
+          (await sql("SELECT count(*)::int AS n FROM room_job"))[0].n,
+          beforeOffline,
+        );
+      }
       process.env.WB_ROOM_AGENTS_V2 = "false";
       await rpc(a, cp, 404);
       assert.equal(
@@ -396,9 +436,43 @@ try {
       await manage({ action: "removeAgent", agentId: x.agentId });
       await rpc(l, { ...cp, agentId: x.agentId }, 403);
       assert.equal((await send("E 移除")).code, "queued");
+      // 托管房格式错误只回提示：不取消在途任务、不新增派发，已选槽位按 position 排序。
+      {
+        const pendingJob = async () =>
+          (
+            await sql(
+              "SELECT count(*)::int AS n FROM room_job WHERE state IN ('pending','claimed')",
+            )
+          )[0].n;
+        assert.equal(await pendingJob(), 1);
+        for (const [cmd, code] of [
+          ["E问题", "help"],
+          ["@_user_2 E", "help"],
+          ["E　", "invalid"],
+          ["hello", "help"],
+        ] as const) {
+          assert.equal((await send(cmd)).code, code, cmd);
+          assert.equal(await pendingJob(), 1, cmd);
+          const text = (
+            await sql("SELECT text FROM room_outbox ORDER BY seq DESC LIMIT 1")
+          )[0].text;
+          assert.ok(
+            text.includes("当前已选：A、B、C、E、F"),
+            cmd + ": " + text,
+          );
+          assert.ok(text.includes("飞书提及菜单"), cmd + ": " + text);
+        }
+      }
+      const beforeRemove = (
+        await sql("SELECT count(*)::int AS n FROM room_job")
+      )[0].n;
       await manage({ action: "remove", uid: "lead" });
       assert.equal((await info()).state, "paused");
       assert.equal((await send("继续")).code, "resumed");
+      assert.equal(
+        (await sql("SELECT count(*)::int AS n FROM room_job"))[0].n,
+        beforeRemove,
+      );
       assert.equal((await get(undefined, lead)).statusCode, 404);
       await send("C 变更");
       roster = ids.slice(0, 2);
