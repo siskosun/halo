@@ -3,6 +3,11 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import type { Store } from "../../packages/db/store.ts";
 import { BridgeQueue } from "../../packages/db/room-bridge.ts";
+import {
+  RoomTopics,
+  topicCreate,
+  topicsEnabled,
+} from "../../packages/db/room-topics.ts";
 import { roomFeishu } from "../../packages/adapters/room-feishu.ts";
 import { parseRoom } from "../../packages/domain/room.ts";
 
@@ -15,6 +20,14 @@ const page = z.strictObject({
   after: integer.pipe(z.int().min(0).max(2147483647)).default(0),
   limit: integer.pipe(z.int().min(1).max(100)).default(50),
 });
+// Topic ids (including the deterministic default topic) are RFC 9562 UUIDs;
+// the same rule as the frozen collab contracts accepts them.
+const topicEventsPage = z.strictObject({
+  after: integer.pipe(z.int().min(0).max(2147483647)).default(0),
+  limit: integer.pipe(z.int().min(1).max(100)).default(50),
+  topicId: z.uuid().optional(),
+});
+const emptyQuery = z.strictObject({});
 const clientMessageId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const text = z
   .string()
@@ -60,6 +73,7 @@ export function registerRoomWeb(
   },
 ) {
   const queue = new BridgeQueue(db, source.tenantKey);
+  const topics = new RoomTopics(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -68,8 +82,45 @@ export function registerRoomWeb(
     const { id } = r.params as { id?: string };
     if (id === undefined) return queue.web(user, source.listMembers);
     if (!z.uuid().safeParse(id).success) return deny();
+    const path = r.routeOptions.url;
+    const enabled = topicsEnabled();
+    if (path === "/rooms/:id/topics") {
+      if (!enabled) return deny();
+      if (write) {
+        const parsed = topicCreate.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await topics.create(
+          user,
+          source.listMembers,
+          id,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok") reply.code(409);
+        return result;
+      }
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await topics.list(user, source.listMembers, id);
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/events" && !write && enabled) {
+      const parsed = topicEventsPage.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const { after, limit, topicId } = parsed.data;
+      const result =
+        topicId === undefined
+          ? await queue.web(user, source.listMembers, id, { after, limit })
+          : await topics.readEvents(user, source.listMembers, id, {
+              after,
+              limit,
+              topicId,
+            });
+      if (!result) return deny();
+      return result;
+    }
     const parsed =
-      r.routeOptions.url === "/rooms/:id/members"
+      path === "/rooms/:id/members"
         ? management.safeParse(r.body)
         : write
           ? message.safeParse(r.body)
@@ -85,4 +136,6 @@ export function registerRoomWeb(
   app.get("/rooms", route);
   app.get("/rooms/:id/events", route);
   app.post("/rooms/:id/messages", route);
+  app.get("/rooms/:id/topics", route);
+  app.post("/rooms/:id/topics", route);
 }
