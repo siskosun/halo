@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { Store } from "../../packages/db/store.ts";
 import { BridgeQueue } from "../../packages/db/room-bridge.ts";
+import { collabSchedulingEnabled } from "../../packages/db/room.ts";
 import {
   roomFeishu,
   RoomFeishuError,
@@ -40,6 +41,12 @@ export function roomBridge(
   let leader: PoolClient | undefined,
     stopped = false,
     lastCleanup = 0;
+  // B08 (#157): process-local facts. `direct` starts unknown (one attempt is
+  // allowed); a `denied` from the direct endpoint degrades this process to the
+  // group-only form permanently. `halted` remembers chats where the bot was
+  // removed or the group became unavailable until leadership changes.
+  let direct: boolean | undefined;
+  const halted = new Set<string>();
   const adapter = roomFeishu(
     async (input) => {
       if (!leader) throw new Error("standby");
@@ -104,15 +111,32 @@ export function roomBridge(
       throw error;
     }
     leader = session;
+    halted.clear();
     void adapter.start().catch(fail);
   }
+  // Bot presence gate: "removed" means false or denied (stop at once);
+  // "retry" covers timeout / unavailable / malformed answers (fail-closed and
+  // recoverable, never cancels anything).
+  async function botGate(chat: string) {
+    try {
+      const present = await bounded(adapter.inChat(chat), 8500);
+      return present ? ("present" as const) : ("removed" as const);
+    } catch (error) {
+      if (error instanceof RoomFeishuError && error.kind === "denied")
+        return "removed" as const;
+      return "retry" as const;
+    }
+  }
   async function processChat(session: PoolClient, chat: string) {
+    if (halted.has(chat)) return;
     const members = () => adapter.listMembers(chat).catch(() => [] as string[]);
     const head = await queue.head(chat);
     if (head) {
       const ids = await members();
       await alive(session);
-      const result = await queue.consume(head.input, ids);
+      const result = await queue.consume(head.input, ids, {
+        direct: direct !== false,
+      });
       console.info("room inbox", result, head.delay);
       if (await queue.head(chat)) return;
     }
@@ -126,6 +150,17 @@ export function roomBridge(
     let outcome: string | RoomFeishuError;
     try {
       outcome = await adapter.sendText(chat, item.text, item.uuid, async () => {
+        if (collabSchedulingEnabled()) {
+          await alive(session);
+          const gate = await botGate(chat);
+          if (gate === "removed") {
+            await queue.stopChat(chat);
+            halted.add(chat);
+            yielded = true;
+            throw new Error("cancelled");
+          }
+          if (gate === "retry") throw new RoomFeishuError("unavailable");
+        }
         const current = await members();
         await alive(session);
         if (
@@ -154,6 +189,90 @@ export function roomBridge(
     await alive(session);
     await queue.transition(chat, next, ids, "finish", item.attempts, outcome);
   }
+  // B08 (#157): entry outbound queue (group receipts and the minimal private
+  // notice). Shares alive/leader/lost semantics and the same stop conditions.
+  async function processEntry(session: PoolClient, chat: string) {
+    if (halted.has(chat)) return;
+    if (direct === false) await queue.cancelPrivate(chat);
+    const next = await queue.entryNext(chat);
+    if (!next) return;
+    const members = () => adapter.listMembers(chat).catch(() => [] as string[]);
+    const ids = await members();
+    await alive(session);
+    const ready = await queue.entryReady(chat, ids);
+    if (!ready.ok) {
+      await queue.stopChat(chat);
+      return;
+    }
+    const gate = await botGate(chat);
+    await alive(session);
+    if (gate === "removed") {
+      await queue.stopChat(chat);
+      halted.add(chat);
+      return;
+    }
+    if (gate === "retry") {
+      await queue.entryTransition(
+        chat,
+        next,
+        ids,
+        "finish",
+        next.attempts,
+        new RoomFeishuError("unavailable"),
+      );
+      return;
+    }
+    const item = await queue.entryTransition(chat, next, ids, "claim");
+    if (!item) return;
+    let yielded = false;
+    let outcome: string | RoomFeishuError;
+    const guard = async () => {
+      const current = await members();
+      await alive(session);
+      const still = await queue.entryTransition(
+        chat,
+        next,
+        current,
+        "check",
+        item.attempts,
+      );
+      if (!still || leader !== session) {
+        yielded = true;
+        throw new Error("cancelled");
+      }
+    };
+    try {
+      outcome = item.target_uid
+        ? await adapter.sendDirect(item.target_uid, item.text, item.uuid, guard)
+        : await adapter.sendText(chat, item.text, item.uuid, guard);
+    } catch (error) {
+      if (yielded) return;
+      outcome =
+        error instanceof RoomFeishuError
+          ? error
+          : new RoomFeishuError("unavailable");
+      console.warn("room entry reject", outcome.kind);
+    }
+    if (
+      item.target_uid &&
+      outcome instanceof RoomFeishuError &&
+      outcome.kind === "denied"
+    ) {
+      // §6: a permission refusal from the direct endpoint degrades this
+      // process for good; no other owner is attempted.
+      direct = false;
+      await queue.cancelPrivate(chat);
+    }
+    await alive(session);
+    await queue.entryTransition(
+      chat,
+      next,
+      ids,
+      "finish",
+      item.attempts,
+      outcome,
+    );
+  }
   let running: Promise<void> | undefined;
   async function pump() {
     await elect();
@@ -168,6 +287,12 @@ export function roomBridge(
       if (session !== leader) return;
       try {
         await processChat(session, chat);
+      } catch {
+        console.warn("room queue unavailable");
+      }
+      if (session !== leader) return;
+      try {
+        await processEntry(session, chat);
       } catch {
         console.warn("room queue unavailable");
       }

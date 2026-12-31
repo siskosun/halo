@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "issue": 157,
+  "note": "虚构素材；只用于离线解析正反例。所有姓名、ID、材料均为虚构。",
+  "members": [
+    { "uid": "dev", "name": "陈屿" },
+    { "uid": "qa", "name": "林澄" }
+  ],
+  "syntax": {
+    "none": [
+      "A 问题",
+      "讨论 给虚构活动起名",
+      "开房",
+      "状态",
+      "暂停",
+      "最后一起看看这个方案",
+      "我觉得一起看看不错",
+      "一起看看材料（无分隔）",
+      "一起看看确认",
+      "一起看看状态"
+    ],
+    "confirm": ["一起看看 确认", "确认一起看看", "一起看看：开始"],
+    "cancel": ["一起看看 取消", "一起看看 算了", "取消一起看看"],
+    "progress": ["一起看看 进度", "一起看看 状态"],
+    "propose": [
+      {
+        "text": "一起看看 材料：虚构活动方案A，预算一万，目标新增一百人。",
+        "instruction": "材料：虚构活动方案A，预算一万，目标新增一百人。"
+      },
+      {
+        "text": "一起看看 陈屿、林澄 各自看看\n材料：虚构活动第二版，只讨论虚构设定。",
+        "instruction": "陈屿、林澄 各自看看\n材料：虚构活动第二版，只讨论虚构设定。"
+      },
+      { "text": "一起看看", "instruction": "" }
+    ]
+  },
+  "prompts": {
+    "missing_target": "请点名两位参与者，例如：@我 一起看看 各答一次 青禾、林澄 材料：…",
+    "paste_material": "无法核验你引用的来源，请把原文粘贴成本条：@我 一起看看 材料：〈原文〉"
+  },
+  "intents": {
+    "valid": [
+      {
+        "label": "默认路径：只给材料，不点名",
+        "instruction": "材料：虚构活动方案A，预算一万，目标新增一百人。",
+        "expect": "materials_only"
+      },
+      {
+        "label": "围栏材料块",
+        "instruction": "```\n虚构活动方案B（围栏）\n```",
+        "expect": "materials_only"
+      },
+      {
+        "label": "点名两位且各自作答",
+        "instruction": "陈屿、林澄 各自看看\n材料：虚构活动第二版，只讨论虚构设定。",
+        "expect": "discuss:independent:2"
+      },
+      {
+        "label": "分句点名两位",
+        "instruction": "各答一次：陈屿、林澄\n材料：虚构活动第三版。",
+        "expect": "discuss:independent:2"
+      }
+    ],
+    "invalid": [
+      { "label": "仅入口词，没有材料", "instruction": "", "expect": "none" },
+      { "label": "旧命令永远优先", "instruction": "A 问题", "expect": "none:legacy_command" },
+      {
+        "label": "「这条」但没有可核验来源",
+        "instruction": "陈屿、林澄 各自看看 这条",
+        "selection": "unreadable",
+        "expect": "missing:paste_material"
+      },
+      {
+        "label": "点名不在群的成员",
+        "instruction": "各答一次：陈屿、无名\n材料：虚构活动第四版。",
+        "expect": "missing:missing_target"
+      }
+    ]
+  },
+  "texts": {
+    "confirm_contains": [
+      "已在本群发起协作",
+      "2 人各答一次，共 2 次回答",
+      "材料与回答全群可见",
+      "到星环桌面端",
+      "一起看看 进度"
+    ],
+    "propose_contains": ["将共享的材料", "参与者：2 人", "全群可见", "一起看看 确认"],
+    "forbidden_in_group": ["http", "/rooms/", "token", "inviteId"]
+  }
+}
