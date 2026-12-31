@@ -2,7 +2,14 @@ import { agentsEnabled, type Management } from "../domain/room-agents.ts";
 import type { PoolClient } from "pg";
 import { hash } from "../domain/model.ts";
 import type { Store } from "./store.ts";
-import { advance, pauseRoom, RoomQueue } from "./room.ts";
+import {
+  advance,
+  advanceCollabTx,
+  collabSchedulingEnabled,
+  pauseRoom,
+  RoomQueue,
+  submitCollabTx,
+} from "./room.ts";
 import type { RoomInput } from "../contracts/room.ts";
 import { RoomFeishuError } from "../adapters/room-feishu.ts";
 
@@ -64,6 +71,22 @@ async function pause(tx: PoolClient, tenant: string, room: Room) {
     "UPDATE room_outbox SET state='cancelled',needs_check=attempts>0 WHERE tenant=$1 AND room=$2 AND state='pending'",
     key,
   );
+  // Authorization/roster loss ends in-flight collab work too: active requests
+  // pause and unfinished turns cancel without moving the cursor or publishing
+  // any draft text.
+  if (collabSchedulingEnabled()) {
+    await tx.query(
+      `UPDATE room_request_turn SET state='cancelled', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND state IN ('pending','scheduled','awaiting_human')
+         AND request IN (SELECT id FROM room_request WHERE tenant=$1 AND room=$2 AND state='active')`,
+      key,
+    );
+    await tx.query(
+      `UPDATE room_request SET state='paused', pause_reason='authorization_lost', updated_at=clock_timestamp()
+       WHERE tenant=$1 AND room=$2 AND state='active'`,
+      key,
+    );
+  }
 }
 
 export class BridgeQueue {
@@ -155,7 +178,8 @@ export class BridgeQueue {
     request?:
       | Management
       | { after: number; limit: number }
-      | { clientMessageId: string; text: string },
+      | { clientMessageId: string; text: string }
+      | { collab: unknown },
   ) {
     const tenant = this.db.tenant;
     const candidates = await this.db.pool.query<{
@@ -280,6 +304,20 @@ export class BridgeQueue {
             nextAfter: items.at(-1)?.seq ?? request.after,
             hasMore: rows.length > request.limit,
           };
+        }
+        // Explicit collab request on the web path shares the exact service the
+        // group entry and worker use; the legacy /messages body never reaches
+        // this branch, so old requests keep their old results.
+        if ("collab" in request) {
+          if (!collabSchedulingEnabled()) return { code: "denied" };
+          const outcome = await submitCollabTx(tx, tenant, {
+            request: request.collab,
+            actorUid: user.uid,
+            actorEpoch: user.epoch,
+            source: "web",
+            roster: ids,
+          });
+          return { collab: outcome };
         }
         const client = [...key, user.uid, request.clientMessageId];
         const {
@@ -589,7 +627,13 @@ export class BridgeQueue {
           "UPDATE room_job SET state='delivered' WHERE tenant=$1 AND id=$2",
           id,
         );
-        if (answer) {
+        if (job.request) {
+          // Collab job: the public answer and the cursor advance happen only
+          // here, once, through the shared service after confirmed delivery.
+          if (answer)
+            await advanceCollabTx(tx, tenant, room.id, job.id, outcome);
+          else if (!failure) await pauseRoom(tx, tenant, room.id, "已暂停");
+        } else if (answer) {
           await tx.query(
             "INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision) VALUES($1,$2,$3,$4,'answer',$5,$6)",
             [...key, o.seq, job.slot, answer, o.revision],

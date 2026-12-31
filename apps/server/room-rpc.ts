@@ -7,7 +7,13 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { failJob, pauseRoom, refreshRoom } from "../../packages/db/room.ts";
+import { negotiate } from "../../packages/contracts/room-collab.ts";
+import {
+  collabSchedulingEnabled,
+  failJob,
+  pauseRoom,
+  refreshRoom,
+} from "../../packages/db/room.ts";
 import { need } from "../../packages/domain/model.ts";
 import type { Device } from "./duet.ts";
 
@@ -16,6 +22,9 @@ const v2 = { roomId, agentsV2: z.literal(true) };
 const result = {
   agentId: z.uuid().optional(),
   agentsV2: z.literal(true).optional(),
+  // Optional collabV1 negotiation flag on the v2 submit envelope only; absent
+  // on every legacy request.
+  collabV1: z.literal(true).optional(),
   op: z.literal("room_result"),
   roomId,
   jobId: z.uuid(),
@@ -40,6 +49,7 @@ export const roomCommand = z.discriminatedUnion("op", [
     ...v2,
     op: z.literal("room_agent_poll"),
     agentId: z.uuid(),
+    collabV1: z.literal(true).optional(),
   }),
   z.strictObject({
     ...v2,
@@ -178,6 +188,18 @@ export async function roomRpc(
   const me = await authenticate();
   const v2Call = "agentsV2" in b && b.agentsV2 === true;
   if (b.op === "room_result") need(v2Call === !!b.agentId, "协议不匹配", 400);
+  // Collab jobs are visible only to a v2 device that negotiated collabV1 while
+  // WB_ROOM_COLLAB_V1 and the room switches are on. Every legacy envelope
+  // (room_poll, room_agent_poll/room_result without collabV1) is fenced out.
+  let pushCollab = false;
+  if (b.op === "room_agent_poll" || b.op === "room_result") {
+    if (b.collabV1 === true) {
+      if (!v2Call) need(false, "协议不匹配", 400);
+      pushCollab =
+        negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
+        collabSchedulingEnabled();
+    }
+  }
   need(
     room &&
       !room.reopen_required &&
@@ -305,8 +327,9 @@ export async function roomRpc(
  AND NOT EXISTS(SELECT 1 FROM room_outbox o JOIN room_event e USING(tenant,room,seq)
  WHERE o.tenant=$1 AND o.room=$2 AND e.source='web' AND o.state<>'delivered')
  AND EXISTS(SELECT 1 FROM room WHERE tenant=$1 AND id=$2 AND state='active' AND expires>clock_timestamp())
+ AND ($8::boolean OR request IS NULL)
  RETURNING room AS "roomId",id AS "jobId",revision,slot,events${v2Call ? ' ,agent_id AS "agentId",role_text AS "roleText"' : ""}`,
-      [...key, revision, m.slot, me.id, m.agentId, m.legacy],
+      [...key, revision, m.slot, me.id, m.agentId, m.legacy, pushCollab],
     );
     return { state, revision, job: job ?? null };
   }
@@ -320,22 +343,33 @@ export async function roomRpc(
       : { blocked: "答复已拦截", declined: "已拒绝答复", failed: "答复失败" }[
           b.status
         ];
-  const args = [...key, b.jobId, revision, m.slot, me.id, m.agentId, m.legacy];
+  const args = [
+    ...key,
+    b.jobId,
+    revision,
+    m.slot,
+    me.id,
+    m.agentId,
+    m.legacy,
+    pushCollab,
+  ];
   const {
-    rows: [job],
+    rows: [claimedJob],
   } = await tx.query(
     `SELECT j.deadline,o.text FROM room_job j LEFT JOIN room_outbox o
  ON j.tenant=o.tenant AND j.room=o.room AND j.id=o.id AND j.revision=o.revision
- WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.agent_id=$7 AND j.legacy=$8 AND j.state IN ('claimed','delivered','failed')`,
+ WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.agent_id=$7 AND j.legacy=$8 AND j.state IN ('claimed','delivered','failed')
+ AND ($9::boolean OR j.request IS NULL)`,
     args,
   );
   need(
-    job && (state === "active" || (b.status !== "ok" && !job.deadline)),
+    claimedJob &&
+      (state === "active" || (b.status !== "ok" && !claimedJob.deadline)),
     conflict,
     409,
   );
-  if (!job.deadline) {
-    need(job.text === text, conflict, 409);
+  if (!claimedJob.deadline) {
+    need(claimedJob.text === text, conflict, 409);
     return ok;
   }
   const {

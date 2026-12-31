@@ -480,26 +480,43 @@ export async function commitPublicEvent(
     text: string;
     revision: number;
     source?: string | null;
+    // collabPublicEvent author.agentId; omitted/NULL keeps legacy rows intact.
+    agentId?: string | null;
+    // Pre-reserved room seq (e.g. the room_outbox row created by room_result).
+    // Filling it avoids allocating a second seq and leaving an unfilled hole;
+    // omitted means allocate the next room seq as before.
+    seq?: number;
   },
 ): Promise<{ seq: number; topicId: string; createdAtMs: number }> {
-  const {
-    rows: [allocated],
-  } = await tx.query<{ seq: number }>(
-    `UPDATE room SET next_seq=next_seq+1
-     WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp() RETURNING next_seq-1 AS seq`,
-    [event.tenant, event.room],
-  );
-  if (!allocated) throw new Error("room expired during commit");
+  let seq: number;
+  if (event.seq !== undefined) {
+    const reserved = await tx.query(
+      "SELECT 1 FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp() AND next_seq>$3",
+      [event.tenant, event.room, event.seq],
+    );
+    if (!reserved.rowCount) throw new Error("room expired or seq not reserved");
+    seq = event.seq;
+  } else {
+    const {
+      rows: [allocated],
+    } = await tx.query<{ seq: number }>(
+      `UPDATE room SET next_seq=next_seq+1
+       WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp() RETURNING next_seq-1 AS seq`,
+      [event.tenant, event.room],
+    );
+    if (!allocated) throw new Error("room expired during commit");
+    seq = allocated.seq;
+  }
   const {
     rows: [row],
   } = await tx.query<{ topic_id: string; created_at: Date }>(
-    `INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision,source,topic_id,author_uid)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    `INSERT INTO room_event(tenant,room,seq,actor,kind,text,revision,source,topic_id,author_uid,agent_id)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      RETURNING topic_id,created_at`,
     [
       event.tenant,
       event.room,
-      allocated.seq,
+      seq,
       event.actor,
       event.kind,
       event.text,
@@ -507,10 +524,11 @@ export async function commitPublicEvent(
       event.source ?? null,
       event.topicId ?? null,
       event.authorUid ?? null,
+      event.agentId ?? null,
     ],
   );
   return {
-    seq: allocated.seq,
+    seq,
     topicId: row.topic_id,
     createdAtMs: row.created_at.getTime(),
   };
