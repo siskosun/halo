@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import type { Store } from "../../packages/db/store.ts";
 import { BridgeQueue } from "../../packages/db/room-bridge.ts";
 import { collabSchedulingEnabled } from "../../packages/db/room.ts";
+import { reportDeliveryEnabled } from "../../packages/db/room-report-outbox.ts";
 import {
   roomFeishu,
   RoomFeishuError,
@@ -273,6 +274,75 @@ export function roomBridge(
       outcome,
     );
   }
+  // C02 (#161): report delivery queue. Same alive / leader / botGate / retry
+  // classification as the room and entry queues. The row keeps its persisted
+  // uuid across retries, restarts and reconciliation; the pre-send re-check
+  // runs inside reportTransition before anything is sent.
+  async function processReport(session: PoolClient, chat: string) {
+    if (!reportDeliveryEnabled()) return;
+    if (halted.has(chat)) return;
+    const next = await queue.reportNext(chat);
+    if (!next) return;
+    const members = () => adapter.listMembers(chat).catch(() => [] as string[]);
+    const ids = await members();
+    await alive(session);
+    const gate = await botGate(chat);
+    await alive(session);
+    if (gate === "removed") {
+      await queue.stopChat(chat);
+      halted.add(chat);
+      return;
+    }
+    if (gate === "retry") {
+      await queue.reportTransition(
+        chat,
+        next,
+        ids,
+        "finish",
+        next.attempts,
+        new RoomFeishuError("unavailable"),
+      );
+      return;
+    }
+    const item = await queue.reportTransition(chat, next, ids, "claim");
+    if (!item) return;
+    let yielded = false;
+    let outcome: string | RoomFeishuError;
+    const guard = async () => {
+      const current = await members();
+      await alive(session);
+      const still = await queue.reportTransition(
+        chat,
+        next,
+        current,
+        "check",
+        item.attempts,
+      );
+      if (!still || leader !== session) {
+        yielded = true;
+        throw new Error("cancelled");
+      }
+    };
+    try {
+      outcome = await adapter.sendText(chat, item.text, item.uuid, guard);
+    } catch (error) {
+      if (yielded) return;
+      outcome =
+        error instanceof RoomFeishuError
+          ? error
+          : new RoomFeishuError("unavailable");
+      console.warn("room report reject", outcome.kind);
+    }
+    await alive(session);
+    await queue.reportTransition(
+      chat,
+      next,
+      ids,
+      "finish",
+      item.attempts,
+      outcome,
+    );
+  }
   let running: Promise<void> | undefined;
   async function pump() {
     await elect();
@@ -293,6 +363,12 @@ export function roomBridge(
       if (session !== leader) return;
       try {
         await processEntry(session, chat);
+      } catch {
+        console.warn("room queue unavailable");
+      }
+      if (session !== leader) return;
+      try {
+        await processReport(session, chat);
       } catch {
         console.warn("room queue unavailable");
       }

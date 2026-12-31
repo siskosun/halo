@@ -13,6 +13,13 @@ import {
 } from "./room.ts";
 import { submitControlTx } from "./room-controls.ts";
 import { entryTx, parseGroupEntry } from "./room-entry.ts";
+import {
+  cancelReportPendingForChat,
+  cancelReportPendingForRoom,
+  reportNextRow,
+  reportTransitionTx,
+  type ReportOutboxRow,
+} from "./room-report-outbox.ts";
 import type { RoomInput } from "../contracts/room.ts";
 import { RoomFeishuError } from "../adapters/room-feishu.ts";
 
@@ -112,6 +119,10 @@ async function pause(tx: PoolClient, tenant: string, room: Room) {
       key,
     );
   }
+  // C02 (#161): a paused room also retires its report deliveries. Unattemped
+  // rows are cancelled; a row that already spent an attempt is quarantined as
+  // uncertain instead of being reported as unsent or delivered.
+  await cancelReportPendingForRoom(tx, tenant, room.id);
 }
 
 // B08 (#157): the entry outbound queue shares the same stop semantics as the
@@ -123,6 +134,7 @@ async function stopChatLocked(tx: PoolClient, tenant: string, chat: string) {
      WHERE tenant=$1 AND chat_id=$2 AND state='pending'`,
     [tenant, chat],
   );
+  await cancelReportPendingForChat(tx, tenant, chat);
   const {
     rows: [room],
   } = await tx.query<Room>(
@@ -378,6 +390,38 @@ export class BridgeQueue {
  WHERE tenant=$1 AND chat_id=$2 AND state='pending' AND target_uid IS NOT NULL`,
       [this.db.tenant, chat],
     );
+  }
+  // C02 (#161): report delivery queue. `reportNext` returns only a due row
+  // (same back-off rule as the room / entry queues); `reportTransition` runs
+  // the whole state machine from room-report-outbox.ts inside the same chat
+  // advisory lock and transaction as the other queues. The SQL details are
+  // delegated there so no policy rule is copied into this file.
+  async reportNext(chat: string): Promise<ReportOutboxRow | undefined> {
+    return reportNextRow(this.db.pool, this.db.tenant, chat);
+  }
+  async reportTransition(
+    chat: string,
+    ref: { id: string; room: string },
+    ids: string[],
+    action: "claim" | "check" | "finish",
+    attempt?: number,
+    outcome?: string | RoomFeishuError,
+  ): Promise<ReportOutboxRow | undefined> {
+    const tenant = this.db.tenant;
+    return this.queue.transaction(async (tx) => {
+      await this.lock(tx, chat);
+      return reportTransitionTx(tx, {
+        tenant,
+        chat,
+        ids,
+        ref,
+        action,
+        attempt,
+        outcome,
+        synced: () => entrySynced(tx, tenant, chat, ids),
+        stopChat: () => stopChatLocked(tx, tenant, chat),
+      });
+    });
   }
   private async lock(tx: PoolClient, chat: string) {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [

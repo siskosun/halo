@@ -63,6 +63,16 @@ import {
   reportMode,
   reportTrigger,
 } from "../../packages/domain/room-report.ts";
+import {
+  reportManualApprovalSchema,
+  reportPhases,
+  reportReceiptQuery,
+  reportSourceEventId,
+  reportSubmitPayload,
+  reportSubmitTx,
+  reportSummarySchema,
+  reportTerminalBases,
+} from "../../packages/db/room-report-outbox.ts";
 import type { Slot } from "../../packages/contracts/room.ts";
 import type { Device } from "./duet.ts";
 
@@ -161,6 +171,32 @@ export const roomCommand = z.discriminatedUnion("op", [
     maxAudience: reportAudience.optional(),
     consent: z.literal(true).optional(),
   }),
+  // C02 (#161): authorised report delivery. Both operations require the
+  // literal agentsV2 + collabV1 negotiation bits and the shared report switch
+  // intersection; payload strictness is re-checked against the shared
+  // reportSubmitPayload schema before any write. Drafts / free text / private
+  // ids are unknown keys and rejected with 400.
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_report_submit"),
+    collabV1: z.literal(true),
+    reportId: z.uuid(),
+    sourceEventId: reportSourceEventId,
+    policyVersion: z.int().min(1),
+    phase: z.enum(reportPhases),
+    terminalBasis: z.enum(reportTerminalBases).optional(),
+    artifactVersion: z.int().min(1),
+    occurredAt: z.int().min(0),
+    summary: reportSummarySchema,
+    manualApproval: reportManualApprovalSchema.optional(),
+  }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_report_receipt"),
+    collabV1: z.literal(true),
+    reportId: z.uuid(),
+    sourceEventId: reportSourceEventId,
+  }),
   z.strictObject({
     ...v2,
     op: z.literal("room_agent_poll"),
@@ -205,6 +241,19 @@ const ok = { ok: true };
 
 // Business rejections of the report decision keep the existing Problem
 // conventions: invalid input 400, unauthorised 403, stale/conflict/expired 409.
+// A delivery rejection carries its business code (rendered as the response
+// `error` field) so a device can tell stopped / frozen / stale / uncertain
+// apart without parsing messages.
+function deliveryReject(info: {
+  status: number;
+  message: string;
+  code?: string;
+}): never {
+  if (info.code) need(false, info.message, info.status, info.code);
+  else need(false, info.message, info.status);
+  throw new Error("unreachable");
+}
+
 const reportRpcRejects: Record<string, { status: number; message: string }> = {
   invalid: { status: 400, message: "协议不匹配" },
   denied: { status: 403, message: "未授权" },
@@ -217,6 +266,20 @@ const reportRpcRejects: Record<string, { status: number; message: string }> = {
   conflict: { status: 409, message: "请求冲突" },
   expired: { status: 409, message: "已过期" },
   no_pending: { status: 409, message: "没有待确认方案" },
+};
+
+// C02 report submission rejections: the business code is part of the contract.
+const reportSubmitRejects: Record<
+  string,
+  { status: number; message: string; code: string }
+> = {
+  conflict: { status: 409, message: "请求冲突", code: "conflict" },
+  expired: { status: 409, message: "已过期", code: "expired" },
+  stopped: { status: 409, message: "已停发", code: "stopped" },
+  frozen: { status: 409, message: "已冻结", code: "frozen" },
+  stale_policy: { status: 409, message: "策略已变更", code: "stale_policy" },
+  stale_event: { status: 409, message: "事件已过期", code: "stale_event" },
+  uncertain: { status: 409, message: "回执待核对", code: "uncertain" },
 };
 
 // Serialize the discovery of a device's rooms with any new binding, including
@@ -540,7 +603,12 @@ export async function roomRpc(
     }
     return { ok: true, agentId: id, agentsV2: true };
   }
-  if (b.op === "room_report_get" || b.op === "room_report_decide") {
+  if (
+    b.op === "room_report_get" ||
+    b.op === "room_report_decide" ||
+    b.op === "room_report_submit" ||
+    b.op === "room_report_receipt"
+  ) {
     need(
       reportsEnabled() &&
         negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
@@ -557,6 +625,75 @@ export async function roomRpc(
       const view = await deviceReportGet(tx, t, me.uid, reportRoom, b.reportId);
       need(view, "未找到", 404);
       return view;
+    }
+    if (b.op === "room_report_receipt") {
+      // Read-only reconciliation entry: never resends, inserts or advances a
+      // snapshot. Only the owner device or an author device of the same report
+      // may read it; anyone else answers 404.
+      const receipt = await reportReceiptQuery(
+        tx,
+        t,
+        reportRoom,
+        me.uid,
+        b.reportId,
+        b.sourceEventId,
+      );
+      need(receipt, "未找到", 404);
+      return receipt;
+    }
+    if (b.op === "room_report_submit") {
+      // Re-check strict payload semantics (terminal basis pairing and manual
+      // approval version) before any write; unknown keys never reach here.
+      const payload = reportSubmitPayload.safeParse({
+        reportId: b.reportId,
+        sourceEventId: b.sourceEventId,
+        policyVersion: b.policyVersion,
+        phase: b.phase,
+        ...(b.terminalBasis !== undefined
+          ? { terminalBasis: b.terminalBasis }
+          : {}),
+        artifactVersion: b.artifactVersion,
+        occurredAt: b.occurredAt,
+        summary: b.summary,
+        ...(b.manualApproval !== undefined
+          ? { manualApproval: b.manualApproval }
+          : {}),
+      });
+      need(payload.success, "协议不匹配", 400);
+      const submitted = await reportSubmitTx(
+        tx,
+        t,
+        reportRoom,
+        { id: me.id, uid: me.uid },
+        payload.data,
+      );
+      if (
+        submitted.code === "ok" ||
+        submitted.code === "replayed" ||
+        submitted.code === "review"
+      )
+        return submitted;
+      if (submitted.code === "not_found")
+        return deliveryReject({ status: 404, message: "未找到" });
+      if (submitted.code === "invalid")
+        return deliveryReject({
+          status: 400,
+          message: "协议不匹配",
+          code: "invalid",
+        });
+      if (submitted.code === "denied")
+        return deliveryReject({
+          status: 403,
+          message: "未授权",
+          code: "forbidden",
+        });
+      return deliveryReject(
+        reportSubmitRejects[submitted.code] ?? {
+          status: 409,
+          message: "请求被拒绝",
+          code: "unavailable",
+        },
+      );
     }
     // Strict schemas reject unrecognised keys even when their value is
     // undefined, so only defined payload fields are forwarded.
