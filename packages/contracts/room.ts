@@ -8,3 +8,4 @@ export type VerifiedMembers = {
   uids: readonly string[];
 };
 export type RoomResult = { code: string; roomId?: string; seq?: number };
+export * from "./room-collab.ts";
