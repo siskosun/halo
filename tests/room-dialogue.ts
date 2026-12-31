@@ -136,11 +136,16 @@ try {
         const finish = await claim(job);
         await finish();
         await finish();
+        return job;
       }
       assert.equal((await send("补充 记录")).code, "recorded");
       assert.equal(await poll("A"), null);
       await send("B 单问");
-      await deliver("B", "单答");
+      const single = await deliver("B", "单答");
+      assert.deepEqual(
+        single.events.map((e: any) => e.text),
+        ["单问"],
+      );
       assert.equal(await poll("A"), null);
       await send("讨论 2轮 主题");
       assert.equal((await send("讨论 重复")).code, "busy");

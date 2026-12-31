@@ -3,14 +3,18 @@ import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Store } from "./store.ts";
 import type {
-  PublicEvent,
   RoomInput,
   RoomResult,
   Slot,
   VerifiedSender,
   VerifiedMembers,
 } from "../contracts/room.ts";
-import { parseRoom, roomContext } from "../domain/room.ts";
+import {
+  parseRoom,
+  roomMaterial,
+  type RoomEntry,
+  type RoomEvent,
+} from "../domain/room.ts";
 
 type Room = {
   id: string;
@@ -368,7 +372,7 @@ export class RoomQueue {
         if (!owner || room.state !== "paused") return denied;
         if (
           room.remaining &&
-          !(await schedule(tx, tenant, room.id, room.next_slot))
+          !(await schedule(tx, tenant, room.id, room.next_slot, "relay"))
         )
           return { code: "paused", roomId: room.id };
         await tx.query(
@@ -451,6 +455,9 @@ export class RoomQueue {
           command.question,
         );
         const starting = command.kind === "discussion";
+        const remaining = starting
+          ? command.rounds * agents.length
+          : room.remaining;
         await tx.query(
           `UPDATE room SET instruction_seq=$3,
            topic_seq=CASE WHEN $4 THEN $3 ELSE topic_seq END,
@@ -460,11 +467,22 @@ export class RoomQueue {
             ...key,
             result.seq,
             starting || (!busy && !supplement),
-            starting ? command.rounds * agents.length : room.remaining,
+            remaining,
             idle ? null : slot,
           ],
         );
-        if (!idle && !(await schedule(tx, tenant, room.id, slot)))
+        // The entry is explicit: a turn left to run (remaining>0) is a relay,
+        // an idle single question (remaining=0) only carries its own prompt.
+        if (
+          !idle &&
+          !(await schedule(
+            tx,
+            tenant,
+            room.id,
+            slot,
+            remaining > 0 ? "relay" : "single",
+          ))
+        )
           return { ...result, code: "paused" };
         return result;
       }
@@ -670,7 +688,7 @@ export async function advance(
      WHERE tenant=$1 AND id=$2 AND remaining>0 AND next_slot=$4 RETURNING remaining`,
     [tenant, id, next, slot],
   );
-  if (cursor?.remaining) await schedule(tx, tenant, id, next);
+  if (cursor?.remaining) await schedule(tx, tenant, id, next, "relay");
 }
 
 async function schedule(
@@ -678,6 +696,7 @@ async function schedule(
   tenant: string,
   id: string,
   slot: Slot,
+  entry: RoomEntry,
 ) {
   const key = [tenant, id];
   const {
@@ -721,16 +740,25 @@ async function schedule(
     );
     return false;
   }
-  const events = await tx.query<PublicEvent>(
-    `WITH public AS (
-       SELECT seq,actor,text,kind FROM room_event WHERE tenant=$1 AND room=$2 AND seq >= $6 AND kind IN ('question','answer')
-     )
-     SELECT seq,actor,text FROM public ORDER BY CASE
-       WHEN seq IN ($3,$4) THEN 0
-       WHEN seq=(SELECT max(seq) FROM public WHERE kind='answer' AND actor<>$5) THEN 1
-       ELSE 2 END,seq DESC LIMIT 8`,
-    [...key, room.topic_seq, room.instruction_seq, slot, room.floor_seq],
+  const floorSeq = Number(room.floor_seq ?? 0);
+  const events = await tx.query<RoomEvent>(
+    `SELECT seq,actor,text,kind FROM room_event
+     WHERE tenant=$1 AND room=$2 AND seq >= $3 AND kind IN ('question','answer')
+     ORDER BY seq DESC`,
+    [...key, floorSeq],
   );
+  const material = roomMaterial(events.rows, entry, {
+    slot,
+    topicSeq: room.topic_seq,
+    instructionSeq: room.instruction_seq,
+    floorSeq,
+  });
+  // Missing public prompt, hidden instruction or floor violation: never fall
+  // back to stale material or dispatch a job without the current question.
+  if (!material.some((e) => e.seq === room.instruction_seq)) {
+    await pauseRoom(tx, tenant, id, "缺少公开原题，已暂停");
+    return false;
+  }
   await tx.query(
     `INSERT INTO room_job(tenant,room,id,revision,slot,events,device,agent_id,role_text,legacy)
      SELECT tenant,id,$3,revision,$4,$5,$6,$7,$8,$9 FROM room WHERE tenant=$1 AND id=$2`,
@@ -738,7 +766,7 @@ async function schedule(
       ...key,
       randomUUID(),
       slot,
-      JSON.stringify(roomContext(events.rows)),
+      JSON.stringify(material),
       target.device,
       target.agent_id,
       target.role_text,

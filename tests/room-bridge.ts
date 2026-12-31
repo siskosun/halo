@@ -253,8 +253,9 @@ try {
       assert.equal(sent.get(uuid!), "【A · Codex】\n测试回答");
       await send("A 再问");
       const { job: second } = await rpc({ op: "room_poll", roomId });
-      assert(
-        second.events.some((e: { text: string }) => e.text === "测试回答"),
+      assert.deepEqual(
+        second.events.map((e: { text: string }) => e.text),
+        ["再问"],
       );
       await rpc({
         op: "room_result",

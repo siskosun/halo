@@ -1,0 +1,164 @@
+{
+  "note": "虚构合成样例：一期单问只组装本次问题，讨论与接力按当前主题取公开上下文。供 siskosun/Agent-chat#16 M16 直接消费。",
+  "scenario": {
+    "description": "A 蓝色、B 绿色与第三条无关旧历史；另含加入前问题、非公开的暂停说明，以及讨论中的补充、改向与已公开回答。",
+    "floorSeq": 4,
+    "events": [
+      { "seq": 1, "actor": "A", "kind": "question", "text": "无关历史：午饭吃什么" },
+      { "seq": 2, "actor": "B", "kind": "answer", "text": "无关历史：面条" },
+      { "seq": 3, "actor": "A", "kind": "question", "text": "加入前的问题" },
+      { "seq": 4, "actor": "A", "kind": "paused", "text": "已暂停说明" },
+      { "seq": 5, "actor": "A", "kind": "question", "text": "A 问蓝色" },
+      { "seq": 6, "actor": "B", "kind": "answer", "text": "B 答蓝色" },
+      { "seq": 7, "actor": "B", "kind": "question", "text": "B 问绿色" },
+      { "seq": 8, "actor": "A", "kind": "answer", "text": "A 答绿色" },
+      { "seq": 9, "actor": "A", "kind": "question", "text": "讨论：配色方案" },
+      { "seq": 10, "actor": "A", "kind": "answer", "text": "A 第一轮回答" },
+      { "seq": 11, "actor": "A", "kind": "question", "text": "补充：只谈室内" },
+      { "seq": 12, "actor": "B", "kind": "answer", "text": "B 第二轮回答" },
+      { "seq": 13, "actor": "B", "kind": "question", "text": "B 改问户外" },
+      { "seq": 14, "actor": "A", "kind": "answer", "text": "A 针对户外回答" },
+      { "seq": 15, "actor": "B", "kind": "answer", "text": "B 针对户外回答" },
+      { "seq": 16, "actor": "A", "kind": "question", "text": "本期问题：只答颜色" },
+      { "seq": 17, "actor": "B", "kind": "question", "text": "换词问题：只答形状" }
+    ]
+  },
+  "legacyJob": {
+    "roomId": "11111111-1111-4111-a111-111111111111",
+    "jobId": "22222222-2222-4222-a222-222222222222",
+    "revision": 3,
+    "slot": "A",
+    "events": [{ "seq": 16, "actor": "A", "text": "本期问题：只答颜色" }]
+  },
+  "steps": [
+    {
+      "name": "single-a-blue",
+      "entry": "single",
+      "slot": "A",
+      "topicSeq": 5,
+      "instructionSeq": 5,
+      "floorSeq": 4,
+      "upToSeq": 6,
+      "expected": [{ "seq": 5, "actor": "A", "text": "A 问蓝色" }]
+    },
+    {
+      "name": "single-b-green",
+      "entry": "single",
+      "slot": "B",
+      "topicSeq": 7,
+      "instructionSeq": 7,
+      "floorSeq": 4,
+      "upToSeq": 8,
+      "expected": [{ "seq": 7, "actor": "B", "text": "B 问绿色" }]
+    },
+    {
+      "name": "single-a-after-discussion",
+      "entry": "single",
+      "slot": "A",
+      "topicSeq": 16,
+      "instructionSeq": 16,
+      "floorSeq": 4,
+      "upToSeq": 16,
+      "expected": [{ "seq": 16, "actor": "A", "text": "本期问题：只答颜色" }]
+    },
+    {
+      "name": "single-b-swapped-words",
+      "entry": "single",
+      "slot": "B",
+      "topicSeq": 17,
+      "instructionSeq": 17,
+      "floorSeq": 4,
+      "upToSeq": 17,
+      "expected": [{ "seq": 17, "actor": "B", "text": "换词问题：只答形状" }]
+    },
+    {
+      "name": "relay-first-a",
+      "entry": "relay",
+      "slot": "A",
+      "topicSeq": 9,
+      "instructionSeq": 9,
+      "floorSeq": 4,
+      "upToSeq": 9,
+      "expected": [
+        { "seq": 5, "actor": "A", "text": "A 问蓝色" },
+        { "seq": 6, "actor": "B", "text": "B 答蓝色" },
+        { "seq": 7, "actor": "B", "text": "B 问绿色" },
+        { "seq": 8, "actor": "A", "text": "A 答绿色" },
+        { "seq": 9, "actor": "A", "text": "讨论：配色方案" }
+      ]
+    },
+    {
+      "name": "relay-after-a-answer-for-b",
+      "entry": "relay",
+      "slot": "B",
+      "topicSeq": 9,
+      "instructionSeq": 9,
+      "floorSeq": 4,
+      "upToSeq": 10,
+      "expected": [
+        { "seq": 5, "actor": "A", "text": "A 问蓝色" },
+        { "seq": 6, "actor": "B", "text": "B 答蓝色" },
+        { "seq": 7, "actor": "B", "text": "B 问绿色" },
+        { "seq": 8, "actor": "A", "text": "A 答绿色" },
+        { "seq": 9, "actor": "A", "text": "讨论：配色方案" },
+        { "seq": 10, "actor": "A", "text": "A 第一轮回答" }
+      ]
+    },
+    {
+      "name": "relay-supplement-for-b",
+      "entry": "relay",
+      "slot": "B",
+      "topicSeq": 9,
+      "instructionSeq": 11,
+      "floorSeq": 4,
+      "upToSeq": 11,
+      "expected": [
+        { "seq": 5, "actor": "A", "text": "A 问蓝色" },
+        { "seq": 6, "actor": "B", "text": "B 答蓝色" },
+        { "seq": 7, "actor": "B", "text": "B 问绿色" },
+        { "seq": 8, "actor": "A", "text": "A 答绿色" },
+        { "seq": 9, "actor": "A", "text": "讨论：配色方案" },
+        { "seq": 10, "actor": "A", "text": "A 第一轮回答" },
+        { "seq": 11, "actor": "A", "text": "补充：只谈室内" }
+      ]
+    },
+    {
+      "name": "relay-second-round-a",
+      "entry": "relay",
+      "slot": "A",
+      "topicSeq": 9,
+      "instructionSeq": 11,
+      "floorSeq": 4,
+      "upToSeq": 12,
+      "expected": [
+        { "seq": 5, "actor": "A", "text": "A 问蓝色" },
+        { "seq": 6, "actor": "B", "text": "B 答蓝色" },
+        { "seq": 7, "actor": "B", "text": "B 问绿色" },
+        { "seq": 8, "actor": "A", "text": "A 答绿色" },
+        { "seq": 9, "actor": "A", "text": "讨论：配色方案" },
+        { "seq": 10, "actor": "A", "text": "A 第一轮回答" },
+        { "seq": 11, "actor": "A", "text": "补充：只谈室内" },
+        { "seq": 12, "actor": "B", "text": "B 第二轮回答" }
+      ]
+    },
+    {
+      "name": "relay-redirect-a-budget-eight",
+      "entry": "relay",
+      "slot": "A",
+      "topicSeq": 9,
+      "instructionSeq": 13,
+      "floorSeq": 4,
+      "upToSeq": 15,
+      "expected": [
+        { "seq": 8, "actor": "A", "text": "A 答绿色" },
+        { "seq": 9, "actor": "A", "text": "讨论：配色方案" },
+        { "seq": 10, "actor": "A", "text": "A 第一轮回答" },
+        { "seq": 11, "actor": "A", "text": "补充：只谈室内" },
+        { "seq": 12, "actor": "B", "text": "B 第二轮回答" },
+        { "seq": 13, "actor": "B", "text": "B 改问户外" },
+        { "seq": 14, "actor": "A", "text": "A 针对户外回答" },
+        { "seq": 15, "actor": "B", "text": "B 针对户外回答" }
+      ]
+    }
+  ]
+}

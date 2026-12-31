@@ -39,6 +39,59 @@ export function parseRoom(text: string) {
   return { kind: "question", slot: match[1] as Slot, question } as const;
 }
 
+export type RoomEntry = "single" | "relay";
+export type RoomEvent = PublicEvent & { kind: string };
+export type RoomCursor = {
+  slot: string;
+  topicSeq: number | null;
+  instructionSeq: number | null;
+  floorSeq: number;
+};
+
+// Single questions only carry the current instruction. Relay turns keep the
+// public topic, effective supplements/redirects, and the latest public answer
+// from another participant. Unpublished, withdrawn and pre-join events never
+// qualify; the result still passes through roomContext's 8-item/4000 budget.
+export function roomMaterial(
+  events: RoomEvent[],
+  entry: RoomEntry,
+  cursor: RoomCursor,
+): PublicEvent[] {
+  const visible = events.filter(
+    (e) =>
+      (e.kind === "question" || e.kind === "answer") &&
+      e.seq >= cursor.floorSeq,
+  );
+  const instruction = visible.find(
+    (e) => e.seq === cursor.instructionSeq && e.kind === "question",
+  );
+  if (!instruction) return [];
+  if (entry === "single")
+    return [
+      {
+        seq: instruction.seq,
+        actor: instruction.actor,
+        text: instruction.text,
+      },
+    ];
+  const topic = visible.find(
+    (e) => e.seq === cursor.topicSeq && e.kind === "question",
+  );
+  if (!topic) return [];
+  const recent = [...visible].sort((a, b) => b.seq - a.seq);
+  const latestAnswer = recent.find(
+    (e) => e.kind === "answer" && e.seq > topic.seq && e.actor !== cursor.slot,
+  );
+  const followups = recent.filter(
+    (e) =>
+      e.kind === "question" && e.seq > topic.seq && e.seq <= instruction.seq,
+  );
+  const priority: PublicEvent[] = [topic, instruction];
+  if (latestAnswer) priority.push(latestAnswer);
+  priority.push(...followups, ...recent);
+  return roomContext(priority);
+}
+
 // Pinned public events come first in the budget, then recent history.
 export function roomContext(priority: PublicEvent[]) {
   let remaining = 4000;
