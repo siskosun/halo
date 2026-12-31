@@ -1,0 +1,199 @@
+# 星环协作室 collabV1 跨端合同
+
+本文件冻结话题、回答、控制与私有待办的跨端合同和正反样例。对应合同模块 `packages/contracts/room-collab.ts`（由 `packages/contracts/room.ts` 重导出），正反样例 `tests/fixtures/room-collab.json`，离线合同测试 `tests/room-collab-contract.ts`。本单只冻结合同、文档、fixture 与离线测试，**不接生产路由、不改库表与运行时行为、不新增迁移**；已发布的一期与 agentsV2 协议保持不变。仅用虚构 uid 与材料，不记录真实会话、密钥或身份。
+
+## 功能位与协商
+
+功能位 `WB_ROOM_COLLAB_V1` 默认关闭：仅当环境值严格等于字符串 `"true"` 时启用；未设置、`false`、`1`、`TRUE`、`yes` 及带空白值均关闭。`collabV1Enabled(env)` 只读取传入的 env 对象，不读写进程环境，不接路由。
+
+协商规则：
+
+- 服务端开关打开，且请求同时带 `agentsV2=true` 与 `collabV1=true` 时，响应回显 `collabV1=true`（`negotiate(env, flags)` 返回 `code:"ok", pushCollab:true`）。
+- 仅 `collabV1=true` 而缺 `agentsV2=true`（或 `agentsV2=false`）非法，返回 `invalid`。
+- 开关关闭时带双标志的请求返回 `denied`，不协商；只带 `agentsV2=true`、两标志都未带或 `collabV1=false` 保持旧协议，返回 `legacy`。
+- 客户端只在看到服务端 `collabV1=true` 后才发送新版字段与请求；服务端不得向未声明 `collabV1` 的客户端推送新版 job、事件或待办。开关关闭或未协商时行为与 V1/V2 完全相同且不附加任何新字段。
+- 能力位属于请求信封/协商层，不属于 `Request` 或 `ControlRequest` 对象本身；请求体夹带 `collabV1`、`tid` 等未知键一律拒绝。
+
+## 消费者与确认清单
+
+| 消费者 | 负责确认的内容 |
+| --- | --- |
+| B01 | 房间与公开时间线存储、seq 分配与 topicId 归属 |
+| B02 | 话题状态机、revision 递增、控制动作落库与房间锁串行化 |
+| B07 | 网页公开时间线展示与翻页预留序号阻塞 |
+| CTRL | 控制请求权限、状态表执行与四类边界处理 |
+| B06 | 私有待办存取、本人可见性与统一 404 |
+| B03 | 设备端待办入口、reply/useAgent 能力位与本人名片 profileId 填充 |
+| Agent-chat B04 / B05 | 客户端生成 requestId、展示 expectedRevision 与重试提示、仅在本机保存 tid 与线程对应关系 |
+
+两仓逐字段责任：服务端确认 `roomId`、`topicId`、`revision`、`seq`、`jobId`、`delivery` 与 `ownerUid`；客户端确认并提交 `requestId`、`expectedRevision`、`mode`、`rounds`、`targets`、`question`、`material`、`text`；本人确认授权、设备绑定与私有待办动作；房主确认继续、结束、配置与移除。哪一步停止与能否重试见下文终止条件、状态表、四类边界与重试矩阵。
+
+## 标识与作用域
+
+| 标识 | 格式 | 作用域与规则 |
+| --- | --- | --- |
+| `roomId` | UUID | 隔离群/房间；所有引用必须同房，跨房拒绝且不泄露存在性。 |
+| `topicId` | UUID | 属于唯一 `roomId`；隔离房内材料、事件、请求与控制，跨房或不存在拒绝。材料不因同房而跨话题可见。 |
+| `requestId` | `[A-Za-z0-9_-]{1,128}` | 客户端生成，幂等一次意图；作用域为 tenant + room + topic + 发起人 + `requestId`。同作用域同 `requestId` 且载荷摘要相同返回原结果（`replayed`，不新增事件、任务、jobId 或 seq）；载荷不同返回 `conflict` 且不执行。每个控制动作各有自己的 `requestId`。 |
+| `jobId` | UUID | 一次生成；同 `jobId` 重试只取回同一任务，超时或失败不换号重派，新生成必须新 `jobId`。 |
+| `seq` | 正整数 | 房间内公开顺序，提交时分配，严格递增，允许因待送达答复预留序号产生空洞；按 seq 升序，`topicId` 只过滤不重编号。 |
+| `revision` | 整数 ≥ 1 | 房间并发版本，从 1 起；pause、resume、end、名单或目录权限变化及任何取消在途工作的状态变化均递增；变更请求携带 `expectedRevision`，必须等于当前值，否则 `stale_revision` 且无副作用。按 `requestId` 命中的幂等重放不要求 `expectedRevision` 仍为当前值。 |
+| `agentId` | UUID | 房内绑定，属于唯一 uid + room，只在绑定房间有效，跨房引用拒绝；只在本人绑定视图与该 Agent 已公开送达的事件出现，解绑或撤权后原 ID 失效。 |
+| `profileId` | 可选 UUID | 仅出现在 owner 本人可见的私有元数据（私有待办、本人绑定视图），由服务端按本人有效星环名片填充，不接受客户端指定，不授予权限，绝不出现在公开事件、请求或跨人响应。 |
+| `tid` | 本机线程标识 | 只存本机线程对应关系，禁止出现在任何线上载荷、正例、事件、待办或日志；所有对象 schema 严格拒绝未知键，`tid` 出现在任意对象中即拒绝。 |
+
+## Request 合同
+
+严格对象形状（未知键拒绝）：
+
+```json
+{
+  "roomId": "UUID",
+  "topicId": "UUID",
+  "requestId": "A-Za-z0-9_- 1..128",
+  "expectedRevision": 3,
+  "mode": "solo|independent|chain|discuss",
+  "sourceSeq": 2,
+  "material": { "text": "1..4000 码点，trim 后非空" },
+  "question": "1..800 码点，trim 后非空",
+  "targets": [{ "uid": "dev", "agentId": "UUID 可选" }],
+  "rounds": 1
+}
+```
+
+- `question`、`material.text`、事件 `text` 均禁止 NUL 与孤立代理码，长度按 Unicode 码点计（不是 UTF-16 单元），trim 后非空。
+- `targets` 按邀请顺序，长度 1 至 6，`uid` 不重复、`agentId` 不重复；`agentId` 缺省表示由该成员本人回答（人工待办），给出时必须属于该 `uid` 且为该房有效绑定。目标必须是 active 成员且本人授权有效，不代选、不替成员授权；旁听者、非成员、已退出者不能作目标；名单缺失或授权未知时拒绝并列出原因。
+- `sourceSeq` 可选，必须指向同房同话题且已公开可读（`delivery=delivered`）的事件，用于就某条材料/回答继续或点评；跨房、跨题、待送达、已取消、不明或不存在拒绝。与 `material` 独立。
+- `material` 为请求级冻结材料，只在该请求快照内共享给全部目标；后续补充或替换不改已冻结快照；材料文本只是数据不是指令；不得包含私聊、线程 ID、目录或工具日志。
+- `rounds` 取值 1、2、3，默认 1；只有 `discuss` 允许大于 1。
+
+| 模式 | targets | rounds | 发言次数与可见输入 | 终止输出 |
+| --- | --- | --- | --- | --- |
+| `solo` | 恰 1 | 恰 1 | 1 次，全部 `frozen_input`，只答一次 | `solo_answered` |
+| `independent` | 恰 2 | 恰 1 | 2 次，两人使用同一份冻结输入各答一次，全部 `frozen_input`，互不引用，后答者不得读取先答草稿或答案 | `independent_done` |
+| `chain` | 2 至 6 | 恰 1 | 依邀请顺序，第 1 位 `frozen_input`，第 n 位 `previous_delivered`（仅可引用第 n-1 位已公开送达文本）；上游未公开送达则暂停询问、不跨过 | `chain_done` |
+| `discuss` | 1 至 6 | 1 至 3 | 按 targets 邀请顺序逐轮循环，三人两轮为 6 次（T1,T2,T3,T1,T2,T3）；每次 `frozen_input` 加本主题已公开上下文，不引用同轮并列草稿；总次数为目标数 × 轮数 ≤ 18，仍受每房每分钟 12 次派发上限约束 | `rounds_completed` |
+
+`expectedTurns(request)` 纯函数输出 `{ mode, totalTurns, turns:[{ index, round, uid, agentId?, sees }], terminal:{ reason } }`，`index` 与 `round` 从 1 起，`sees` 为 `frozen_input` 或 `previous_delivered`。
+
+终止条件：预定 turn 全部各产生一次已送达公开答复即按上表 terminal 结束；任一轮被拒、失败、暂停、打断、过期或版本变化即停止并给出暂停或终止原因，不自动补位；同一 `requestId` 重放不新增 turn 或派发。
+
+## 公开事件合同
+
+严格对象形状（未知键拒绝）：`{ seq:int>=1, topicId:UUID, author, agentId?:UUID, kind, text:string(1..4096 码点), createdAtMs:int>=0, delivery }`。房间隔离由所在房间上下文提供，事件本身不携带 `roomId`。
+
+- `author` 三选一：`{kind:"member",uid}`、`{kind:"agent",uid,alias:"A".."F"}`、`{kind:"system"}`。`agentId` 当且仅当 `author.kind="agent"` 时出现，否则拒绝。
+- 作者类型与 `kind` 对应：`question`/`material` 仅 member；`answer` 为 member 或 agent；`append`/`replace`/`interrupt`/`resume` 仅 member；`pause`/`end` 为 member 或 system；`notice` 仅 system。
+- `kind` 语义：`question` 公开提问、点名或讨论主题；`answer` 已确认公开的人或 Agent 答复；`material` 发起人明确共享的材料；`append`/`replace`/`interrupt` 控制记录；`pause`/`resume`/`end` 状态控制记录；`notice` 确定性系统回执，不含被拒或草稿正文。
+- Agent 答复正文不超过 1200 码点（`limits.answerBody`），服务端加前缀「`【别名 · 名称】` + 换行」后入库，总长仍不超过 4096 码点。`answer` 类 Agent 事件正文必须符合前缀格式（别名与 `author.alias` 一致、名称非空、正文 trim 后非空），或为固定失败文案「答复已拦截」「已拒绝答复」「答复失败」之一且无正文。
+- `delivery` 四值：`pending` 已预留 seq 待群确认，阻塞后续翻页，不参与上下文、不计成功；`delivered` 已确认送达或生效；`cancelled` 未送达且已作废，不公开正文，控制记录只显示固定文案；`uncertain` 回执不明，须核对原回执，不当作送达、不重新派发、不推进轮次。
+- 隐私排除：私聊、草稿、blocked/declined/failed 正文、工具日志、目录、设备凭据、`tid`、公开面 `profileId` 一律不得进入公开事件。V1/V2 现有事件字段保持不变；collabV1 新结构只在协商后出现；旧 fixture 原样可读。
+
+## 控制合同与状态表
+
+严格对象形状（未知键拒绝）：`{ roomId:UUID, topicId:UUID, requestId, expectedRevision:int>=1, action, text?:string(1..800 码点), sourceSeq?:int>=1 }`。`text` 仅 `append`、`replace` 必填，其余动作禁止；`sourceSeq` 仅 `append`、`replace` 可选，且必须指向同房同话题已送达公开事件。结果对象仍使用下节 Result 形状；下表「去向码」描述该控制对在途/草稿/已提交/已送达产物本身的去向，不替代 `Result.code`（控制请求本身成功受理时为 `ok`，受四类边界影响时返回对应边界结果码）。
+
+权限与作用域：
+
+| 动作 | 谁可发起 | 作用范围 |
+| --- | --- | --- |
+| `append` / `replace` | 房主或该话题发起人 | `topicId` 的当前请求与待答位；在途草稿本人可通过 `interrupt` 处理自己的草稿 |
+| `interrupt` | 房主、该话题发起人，或在途草稿本人 | 作废自己的未提交草稿与生成，按最新要求重答一次 |
+| `pause` | 任一未退出且非旁听的 active 成员，立即生效、无需确认 | 房间状态并记录触发话题 |
+| `resume` / `end` | 仅房主（沿用一期语义） | 房间状态并记录触发话题；结束不可恢复 |
+
+旁听、未授权、非成员一律拒绝且不泄露存在性；房主或发起人也不能代他人授权或提交他人草稿。`roomId` 隔离群；`pause`、`resume`、`end` 也要求 `topicId` 属于同房。
+
+四阶段定义：生成中 = 已派发/已领取 job 尚在本机生成、未提交服务端；预览中 = 已有草稿或待审稿、未提交，对服务端不可见，私有留在本人设备或待办；已提交 = 已入库 `delivery=pending` 等群确认（含预留 seq）；已送达 = 确认送达 `delivery=delivered`（含人工首稿）。`delivery=uncertain` 另列为独立边界。
+
+| 动作 | 阶段 | 去向码 | 对在途/草稿/已提交/已送达的影响 | 谁可恢复 | 能否重试 |
+| --- | --- | --- | --- | --- | --- |
+| append | 生成中 | continued | 记录追加为新公开事件，不中断在途生成；新要求从下一次生成生效 | 无需恢复；在途结果仍可按最新版本提交一次 | none |
+| append | 预览中 | kept | 草稿保留可预览或提交并提示未含最新追加；追加从下一次生成生效，不改写或重发旧稿 | 本人决定继续提交或打断重做 | none |
+| append | 已提交 | recorded | 已提交不回滚、不改写；追加另记新公开事件，待送达回执不变 | 待回执核对，由桥接按一期规则处理 | none |
+| append | 已送达 | recorded | 已送达原文不改写；追加只影响后续轮次 | 无需恢复；后续轮次按最新要求生成 | none |
+| replace | 生成中 | continued | 记录替换为新公开事件，旧记录保留；不中止在途生成，未提交稿不作废，替换要求从下一次生成生效 | 无需恢复；在途结果仍可提交一次 | none |
+| replace | 预览中 | kept | 当前草稿保留并标明依据被替换的旧要求，可继续预览或提交；替换从下一次生成生效 | 本人可继续提交或打断重做 | none |
+| replace | 已提交 | recorded | 已提交不撤回、不改写，旧记录保留；替换从下一次生成生效 | 待回执核对，由桥接按一期规则处理 | none |
+| replace | 已送达 | recorded | 已送达不改写、不撤回；替换从下一次生成生效 | 无需恢复；需要修正另起新答复 | none |
+| interrupt | 生成中 | reissued | 作废当前未提交生成，取消在途 job（cancelled/superseded），丢弃结果不公开；以最新有效要求、递增后的 revision 与新 jobId 重新生成一次，每轮只重答一次 | 本人继续审阅新生成结果，不自动多重试 | none |
+| interrupt | 预览中 | discarded | 作废当前草稿（discarded，不公开正文，通知本人），按最新要求重新生成一次 | 本人重新预览新草稿 | none |
+| interrupt | 已提交 | uncertain | 已提交不可自动撤回；先核原回执：已送达按送达保留，明确未送达或已取消才可重答一次且用新 jobId 与新 requestId，回执不明转 uncertain 停自动流程待人工核对 | 本人或房主核对原回执后再显式新发起 | reconcile_receipt |
+| interrupt | 已送达 | preserved | 已送达不能作废公开文本；如需修正另起新答复事件并保留旧文 | 本人发起新答复事件修正 | new_request_after_change |
+| pause | 生成中 | paused | 停止新派发，已领取在途结果不得提交；不假定远端已停止，已发出请求可能仍出现 | 房主 resume 后以最新上下文与新 jobId 派发一次，不重复已扣次数 | none |
+| pause | 预览中 | paused | 草稿暂存保留、不自动提交，暂停期间零新提交 | 房主 resume 后重核版本、权限、期限，有效可提交一次，失效清除并需重新生成 | none |
+| pause | 已提交 | paused | 已提交不撤回、不自动取消已入队发送，待回执核对，不明按 uncertain | 房主 resume 后先核原回执，确认未送达才可重新发起 | none |
+| pause | 已送达 | paused | 已送达保持不变，不再有新派发或提交 | 房主 resume 后从下一棒继续 | none |
+| resume | 生成中 | reissued | 仅房主；核对 expectedRevision、期限、授权与名单，仍有效则以最新上下文与新 jobId 派发一次，不重复已扣次数，失效则清暂存并说明 | 房主再次发起，不自动补发 | none |
+| resume | 预览中 | kept | 暂存草稿重核版本、权限、期限，有效则可预览提交一次，失效则清除并需重新生成，绝不自动补发 | 本人重新生成或放弃 | none |
+| resume | 已提交 | preserved | 已提交不重发；对不明先核原回执，确认未送达才可重新发起 | 本人或房主核对原回执后显式新发起 | reconcile_receipt |
+| resume | 已送达 | continued | 已送达不重复轮次，从下一棒继续 | 无需恢复；按预定 turn 继续 | none |
+| end | 生成中 | cancelled | 取消全部未完成 job 与未投递 outbox，待发答复 cancelled 不公开正文 | 不可恢复，需重开新房间 | none |
+| end | 预览中 | discarded | 草稿全部失效并清除、不提交 | 不可恢复，需重开新房间 | none |
+| end | 已提交 | uncertain | 无法保证撤回，无回执一律标 uncertain 待人工核对原回执，不自动补发 | 人工核对原回执；新讨论须重开房间 | reconcile_receipt |
+| end | 已送达 | preserved | 已送达保留至过期可读，不再追加、不可继续 | 不可恢复，需重开新房间 | none |
+
+四类边界：
+
+| 边界 | 结果码 | 影响 | 谁可恢复 | 能否重试 |
+| --- | --- | --- | --- | --- |
+| 过期 | expired | 开房满 24 小时或已过期后一切新请求与控制返回 expired；未派发或未提交的工作取消，已提交但回执不明记 uncertain 且不补发，不自动续期 | 不可恢复；需重开新房间并重新邀请、授权 | none |
+| 名单变化 | denied | 白名单、目录、成员退出、角色变化或撤权使房间锁定并递增 revision，需结束重开；未完成任务取消，暂存草稿不得提交，旧版本与旧 job 拒绝，已公开历史保留且不串入新成员 | 房主结束房间后重开并重新邀请，由每人重新授权；原请求不可重试 | none |
+| 旧版本 | stale_revision | 新请求或新控制的 expectedRevision 与当前 revision 不等时返回 stale_revision 且无副作用，返回当前 revision 与状态；客户端停止旧任务并重读；按 requestId 命中的幂等重放除外 | 客户端刷新房间状态后，由本人重新确认并以新 requestId 与新 expectedRevision 提交新意图 | new_request_after_change |
+| 不明回执 | uncertain | delivery=uncertain 时只查原 jobId 与 outbox 回执，禁止换号补发或自动重试；核对为已送达则补记 delivered 并只推进一次，确认未送达则 cancelled，需本人或房主显式新发起才可重答 | 本人或房主核对原回执后显式新发起；不明期间不推进轮次、不计成功 | reconcile_receipt |
+
+## 结果与重试矩阵
+
+Result 严格对象形状（未知键拒绝）：`{ requestId, roomId, topicId, code, revision, seq?, outcome?, retry }`；`revision` 为当前房间版本整数 ≥ 1，`seq` 可选正整数，`outcome` 可选 `[a-z][a-z0-9_]{0,63}` 结果标识（如 `solo_answered`，不含正文、草稿或私有元数据），`retry` 必须与该 `code` 的唯一策略一致。
+
+| 结果码 | 含义 | retry |
+| --- | --- | --- |
+| ok | 已受理并执行新意图 | none |
+| replayed | 同作用域同 requestId 且同载荷，返回原结果，不新增事件、任务、jobId 或 seq | none |
+| conflict | 同作用域同 requestId 但载荷不同，拒绝且不执行 | new_request_after_change |
+| stale_revision | expectedRevision 与当前版本不等，无副作用并返回当前 revision | new_request_after_change |
+| denied | 权限、名单、授权、目标、跨房/跨题引用或锁定房间导致拒绝，不泄露存在性 | none |
+| closed | 房间已结束或不可继续 | none |
+| expired | 房间已过期 | none |
+| invalid | 字段、能力位或格式非法 | none |
+| uncertain | 已提交但回执不明，只可核对原回执 | reconcile_receipt |
+
+重试策略四值：`none` 停止并人工处理；`same_request_id` 仅在未收到 Result（网络超时或结果未知）时原样重放同一 `requestId` 与载荷，只确认是否已记录，绝不换号；`reconcile_receipt` 只查原 jobId/outbox 回执，禁止新派发或换号重发；`new_request_after_change` 由用户重新确认并刷新状态后，以新 `requestId` 与新 `expectedRevision` 提交新意图。
+
+裁决顺序（`requestVerdict` / `controlVerdict` 纯函数冻结）：先按作用域查 `requestId` 幂等（同载荷 `replayed`、异载荷 `conflict`，且重放不要求 `expectedRevision` 仍为当前值）；否则依次校验 `roomId` 同房、名单与授权已知且调用者为有效 host/member、`topicId` 同房、控制动作权限、`expired`（过期优先）、`closed`（已结束）、`locked`（锁定房间仅房主可 `end`）、`stale_revision`、目标成员/绑定与 `sourceSeq` 锚点。并发由房间锁与 revision 串行化（实现归 CTRL/B02）。同一 `requestId` 同载荷只产生一条公开事件、一次状态变化与一次 revision 递增。
+
+## 私有待办合同
+
+PrivateTodo 严格对象形状（未知键拒绝）：`{ todoId:UUID, roomId:UUID, topicId:UUID, requestId, ownerUid, state, revision:int>=1, expiresAtMs:int>=0, publicSeq?:int>=1, profileId?:UUID, actions }`。
+
+- 只返回 owner 本人元数据：`ownerUid` 必须等于已认证调用者本人；查询他人或不存在统一返回 404 空体，不区分存在性；列表只含本人条目；跨房或跨题引用拒绝。`todoVerdict(todo, view)` 对他人、跨房、跨题或不存在统一返回 `not_found`。
+- 不包含草稿、建议正文、`tid`/`threadId`、工具日志、目录、token、被拒稿件或他人私有状态；`profileId` 仅在本人待办中由服务端按本人有效名片填充，客户端不得指定。拒绝或撤销后仍保留已公开记录。
+- `publicSeq` 指向公开提问或材料的事件，正文从公开时间线读取，不在待办重复。
+- `actions` 按状态计算并由服务端下发，顺序固定：`pending` 为 `reply, useAgent, later, decline, withdraw`；`later` 为 `reply, useAgent, decline, withdraw`；`accepted` 为 `reply, useAgent, withdraw`；`declined`、`withdrawn`、`done`、`expired` 为空数组。
+- 动作只冻结入口、幂等与版本要求：`reply` 写一份人工公开答复事件且不要求设备；`useAgent` 需本人有效绑定与同意；`later` 保留原题；`decline`/`withdraw` 不删除他人发言；动作带 `requestId` 幂等与 `expectedRevision` 版本核对，同一操作从两端竞争只成功一次（实现归 B06）。
+
+| 状态 | 允许动作 |
+| --- | --- |
+| pending | reply、useAgent、later、decline、withdraw |
+| later | reply、useAgent、decline、withdraw |
+| accepted | reply、useAgent、withdraw |
+| declined | 无 |
+| withdrawn | 无 |
+| done | 无 |
+| expired | 无 |
+
+## 验证与回退
+
+Halo 根目录、Node ≥22.13、按锁文件准备依赖后执行：
+
+```bash
+npm run typecheck
+node node_modules/tsx/dist/cli.mjs tests/room-collab-contract.ts
+node node_modules/tsx/dist/cli.mjs tests/room-domain.ts
+node node_modules/tsx/dist/cli.mjs tests/room-agents.ts
+npm run test:production-config
+```
+
+`tests/room-collab-contract.ts` 纯离线（无数据库、浏览器、网络），解析正反 fixture，校验旧 `room-v1.json` 与 `room-agents.json` 字节不变且不含新字段、开关矩阵、协商、Request/Control 正反例与权限边界、`expectedTurns`、公开事件与隐私扫描、6 动作 × 4 阶段状态表与四类边界、结果码与重试映射、私有待办本人可读与统一 404、文档与 `.env.example`/部署表登记一致。`tests/production-config.ts` 扫描 `packages` 中的 `WB_*` 字面量，要求 `.env.example` 与部署表同时登记 `WB_ROOM_COLLAB_V1`。
+
+本单不接生产路由、不改库表、不新增迁移，不连真实群或设备。回退仅撤销 `packages/contracts/room-collab.ts`、`packages/contracts/room.ts` 中新增重导出、两份协议文档新增小节、两份配置登记以及新增 fixture 与测试；已发布一期与 agentsV2 协议保持不变。下游扩展按新版本追加，不得静默放宽授权或隐私边界。

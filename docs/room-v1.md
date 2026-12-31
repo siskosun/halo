@@ -91,3 +91,7 @@ active / paused / ended ──开房满 24 小时──> 清除
 服务默认启用 V2，需配置与网页相同的群成员来源。回退先暂停或结束已使用新版管理或绑定的房间，再设 WB_ROOM_AGENTS_V2=false 重启服务及桥接。管理和新版 RPC 停用，已使用 V2 的房间停止调度，旧设备不能接收新版任务。未升级房间继续使用一期流程。保留追加迁移及历史表，勿直接运行不写 agent_id 的旧版服务。恢复时重新打开开关并检查状态。
 
 用隔离库运行 `node node_modules/tsx/dist/cli.mjs tests/room-agents.ts`，另回归一期 RPC、讨论、桥接与网页。模拟测试不覆盖真实群、双机或本机线程权限。
+
+## collabV1（默认关闭）
+
+新增话题、回答、控制与私有待办的跨端合同见 [collabV1 合同](room-collab.md)。功能位 `WB_ROOM_COLLAB_V1` 默认关闭，仅当值为 `true` 且请求同时带 `agentsV2=true` 与 `collabV1=true` 时启用并回显 `collabV1=true`。一期与 agentsV2 的字段、事件、任务与 fixture 保持不变；未声明 `collabV1` 的客户端不会收到新版字段、任务、事件或待办。本文档单不接生产路由、不新增迁移，仅冻结合同与样例。回退先关闭开关并撤销新增重导出与文档，旧协议不变。

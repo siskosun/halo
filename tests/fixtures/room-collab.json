@@ -1,0 +1,6697 @@
+{
+  "version": 1,
+  "flag": {
+    "name": "WB_ROOM_COLLAB_V1",
+    "cases": [
+      {
+        "id": "flag-default-off",
+        "env": {},
+        "expect": false
+      },
+      {
+        "id": "flag-other-key",
+        "env": {
+          "OTHER": "true"
+        },
+        "expect": false
+      },
+      {
+        "id": "flag-true",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "expect": true
+      },
+      {
+        "id": "flag-false",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "false"
+        },
+        "expect": false
+      },
+      {
+        "id": "flag-one",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "1"
+        },
+        "expect": false
+      },
+      {
+        "id": "flag-upper",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "TRUE"
+        },
+        "expect": false
+      },
+      {
+        "id": "flag-yes",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "yes"
+        },
+        "expect": false
+      },
+      {
+        "id": "flag-padded",
+        "env": {
+          "WB_ROOM_COLLAB_V1": " true"
+        },
+        "expect": false
+      }
+    ]
+  },
+  "negotiation": {
+    "positive": {
+      "agentsV2": true,
+      "collabV1": true
+    },
+    "cases": [
+      {
+        "id": "negotiation-enabled-both",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {
+          "agentsV2": true,
+          "collabV1": true
+        },
+        "expect": "ok"
+      },
+      {
+        "id": "negotiation-enabled-missing-collab",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {
+          "agentsV2": true
+        },
+        "expect": "legacy"
+      },
+      {
+        "id": "negotiation-enabled-legacy-v1",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {},
+        "expect": "legacy"
+      },
+      {
+        "id": "negotiation-enabled-collab-false",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {
+          "agentsV2": true,
+          "collabV1": false
+        },
+        "expect": "legacy"
+      },
+      {
+        "id": "negotiation-disabled-both",
+        "env": {},
+        "flags": {
+          "agentsV2": true,
+          "collabV1": true
+        },
+        "expect": "denied"
+      },
+      {
+        "id": "negotiation-disabled-false",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "false"
+        },
+        "flags": {
+          "agentsV2": true,
+          "collabV1": true
+        },
+        "expect": "denied"
+      },
+      {
+        "id": "negotiation-collab-without-agentsv2",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {
+          "collabV1": true
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "negotiation-collab-true-agentsv2-false",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {
+          "agentsV2": false,
+          "collabV1": true
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "negotiation-collab-without-agentsv2-disabled",
+        "env": {},
+        "flags": {
+          "collabV1": true
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "negotiation-unknown-flag",
+        "env": {
+          "WB_ROOM_COLLAB_V1": "true"
+        },
+        "flags": {
+          "agentsV2": true,
+          "collabV1": true,
+          "tid": "local-thread"
+        },
+        "expect": "invalid"
+      }
+    ]
+  },
+  "contexts": {
+    "active": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "member-qa": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "qa",
+        "role": "member"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "member-qa-owner": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "qa",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "qa",
+        "role": "member"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "draft-ops": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "ops"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "qa",
+        "role": "member"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "observer-lead": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "lead",
+        "role": "observer"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "left-gone": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "gone",
+        "role": "left"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "stale": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 4,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "expired": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": true,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "ended": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": true,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "locked": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": true,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "roster-missing": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": false,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "authorization-unknown": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": false,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "foreign-room": {
+      "roomId": "22222222-2222-4222-a222-222222222222",
+      "topicRoomId": "22222222-2222-4222-a222-222222222222",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "foreign-topic": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "22222222-2222-4222-a222-222222222222",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "unknown-topic": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": null,
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 2,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 3,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "pending"
+        },
+        {
+          "seq": 4,
+          "topicId": "44444444-4444-4444-a444-444444444444",
+          "delivery": "delivered"
+        },
+        {
+          "seq": 5,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "cancelled"
+        },
+        {
+          "seq": 6,
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "delivery": "uncertain"
+        }
+      ]
+    },
+    "no-events": {
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topicRoomId": "11111111-1111-4111-a111-111111111111",
+      "topicOwnerUid": "dev",
+      "draftOwners": [
+        "qa"
+      ],
+      "revision": 3,
+      "expired": false,
+      "ended": false,
+      "locked": false,
+      "rosterKnown": true,
+      "authorizationKnown": true,
+      "caller": {
+        "uid": "dev",
+        "role": "host"
+      },
+      "members": [
+        {
+          "uid": "dev",
+          "role": "host",
+          "authorized": true,
+          "agents": [
+            "55555555-5555-4555-a555-555555555555"
+          ]
+        },
+        {
+          "uid": "qa",
+          "role": "member",
+          "authorized": true,
+          "agents": [
+            "66666666-6666-4666-a666-666666666666"
+          ]
+        },
+        {
+          "uid": "ops",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ann",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "ben",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "cid",
+          "role": "member",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "lead",
+          "role": "observer",
+          "authorized": true,
+          "agents": []
+        },
+        {
+          "uid": "gone",
+          "role": "left",
+          "authorized": false,
+          "agents": []
+        }
+      ],
+      "events": []
+    }
+  },
+  "todoViews": {
+    "qa-active": {
+      "callerUid": "qa",
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topics": [
+        "33333333-3333-4333-a333-333333333333"
+      ]
+    },
+    "dev-active": {
+      "callerUid": "dev",
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topics": [
+        "33333333-3333-4333-a333-333333333333"
+      ]
+    },
+    "lead-observer": {
+      "callerUid": "lead",
+      "roomId": "11111111-1111-4111-a111-111111111111",
+      "topics": [
+        "33333333-3333-4333-a333-333333333333"
+      ]
+    },
+    "qa-other-room": {
+      "callerUid": "qa",
+      "roomId": "22222222-2222-4222-a222-222222222222",
+      "topics": [
+        "44444444-4444-4444-a444-444444444444"
+      ]
+    }
+  },
+  "requests": [
+    {
+      "id": "request-solo",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "solo",
+        "totalTurns": 1,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "solo_answered"
+        }
+      }
+    },
+    {
+      "id": "request-solo-agent-material",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-agent-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "从材料中选一个活动名称并说明理由",
+        "targets": [
+          {
+            "uid": "dev",
+            "agentId": "55555555-5555-4555-a555-555555555555"
+          }
+        ],
+        "sourceSeq": 2,
+        "material": {
+          "text": "候选名称：星海、晨光、青禾。仅作虚构材料。"
+        }
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "solo",
+        "totalTurns": 1,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "agentId": "55555555-5555-4555-a555-555555555555",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "solo_answered"
+        }
+      }
+    },
+    {
+      "id": "request-independent",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-indep-1",
+        "expectedRevision": 3,
+        "mode": "independent",
+        "question": "各自独立给出三个活动名称",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          }
+        ]
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "independent",
+        "totalTurns": 2,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 2,
+            "round": 1,
+            "uid": "qa",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "independent_done"
+        }
+      }
+    },
+    {
+      "id": "request-chain",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-chain-1",
+        "expectedRevision": 3,
+        "mode": "chain",
+        "question": "依次点评上一位的活动名称",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          },
+          {
+            "uid": "ops"
+          }
+        ],
+        "sourceSeq": 2
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "chain",
+        "totalTurns": 3,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 2,
+            "round": 1,
+            "uid": "qa",
+            "sees": "previous_delivered"
+          },
+          {
+            "index": 3,
+            "round": 1,
+            "uid": "ops",
+            "sees": "previous_delivered"
+          }
+        ],
+        "terminal": {
+          "reason": "chain_done"
+        }
+      }
+    },
+    {
+      "id": "request-discuss-two-rounds",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-discuss-2r",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "两轮讨论确定活动名称",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          },
+          {
+            "uid": "ops"
+          }
+        ],
+        "rounds": 2
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "discuss",
+        "totalTurns": 6,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 2,
+            "round": 1,
+            "uid": "qa",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 3,
+            "round": 1,
+            "uid": "ops",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 4,
+            "round": 2,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 5,
+            "round": 2,
+            "uid": "qa",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 6,
+            "round": 2,
+            "uid": "ops",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "rounds_completed"
+        }
+      }
+    },
+    {
+      "id": "request-discuss-default-rounds",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-discuss-default",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "一轮讨论确认候选名称",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          }
+        ]
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "discuss",
+        "totalTurns": 2,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 2,
+            "round": 1,
+            "uid": "qa",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "rounds_completed"
+        }
+      }
+    },
+    {
+      "id": "request-discuss-six-three-max",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-discuss-max",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "三人以上两轮以上讨论活动名称",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          },
+          {
+            "uid": "ops"
+          },
+          {
+            "uid": "ann"
+          },
+          {
+            "uid": "ben"
+          },
+          {
+            "uid": "cid"
+          }
+        ],
+        "rounds": 3
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "discuss",
+        "totalTurns": 18,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 2,
+            "round": 1,
+            "uid": "qa",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 3,
+            "round": 1,
+            "uid": "ops",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 4,
+            "round": 1,
+            "uid": "ann",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 5,
+            "round": 1,
+            "uid": "ben",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 6,
+            "round": 1,
+            "uid": "cid",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 7,
+            "round": 2,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 8,
+            "round": 2,
+            "uid": "qa",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 9,
+            "round": 2,
+            "uid": "ops",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 10,
+            "round": 2,
+            "uid": "ann",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 11,
+            "round": 2,
+            "uid": "ben",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 12,
+            "round": 2,
+            "uid": "cid",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 13,
+            "round": 3,
+            "uid": "dev",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 14,
+            "round": 3,
+            "uid": "qa",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 15,
+            "round": 3,
+            "uid": "ops",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 16,
+            "round": 3,
+            "uid": "ann",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 17,
+            "round": 3,
+            "uid": "ben",
+            "sees": "frozen_input"
+          },
+          {
+            "index": 18,
+            "round": 3,
+            "uid": "cid",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "rounds_completed"
+        }
+      }
+    },
+    {
+      "id": "request-question-800-codepoints",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-emoji-800",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "solo",
+        "totalTurns": 1,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "solo_answered"
+        }
+      }
+    },
+    {
+      "id": "request-replay-same",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "replayed",
+      "scope": "active",
+      "stored": {
+        "requestId": "req-solo-1",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "actorUid": "dev",
+        "payload": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "req-solo-1",
+          "expectedRevision": 3,
+          "mode": "solo",
+          "question": "给活动取个名字",
+          "targets": [
+            {
+              "uid": "dev"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "request-replay-conflict",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "改为另一个题目",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "conflict",
+      "scope": "active",
+      "stored": {
+        "requestId": "req-solo-1",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "actorUid": "dev",
+        "payload": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "req-solo-1",
+          "expectedRevision": 3,
+          "mode": "solo",
+          "question": "给活动取个名字",
+          "targets": [
+            {
+              "uid": "dev"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "request-replay-stale-still-replayed",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "replayed",
+      "scope": "stale",
+      "stored": {
+        "requestId": "req-solo-1",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "actorUid": "dev",
+        "payload": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "req-solo-1",
+          "expectedRevision": 3,
+          "mode": "solo",
+          "question": "给活动取个名字",
+          "targets": [
+            {
+              "uid": "dev"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "request-replay-other-topic-new",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "44444444-4444-4444-a444-444444444444",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "ok",
+      "scope": "active",
+      "expected": {
+        "mode": "solo",
+        "totalTurns": 1,
+        "turns": [
+          {
+            "index": 1,
+            "round": 1,
+            "uid": "dev",
+            "sees": "frozen_input"
+          }
+        ],
+        "terminal": {
+          "reason": "solo_answered"
+        }
+      },
+      "stored": {
+        "requestId": "req-solo-1",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "actorUid": "dev",
+        "payload": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "req-solo-1",
+          "expectedRevision": 3,
+          "mode": "solo",
+          "question": "给活动取个名字",
+          "targets": [
+            {
+              "uid": "dev"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "request-stale-revision",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-stale",
+        "expectedRevision": 2,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "stale_revision",
+      "scope": "active"
+    },
+    {
+      "id": "request-expired",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-expired",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "expired",
+      "scope": "expired"
+    },
+    {
+      "id": "request-ended",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-ended",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "closed",
+      "scope": "ended"
+    },
+    {
+      "id": "request-locked",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-locked",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "locked"
+    },
+    {
+      "id": "request-roster-missing",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-roster",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "roster-missing"
+    },
+    {
+      "id": "request-authorization-unknown",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-auth",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "authorization-unknown"
+    },
+    {
+      "id": "request-caller-observer",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-observer",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "observer-lead"
+    },
+    {
+      "id": "request-caller-left",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-left",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "left-gone"
+    },
+    {
+      "id": "request-cross-room",
+      "request": {
+        "roomId": "22222222-2222-4222-a222-222222222222",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-cross-room",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-topic-foreign",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-topic-foreign",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "foreign-topic"
+    },
+    {
+      "id": "request-topic-unknown",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-topic-unknown",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "unknown-topic"
+    },
+    {
+      "id": "request-target-observer",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-target-observer",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "lead"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-target-left",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-target-left",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "gone"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-target-unknown",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-target-unknown",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "nobody"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-target-agent-foreign",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-agent-foreign",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev",
+            "agentId": "66666666-6666-4666-a666-666666666666"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-target-agent-unbound",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-agent-unbound",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev",
+            "agentId": "77777777-7777-4777-a777-777777777777"
+          }
+        ]
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-source-cross-topic",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-source-topic",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 4
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-source-pending",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-source-pending",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 3
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-source-cancelled",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-source-cancelled",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 5
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-source-uncertain",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-source-uncertain",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 6
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-source-missing",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-source-missing",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 99
+      },
+      "expect": "denied",
+      "scope": "active"
+    },
+    {
+      "id": "request-source-no-events",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-source-no-events",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 1
+      },
+      "expect": "denied",
+      "scope": "no-events"
+    },
+    {
+      "id": "request-missing-room",
+      "request": {
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-bad-room-uuid",
+      "request": {
+        "roomId": "room-1",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-missing-topic",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-bad-requestid",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req solo!",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-requestid-too-long",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-missing-expectedrevision",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-expectedrevision-zero",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 0,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-mode-unknown",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "broadcast",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-source-seq-zero",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "sourceSeq": 0
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-material-empty",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "material": {
+          "text": "   "
+        }
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-material-too-long",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "material": {
+          "text": "料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料料"
+        }
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-material-unknown-key-tid",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "material": {
+          "text": "虚构材料",
+          "tid": "local"
+        }
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-material-unknown-key-token",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "material": {
+          "text": "虚构材料",
+          "token": "secret"
+        }
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-material-unknown-key-directory",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "material": {
+          "text": "虚构材料",
+          "directory": []
+        }
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-question-empty",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "   ",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-question-nul",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "活动\u0000名称",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-question-lone-surrogate",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "\ud800",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-question-too-long",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名名",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-question-too-long-emoji",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-targets-empty",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": []
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-targets-seven",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          },
+          {
+            "uid": "ops"
+          },
+          {
+            "uid": "ann"
+          },
+          {
+            "uid": "ben"
+          },
+          {
+            "uid": "cid"
+          },
+          {
+            "uid": "eve"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-target-duplicate-uid",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "independent",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-target-duplicate-agent",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "independent",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev",
+            "agentId": "55555555-5555-4555-a555-555555555555"
+          },
+          {
+            "uid": "qa",
+            "agentId": "55555555-5555-4555-a555-555555555555"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-target-unknown-key",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev",
+            "profileId": "99999999-9999-4999-a999-999999999999"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-solo-two-targets",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-solo-rounds-two",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "rounds": 2
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-independent-one-target",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "independent",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-independent-three-targets",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "independent",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          },
+          {
+            "uid": "ops"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-independent-rounds-two",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "independent",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          }
+        ],
+        "rounds": 2
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-chain-one-target",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "chain",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ]
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-chain-rounds-two",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "chain",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          },
+          {
+            "uid": "qa"
+          }
+        ],
+        "rounds": 2
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-discuss-rounds-zero",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "rounds": 0
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-discuss-rounds-four",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "rounds": 4
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-rounds-non-integer",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "discuss",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "rounds": 1.5
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-unknown-key-tid",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "tid": "local-thread"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-unknown-key-profileid",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "profileId": "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-unknown-key-draft",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "draft": "私有草稿"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-unknown-key-toollog",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "toolLog": []
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "request-unknown-key-capability",
+      "request": {
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-solo-1",
+        "expectedRevision": 3,
+        "mode": "solo",
+        "question": "给活动取个名字",
+        "targets": [
+          {
+            "uid": "dev"
+          }
+        ],
+        "collabV1": true
+      },
+      "expect": "invalid"
+    }
+  ],
+  "publicEvents": [
+    {
+      "id": "event-member-question",
+      "event": {
+        "seq": 10,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "讨论 活动命名",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-member-answer",
+      "event": {
+        "seq": 11,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "qa"
+        },
+        "kind": "answer",
+        "text": "我建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-agent-answer-prefixed",
+      "event": {
+        "seq": 12,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【A · 命名助手】\n建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-agent-answer-fixed-blocked",
+      "event": {
+        "seq": 13,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "答复已拦截",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-agent-answer-fixed-declined",
+      "event": {
+        "seq": 14,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "已拒绝答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-agent-answer-fixed-failed",
+      "event": {
+        "seq": 15,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "答复失败",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-member-material",
+      "event": {
+        "seq": 16,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "material",
+        "text": "共享虚构材料：候选名称见清单",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-control-append",
+      "event": {
+        "seq": 17,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "append",
+        "text": "补充：优先两个字",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-control-replace",
+      "event": {
+        "seq": 18,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "replace",
+        "text": "替换：只考虑颜色名称",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-control-interrupt",
+      "event": {
+        "seq": 19,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "interrupt",
+        "text": "打断当前生成并按最新要求重答",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-control-pause",
+      "event": {
+        "seq": 20,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "qa"
+        },
+        "kind": "pause",
+        "text": "暂停：等待房主继续",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-system-control-pause",
+      "event": {
+        "seq": 21,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system"
+        },
+        "kind": "pause",
+        "text": "已暂停：设备离线",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-control-resume",
+      "event": {
+        "seq": 22,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "resume",
+        "text": "继续：按最新上下文重新派发",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-control-end",
+      "event": {
+        "seq": 23,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "end",
+        "text": "结束：房间不再继续",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-system-notice",
+      "event": {
+        "seq": 24,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system"
+        },
+        "kind": "notice",
+        "text": "等待房主继续",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-answer-pending",
+      "event": {
+        "seq": 25,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【A · 命名助手】\n推荐叫晨光",
+        "createdAtMs": 1700000000000,
+        "delivery": "pending",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-notice-cancelled",
+      "event": {
+        "seq": 26,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system"
+        },
+        "kind": "notice",
+        "text": "已取消：答复未发出",
+        "createdAtMs": 1700000000000,
+        "delivery": "cancelled"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-answer-uncertain",
+      "event": {
+        "seq": 27,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "qa"
+        },
+        "kind": "answer",
+        "text": "我补充一个名称：青禾",
+        "createdAtMs": 1700000000000,
+        "delivery": "uncertain"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "event-agent-missing-agentid",
+      "event": {
+        "seq": 30,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【A · 命名助手】\n建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-member-with-agentid",
+      "event": {
+        "seq": 31,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-system-with-agentid",
+      "event": {
+        "seq": 32,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system"
+        },
+        "kind": "notice",
+        "text": "系统提示",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-system-with-uid",
+      "event": {
+        "seq": 33,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system",
+          "uid": "dev"
+        },
+        "kind": "notice",
+        "text": "系统提示",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-system-with-alias",
+      "event": {
+        "seq": 34,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system",
+          "alias": "A"
+        },
+        "kind": "notice",
+        "text": "系统提示",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-member-with-alias",
+      "event": {
+        "seq": 35,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-agent-bad-alias",
+      "event": {
+        "seq": 36,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "a"
+        },
+        "kind": "answer",
+        "text": "【a · 命名助手】\n建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-agent-answer-missing-prefix",
+      "event": {
+        "seq": 37,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-agent-answer-alias-mismatch",
+      "event": {
+        "seq": 38,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【B · 命名助手】\n建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-agent-answer-body-empty",
+      "event": {
+        "seq": 39,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【A · 命名助手】\n   ",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-agent-answer-empty-name",
+      "event": {
+        "seq": 40,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【A · 】\n建议叫星海",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-agent-answer-body-too-long",
+      "event": {
+        "seq": 41,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "answer",
+        "text": "【A · 命名助手】\n答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答答",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-question-by-agent",
+      "event": {
+        "seq": 42,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "agent",
+          "uid": "dev",
+          "alias": "A"
+        },
+        "kind": "question",
+        "text": "Agent 不能提问",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "agentId": "55555555-5555-4555-a555-555555555555"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-notice-by-member",
+      "event": {
+        "seq": 43,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "notice",
+        "text": "成员不能发系统回执",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-material-by-system",
+      "event": {
+        "seq": 44,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "system"
+        },
+        "kind": "material",
+        "text": "系统不能共享材料",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-kind-unknown",
+      "event": {
+        "seq": 45,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "chat",
+        "text": "普通闲聊",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-delivery-failed",
+      "event": {
+        "seq": 46,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "failed"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-seq-zero",
+      "event": {
+        "seq": 0,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "提问",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-createdat-negative",
+      "event": {
+        "seq": 47,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "提问",
+        "createdAtMs": -1,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-text-empty",
+      "event": {
+        "seq": 48,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "   ",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-text-nul",
+      "event": {
+        "seq": 49,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "名称\u0000",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-text-too-long",
+      "event": {
+        "seq": 50,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "material",
+        "text": "事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事事",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-tid",
+      "event": {
+        "seq": 51,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "提问",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "tid": "local-thread"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-profileid",
+      "event": {
+        "seq": 52,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "profileId": "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-draft",
+      "event": {
+        "seq": 53,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "draft": "私有草稿"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-toollog",
+      "event": {
+        "seq": 54,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "toolLog": []
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-threadid",
+      "event": {
+        "seq": 55,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "threadId": "thread-1"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-token",
+      "event": {
+        "seq": 56,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "token": "secret"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-unknown-key-directory",
+      "event": {
+        "seq": 59,
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "answer",
+        "text": "人工答复",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered",
+        "directory": []
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-missing-topicid",
+      "event": {
+        "seq": 57,
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "提问",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "event-bad-topicid",
+      "event": {
+        "seq": 58,
+        "topicId": "topic-1",
+        "author": {
+          "kind": "member",
+          "uid": "dev"
+        },
+        "kind": "question",
+        "text": "提问",
+        "createdAtMs": 1700000000000,
+        "delivery": "delivered"
+      },
+      "expect": "invalid"
+    }
+  ],
+  "controls": {
+    "states": [
+      {
+        "id": "control-state-append-generating",
+        "action": "append",
+        "phase": "generating",
+        "code": "continued",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-append-previewing",
+        "action": "append",
+        "phase": "previewing",
+        "code": "kept",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-append-submitted",
+        "action": "append",
+        "phase": "submitted",
+        "code": "recorded",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-append-delivered",
+        "action": "append",
+        "phase": "delivered",
+        "code": "recorded",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-replace-generating",
+        "action": "replace",
+        "phase": "generating",
+        "code": "continued",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-replace-previewing",
+        "action": "replace",
+        "phase": "previewing",
+        "code": "kept",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-replace-submitted",
+        "action": "replace",
+        "phase": "submitted",
+        "code": "recorded",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-replace-delivered",
+        "action": "replace",
+        "phase": "delivered",
+        "code": "recorded",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-interrupt-generating",
+        "action": "interrupt",
+        "phase": "generating",
+        "code": "reissued",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-interrupt-previewing",
+        "action": "interrupt",
+        "phase": "previewing",
+        "code": "discarded",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-interrupt-submitted",
+        "action": "interrupt",
+        "phase": "submitted",
+        "code": "uncertain",
+        "retry": "reconcile_receipt"
+      },
+      {
+        "id": "control-state-interrupt-delivered",
+        "action": "interrupt",
+        "phase": "delivered",
+        "code": "preserved",
+        "retry": "new_request_after_change"
+      },
+      {
+        "id": "control-state-pause-generating",
+        "action": "pause",
+        "phase": "generating",
+        "code": "paused",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-pause-previewing",
+        "action": "pause",
+        "phase": "previewing",
+        "code": "paused",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-pause-submitted",
+        "action": "pause",
+        "phase": "submitted",
+        "code": "paused",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-pause-delivered",
+        "action": "pause",
+        "phase": "delivered",
+        "code": "paused",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-resume-generating",
+        "action": "resume",
+        "phase": "generating",
+        "code": "reissued",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-resume-previewing",
+        "action": "resume",
+        "phase": "previewing",
+        "code": "kept",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-resume-submitted",
+        "action": "resume",
+        "phase": "submitted",
+        "code": "preserved",
+        "retry": "reconcile_receipt"
+      },
+      {
+        "id": "control-state-resume-delivered",
+        "action": "resume",
+        "phase": "delivered",
+        "code": "continued",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-end-generating",
+        "action": "end",
+        "phase": "generating",
+        "code": "cancelled",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-end-previewing",
+        "action": "end",
+        "phase": "previewing",
+        "code": "discarded",
+        "retry": "none"
+      },
+      {
+        "id": "control-state-end-submitted",
+        "action": "end",
+        "phase": "submitted",
+        "code": "uncertain",
+        "retry": "reconcile_receipt"
+      },
+      {
+        "id": "control-state-end-delivered",
+        "action": "end",
+        "phase": "delivered",
+        "code": "preserved",
+        "retry": "none"
+      }
+    ],
+    "boundaries": [
+      {
+        "id": "boundary-expired",
+        "key": "expired",
+        "code": "expired",
+        "retry": "none"
+      },
+      {
+        "id": "boundary-roster-changed",
+        "key": "roster_changed",
+        "code": "denied",
+        "retry": "none"
+      },
+      {
+        "id": "boundary-stale-revision",
+        "key": "stale_revision",
+        "code": "stale_revision",
+        "retry": "new_request_after_change"
+      },
+      {
+        "id": "boundary-uncertain-receipt",
+        "key": "uncertain_receipt",
+        "code": "uncertain",
+        "retry": "reconcile_receipt"
+      }
+    ],
+    "requests": [
+      {
+        "id": "control-append-host",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "ok",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-topic-owner",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-owner",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：发起人追加要求"
+        },
+        "expect": "ok",
+        "scope": "member-qa-owner"
+      },
+      {
+        "id": "control-replace-host",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-replace-1",
+          "expectedRevision": 3,
+          "action": "replace",
+          "text": "替换：只考虑颜色名称",
+          "sourceSeq": 1
+        },
+        "expect": "ok",
+        "scope": "active"
+      },
+      {
+        "id": "control-replace-topic-owner",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-replace-owner",
+          "expectedRevision": 3,
+          "action": "replace",
+          "text": "替换：发起人替换旧要求"
+        },
+        "expect": "ok",
+        "scope": "member-qa-owner"
+      },
+      {
+        "id": "control-interrupt-host",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-interrupt-1",
+          "expectedRevision": 3,
+          "action": "interrupt"
+        },
+        "expect": "ok",
+        "scope": "active"
+      },
+      {
+        "id": "control-interrupt-draft-owner",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-interrupt-qa",
+          "expectedRevision": 3,
+          "action": "interrupt"
+        },
+        "expect": "ok",
+        "scope": "member-qa"
+      },
+      {
+        "id": "control-pause-host",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-1",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "ok",
+        "scope": "active"
+      },
+      {
+        "id": "control-pause-member",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-qa",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "ok",
+        "scope": "member-qa"
+      },
+      {
+        "id": "control-resume-host",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-resume-1",
+          "expectedRevision": 3,
+          "action": "resume"
+        },
+        "expect": "ok",
+        "scope": "active"
+      },
+      {
+        "id": "control-end-host",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-1",
+          "expectedRevision": 3,
+          "action": "end"
+        },
+        "expect": "ok",
+        "scope": "active"
+      },
+      {
+        "id": "control-end-host-locked",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-locked",
+          "expectedRevision": 3,
+          "action": "end"
+        },
+        "expect": "ok",
+        "scope": "locked"
+      },
+      {
+        "id": "control-append-observer",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-observer",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：旁听尝试"
+        },
+        "expect": "denied",
+        "scope": "observer-lead"
+      },
+      {
+        "id": "control-append-member-not-owner",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-member",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：非发起成员尝试"
+        },
+        "expect": "denied",
+        "scope": "member-qa"
+      },
+      {
+        "id": "control-replace-member-not-owner",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-replace-member",
+          "expectedRevision": 3,
+          "action": "replace",
+          "text": "替换：非发起成员尝试"
+        },
+        "expect": "denied",
+        "scope": "member-qa"
+      },
+      {
+        "id": "control-interrupt-not-draft-owner",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-interrupt-other",
+          "expectedRevision": 3,
+          "action": "interrupt"
+        },
+        "expect": "denied",
+        "scope": "draft-ops"
+      },
+      {
+        "id": "control-pause-observer",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-observer",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "denied",
+        "scope": "observer-lead"
+      },
+      {
+        "id": "control-pause-left",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-left",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "denied",
+        "scope": "left-gone"
+      },
+      {
+        "id": "control-resume-member",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-resume-member",
+          "expectedRevision": 3,
+          "action": "resume"
+        },
+        "expect": "denied",
+        "scope": "member-qa"
+      },
+      {
+        "id": "control-end-member",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-member",
+          "expectedRevision": 3,
+          "action": "end"
+        },
+        "expect": "denied",
+        "scope": "member-qa"
+      },
+      {
+        "id": "control-append-cross-room",
+        "control": {
+          "roomId": "22222222-2222-4222-a222-222222222222",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-cross-room",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：跨房尝试"
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-topic-foreign",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-topic-foreign",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：跨房话题尝试"
+        },
+        "expect": "denied",
+        "scope": "foreign-topic"
+      },
+      {
+        "id": "control-append-topic-unknown",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-topic-unknown",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：未知话题尝试"
+        },
+        "expect": "denied",
+        "scope": "unknown-topic"
+      },
+      {
+        "id": "control-pause-topic-foreign",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-topic-foreign",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "denied",
+        "scope": "foreign-topic"
+      },
+      {
+        "id": "control-append-roster-missing",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-roster-missing",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：名单缺失"
+        },
+        "expect": "denied",
+        "scope": "roster-missing"
+      },
+      {
+        "id": "control-append-authorization-unknown",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-auth-unknown",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：授权未知"
+        },
+        "expect": "denied",
+        "scope": "authorization-unknown"
+      },
+      {
+        "id": "control-append-expired",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-expired",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：过期尝试"
+        },
+        "expect": "expired",
+        "scope": "expired"
+      },
+      {
+        "id": "control-pause-expired",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-expired",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "expired",
+        "scope": "expired"
+      },
+      {
+        "id": "control-end-expired",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-expired",
+          "expectedRevision": 3,
+          "action": "end"
+        },
+        "expect": "expired",
+        "scope": "expired"
+      },
+      {
+        "id": "control-append-ended",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-ended",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：结束后尝试"
+        },
+        "expect": "closed",
+        "scope": "ended"
+      },
+      {
+        "id": "control-pause-ended",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-ended",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "closed",
+        "scope": "ended"
+      },
+      {
+        "id": "control-resume-ended",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-resume-ended",
+          "expectedRevision": 3,
+          "action": "resume"
+        },
+        "expect": "closed",
+        "scope": "ended"
+      },
+      {
+        "id": "control-end-ended",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-ended",
+          "expectedRevision": 3,
+          "action": "end"
+        },
+        "expect": "closed",
+        "scope": "ended"
+      },
+      {
+        "id": "control-append-locked",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-locked",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：锁定房间尝试"
+        },
+        "expect": "denied",
+        "scope": "locked"
+      },
+      {
+        "id": "control-pause-locked",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-locked",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "denied",
+        "scope": "locked"
+      },
+      {
+        "id": "control-resume-locked",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-resume-locked",
+          "expectedRevision": 3,
+          "action": "resume"
+        },
+        "expect": "denied",
+        "scope": "locked"
+      },
+      {
+        "id": "control-append-stale",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-stale",
+          "expectedRevision": 2,
+          "action": "append",
+          "text": "补充：旧版本尝试"
+        },
+        "expect": "stale_revision",
+        "scope": "active"
+      },
+      {
+        "id": "control-pause-stale",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-stale",
+          "expectedRevision": 2,
+          "action": "pause"
+        },
+        "expect": "stale_revision",
+        "scope": "active"
+      },
+      {
+        "id": "control-end-stale",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-stale",
+          "expectedRevision": 2,
+          "action": "end"
+        },
+        "expect": "stale_revision",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-source-cross-topic",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-source-topic",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：跨题锚点",
+          "sourceSeq": 4
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-source-pending",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-source-pending",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：待送达锚点",
+          "sourceSeq": 3
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-source-cancelled",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-source-cancelled",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：已取消锚点",
+          "sourceSeq": 5
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-source-uncertain",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-source-uncertain",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：不明锚点",
+          "sourceSeq": 6
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-append-source-missing",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-source-missing",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：不存在锚点",
+          "sourceSeq": 99
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-replace-source-missing",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-replace-source-missing",
+          "expectedRevision": 3,
+          "action": "replace",
+          "text": "替换：不存在锚点",
+          "sourceSeq": 99
+        },
+        "expect": "denied",
+        "scope": "active"
+      },
+      {
+        "id": "control-replay-same",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "replayed",
+        "scope": "active",
+        "stored": {
+          "requestId": "ctrl-append-1",
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "actorUid": "dev",
+          "payload": {
+            "roomId": "11111111-1111-4111-a111-111111111111",
+            "topicId": "33333333-3333-4333-a333-333333333333",
+            "requestId": "ctrl-append-1",
+            "expectedRevision": 3,
+            "action": "append",
+            "text": "补充：优先两个字名称",
+            "sourceSeq": 2
+          }
+        }
+      },
+      {
+        "id": "control-replay-conflict",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：不同要求",
+          "sourceSeq": 2
+        },
+        "expect": "conflict",
+        "scope": "active",
+        "stored": {
+          "requestId": "ctrl-append-1",
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "actorUid": "dev",
+          "payload": {
+            "roomId": "11111111-1111-4111-a111-111111111111",
+            "topicId": "33333333-3333-4333-a333-333333333333",
+            "requestId": "ctrl-append-1",
+            "expectedRevision": 3,
+            "action": "append",
+            "text": "补充：优先两个字名称",
+            "sourceSeq": 2
+          }
+        }
+      },
+      {
+        "id": "control-replay-stale-still-replayed",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "replayed",
+        "scope": "stale",
+        "stored": {
+          "requestId": "ctrl-append-1",
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "actorUid": "dev",
+          "payload": {
+            "roomId": "11111111-1111-4111-a111-111111111111",
+            "topicId": "33333333-3333-4333-a333-333333333333",
+            "requestId": "ctrl-append-1",
+            "expectedRevision": 3,
+            "action": "append",
+            "text": "补充：优先两个字名称",
+            "sourceSeq": 2
+          }
+        }
+      },
+      {
+        "id": "control-replay-other-actor-new",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-1",
+          "expectedRevision": 3,
+          "action": "pause"
+        },
+        "expect": "ok",
+        "scope": "member-qa",
+        "stored": {
+          "requestId": "ctrl-pause-1",
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "actorUid": "dev",
+          "payload": {
+            "roomId": "11111111-1111-4111-a111-111111111111",
+            "topicId": "33333333-3333-4333-a333-333333333333",
+            "requestId": "ctrl-pause-1",
+            "expectedRevision": 3,
+            "action": "pause"
+          }
+        }
+      },
+      {
+        "id": "control-missing-roomid",
+        "control": {
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-bad-topicid",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "topic-1",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-bad-requestid",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl pause 1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-expectedrevision-zero",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 0,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-action-unknown",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "delete",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-append-missing-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-replace-missing-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-replace-missing",
+          "expectedRevision": 3,
+          "action": "replace"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-append-empty-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "   ",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-append-text-too-long",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补补",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-append-nul-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充\u0000",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-interrupt-with-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-interrupt-text",
+          "expectedRevision": 3,
+          "action": "interrupt",
+          "text": "打断"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-pause-with-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-text",
+          "expectedRevision": 3,
+          "action": "pause",
+          "text": "暂停"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-resume-with-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-resume-text",
+          "expectedRevision": 3,
+          "action": "resume",
+          "text": "继续"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-end-with-text",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-text",
+          "expectedRevision": 3,
+          "action": "end",
+          "text": "结束"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-pause-with-source",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-pause-source",
+          "expectedRevision": 3,
+          "action": "pause",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-resume-with-source",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-resume-source",
+          "expectedRevision": 3,
+          "action": "resume",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-end-with-source",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-end-source",
+          "expectedRevision": 3,
+          "action": "end",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-interrupt-with-source",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-interrupt-source",
+          "expectedRevision": 3,
+          "action": "interrupt",
+          "sourceSeq": 2
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-append-source-zero",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 0
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-unknown-key-tid",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2,
+          "tid": "local-thread"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-unknown-key-profileid",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2,
+          "profileId": "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-unknown-key-draft",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2,
+          "draft": "私有草稿"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-unknown-key-token",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2,
+          "token": "secret"
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-unknown-key-capability",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2,
+          "collabV1": true
+        },
+        "expect": "invalid"
+      },
+      {
+        "id": "control-unknown-key-directory",
+        "control": {
+          "roomId": "11111111-1111-4111-a111-111111111111",
+          "topicId": "33333333-3333-4333-a333-333333333333",
+          "requestId": "ctrl-append-1",
+          "expectedRevision": 3,
+          "action": "append",
+          "text": "补充：优先两个字名称",
+          "sourceSeq": 2,
+          "directory": []
+        },
+        "expect": "invalid"
+      }
+    ]
+  },
+  "results": [
+    {
+      "id": "result-ok",
+      "result": {
+        "requestId": "req-ok",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "seq": 31,
+        "outcome": "solo_answered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-replayed",
+      "result": {
+        "requestId": "req-replay",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "replayed",
+        "revision": 3,
+        "retry": "none",
+        "seq": 31,
+        "outcome": "solo_answered"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-conflict",
+      "result": {
+        "requestId": "req-conflict",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "conflict",
+        "revision": 3,
+        "retry": "new_request_after_change"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-stale-revision",
+      "result": {
+        "requestId": "req-stale",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "stale_revision",
+        "revision": 4,
+        "retry": "new_request_after_change"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-denied",
+      "result": {
+        "requestId": "req-denied",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "denied",
+        "revision": 3,
+        "retry": "none"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-closed",
+      "result": {
+        "requestId": "req-closed",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "closed",
+        "revision": 5,
+        "retry": "none"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-expired",
+      "result": {
+        "requestId": "req-expired",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "expired",
+        "revision": 5,
+        "retry": "none"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-invalid",
+      "result": {
+        "requestId": "req-invalid",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "invalid",
+        "revision": 3,
+        "retry": "none"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-uncertain",
+      "result": {
+        "requestId": "req-uncertain",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "uncertain",
+        "revision": 3,
+        "retry": "reconcile_receipt"
+      },
+      "expect": "ok"
+    },
+    {
+      "id": "result-wrong-retry-stale",
+      "result": {
+        "requestId": "req-bad-retry",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "stale_revision",
+        "revision": 3,
+        "retry": "same_request_id"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-wrong-retry-uncertain",
+      "result": {
+        "requestId": "req-bad-retry-2",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "uncertain",
+        "revision": 3,
+        "retry": "same_request_id"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-wrong-retry-ok",
+      "result": {
+        "requestId": "req-bad-retry-3",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "reconcile_receipt"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-wrong-retry-denied",
+      "result": {
+        "requestId": "req-bad-retry-4",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "denied",
+        "revision": 3,
+        "retry": "new_request_after_change"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-code",
+      "result": {
+        "requestId": "req-unknown-code",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "timeout",
+        "revision": 3,
+        "retry": "none"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-retry",
+      "result": {
+        "requestId": "req-unknown-retry",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "same_request"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-missing-retry",
+      "result": {
+        "requestId": "req-missing-retry",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-seq-zero",
+      "result": {
+        "requestId": "req-seq-zero",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "seq": 0
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-bad-outcome",
+      "result": {
+        "requestId": "req-bad-outcome",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "outcome": "Solo Answered!"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-key-tid",
+      "result": {
+        "requestId": "req-tid",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "tid": "local-thread"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-key-profileid",
+      "result": {
+        "requestId": "req-profile",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "profileId": "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-key-draft",
+      "result": {
+        "requestId": "req-draft",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "draft": "私有草稿"
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-key-toollog",
+      "result": {
+        "requestId": "req-toollog",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "toolLog": []
+      },
+      "expect": "invalid"
+    },
+    {
+      "id": "result-unknown-key-token",
+      "result": {
+        "requestId": "req-token",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "code": "ok",
+        "revision": 3,
+        "retry": "none",
+        "token": "secret"
+      },
+      "expect": "invalid"
+    }
+  ],
+  "transport": {
+    "id": "result-transport-timeout",
+    "retry": "same_request_id",
+    "note": "未收到 Result 时原样重放同一 requestId 与载荷，只确认是否已记录，绝不换号"
+  },
+  "todos": [
+    {
+      "id": "todo-pending-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-pending-no-profile",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-later-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "later",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "actions": [
+          "reply",
+          "useAgent",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-accepted-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "accepted",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-declined-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "declined",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": []
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-withdrawn-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "withdrawn",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": []
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-done-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "done",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": []
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-expired-owner",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "expired",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": []
+      },
+      "view": "qa-active",
+      "expect": "ok"
+    },
+    {
+      "id": "todo-other-member-404",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "dev-active",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-observer-other-404",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "lead-observer",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-owner-mismatch-404",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "ops",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-cross-room-404",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "22222222-2222-4222-a222-222222222222",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-cross-room-view-404",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-other-room",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-cross-topic-404",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "44444444-4444-4444-a444-444444444444",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-nonexistent-404",
+      "todo": null,
+      "view": "qa-active",
+      "expect": "not_found"
+    },
+    {
+      "id": "todo-leak-draft",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "draft": "私有草稿"
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-leak-tid",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "tid": "local-thread"
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-leak-threadid",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "threadId": "thread-1"
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-leak-toollog",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "toolLog": []
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-leak-token",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "token": "secret"
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-leak-directory",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "directory": []
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-leak-suggestion",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ],
+        "suggestion": "建议正文"
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-actions-pending-partial",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-actions-extra-for-declined",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "declined",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-actions-order-wrong",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "useAgent",
+          "reply",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-actions-duplicate",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "reply",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-actions-unknown",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "archive"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-state-unknown",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "waiting",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-owner-empty",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-bad-todo-uuid",
+      "todo": {
+        "todoId": "todo-1",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-expires-negative",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": -1,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-revision-zero",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 0,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-publicseq-zero",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 0,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-profile-bad",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "req-todo-1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "profile-qa",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    },
+    {
+      "id": "todo-requestid-bad",
+      "todo": {
+        "todoId": "88888888-8888-4888-a888-888888888888",
+        "roomId": "11111111-1111-4111-a111-111111111111",
+        "topicId": "33333333-3333-4333-a333-333333333333",
+        "requestId": "todo req 1",
+        "ownerUid": "qa",
+        "state": "pending",
+        "revision": 1,
+        "expiresAtMs": 1900000000000,
+        "publicSeq": 2,
+        "profileId": "99999999-9999-4999-a999-999999999999",
+        "actions": [
+          "reply",
+          "useAgent",
+          "later",
+          "decline",
+          "withdraw"
+        ]
+      },
+      "view": "qa-active",
+      "expect": "invalid"
+    }
+  ],
+  "legacy": {
+    "v1": {
+      "path": "tests/fixtures/room-v1.json",
+      "sha256": "3ab570ecf94bbc031319b57d93fbfe00bbcae39c57a46e4f89af170746725b4c"
+    },
+    "v2": {
+      "path": "tests/fixtures/room-agents.json",
+      "sha256": "64309b09add7d5f180d51000dd2b4798c56de510f830868f8c31110fbe2b1a48"
+    },
+    "note": "旧协议 fixture 字节不变、原样可读，不含 collabV1 字段"
+  }
+}
