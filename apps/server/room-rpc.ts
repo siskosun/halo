@@ -9,12 +9,24 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { negotiate } from "../../packages/contracts/room-collab.ts";
 import {
+  advance,
+  advanceCollabTx,
   collabSchedulingEnabled,
   failJob,
   pauseRoom,
   refreshRoom,
 } from "../../packages/db/room.ts";
+import { commitPublicEvent } from "../../packages/db/room-topics.ts";
+import {
+  parseSummaryJob,
+  saveSummaryDraft,
+} from "../../packages/db/room-sync.ts";
+import {
+  SUMMARY_BODY_MAX,
+  summaryDraftText,
+} from "../../packages/domain/room-sync.ts";
 import { need } from "../../packages/domain/model.ts";
+import type { Slot } from "../../packages/contracts/room.ts";
 import type { Device } from "./duet.ts";
 
 const roomId = z.uuid();
@@ -75,7 +87,7 @@ export const roomCommand = z.discriminatedUnion("op", [
           (s) =>
             !!s.trim() &&
             !/[\u0000\ud800-\udfff]/u.test(s) &&
-            [...s].length <= 1200,
+            [...s].length <= 4096,
         ),
     }),
     z.strictObject({
@@ -356,7 +368,7 @@ export async function roomRpc(
   const {
     rows: [claimedJob],
   } = await tx.query(
-    `SELECT j.deadline,o.text FROM room_job j LEFT JOIN room_outbox o
+    `SELECT j.deadline,o.text,j.purpose,j.summary,j.request::text AS request FROM room_job j LEFT JOIN room_outbox o
  ON j.tenant=o.tenant AND j.room=o.room AND j.id=o.id AND j.revision=o.revision
  WHERE j.tenant=$1 AND j.room=$2 AND j.id=$3 AND j.revision=$4 AND j.slot=$5 AND j.device=$6 AND j.agent_id=$7 AND j.legacy=$8 AND j.state IN ('claimed','delivered','failed')
  AND ($9::boolean OR j.request IS NULL)`,
@@ -368,10 +380,64 @@ export async function roomRpc(
     conflict,
     409,
   );
+  const {
+    rows: [policyRow],
+  } = await tx.query<{ sync_policy: string }>(
+    "SELECT sync_policy FROM room WHERE tenant=$1 AND id=$2",
+    key,
+  );
+  const syncPolicy = policyRow?.sync_policy ?? "full";
+  // W05 (#133): a summary job only produces a private draft. It allocates no
+  // public seq, writes no outbox row, does not advance any cursor and cannot
+  // fail or decline into a partial draft.
+  if (claimedJob.purpose === "summary" && b.status === "ok") {
+    const summary = parseSummaryJob(claimedJob.summary);
+    need(summary, conflict, 409);
+    if (!claimedJob.deadline) {
+      const {
+        rows: [prior],
+      } = await tx.query<{ text: string }>(
+        "SELECT text FROM room_summary WHERE tenant=$1 AND room=$2 AND job_id=$3",
+        [...key, b.jobId],
+      );
+      need(prior !== undefined && prior.text === b.text, conflict, 409);
+      return ok;
+    }
+    need(
+      summaryDraftText.safeParse(b.text).success,
+      "总结正文须为 1–" +
+        SUMMARY_BODY_MAX +
+        " 个 Unicode 码点，trim 后非空，禁止 NUL 与孤立代理码",
+      400,
+    );
+    const {
+      rows: [settled],
+    } = await tx.query<{ id: string }>(
+      "UPDATE room_job SET deadline=NULL,state='delivered' WHERE tenant=$1 AND room=$2 AND id=$3 AND state='claimed' AND deadline>statement_timestamp() RETURNING id",
+      [...key, b.jobId],
+    );
+    need(settled, conflict, 409);
+    await saveSummaryDraft(tx, t, {
+      room: b.roomId,
+      jobId: b.jobId,
+      ownerUid: summary.ownerUid,
+      agentId: m.agentId ?? null,
+      floorSeq: summary.floorSeq,
+      fromSeq: summary.fromSeq,
+      toSeq: summary.toSeq,
+      text: b.text,
+    });
+    await tx.query(
+      "INSERT INTO room_audit VALUES($1,$2,$3,'summary_draft',$4)",
+      [...key, me.uid, b.jobId],
+    );
+    return ok;
+  }
   if (!claimedJob.deadline) {
     need(claimedJob.text === text, conflict, 409);
     return ok;
   }
+  if (b.status === "ok") need([...b.text].length <= 1200, "正文过长", 400);
   const {
     rows: [allocated],
   } = await tx.query(
@@ -385,9 +451,59 @@ export async function roomRpc(
   );
   need(allocated, conflict, 409);
   if (b.status !== "ok") await failJob(tx, t, b.roomId, b.jobId);
-  await tx.query(
-    "INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid) VALUES($1,$2,$3,$4,$5,$6,$7)",
-    [...key, b.jobId, revision, allocated.seq, text, randomUUID()],
-  );
+  // W05 (#133): under digest/notice an ok answer is confirmed for web delivery
+  // in this same transaction (public answer event + delivered outbox with no
+  // Feishu remote_id + cursor advance). No bridge or Feishu call happens and
+  // no Feishu receipt is fabricated. Full policy keeps the一期 pending path.
+  const restricted =
+    b.status === "ok" &&
+    claimedJob.purpose !== "summary" &&
+    syncPolicy !== "full";
+  if (restricted)
+    await tx.query(
+      `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid,category,channel,state,remote_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,'answer','web','delivered',NULL)`,
+      [...key, b.jobId, revision, allocated.seq, text, randomUUID()],
+    );
+  else
+    await tx.query(
+      `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid,category,channel)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'feishu')`,
+      [
+        ...key,
+        b.jobId,
+        revision,
+        allocated.seq,
+        text,
+        randomUUID(),
+        b.status === "ok" ? "answer" : "status",
+      ],
+    );
+  if (restricted) {
+    await tx.query(
+      "UPDATE room_job SET state='delivered' WHERE tenant=$1 AND id=$2",
+      [t, b.jobId],
+    );
+    if (claimedJob.request) {
+      // B02 collab turn: the shared advance publishes the public event at the
+      // reserved seq, marks the turn delivered and schedules the next turn.
+      await advanceCollabTx(tx, t, b.roomId, b.jobId, "web");
+    } else {
+      await commitPublicEvent(tx, {
+        tenant: t,
+        room: b.roomId,
+        seq: allocated.seq,
+        actor: m.slot,
+        kind: "answer",
+        text: b.text,
+        revision,
+      });
+      await advance(tx, t, b.roomId, m.slot as Slot);
+    }
+    await tx.query(
+      "INSERT INTO room_audit VALUES($1,$2,$3,'web_delivery',$4)",
+      [...key, me.uid, b.jobId],
+    );
+  }
   return ok;
 }

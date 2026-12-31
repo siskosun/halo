@@ -56,6 +56,7 @@ const members = [
 ];
 const agents = ["A", "B", "C"].map((alias, i) => ({
   alias,
+  agentId: "ag-" + alias,
   uid: i === 1 ? "dev" : "ops",
   position: i + 1,
   state: "active",
@@ -63,6 +64,27 @@ const agents = ["A", "B", "C"].map((alias, i) => ({
   online: i !== 1,
   roleText: ["主持", "记录", "场地安排"][i],
 }));
+let syncState: {
+  policy: "full" | "digest" | "notice";
+  revision: number;
+  pending?: {
+    id: string;
+    policy: string;
+    baseRevision: number;
+    createdBy: string;
+    createdAtMs: number;
+    required: string[];
+    confirmed: string[];
+  };
+} = { policy: "full", revision: 3 };
+let summariesRevision = 1;
+let summaries: any[] = [];
+let nextDrafts: any[] = [];
+let invitations: { roomId: string; role: string }[] = [];
+let accepted = false;
+const syncPosts: Record<string, unknown>[] = [];
+const summaryPosts: Record<string, unknown>[] = [];
+const managePosts: Record<string, unknown>[] = [];
 let expiresAtMs = Date.now() + 600000;
 let state = "active",
   failList = false,
@@ -97,23 +119,151 @@ async function mock(page: Page, uid: string) {
           agents,
         },
       ];
+      const listed = empty
+        ? []
+        : uid === "new"
+          ? accepted
+            ? rooms
+            : []
+          : uid === "qa"
+            ? rooms
+            : [
+                ...rooms,
+                {
+                  roomId: second,
+                  label: second.slice(0, 8),
+                  state: "active",
+                  revision: 1,
+                  expiresAtMs: Date.now() + 600000,
+                  members: [{ uid: "ops", slot: "A" }],
+                },
+              ];
       return r.fulfill({
         json: {
-          rooms: empty
-            ? []
-            : uid === "qa"
-              ? rooms
-              : [
-                  ...rooms,
-                  {
-                    roomId: second,
-                    label: second.slice(0, 8),
-                    state: "active",
-                    revision: 1,
-                    expiresAtMs: Date.now() + 600000,
-                    members: [{ uid: "ops", slot: "A" }],
-                  },
-                ],
+          rooms: listed,
+          ...(invitations.length ? { invitations } : {}),
+        },
+      });
+    }
+    if (
+      url.pathname.endsWith("/sync") ||
+      url.pathname.endsWith("/summaries") ||
+      (url.pathname.endsWith("/members") && !url.pathname.includes(second))
+    ) {
+      if (revoke) return r.fulfill({ status: 404, body: "" });
+      const kind = url.pathname.endsWith("/sync")
+        ? "sync"
+        : url.pathname.endsWith("/summaries")
+          ? "summaries"
+          : "members";
+      if (req.method() === "POST") {
+        assert.equal(req.headers()["x-wb-csrf"], csrf);
+        const data = req.postDataJSON();
+        if (kind === "members") {
+          managePosts.push({ actor: uid, ...data });
+          if (data.action === "accept") {
+            accepted = true;
+            invitations = [];
+            members.push({ uid: "new", slot: null as any, role: "member" });
+          }
+          if (data.action === "shareHistory") {
+            const me = members.find((m) => m.uid === uid);
+            if (me) (me as { shareHistory?: boolean }).shareHistory = true;
+          }
+          return r.fulfill({ json: { code: "ok" } });
+        }
+        if (kind === "sync") {
+          syncPosts.push({ actor: uid, ...data });
+          if (data.action === "set")
+            syncState = {
+              policy: data.policy,
+              revision: syncState.revision + 1,
+            };
+          else if (data.action === "propose")
+            syncState = {
+              ...syncState,
+              pending: {
+                id: "p-ui",
+                policy: data.policy,
+                baseRevision: syncState.revision,
+                createdBy: uid,
+                createdAtMs: Date.now(),
+                required: ["dev", "ops"],
+                confirmed: [],
+              },
+            };
+          else if (data.action === "confirm" && syncState.pending) {
+            const pending = {
+              ...syncState.pending,
+              confirmed: [...syncState.pending.confirmed, uid],
+            };
+            if (pending.required.every((w) => pending.confirmed.includes(w)))
+              syncState = {
+                policy: pending.policy as "full",
+                revision: syncState.revision + 1,
+              };
+            else syncState = { ...syncState, pending };
+          } else if (data.action === "withdraw")
+            syncState = {
+              policy: syncState.policy,
+              revision: syncState.revision,
+            };
+          return r.fulfill({ json: { code: "ok", sync: syncState } });
+        }
+        summaryPosts.push({ actor: uid, ...data });
+        if (data.action === "request") {
+          summariesRevision++;
+          const draft =
+            nextDrafts.shift() ??
+            ({
+              draftId: "aaaaaaaa-1111-4111-8111-111111111111",
+              agentId: data.agentId,
+              floorSeq: 1,
+              fromSeq: 1,
+              toSeq: events.length,
+              state: "draft",
+              text: "共识：按方案推进 #1\n下一步：整理发布材料 #2",
+              citations: [1, 2],
+              createdAtMs: Date.now(),
+            } as any);
+          summaries = [draft, ...summaries];
+          return r.fulfill({ json: { code: "ok", jobId: "job-ui", ...draft } });
+        }
+        if (data.action === "confirm") {
+          summariesRevision++;
+          const draft = summaries.find((d) => d.draftId === data.draftId);
+          if (!draft || draft.state !== "draft")
+            return r.fulfill({ status: 409, json: { code: "conflict" } });
+          draft.state = "published";
+          events.push({
+            ...event(events.length + 1, "【阶段总结】\n" + draft.text),
+            source: "agent",
+            actor: "C",
+            kind: "answer",
+          });
+          return r.fulfill({
+            json: {
+              code: "ok",
+              action: "confirm",
+              draftId: draft.draftId,
+              seq: events.length,
+              channel: syncState.policy === "notice" ? "web" : "feishu",
+            },
+          });
+        }
+        if (data.action === "discard") {
+          summariesRevision++;
+          summaries = summaries.filter((d) => d.draftId !== data.draftId);
+          return r.fulfill({ json: { code: "ok", action: "discard" } });
+        }
+      }
+      if (kind === "sync") return r.fulfill({ json: syncState });
+      return r.fulfill({
+        json: {
+          revision: summariesRevision,
+          summaries: summaries.filter(
+            (d) => d.state === "draft" || d.state === "invalid",
+          ),
         },
       });
     }
@@ -221,8 +371,13 @@ try {
   await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await s.shot(p, "rooms-360");
   assert.equal(
-    await p.getByText("场地安排", { exact: false }).first().isVisible(),
+    await p
+      .locator("#rooms-roster")
+      .getByText("场地安排", { exact: false })
+      .first()
+      .isVisible(),
     false,
+    "窄屏默认收起参与者与 Agent 详情",
   );
   await list.evaluate((el) => (el.scrollTop = 0));
   await list.getByText(/<img/).first().waitFor();
@@ -476,8 +631,196 @@ try {
   assert.equal(await choice.locator("option").count(), 1);
   assert.equal(await list.getByText("另一间的独立发言").count(), 0);
   await p.close();
+
+  // ---------- W05 (#133): 邀请、成员/Agent 管理、同步策略与阶段总结 ----------
+  invitations = [{ roomId: first, role: "member" }];
+  const invitee = await s.login("new", 1440);
+  await mock(invitee, "new");
+  await nav(invitee).click();
+  await invitee.getByRole("heading", { name: "待接受的邀请" }).waitFor();
+  await invitee.getByRole("button", { name: "接受邀请" }).click();
+  await invitee.getByText("请把到场时间", { exact: false }).waitFor();
+  assert.deepEqual(managePosts.at(-1), { actor: "new", action: "accept" });
+  await s.shot(invitee, "rooms-invite-1440");
+  await invitee.close();
+
+  const host = await s.login("ops", 1440);
+  await mock(host, "ops");
+  await nav(host).click();
+  await host.getByText("请把到场时间", { exact: false }).waitFor();
+  await s.shot(host, "rooms-1440-panels");
+  // 房主可移除成员、调整 Agent 发言顺序、邀请旁听
+  await host.getByRole("button", { name: "移除 qa" }).waitFor();
+  await host.getByRole("button", { name: "移除 new" }).waitFor();
+  const orderSaved = host.waitForResponse((r) => r.url().endsWith("/members"));
+  await host.getByLabel("发言顺序 C").selectOption("1");
+  await orderSaved;
+  assert.deepEqual(managePosts.at(-1), {
+    actor: "ops",
+    action: "configure",
+    agentId: "ag-C",
+    position: 1,
+    state: "active",
+  });
+  await host.getByLabel("邀请用户").fill("other");
+  await host.getByLabel("邀请角色").selectOption("observer");
+  const invited = host.waitForResponse((r) => r.url().endsWith("/members"));
+  await host.getByRole("button", { name: "发出邀请" }).click();
+  await invited;
+  assert.deepEqual(managePosts.at(-1), {
+    actor: "ops",
+    action: "invite",
+    uid: "other",
+    role: "observer",
+  });
+  // 同步策略面板：当前策略与受众预览
+  const policy = host.getByLabel("同步策略");
+  await policy.getByRole("button", { name: "当前：完整同步" }).waitFor();
+  assert.match(
+    await host.locator(".rooms-audience").innerText(),
+    /网页成员 \+ 飞书群（全群可见）/,
+  );
+  // 收紧必须经过确认提示
+  await policy.getByRole("button", { name: "切换到：仅通知" }).click();
+  await policy.getByText(/收紧为仅通知/).waitFor();
+  const narrowed = host.waitForResponse((r) => r.url().endsWith("/sync"));
+  await policy.getByRole("button", { name: "确认收紧" }).click();
+  await narrowed;
+  assert.equal(syncPosts.at(-1)?.action, "set");
+  assert.equal(syncPosts.at(-1)?.policy, "notice");
+  await policy.getByRole("button", { name: "当前：仅通知" }).waitFor();
+  await host
+    .locator(".rooms-audience")
+    .getByText(/受众预览：仅网页房间成员可见/)
+    .waitFor();
+  await s.shot(host, "rooms-1440-notice");
+  // 扩大须提案并由活跃成员逐一确认
+  await policy.getByRole("button", { name: "切换到：完整同步" }).click();
+  await policy
+    .getByText(/待确认扩大：完整同步（已确认\s*0\s*\/\s*2）/)
+    .waitFor();
+  assert.equal(syncPosts.at(-1)?.action, "propose");
+  await policy.getByRole("button", { name: "撤回提议" }).waitFor();
+  const hostConfirmed = host.waitForResponse((r) => r.url().endsWith("/sync"));
+  await policy.getByRole("button", { name: "确认扩大" }).click();
+  await hostConfirmed;
+  await policy
+    .getByText(/待确认扩大：完整同步（已确认\s*1\s*\/\s*2）/)
+    .waitFor();
+  assert.equal(
+    await policy.getByRole("button", { name: "确认扩大" }).count(),
+    0,
+  );
+  await s.shot(host, "rooms-1440-pending");
+
+  const member2 = await s.login("dev", 1440);
+  await mock(member2, "dev");
+  await nav(member2).click();
+  await member2.getByText("请把到场时间", { exact: false }).waitFor();
+  const memberPolicy = member2.getByLabel("同步策略");
+  await memberPolicy
+    .getByText(/待确认扩大：完整同步（已确认\s*1\s*\/\s*2）/)
+    .waitFor();
+  assert.equal(
+    await memberPolicy.getByRole("button", { name: "撤回提议" }).count(),
+    0,
+    "普通成员不能撤回提议",
+  );
+  const memberConfirmed = member2.waitForResponse((r) =>
+    r.url().endsWith("/sync"),
+  );
+  await memberPolicy.getByRole("button", { name: "确认扩大" }).click();
+  await memberConfirmed;
+  await policy.getByRole("button", { name: "当前：完整同步" }).waitFor();
+  assert.equal(syncState.policy, "full");
+  assert.equal(syncState.pending, undefined);
+  await host
+    .locator(".rooms-audience")
+    .getByText(/受众预览：网页成员 \+ 飞书群（全群可见）/)
+    .waitFor();
+  // 成员可同意共享历史
+  const shared = member2.waitForResponse((r) => r.url().endsWith("/members"));
+  await member2.getByRole("button", { name: "同意共享历史" }).click();
+  await shared;
+  assert.equal(managePosts.at(-1)?.action, "shareHistory");
+  await member2.getByText("已同意后续 Agent 使用较早的公开上下文").waitFor();
+  await member2.close();
+
+  // 阶段总结：草稿仅本人可见，确认前不进时间线
+  const summary = host.getByLabel("阶段总结");
+  const timeline = host.getByRole("list", { name: "公开时间线" });
+  await summary.getByRole("button", { name: "生成总结草稿" }).waitFor();
+  assert.deepEqual(
+    await summary
+      .getByLabel("选择总结 Agent")
+      .locator("option")
+      .allTextContents(),
+    ["A · 主持", "C · 场地安排"],
+  );
+  const asked = host.waitForResponse((r) => r.url().endsWith("/summaries"));
+  await summary.getByRole("button", { name: "生成总结草稿" }).click();
+  await asked;
+  assert.equal(summaryPosts.at(-1)?.action, "request");
+  assert.equal(summaryPosts.at(-1)?.agentId, "ag-A");
+  const draft = host.getByRole("article", { name: "总结草稿 aaaaaaaa" });
+  await draft.getByText("仅我可见的草稿").waitFor();
+  await draft.getByText("按方案推进", { exact: false }).waitFor();
+  assert.equal(
+    await timeline.getByText("按方案推进", { exact: false }).count(),
+    0,
+  );
+  await s.shot(host, "rooms-1440-draft");
+  const published = host.waitForResponse((r) => r.url().endsWith("/summaries"));
+  await draft.getByRole("button", { name: "确认公开" }).click();
+  await published;
+  assert.equal(summaryPosts.at(-1)?.action, "confirm");
+  await summary.getByText("阶段总结已公开并进入飞书群发送队列。").waitFor();
+  await timeline.getByText("按方案推进", { exact: false }).first().waitFor();
+  await draft.waitFor({ state: "detached" });
+  // 越界引用草稿：标为无效、不提供确认公开
+  nextDrafts = [
+    {
+      draftId: "bbbbbbbb-2222-4222-8222-222222222222",
+      agentId: "ag-A",
+      floorSeq: 1,
+      fromSeq: 1,
+      toSeq: 1,
+      state: "invalid",
+      text: "越界引用 #999",
+      citations: [999],
+      createdAtMs: Date.now(),
+    },
+  ];
+  const askedInvalid = host.waitForResponse((r) =>
+    r.url().endsWith("/summaries"),
+  );
+  await summary.getByRole("button", { name: "生成总结草稿" }).click();
+  await askedInvalid;
+  const invalidDraft = host.getByRole("article", { name: "总结草稿 bbbbbbbb" });
+  await invalidDraft
+    .getByText(/引用不在可见范围内，草稿无效且不会公开/)
+    .waitFor();
+  assert.equal(
+    await invalidDraft.getByRole("button", { name: "确认公开" }).count(),
+    0,
+  );
+  await s.shot(host, "rooms-1440-invalid-draft");
+  const dropped = host.waitForResponse((r) => r.url().endsWith("/summaries"));
+  await invalidDraft.getByRole("button", { name: "丢弃草稿" }).click();
+  await dropped;
+  assert.equal(summaryPosts.at(-1)?.action, "discard");
+  await invalidDraft.waitFor({ state: "detached" });
+  // 无在线 Agent：历史保留、提示稍后重试，不隐藏面板
+  agents.forEach((a) => (a.online = false));
+  await host.reload();
+  await host.getByText("请把到场时间", { exact: false }).waitFor();
+  await summary.getByText("暂无在线 Agent，历史已保留，请稍后重试").waitFor();
+  await host.setViewportSize({ width: 360, height: 820 });
+  await host.getByRole("button", { name: /参与者.*展开/ }).waitFor();
+  await s.shot(host, "rooms-360-panels");
+  await host.close();
   console.log(
-    "rooms-ui passed: 3 identities, 100 long messages, pagination, receipts, reconnect, permissions, cross-channel controls, switching, expiry, 1440/360",
+    "rooms-ui passed: 3 identities, 100 long messages, pagination, receipts, reconnect, permissions, cross-channel controls, switching, expiry, 1440/360; W05 invitations, member/agent management, sync policy and summary drafts",
   );
 } finally {
   await s.stop();
