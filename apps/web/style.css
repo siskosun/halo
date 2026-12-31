@@ -4738,3 +4738,9 @@ fieldset.field-invalid {
   .favItem { flex-direction: column; align-items: stretch; }
   .favItem .favActions button { flex: 1 1 auto; }
 }
+
+/* B03 (#154): own room binding list on the Agent card. */
+.bindingList { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.bindingList li { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+.bindingList li small { color: var(--hc-ink-muted); }
+.agentRoomBindings { margin-top: 10px; }

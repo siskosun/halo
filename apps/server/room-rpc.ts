@@ -2,8 +2,20 @@ import type { BridgeQueue } from "../../packages/db/room-bridge.ts";
 import {
   alias,
   agentsEnabled,
+  profileIdSchema,
   roleText,
+  TEMPORARY_AGENT_NAME,
 } from "../../packages/domain/room-agents.ts";
+import {
+  activeTopicExists,
+  deviceHeartbeat,
+  deviceWasOffline,
+  loadBindingStates,
+  profileBindingsEnabled,
+  profileInUse,
+  recomputeDeviceRecheck,
+  resolveBindProfile,
+} from "../../packages/db/room-profiles.ts";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
@@ -47,7 +59,11 @@ export const roomCommand = z.discriminatedUnion("op", [
     op: z.literal("room_list"),
     agentsV2: z.literal(true).optional(),
   }),
-  z.strictObject({ ...v2, op: z.literal("room_agents") }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_agents"),
+    collabV1: z.literal(true).optional(),
+  }),
   z.strictObject({
     ...v2,
     op: z.literal("room_agent_bind"),
@@ -56,6 +72,9 @@ export const roomCommand = z.discriminatedUnion("op", [
     consent: z.literal(true),
     mode: z.enum(["review", "auto"]),
     agentId: z.uuid().optional(),
+    collabV1: z.literal(true).optional(),
+    profileId: z.union([profileIdSchema, z.null()]).optional(),
+    topicId: z.uuid().optional(),
   }),
   z.strictObject({
     ...v2,
@@ -212,6 +231,20 @@ export async function roomRpc(
         collabSchedulingEnabled();
     }
   }
+  // B03 (#154): profile bindings / topic narrowing on room_agents and
+  // room_agent_bind. Same switch intersection; when the capability is off the
+  // old shape is returned unchanged and new fields are rejected before any
+  // write.
+  const profileOn = profileBindingsEnabled();
+  let profilesNegotiated = false;
+  if (b.op === "room_agents" || b.op === "room_agent_bind") {
+    const hasProfileFields =
+      b.op === "room_agent_bind" &&
+      (b.profileId !== undefined || b.topicId !== undefined);
+    if (hasProfileFields && b.collabV1 !== true) need(false, "协议不匹配", 400);
+    if (hasProfileFields && !profileOn) need(false, "协议不匹配", 400);
+    profilesNegotiated = profileOn && b.collabV1 === true;
+  }
   need(
     room &&
       !room.reopen_required &&
@@ -223,11 +256,43 @@ export async function roomRpc(
   );
   need(person.rowCount);
   const { rows: agents } = await tx.query(
-    `SELECT agent_id AS "agentId",alias AS slot,uid,role_text AS "roleText",device,consent,state,legacy,mode,position FROM room_binding WHERE tenant=$1 AND room=$2 ORDER BY position,alias`,
+    `SELECT agent_id AS "agentId",alias AS slot,uid,role_text AS "roleText",device,consent,state,legacy,mode,position,profile_id AS "profileId" FROM room_binding WHERE tenant=$1 AND room=$2 ORDER BY position,alias`,
     key,
   );
   const mine = agents.filter((a) => a.uid === me.uid);
-  if (b.op === "room_agents")
+  if (b.op === "room_agents") {
+    if (profilesNegotiated) {
+      const states = await loadBindingStates(tx, t, b.roomId, {
+        scope: "view",
+        uid: me.uid,
+      });
+      return {
+        agentsV2: true as const,
+        collabV1: true as const,
+        agents: states.flatMap((state) => {
+          const boundHere = state.device === me.id && !state.legacy;
+          const topicIds: (string | null)[] = state.topics.length
+            ? state.topics.map((item) => item.topicId)
+            : [null];
+          return topicIds.map((topicId) => ({
+            agentId: state.agentId,
+            alias: state.alias,
+            roleText: state.roleText,
+            state: state.state,
+            position: state.position,
+            boundHere,
+            legacy: state.legacy,
+            ...(state.profile === "valid" && state.profileIdRaw
+              ? { profileId: state.profileIdRaw }
+              : {}),
+            displayName: state.displayName,
+            topicId,
+            availability: state.availability,
+            lastSeenAt: state.lastSeenAt,
+          }));
+        }),
+      };
+    }
     return {
       agentsV2: true,
       agents: mine.map(
@@ -242,6 +307,7 @@ export async function roomRpc(
         }),
       ),
     };
+  }
   if (b.op === "room_agent_bind") {
     const a = agents.find((a) => a.slot === b.alias);
     need(!a || a.uid === me.uid, "只能绑定本人", 403);
@@ -255,6 +321,33 @@ export async function roomRpc(
     );
     need(a || (mine.length < 2 && agents.length < 6), "超过上限", 409);
     const id = a?.agentId ?? randomUUID();
+    // B03 validation happens before any write: a rejected profile or topic
+    // leaves room, room_agent and room_agent_topic untouched.
+    if (
+      profilesNegotiated &&
+      b.profileId !== undefined &&
+      b.profileId !== null
+    ) {
+      const resolved = await resolveBindProfile(tx, t, me.uid, b.profileId);
+      need(resolved.status !== "forbidden", "仅可绑定本人启用名片", 403);
+      need(resolved.status !== "inactive", "名片已停用", 409);
+      need(
+        !(await profileInUse(tx, t, b.roomId, b.profileId, id)),
+        "名片已绑定其他 Agent",
+        409,
+      );
+    }
+    if (profilesNegotiated && b.topicId !== undefined)
+      need(
+        await activeTopicExists(tx, t, b.roomId, b.topicId),
+        "话题不可用",
+        409,
+      );
+    const nextProfile =
+      b.profileId === undefined ? (a?.profileId ?? null) : b.profileId;
+    const wasOffline = profilesNegotiated
+      ? await deviceWasOffline(tx, t, b.roomId, me.uid, me.id)
+      : false;
     if (a && a.device && a.mode !== b.mode)
       await pauseRoom(tx, t, b.roomId, "已暂停");
     need(a || !room.remaining, "讨论中不能新增", 409);
@@ -263,17 +356,45 @@ export async function roomRpc(
       key,
     );
     await tx.query(
-      `INSERT INTO room_agent(tenant,room,uid,agent_id,alias,device,mode,role_text,position,consent,seen)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,ascii($5)-64,true,clock_timestamp())
+      `INSERT INTO room_agent(tenant,room,uid,agent_id,alias,device,mode,role_text,position,consent,seen,profile_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,ascii($5)-64,true,clock_timestamp(),$9)
       ON CONFLICT(tenant,room,agent_id) DO UPDATE SET legacy=false,device=excluded.device,mode=excluded.mode,
-        role_text=excluded.role_text,consent=true,seen=excluded.seen`,
-      [...key, me.uid, id, b.alias, me.id, b.mode, b.roleText],
+        role_text=excluded.role_text,consent=true,seen=excluded.seen,profile_id=excluded.profile_id`,
+      [...key, me.uid, id, b.alias, me.id, b.mode, b.roleText, nextProfile],
     );
+    if (profilesNegotiated && b.topicId !== undefined)
+      await tx.query(
+        `INSERT INTO room_agent_topic(tenant,room,agent_id,topic_id)
+         VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [...key, id, b.topicId],
+      );
     await tx.query("INSERT INTO room_audit VALUES($1,$2,$3,'bind',$4)", [
       ...key,
       me.uid,
       id,
     ]);
+    if (profilesNegotiated) {
+      await deviceHeartbeat(tx, t, b.roomId, me.uid, me.id, wasOffline);
+      const [state] = await loadBindingStates(tx, t, b.roomId, {
+        scope: "view",
+        uid: me.uid,
+        agentId: id,
+      });
+      return {
+        ok: true,
+        agentId: id,
+        agentsV2: true,
+        collabV1: true,
+        ...(state?.profile === "valid" && nextProfile
+          ? { profileId: nextProfile }
+          : {}),
+        displayName: state?.displayName ?? TEMPORARY_AGENT_NAME,
+        topicId: b.topicId ?? null,
+        boundHere: true,
+        availability: state?.availability ?? "online",
+        lastSeenAt: state?.lastSeenAt ?? null,
+      };
+    }
     return { ok: true, agentId: id, agentsV2: true };
   }
   const m = mine.find((a) =>
@@ -320,7 +441,12 @@ export async function roomRpc(
   }
   const { state, revision } = room;
   if (b.op === "room_poll" || b.op === "room_agent_poll") {
-    if (v2Call)
+    if (pushCollab && b.op === "room_agent_poll") {
+      // B03: one heartbeat for every non-legacy binding of this device in the
+      // room, plus reconnect recheck bookkeeping. The claim SQL below stays
+      // exactly as before: only this agent's own existing job can match.
+      await deviceHeartbeat(tx, t, b.roomId, me.uid, me.id);
+    } else if (v2Call)
       await tx.query(
         "UPDATE room_agent SET seen=clock_timestamp() WHERE tenant=$1 AND room=$2 AND agent_id=$3",
         [...key, m.agentId],
@@ -343,7 +469,12 @@ export async function roomRpc(
  RETURNING room AS "roomId",id AS "jobId",revision,slot,events${v2Call ? ' ,agent_id AS "agentId",role_text AS "roleText"' : ""}`,
       [...key, revision, m.slot, me.id, m.agentId, m.legacy, pushCollab],
     );
-    return { state, revision, job: job ?? null };
+    return {
+      state,
+      revision,
+      job: job ?? null,
+      ...(pushCollab ? { collabV1: true as const } : {}),
+    };
   }
   const conflict = "任务已失效或结果不一致";
   // A failure pauses in the submission transaction. Allow only an
@@ -431,6 +562,10 @@ export async function roomRpc(
       "INSERT INTO room_audit VALUES($1,$2,$3,'summary_draft',$4)",
       [...key, me.uid, b.jobId],
     );
+    // Summary job settled: clear the reconnect latch when no pending job
+    // remains on this device.
+    if (pushCollab)
+      await recomputeDeviceRecheck(tx, t, b.roomId, me.uid, me.id);
     return ok;
   }
   if (!claimedJob.deadline) {
@@ -484,6 +619,10 @@ export async function roomRpc(
       "UPDATE room_job SET state='delivered' WHERE tenant=$1 AND id=$2",
       [t, b.jobId],
     );
+    // B03: this job is settled before the next turn can be scheduled, so a
+    // reconnect latch never blocks the freshly answered device.
+    if (pushCollab)
+      await recomputeDeviceRecheck(tx, t, b.roomId, me.uid, me.id);
     if (claimedJob.request) {
       // B02 collab turn: the shared advance publishes the public event at the
       // reserved seq, marks the turn delivered and schedules the next turn.
@@ -504,6 +643,10 @@ export async function roomRpc(
       "INSERT INTO room_audit VALUES($1,$2,$3,'web_delivery',$4)",
       [...key, me.uid, b.jobId],
     );
+  } else if (pushCollab) {
+    // Submitted (awaiting delivery) or failed/cancelled jobs no longer count
+    // as pending work: recompute the reconnect latch in the same transaction.
+    await recomputeDeviceRecheck(tx, t, b.roomId, me.uid, me.id);
   }
   return ok;
 }

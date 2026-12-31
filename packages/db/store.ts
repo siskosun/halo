@@ -122,6 +122,7 @@ export class Store {
       "room_topics.sql",
       "room_requests.sql",
       "room_sync.sql",
+      "room_profiles.sql",
     ])
       await c.query(
         await readFile(

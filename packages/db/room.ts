@@ -1,4 +1,13 @@
-import { agentsEnabled } from "../domain/room-agents.ts";
+import {
+  agentsEnabled,
+  validateAgentTurnTarget,
+  validateAgentTargets,
+  type Availability,
+  type ProfileOwnership,
+  type RoomRoster,
+  type RoomTargetGapReason,
+} from "../domain/room-agents.ts";
+import { loadBindingStates } from "./room-profiles.ts";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Store } from "./store.ts";
@@ -24,9 +33,6 @@ import {
   snapshotOf,
   terminalReasonForMode,
   validateSource,
-  validateTargets,
-  validateTurnTarget,
-  type CollabRoster,
   type CollabSnapshot,
   type SourceGapReason,
   type TargetGap,
@@ -1053,7 +1059,7 @@ export type CollabGap = {
   index: number;
   uid: string;
   agentId?: string;
-  reason: TargetGapReason | SourceGapReason;
+  reason: TargetGapReason | SourceGapReason | RoomTargetGapReason;
 };
 
 export type CollabSubmitOutcome = {
@@ -1092,7 +1098,11 @@ export function collabPauseNotice(reason: string | null | undefined): string {
       return "调度过快，已暂停";
     case "authorization_lost":
     case "requester_unavailable":
+    case "profile_mismatch":
       return "授权失效，已暂停";
+    case "agent_not_in_topic":
+      return "已暂停";
+    case "agent_rechecking":
     case "target_offline":
     case "target_unavailable":
     case "agent_not_bound":
@@ -1169,12 +1179,13 @@ async function collabDirectoryFresh(
 }
 
 // Builds the pure roster snapshot (directory person state, membership, agent
-// bindings and device state) used by validateTargets/validateTurnTarget.
+// bindings, device state and the B03 profile / availability / topic facts)
+// used by validateAgentTarget(s) and validateAgentTurnTarget.
 async function loadCollabRoster(
   tx: PoolClient,
   tenant: string,
   roomId: string,
-): Promise<CollabRoster> {
+): Promise<RoomRoster> {
   const { rows: members } = await tx.query<{
     uid: string;
     epoch: number;
@@ -1192,28 +1203,9 @@ async function loadCollabRoster(
      WHERE m.tenant=$1 AND m.room=$2 ORDER BY m.uid`,
     [tenant, roomId],
   );
-  const { rows: agents } = await tx.query<{
-    agent_id: string;
-    uid: string;
-    state: string;
-    legacy: boolean;
-    consent: boolean;
-    device: string | null;
-    device_present: boolean;
-    device_revoked: boolean | null;
-    device_live: boolean;
-    device_epoch: boolean;
-  }>(
-    `SELECT a.agent_id::text AS agent_id,a.uid,a.state,a.legacy,a.consent,a.device,
-            d.id IS NOT NULL AS device_present,d.revoked AS device_revoked,
-            coalesce(d.expires>clock_timestamp(),false) AS device_live,
-            coalesce(d.uid=a.uid AND d.epoch=m.epoch,false) AS device_epoch
-     FROM room_agent a
-     JOIN room_member m ON m.tenant=a.tenant AND m.room=a.room AND m.uid=a.uid
-     LEFT JOIN duet_device d ON d.tenant=a.tenant AND d.id=a.device
-     WHERE a.tenant=$1 AND a.room=$2 ORDER BY a.agent_id`,
-    [tenant, roomId],
-  );
+  const states = await loadBindingStates(tx, tenant, roomId, {
+    scope: "all",
+  });
   return {
     members: members.map((m) => {
       const active = m.person_active === true;
@@ -1231,21 +1223,24 @@ async function loadCollabRoster(
           active && epochMatched && !m.withdrawn && !m.invited && roleOk,
       };
     }),
-    agents: agents.map((a) => ({
-      agentId: a.agent_id,
-      uid: a.uid,
-      state: a.state,
-      legacy: a.legacy === true,
-      consent: a.consent === true,
+    agents: states.map((state) => ({
+      agentId: state.agentId,
+      uid: state.uid,
+      state: state.state,
+      legacy: state.legacy,
+      consent: state.consent,
       device:
-        a.device === null
+        state.device === null
           ? null
           : {
-              present: a.device_present === true,
-              revoked: a.device_revoked === true,
-              expired: !a.device_live,
-              epochMatched: a.device_epoch === true,
+              present: state.devicePresent,
+              revoked: state.deviceRevoked,
+              expired: !state.deviceLive,
+              epochMatched: state.deviceEpochOk,
             },
+      availability: state.availability as Availability,
+      topics: state.topics.map((item) => item.topicId),
+      profile: state.profile as ProfileOwnership,
     })),
   };
 }
@@ -1574,29 +1569,35 @@ export async function scheduleCollabTurnTx(
     return false;
   }
   const roster = await loadCollabRoster(tx, tenant, roomId);
-  const gap = validateTurnTarget(
+  const gap = validateAgentTurnTarget(
     roster,
     turn.agent_id === null
       ? { uid: turn.uid }
       : { uid: turn.uid, agentId: turn.agent_id },
     req.next_turn,
+    req.topic_id,
   );
   if (gap) {
-    const memberGap = [
+    const memberReasons: string[] = [
       "not_member",
       "invited",
       "withdrawn",
       "observer",
       "inactive",
       "unauthorized",
-    ].includes(gap.reason);
+    ];
+    const memberGap = memberReasons.includes(gap.reason);
     await pauseCollabRequestTx(
       tx,
       tenant,
       roomId,
       req,
       gap.reason,
-      memberGap ? "授权失效，已暂停" : "离线或未绑定，已暂停",
+      memberGap || gap.reason === "profile_mismatch"
+        ? "授权失效，已暂停"
+        : gap.reason === "agent_not_in_topic"
+          ? "已暂停"
+          : "离线或未绑定，已暂停",
     );
     return false;
   }
@@ -2417,7 +2418,7 @@ export async function submitCollabTx(
       result: await resultOf("stale_revision"),
     };
   const roster = await loadCollabRoster(tx, tenant, room.id);
-  const gaps = validateTargets(request, roster);
+  const gaps = validateAgentTargets(request, roster);
   if (gaps.length)
     return { code: "denied", result: await resultOf("denied"), gaps };
   if (request.sourceSeq !== undefined) {

@@ -1,0 +1,365 @@
+{
+  "note": "B03 (#154) 绑定→名片引用、话题关联、可用性与公开名单的正反 fixture；全部为虚构数据。",
+  "ids": {
+    "roomId": "12345678-1234-4123-a123-123456789abc",
+    "agentId": "12345678-1234-4123-a123-123456789ab1",
+    "otherAgentId": "12345678-1234-4123-a123-123456789ac1",
+    "topicId": "12345678-1234-4123-a123-123456789ab2",
+    "otherTopicId": "12345678-1234-4123-a123-123456789ab3",
+    "profileId": "AG-12345678-1234-4123-a123-123456789abd",
+    "jobId": "12345678-1234-4123-a123-123456789ab4",
+    "epochMs": 1900000000000
+  },
+  "requests": [
+    {
+      "id": "legacy-bind",
+      "accept": true,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "alias": "C",
+        "roleText": "评审",
+        "consent": true,
+        "mode": "review"
+      }
+    },
+    {
+      "id": "legacy-agents",
+      "accept": true,
+      "request": {
+        "op": "room_agents",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true
+      }
+    },
+    {
+      "id": "collab-bind",
+      "accept": true,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "collabV1": true,
+        "alias": "C",
+        "roleText": "评审",
+        "consent": true,
+        "mode": "review",
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "profileId": "AG-12345678-1234-4123-a123-123456789abd",
+        "topicId": "12345678-1234-4123-a123-123456789ab2"
+      }
+    },
+    {
+      "id": "collab-bind-clear-profile",
+      "accept": true,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "collabV1": true,
+        "alias": "C",
+        "roleText": "评审",
+        "consent": true,
+        "mode": "review",
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "profileId": null
+      }
+    },
+    {
+      "id": "collab-agents",
+      "accept": true,
+      "request": {
+        "op": "room_agents",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "collabV1": true
+      }
+    },
+    {
+      "id": "collab-poll",
+      "accept": true,
+      "request": {
+        "op": "room_agent_poll",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "collabV1": true
+      }
+    },
+    {
+      "id": "collab-result",
+      "accept": true,
+      "request": {
+        "op": "room_result",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "collabV1": true,
+        "jobId": "12345678-1234-4123-a123-123456789ab4",
+        "revision": 1,
+        "status": "ok",
+        "text": "虚构答复"
+      }
+    },
+    {
+      "id": "unknown-key-tid",
+      "accept": false,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "collabV1": true,
+        "alias": "C",
+        "consent": true,
+        "mode": "review",
+        "tid": "private-thread"
+      }
+    },
+    {
+      "id": "bad-profile-format",
+      "accept": false,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "collabV1": true,
+        "alias": "C",
+        "consent": true,
+        "mode": "review",
+        "profileId": "AG-demo-dev"
+      }
+    },
+    {
+      "id": "collab-without-agents-v2",
+      "accept": false,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "collabV1": true,
+        "alias": "C",
+        "consent": true,
+        "mode": "review"
+      }
+    },
+    {
+      "id": "profile-without-collab",
+      "accept": true,
+      "handlerRejects": 400,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "alias": "C",
+        "consent": true,
+        "mode": "review",
+        "profileId": "AG-12345678-1234-4123-a123-123456789abd"
+      }
+    },
+    {
+      "id": "topic-without-collab",
+      "accept": true,
+      "handlerRejects": 400,
+      "request": {
+        "op": "room_agent_bind",
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "agentsV2": true,
+        "alias": "C",
+        "consent": true,
+        "mode": "review",
+        "topicId": "12345678-1234-4123-a123-123456789ab2"
+      }
+    }
+  ],
+  "responses": {
+    "legacyBind": {
+      "ok": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1",
+      "agentsV2": true
+    },
+    "legacyAgents": {
+      "agentsV2": true,
+      "agents": [
+        {
+          "agentId": "12345678-1234-4123-a123-123456789ab1",
+          "alias": "C",
+          "roleText": "评审",
+          "state": "active",
+          "position": 3,
+          "boundHere": true,
+          "legacy": false
+        }
+      ]
+    },
+    "legacyPoll": {
+      "state": "active",
+      "revision": 1,
+      "job": null
+    },
+    "legacyResult": {
+      "ok": true
+    },
+    "bind": {
+      "ok": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1",
+      "agentsV2": true,
+      "collabV1": true,
+      "profileId": "AG-12345678-1234-4123-a123-123456789abd",
+      "displayName": "虚构星火",
+      "topicId": "12345678-1234-4123-a123-123456789ab2",
+      "boundHere": true,
+      "availability": "online",
+      "lastSeenAt": 1900000000000
+    },
+    "bindTemporary": {
+      "ok": true,
+      "agentId": "12345678-1234-4123-a123-123456789ab1",
+      "agentsV2": true,
+      "collabV1": true,
+      "displayName": "我的 Codex",
+      "topicId": null,
+      "boundHere": true,
+      "availability": "online",
+      "lastSeenAt": 1900000000000
+    },
+    "agents": {
+      "agentsV2": true,
+      "collabV1": true,
+      "agents": [
+        {
+          "agentId": "12345678-1234-4123-a123-123456789ab1",
+          "alias": "C",
+          "roleText": "评审",
+          "state": "active",
+          "position": 3,
+          "boundHere": true,
+          "legacy": false,
+          "profileId": "AG-12345678-1234-4123-a123-123456789abd",
+          "displayName": "虚构星火",
+          "topicId": "12345678-1234-4123-a123-123456789ab2",
+          "availability": "online",
+          "lastSeenAt": 1900000000000
+        }
+      ]
+    },
+    "poll": {
+      "state": "active",
+      "revision": 1,
+      "job": null,
+      "collabV1": true
+    },
+    "result": {
+      "ok": true
+    },
+    "publicAgents": {
+      "agents": [
+        {
+          "uid": "dev",
+          "agentId": "12345678-1234-4123-a123-123456789ab1",
+          "displayName": "虚构星火",
+          "status": "online"
+        }
+      ]
+    },
+    "bindings": {
+      "bindings": [
+        {
+          "roomId": "12345678-1234-4123-a123-123456789abc",
+          "label": "12345678",
+          "roomState": "active",
+          "agentId": "12345678-1234-4123-a123-123456789ab1",
+          "alias": "C",
+          "roleText": "评审",
+          "state": "active",
+          "legacy": false,
+          "profileId": "AG-12345678-1234-4123-a123-123456789abd",
+          "displayName": "虚构星火",
+          "topicId": "12345678-1234-4123-a123-123456789ab2",
+          "topicTitle": "默认话题",
+          "availability": "online",
+          "lastSeenAt": 1900000000000
+        }
+      ]
+    }
+  },
+  "rejections": [
+    { "status": 400, "code": "协议不匹配" },
+    { "status": 403, "message": "仅可绑定本人启用名片" },
+    { "status": 409, "message": "名片已停用" },
+    { "status": 409, "message": "名片已绑定其他 Agent" },
+    { "status": 409, "message": "话题不可用" },
+    { "status": 403, "message": "设备未绑定" },
+    { "status": 404, "body": "" }
+  ],
+  "privacy": {
+    "publicAgentKeys": ["uid", "agentId", "displayName", "status"],
+    "publicForbiddenKeys": [
+      "profileId",
+      "profile",
+      "device",
+      "lastSeenAt",
+      "topicId",
+      "topicIds",
+      "conversation",
+      "session",
+      "sessionHash",
+      "thread",
+      "tid",
+      "threadId",
+      "token",
+      "consent",
+      "roleText",
+      "directory"
+    ],
+    "bindingForbiddenKeys": [
+      "device",
+      "deviceId",
+      "token",
+      "sessionHash",
+      "tid",
+      "threadId",
+      "directory"
+    ],
+    "negativePublicAgents": [
+      {
+        "uid": "dev",
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "displayName": "虚构星火",
+        "status": "online",
+        "profileId": "AG-12345678-1234-4123-a123-123456789abd"
+      },
+      {
+        "uid": "dev",
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "displayName": "我的 Codex",
+        "status": "offline",
+        "device": "dev0"
+      },
+      {
+        "uid": "dev",
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "displayName": "我的 Codex",
+        "status": "online",
+        "lastSeenAt": 1900000000000
+      }
+    ],
+    "negativeBindings": [
+      {
+        "roomId": "12345678-1234-4123-a123-123456789abc",
+        "label": "12345678",
+        "roomState": "active",
+        "agentId": "12345678-1234-4123-a123-123456789ab1",
+        "alias": "C",
+        "roleText": "评审",
+        "state": "active",
+        "legacy": false,
+        "displayName": "虚构星火",
+        "topicId": null,
+        "topicTitle": null,
+        "availability": "online",
+        "lastSeenAt": 1900000000000,
+        "device": "dev0"
+      }
+    ]
+  }
+}

@@ -90,3 +90,12 @@ Agent 总结结果经 `room_result` 返回时只写私有草稿 `room_summary`�
 ## collabV1
 
 话题、控制与私有待办跨端合同见 [collabV1 合同](room-collab.md)。网页接口沿用现有登录 Cookie、同源 Origin、X-WB-CSRF 与 /rooms 路由；仅当服务端开关 `WB_ROOM_COLLAB_V1` 打开（默认关闭）且请求同时声明 `agentsV2=true` 与 `collabV1=true` 时返回新版字段并回显 `collabV1=true`。未协商或开关关闭时响应与现有接口完全一致，不附加新字段，不推送新版任务、事件或待办。公开时间线不得出现 `tid`、草稿、目录、工具日志与公开面 `profileId`；私有待办只返回本人元数据，查询他人与不存在统一 404 空体。本单只冻结合同，不注册生产路由、不新增迁移。
+
+
+## 名片绑定公开名单与本人绑定（B03）
+
+仅当 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 时注册；开关关闭时两条路由都返回 404 空体。沿用登录 Cookie、同源 Origin 与会话校验，禁止 `Authorization` 头；未登录、非成员、目录与成员快照不一致、过期或已结束房间均返回 404 空体；严格查询对象，多余或非法参数返回 400。
+
+- `GET /rooms/:id/agents?topicId=`：房间公开 Agent 名单，只返回 `{uid,agentId,displayName,status}`。`status` 为 `online` / `offline` / `unavailable`：只有 active 绑定且未带 `topicId`、或零话题关联、或关联包含该话题时才可能为 online/offline，其余（待核对、暂停、撤销、名片归属不符、未关联该话题）均为 `unavailable`。不返回 profileId、设备、心跳时间、话题或令牌，不列出 legacy 槽位；响应 `Cache-Control: no-store`。
+- `GET /rooms/profile-bindings`：当前登录人跨房聚合的本人绑定 `{bindings:[{roomId,label,agentId,displayName,profileId?,topicId,topicTitle,availability,lastSeenAt}]}`，按 agentId×topic 展开；仅含本人绑定，仅合法名片带 `profileId`；成员快照与目录不一致的坏房整房跳过。
+- 网页 `/agents` 页对上述请求静默失败：功能关闭或 404 时仍显示原名片页，不弹出错误；功能开启时本人名片卡列出租内绑定，无名片绑定单独列出。

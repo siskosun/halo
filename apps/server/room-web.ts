@@ -10,6 +10,10 @@ import {
 } from "../../packages/db/room-topics.ts";
 import { RoomSync } from "../../packages/db/room-sync.ts";
 import {
+  RoomProfiles,
+  profileBindingsEnabled,
+} from "../../packages/db/room-profiles.ts";
+import {
   summaryAction,
   syncAction,
   syncEnabled,
@@ -34,6 +38,8 @@ const topicEventsPage = z.strictObject({
   topicId: z.uuid().optional(),
 });
 const emptyQuery = z.strictObject({});
+// B03 public roster query: only an optional topic filter, strict object.
+const publicAgentsQuery = z.strictObject({ topicId: z.uuid().optional() });
 const clientMessageId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 const text = z
   .string()
@@ -81,15 +87,36 @@ export function registerRoomWeb(
   const queue = new BridgeQueue(db, source.tenantKey);
   const topics = new RoomTopics(db);
   const sync = new RoomSync(db);
+  const profiles = new RoomProfiles(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
     const deny = () => reply.code(404).send();
     if (!user) return deny();
     const { id } = r.params as { id?: string };
+    const path = r.routeOptions.url;
+    if (path === "/rooms/profile-bindings") {
+      if (!profileBindingsEnabled() || write) return deny();
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await profiles.myProfileBindings(user, source.listMembers);
+      if (!result) return deny();
+      return result;
+    }
     if (id === undefined) return queue.web(user, source.listMembers);
     if (!z.uuid().safeParse(id).success) return deny();
-    const path = r.routeOptions.url;
+    if (path === "/rooms/:id/agents") {
+      if (!profileBindingsEnabled() || write) return deny();
+      const parsed = publicAgentsQuery.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await profiles.publicAgents(
+        user,
+        source.listMembers,
+        id,
+        parsed.data.topicId,
+      );
+      if (!result) return deny();
+      return result;
+    }
     const enabled = topicsEnabled();
     if (path === "/rooms/:id/topics") {
       if (!enabled) return deny();
@@ -181,6 +208,8 @@ export function registerRoomWeb(
   }
   app.post("/rooms/:id/members", route);
   app.get("/rooms", route);
+  app.get("/rooms/profile-bindings", route);
+  app.get("/rooms/:id/agents", route);
   app.get("/rooms/:id/events", route);
   app.post("/rooms/:id/messages", route);
   app.get("/rooms/:id/topics", route);
