@@ -33,6 +33,12 @@ import {
   reportListQuery,
   reportsEnabled,
 } from "../../packages/db/room-report.ts";
+import {
+  RoomInvitations,
+  invitationAction,
+  invitationCodeStatus,
+  invitationsEnabled,
+} from "../../packages/db/room-invitations.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -109,6 +115,7 @@ export function registerRoomWeb(
   const sync = new RoomSync(db);
   const profiles = new RoomProfiles(db);
   const reports = new RoomReports(db);
+  const invitations = new RoomInvitations(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -207,6 +214,38 @@ export function registerRoomWeb(
       );
       if (!result) return deny();
       if (result.code !== "ok") reply.code(reportCodeStatus(result.code));
+      return result;
+    }
+    // B06 (#155): own private invitations / todos. Same switch intersection as
+    // topics/agents; every failure is an empty 404.
+    if (path === "/rooms/:id/invitations") {
+      if (!invitationsEnabled() || write) return deny();
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await invitations.list(user, source.listMembers, id);
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/invitations/:inviteId/actions") {
+      if (!invitationsEnabled()) return deny();
+      const { inviteId } = r.params as { inviteId?: string };
+      if (
+        !write ||
+        inviteId === undefined ||
+        !z.uuid().safeParse(inviteId).success
+      )
+        return deny();
+      const parsed = invitationAction.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await invitations.act(
+        user,
+        source.listMembers,
+        id,
+        inviteId,
+        parsed.data,
+      );
+      if (!result) return deny();
+      if (invitationCodeStatus(result.result.code) !== 200)
+        reply.code(invitationCodeStatus(result.result.code));
       return result;
     }
     const enabled = topicsEnabled();
@@ -314,4 +353,6 @@ export function registerRoomWeb(
   app.get("/rooms/:id/reports", route);
   app.post("/rooms/:id/reports", route);
   app.post("/rooms/:id/reports/:reportId", route);
+  app.get("/rooms/:id/invitations", route);
+  app.post("/rooms/:id/invitations/:inviteId/actions", route);
 }

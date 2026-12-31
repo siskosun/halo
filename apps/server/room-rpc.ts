@@ -19,7 +19,18 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { negotiate } from "../../packages/contracts/room-collab.ts";
+import {
+  negotiate,
+  todoActionNames,
+} from "../../packages/contracts/room-collab.ts";
+import { humanAnswerText } from "../../packages/domain/room-request.ts";
+import {
+  actInvitationTx,
+  inboxTx,
+  invitationAction,
+  invitationsEnabled,
+  receiptTx,
+} from "../../packages/db/room-invitations.ts";
 import {
   advance,
   advanceCollabTx,
@@ -89,6 +100,31 @@ export const roomCommand = z.discriminatedUnion("op", [
     collabV1: z.literal(true).optional(),
     profileId: z.union([profileIdSchema, z.null()]).optional(),
     topicId: z.uuid().optional(),
+  }),
+  // B06 (#155): private invitations / todos. All three operations require the
+  // literal agentsV2 + collabV1 negotiation bits; the decision payload is
+  // re-checked against the shared invitationAction schema before any write.
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_inbox"),
+    collabV1: z.literal(true),
+  }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_decide"),
+    collabV1: z.literal(true),
+    inviteId: z.uuid(),
+    requestId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+    expectedRevision: z.int().min(1),
+    action: z.enum(todoActionNames),
+    text: humanAnswerText.optional(),
+    agentId: z.uuid().optional(),
+  }),
+  z.strictObject({
+    ...v2,
+    op: z.literal("room_receipt"),
+    collabV1: z.literal(true),
+    jobId: z.uuid(),
   }),
   // C01 (#160): report conventions. Both operations require the literal
   // agentsV2 + collabV1 negotiation bits; payload strictness for the decision
@@ -259,6 +295,15 @@ export async function roomRpc(
     [t, digest],
   );
   need(device, "设备未授权", 401);
+  // B06 (#155): invitation ops are gated by the shared switch intersection
+  // before any member, roster or room work and before any write; off is an
+  // empty 404. Legacy envelopes never reach this branch.
+  if (
+    b.op === "room_inbox" ||
+    b.op === "room_decide" ||
+    b.op === "room_receipt"
+  )
+    need(invitationsEnabled());
   if (b.op === "room_bind" || b.op === "room_agent_bind")
     await bindingLock(tx, t, device.id);
   const member = await tx.query(
@@ -325,6 +370,39 @@ export async function roomRpc(
     key,
   );
   const mine = agents.filter((a) => a.uid === me.uid);
+  // B06 (#155): own inbox / decision / receipt. The generic gate above already
+  // locked the live room row (refreshRoom), verified the member and the role.
+  if (
+    b.op === "room_inbox" ||
+    b.op === "room_decide" ||
+    b.op === "room_receipt"
+  ) {
+    if (b.op === "room_inbox") return inboxTx(tx, t, b.roomId, me.uid);
+    if (b.op === "room_receipt") {
+      const receipt = await receiptTx(tx, t, b.roomId, me.id, b.jobId);
+      need(receipt, "未找到", 404);
+      return receipt;
+    }
+    const payload: Record<string, unknown> = {
+      requestId: b.requestId,
+      expectedRevision: b.expectedRevision,
+      action: b.action,
+    };
+    if (b.text !== undefined) payload.text = b.text;
+    if (b.agentId !== undefined) payload.agentId = b.agentId;
+    const parsed = invitationAction.safeParse(payload);
+    need(parsed.success, "协议不匹配", 400);
+    const outcome = await actInvitationTx(
+      tx,
+      t,
+      b.roomId,
+      me.uid,
+      b.inviteId,
+      parsed.data,
+    );
+    need(outcome, "未找到", 404);
+    return outcome;
+  }
   if (b.op === "room_agents") {
     if (profilesNegotiated) {
       const states = await loadBindingStates(tx, t, b.roomId, {
