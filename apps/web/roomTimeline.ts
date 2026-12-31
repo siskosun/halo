@@ -52,6 +52,10 @@ export type Room = {
   expiresAtMs: number;
   members: Member[];
   agents?: RoomAgent[];
+  // B11 (#159): 只有网页独立发起的房间才带 origin；绑定群后 origin 变回 feishu
+  // 并带上 link_start_seq（仅该序号之后的消息同步到飞书群）。
+  origin?: "feishu" | "web";
+  linkStartSeq?: number;
 };
 export type RoomEvent = {
   seq: number;

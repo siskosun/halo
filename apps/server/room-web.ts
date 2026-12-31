@@ -40,6 +40,7 @@ import {
   invitationCodeStatus,
   invitationsEnabled,
 } from "../../packages/db/room-invitations.ts";
+import { RoomOrigins } from "../../packages/db/room-origin.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -58,6 +59,23 @@ const topicEventsPage = z.strictObject({
   topicId: z.uuid().optional(),
 });
 const emptyQuery = z.strictObject({});
+// B11 (#159): POST /rooms takes a strict empty object; unknown keys are 400.
+const emptyBody = z.strictObject({});
+// B11 (#159): POST /rooms/:id/link-group is a strict discriminated union on
+// `action`: any extra key (roomId, policy, ...) is rejected with 400.
+const linkGroupBody = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("preview") }),
+  z.strictObject({
+    action: z.literal("link"),
+    chatId: z.string().trim().min(1).max(200),
+    expectedRevision: z.int().min(1),
+    expectedDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  z.strictObject({
+    action: z.literal("unlink"),
+    expectedRevision: z.int().min(1),
+  }),
+]);
 // CTRL (#149): strict opt-in envelope for control requests; legacy clients do
 // not know the route and old negotiation keeps it hidden.
 const controlBody = z.strictObject({
@@ -117,6 +135,7 @@ export function registerRoomWeb(
   const profiles = new RoomProfiles(db);
   const reports = new RoomReports(db);
   const invitations = new RoomInvitations(db);
+  const origins = new RoomOrigins(db, source.tenantKey);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -124,6 +143,16 @@ export function registerRoomWeb(
     if (!user) return deny();
     const { id } = r.params as { id?: string };
     const path = r.routeOptions.url;
+    // B11 (#159): a signed-in employee opens a web-origin room without any
+    // Feishu group. Off by default: with the switch off this answers the same
+    // empty 404 as every other denied path.
+    if (path === "/rooms" && write) {
+      if (!emptyBody.safeParse(r.body ?? {}).success)
+        return reply.code(400).send();
+      const result = await origins.create(user);
+      if (!result) return deny();
+      return result;
+    }
     if (path === "/rooms/profile-bindings") {
       if (!profileBindingsEnabled() || write) return deny();
       if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
@@ -133,6 +162,28 @@ export function registerRoomWeb(
     }
     if (id === undefined) return queue.web(user, source.listMembers);
     if (!z.uuid().safeParse(id).success) return deny();
+    // B11 (#159): bind a web room to an admitted group, preview the member
+    // difference first, or detach a web-linked room. Every decision lives in
+    // RoomOrigins; invalid bodies are 400, unauthorised / invisible rooms are
+    // an empty 404 and business conflicts are 409 with a `code`.
+    if (path === "/rooms/:id/link-group") {
+      if (!write) return deny();
+      const parsed = linkGroupBody.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const body = parsed.data;
+      if (body.action === "preview") {
+        const result = await origins.preview(user, id, source);
+        if (!result) return deny();
+        return result;
+      }
+      const result =
+        body.action === "link"
+          ? await origins.link(user, id, body, source)
+          : await origins.unlink(user, id, body);
+      if (!result) return deny();
+      if (result.code !== "ok") reply.code(409);
+      return result;
+    }
     if (path === "/rooms/:id/agents") {
       if (!profileBindingsEnabled() || write) return deny();
       const parsed = publicAgentsQuery.safeParse(r.query);
@@ -372,6 +423,8 @@ export function registerRoomWeb(
       reply.code(409);
     return result;
   }
+  app.post("/rooms", route);
+  app.post("/rooms/:id/link-group", route);
   app.post("/rooms/:id/members", route);
   app.get("/rooms", route);
   app.get("/rooms/profile-bindings", route);
@@ -391,4 +444,23 @@ export function registerRoomWeb(
   app.post("/rooms/:id/reports/:reportId", route);
   app.get("/rooms/:id/invitations", route);
   app.post("/rooms/:id/invitations/:inviteId/actions", route);
+  // B11 (#159): expired web-origin rooms have no group bridge to clean them
+  // up. A single unref'd 60-second sweep reuses the shared, idempotent room
+  // cleanup; concurrent ticks and the worker bridge are safe because every
+  // step is fenced by the room / chat advisory lock.
+  let sweeping = false;
+  const sweep = setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    void queue.queue
+      .cleanup()
+      .catch(() => console.error("room cleanup pending"))
+      .finally(() => {
+        sweeping = false;
+      });
+  }, 60000);
+  sweep.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(sweep);
+  });
 }

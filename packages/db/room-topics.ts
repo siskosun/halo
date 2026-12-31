@@ -5,6 +5,7 @@ import { collabV1Enabled, payloadDigest } from "../contracts/room-collab.ts";
 import { agentsEnabled } from "../domain/room-agents.ts";
 import { hash } from "../domain/model.ts";
 import type { Store } from "./store.ts";
+import { pauseWebRoom, verifyOriginRoom, webLockKey } from "./room-origin.ts";
 
 // B01 (#152): topics and public-event ownership.
 // A room may hold several topics at once; every room_event belongs to exactly
@@ -55,7 +56,8 @@ export type TopicEventPage = {
 
 type Room = {
   id: string;
-  chat_id: string;
+  chat_id: string | null;
+  origin: string;
   state: string;
   managed: boolean;
   owner: string;
@@ -177,42 +179,6 @@ export class RoomTopics {
     ]);
   }
 
-  // Mirrors BridgeQueue.web: directory freshness, member epochs and roster
-  // snapshot must all agree before a caller may see or change anything.
-  private async verify(tx: PoolClient, room: Room | undefined, ids: string[]) {
-    const tenant = this.db.tenant;
-    const directory = await tx.query(
-      `SELECT 1 FROM record WHERE tenant=$1 AND kind='policies' AND id='system'
- AND (body->>'lastSync')::bigint > extract(epoch from clock_timestamp()-interval '60 seconds')*1000
- AND (body#>>'{directorySync,state}') IS DISTINCT FROM 'failed' FOR SHARE`,
-      [tenant],
-    );
-    if (!directory.rowCount) ids = [];
-    const { rows } = await tx.query<{ id: string; epoch: number }>(
-      `SELECT p.id,(p.body->>'epoch')::int epoch FROM record p JOIN workspace w ON w.tenant=p.tenant AND w.ready
- WHERE p.tenant=$1 AND p.kind='people' AND p.id=ANY($2::text[]) AND p.body->>'active'='true' ORDER BY p.id FOR SHARE OF p,w`,
-      [tenant, ids],
-    );
-    const epochs = new Map(rows.map((p) => [p.id, p.epoch]));
-    const members = room
-      ? (
-          await tx.query<Member>(
-            "SELECT * FROM room_member WHERE tenant=$1 AND room=$2 ORDER BY uid FOR UPDATE",
-            [tenant, room.id],
-          )
-        ).rows
-      : [];
-    const synced =
-      ids.length > 0 &&
-      epochs.size === ids.length &&
-      rows.every((p) => Number.isInteger(p.epoch)) &&
-      (!room ||
-        (JSON.stringify([...ids].sort()) ===
-          JSON.stringify(room.members_snapshot) &&
-          members.every((m) => m.withdrawn || epochs.get(m.uid) === m.epoch)));
-    return { members, synced };
-  }
-
   private async pause(tx: PoolClient, tenant: string, room: Room) {
     const key = [tenant, room.id];
     await tx.query(
@@ -244,9 +210,10 @@ export class RoomTopics {
     const tenant = this.db.tenant;
     const candidates = await this.db.pool.query<{
       id: string;
-      chat_id: string;
+      chat_id: string | null;
+      origin: string;
     }>(
-      `SELECT r.id,r.chat_id FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+      `SELECT r.id,r.chat_id,r.origin FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
        WHERE r.tenant=$1 AND m.uid=$2 AND m.epoch=$3 AND NOT m.withdrawn
        AND ($4::boolean OR r.expires>now()) AND r.id=$5 ORDER BY r.expires DESC`,
       [tenant, user.uid, user.epoch, options.allowExpired, roomId],
@@ -254,21 +221,34 @@ export class RoomTopics {
     const candidate = candidates.rows[0];
     if (!candidate) return undefined;
     const chat = candidate.chat_id;
-    const ids = await listMembers(chat).catch(() => []);
+    // B11 (#159): a web-origin room has no chat id: it locks on web:<roomId>
+    // and never calls the group member list.
+    const lock = chat ?? webLockKey(candidate.id);
+    const ids =
+      candidate.origin === "web" || chat === null
+        ? undefined
+        : await listMembers(chat).catch(() => []);
     return this.transaction(async (tx) => {
-      await this.lock(tx, chat);
+      await this.lock(tx, lock);
       const key = [tenant, candidate.id];
       const {
         rows: [room],
       } = await tx.query<Room>(
         `SELECT *,floor(extract(epoch FROM expires)*1000)::float8 AS "expiresAtMs",
                 expires>clock_timestamp() AS live
-         FROM room WHERE tenant=$1 AND id=$2 AND chat_id=$3
-         AND ($4::boolean OR expires>clock_timestamp()) FOR UPDATE`,
+         FROM room WHERE tenant=$1 AND id=$2
+           AND (($3::text IS NOT NULL AND chat_id=$3)
+             OR ($3::text IS NULL AND origin='web' AND chat_id IS NULL))
+           AND ($4::boolean OR expires>clock_timestamp()) FOR UPDATE`,
         [...key, chat, options.allowExpired],
       );
       if (!room) return undefined;
-      const { members, synced } = await this.verify(tx, room, ids);
+      const { members, synced } = await verifyOriginRoom(
+        tx,
+        tenant,
+        room as unknown as Parameters<typeof verifyOriginRoom>[2],
+        ids,
+      );
       if (
         !synced &&
         room.managed &&
@@ -276,7 +256,9 @@ export class RoomTopics {
         !room.reopen_required &&
         room.live
       )
-        await this.pause(tx, tenant, room);
+        await (room.origin === "web"
+          ? pauseWebRoom(tx, tenant, room.id)
+          : this.pause(tx, tenant, room));
       if (room.managed && (!agentsEnabled() || room.reopen_required))
         return undefined;
       const me = members.find(

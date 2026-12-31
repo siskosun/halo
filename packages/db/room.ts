@@ -634,7 +634,7 @@ export class RoomQueue {
       await this.transaction((tx) => refreshRoom(tx, this.db.tenant, id));
     }
     const { rows } = await this.db.pool.query<{ chat_id: string }>(
-      `SELECT chat_id FROM room WHERE tenant=$1 AND expires<=statement_timestamp()
+      `SELECT chat_id FROM room WHERE tenant=$1 AND chat_id IS NOT NULL AND expires<=statement_timestamp()
        UNION SELECT chat_id FROM room_inbox WHERE tenant=$1 AND
        (received<=statement_timestamp()-interval '48 hours'
         OR (state='pending' AND received<=statement_timestamp()-interval '24 hours'))`,
@@ -655,6 +655,27 @@ export class RoomQueue {
           `DELETE FROM room_inbox WHERE tenant=$1 AND chat_id=$2
            AND received<=statement_timestamp()-interval '48 hours'`,
           key,
+        );
+      });
+    }
+    // B11 (#159): expired web-origin rooms have no chat id, so they are
+    // retired independently of the group bridge: serialize on the web room
+    // key and delete the row; members, events, jobs, outbox, topics, requests,
+    // invitations, controls and reports cascade. Ended rooms stay until their
+    // expiry. A linked room (origin='feishu') is expired by its chat above.
+    const web = await this.db.pool.query<{ id: string }>(
+      `SELECT id FROM room WHERE tenant=$1 AND origin='web' AND expires<=statement_timestamp()`,
+      [this.db.tenant],
+    );
+    for (const { id } of web.rows) {
+      await this.transaction(async (tx) => {
+        await tx.query(
+          "SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))",
+          [this.db.tenant, "web:" + id],
+        );
+        await tx.query(
+          "DELETE FROM room WHERE tenant=$1 AND id=$2 AND origin='web' AND expires<=statement_timestamp()",
+          [this.db.tenant, id],
         );
       });
     }
@@ -776,9 +797,18 @@ export async function pauseRoom(
      WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
     [...key, r.seq, notice],
   );
+  // B11 (#159): a web-origin room never produces a group delivery. Its fixed
+  // notice is confirmed for web delivery in this same transaction (channel
+  // 'web', state 'delivered', remote_id NULL); no Feishu receipt is invented
+  // and BridgeQueue.next(chat) only reads channel='feishu' rows of a chat. A
+  // group room keeps its pending feishu row byte for byte.
   await tx.query(
-    `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid)
- SELECT tenant,id,$3,$4,$5,$6,$7 FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
+    `INSERT INTO room_outbox(tenant,room,id,revision,seq,text,uuid,category,channel,state,remote_id)
+ SELECT tenant,id,$3,$4,$5,$6,$7,'status',
+   CASE WHEN origin='web' THEN 'web' ELSE 'feishu' END,
+   CASE WHEN origin='web' THEN 'delivered' ELSE 'pending' END,
+   NULL
+ FROM room WHERE tenant=$1 AND id=$2 AND expires>clock_timestamp()`,
     [...key, randomUUID(), r.revision, r.seq, notice, randomUUID()],
   );
   await pauseCollabOnRoomPause(tx, tenant, id);

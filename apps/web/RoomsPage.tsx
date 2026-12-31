@@ -35,6 +35,7 @@ import {
 } from "./roomTimeline.ts";
 import { RoomRequestPanel, type PickedEvent } from "./RoomRequestPanel.tsx";
 import { RoomInbox, useInbox } from "./RoomInbox.tsx";
+import { RoomOriginPanel } from "./RoomOriginPanel.tsx";
 import {
   audiencePreview,
   policyText,
@@ -96,6 +97,9 @@ function Rooms({ uid }: { uid: string }) {
   const [notice, setNotice] = useState("");
   const [initialTopic, setInitialTopic] = useState<string>();
   const [target, setTarget] = useState<{ roomId: string; topicId?: string }>();
+  // B11 (#159): 发起网页房间后等列表刷新再选中它；创建失败保持静默。
+  const [picked, setPicked] = useState<string>();
+  const [creating, setCreating] = useState(false);
   const selectedRef = useRef<string | undefined>(undefined);
   selectedRef.current = selected;
   const refresh = useRef(() => {});
@@ -135,6 +139,15 @@ function Rooms({ uid }: { uid: string }) {
     setTarget(undefined);
   }, [target, rooms, uid]);
   useEffect(() => {
+    // 新建的网页房间出现在列表后才选中，避免选中一个尚未可见的房间。
+    if (!picked || !rooms) return;
+    if (rooms.some((r) => r.roomId === picked)) {
+      select(picked);
+      setNotice("");
+    }
+    setPicked(undefined);
+  }, [picked, rooms]);
+  useEffect(() => {
     const read = poll(
       async (signal) => {
         const result = await roomRead<{
@@ -170,7 +183,11 @@ function Rooms({ uid }: { uid: string }) {
     if (!expires) return;
     const timeout = window.setTimeout(
       () => {
-        revoke("房间已过期，请在飞书群重新开房。");
+        revoke(
+          room?.origin === "web"
+            ? "房间已过期，可重新发起网页房间。"
+            : "房间已过期，请在飞书群重新开房。",
+        );
         refresh.current();
       },
       Math.max(0, expires - Date.now()),
@@ -190,6 +207,29 @@ function Rooms({ uid }: { uid: string }) {
       if (accessLost(error)) revoke("邀请已失效，请重新核对成员资格。");
       else setProblem("接受邀请失败，请稍后重试。");
     } finally {
+      refresh.current();
+    }
+  }
+  // B11 (#159): 网页独立发起。功能未开放（空 404）或暂时失败时静默处理，
+  // 不改动现有列表与提示，只是再刷新一次列表。
+  async function createWeb() {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const result = await go<{ code?: string; roomId?: string }>(
+        "/rooms",
+        {},
+        "",
+      );
+      if (
+        (result.code === "created" || result.code === "exists") &&
+        result.roomId
+      )
+        setPicked(result.roomId);
+    } catch {
+      // 静默失败：保持空态或当前房间不变。
+    } finally {
+      setCreating(false);
       refresh.current();
     }
   }
@@ -231,6 +271,20 @@ function Rooms({ uid }: { uid: string }) {
             在已开通协作的飞书群里
             @星环，发送「开房」或「加入」。再用桌面连接器绑定本人的专用会话。
           </p>
+          <p>
+            也可以不绑定飞书群，直接在网页发起独立房间，全程在网页完成问答。
+          </p>
+          <p>
+            <button
+              type="button"
+              className="primary"
+              disabled={creating}
+              aria-busy={creating}
+              onClick={() => void createWeb()}
+            >
+              {creating ? "正在发起…" : "发起网页房间"}
+            </button>
+          </p>
           <p>没有可用的网页会话时，只在本人设备待办中处理，不请他人代按。</p>
         </div>
       )}
@@ -260,7 +314,11 @@ function Rooms({ uid }: { uid: string }) {
                 ))}
               </select>
             </div>
-            <small>房间成员可见 · 发送到飞书前可核对受众</small>
+            <small>
+              {room?.origin === "web"
+                ? "房间成员可见 · 网页独立房间不连接飞书群"
+                : "房间成员可见 · 发送到飞书前可核对受众"}
+            </small>
           </div>
           {room && (
             <Discussion
@@ -964,6 +1022,11 @@ function Discussion({
   initialTopic?: string;
 }) {
   const path = "/rooms/" + encodeURIComponent(room.roomId);
+  // B11 (#159): 网页独立房间不接飞书群：没有同步策略与阶段总结，只有房间内
+  // 的公开问答；绑定/解绑入口由 RoomOriginPanel 承载。
+  const webRoom = room.origin === "web";
+  // 网页发起的房间（未绑定或绑定后解绑前）都挂来源面板。
+  const originPanel = webRoom || room.linkStartSeq !== undefined;
   const [events, setEvents] = useState<RoomEvent[]>();
   const [failed, setFailed] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; key?: string }>();
@@ -1143,7 +1206,7 @@ function Discussion({
   }, [view]);
   const hasAgents = room.agents !== undefined;
   useEffect(() => {
-    if (!hasAgents) return;
+    if (!hasAgents || webRoom) return;
     const read = poll(
       async (signal) => {
         const state = await roomRead<SyncState>(path + "/sync", signal);
@@ -1158,7 +1221,7 @@ function Discussion({
     );
     refreshSync.current = read.refresh;
     return read.dispose;
-  }, [path, revoke, hasAgents]);
+  }, [path, revoke, hasAgents, webRoom]);
   const role = roleOf(room.members.find((m) => m.uid === uid)!);
   const host = role === "host";
   const member = role === "host" || role === "member";
@@ -1327,8 +1390,13 @@ function Discussion({
           : "等待 " + waiting.uid
         : "当前没有待人工回应的轮次";
   const statusPolicy: SyncPolicy = sync?.policy ?? "full";
-  const statusPreview = audiencePreview(statusPolicy, "human");
-  const answerPreview = audiencePreview(statusPolicy, "answer");
+  // 网页独立房间没有飞书群：受众只有本房间成员，不借用群策略的文案。
+  const statusPreview = webRoom
+    ? "仅网页房间成员可见"
+    : audiencePreview(statusPolicy, "human");
+  const answerPreview = webRoom
+    ? "仅网页房间成员可见"
+    : audiencePreview(statusPolicy, "answer");
   return (
     <>
       <div className="rooms-grid">
@@ -1516,7 +1584,7 @@ function Discussion({
               onRevoke={revoke}
             />
           )}
-          {!collab && (
+          {!collab && !webRoom && (
             <div className="rooms-compose">
               {feedback && <div role="alert">{feedback.message}</div>}
               <textarea
@@ -1594,7 +1662,16 @@ function Discussion({
         </div>
       </div>
       <div className="rooms-panels">
-        {sync && (
+        {originPanel && (
+          <RoomOriginPanel
+            room={room}
+            path={path}
+            host={host}
+            onChanged={changed}
+            onRevoke={revoke}
+          />
+        )}
+        {!webRoom && sync && (
           <SyncPanel
             path={path}
             sync={sync}
@@ -1605,7 +1682,7 @@ function Discussion({
             onRefresh={() => refreshSync.current()}
           />
         )}
-        {member && room.agents !== undefined && (
+        {!webRoom && member && room.agents !== undefined && (
           <SummaryPanel path={path} room={room} onChanged={changed} />
         )}
       </div>

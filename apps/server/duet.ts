@@ -542,13 +542,19 @@ export function registerDuet(
         const {
           rows: [candidate],
         } = await db.pool.query(
-          `SELECT r.chat_id FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
+          `SELECT r.chat_id,r.origin FROM room r JOIN room_member m ON r.tenant=m.tenant AND r.id=m.room
        JOIN duet_device d ON d.tenant=m.tenant AND d.uid=m.uid AND d.epoch=m.epoch
        WHERE r.tenant=$1 AND r.id=$2 AND d.token_hash=$3 AND NOT d.revoked AND d.expires>now()
        AND NOT m.withdrawn AND NOT m.invited AND r.state<>'ended' AND r.expires>now() AND (r.managed OR $4)`,
           [t, b.roomId, digest, "agentsV2" in b],
         );
-        if (candidate)
+        // B11 (#159): a web-origin room has no group and its roster is never
+        // fetched; the RPC path verifies it from the directory instead.
+        if (
+          candidate &&
+          candidate.origin !== "web" &&
+          candidate.chat_id !== null
+        )
           roster = await source.listMembers(candidate.chat_id).catch(() => []);
       }
       const result = await transaction(db, async (c) => {

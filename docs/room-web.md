@@ -126,3 +126,23 @@ Agent 总结结果经 `room_result` 返回时只写私有草稿 `room_summary`�
 - `POST /rooms/:id/reports/:reportId` 调整约定，严格 body `{requestId, expectedVersion, action, …}`，`action` 为 `stop`、`update`、`instruction`、`confirm`、`withdraw`、`author_consent`、`author_revoke`。接受类结果（`ok`、`stopped`、`review_required`、`replace_review`、`frozen`、`confirm_required`、`confirmed`、`withdrawn`、`revoked`）返回 200；参数非法返回 400；stale、过期、拒绝与冲突返回 409 并在 `code` 中给出原因；坏 body 返回 400。扩大第一次不生效，先返回 `confirm_required` 与核对清单，由本人 `confirm` 后再生效。
 - 设备侧仅新增 `room_report_get` 与 `room_report_decide` 两个 op，与网页共用同一决策与同一 `requestId` 幂等域；设备不能创建约定，也不能替他人决策。
 - 停发、冻结与到期只影响约定自身的公开状态，不暂停房间、不取消已授权工作、不改 `room.revision`。回退只需关闭 `WB_ROOM_COLLAB_V1`，保留 `room_reports.sql` 追加的 5 张表与历史记录；验证命令见 [汇报约定](room-reports.md)。
+
+## 网页独立发起与绑群（B11 #159）
+
+网页可以不经过飞书群直接发起房间并走完全程（邀请、接受、提问、答复、控制），也可以随时把网页房绑定到一个已开通协作的白名单群，或把网页发起的房从群上解绑。开关与话题同一交集：仅当 `WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 时开放，默认关闭；不新增环境变量。
+
+- 迁移 `room_web_origin.sql`：`room.chat_id` 改为可空；新增 `origin text NOT NULL DEFAULT 'feishu'`（`feishu` / `web`）与 `link_start_seq integer`；CHECK `room_origin_check`、`room_origin_chat`（网页房必须无群标识，群房必须有群标识，不伪造群 ID）、`room_link_start_check`；部分唯一索引 `room_open_web_owner (tenant,owner) WHERE origin='web' AND state<>'ended'`，每人同时至多一间未结束的网页房。旧行按常量默认值回填为 `feishu`。
+- 开关关闭时：`POST /rooms` 与 `POST /rooms/:id/link-group` 返回 404 空体；已存在的网页房仍可读（列表项带 `origin:"web"`、时间线与既有只读路径），所有写请求一律拒绝且不暂停、不改状态。
+- 网页房的鉴权按来源区分：不调用群成员接口、不比较 `members_snapshot`，只要求目录 60 秒内同步、每个未退出成员（含待接受邀请）员工为 active 且 epoch 匹配；锁键为 `web:<roomId>`，群房仍为 `chatId`。任一条件不满足即 fail-closed：未授权或不可见统一 404 空体；会话有效的成员看到目录失效时房间暂停并置 `reopen_required`（`revision` 加一，取消未完成任务）。
+- 网页房永不产生飞书出站行：所有 outbox 为 `channel='web', state='delivered', remote_id=NULL`；暂停/继续等状态通知同样只记网页交付。桥接队列只取 `channel='feishu'` 行，网页房没有任何群队列候选；旧 `POST /rooms/:id/messages` 对网页房返回 409 `{code:"denied"}`，网页房的发言/问答/控制走 collabV1 接口。
+- 网页房没有飞书群，因此 `/sync`、`/summaries`、`/reports` 与同步策略面板不适用（返回 404 空体）；`room_result` 对网页房一律按受限策略记网页交付。网页房过期后由 `RoomQueue.cleanup()` 单独清理（级联删除依赖行），`registerRoomWeb` 额外挂一个 60 秒、`unref` 的定时清理，服务关闭时清除。
+
+| 请求 | 限制及效果 |
+| --- | --- |
+| `POST /rooms`，严格空对象 `{}` | 任何已登录员工可发起；多余键 400。成功 `{code:"created",roomId,label,state,revision,expiresAtMs,origin:"web"}`。同一人已有未结束且未过期的网页房时幂等返回 `{code:"exists",…}`；已过期的旧房先清理再新建。非员工、会话失效、目录过期或 epoch 不符返回 404 空体。 |
+| `POST /rooms/:id/link-group` `{"action":"preview"}` | 仅房主（且为发起人）。返回 `{roomId,origin,revision,linked,startSeq,candidates}`；`candidates` 逐个列出白名单群 `{chatId,groupSize,diff:{missingInGroup,notInRoom},canLink,reason?,digest,existingRoomId?,label?}`。`reason` 为 `members_not_in_group`（房间有未退出成员不在群）或 `group_has_room`（该群已有其他未结束房；仅当调用者也是该房成员时附 `existingRoomId` 与短码 `label`）。读不到群成员、群为空或不含调用者的群直接不列为候选。`digest` 覆盖房间、`revision`、群成员快照与 `next_seq`。 |
+| `POST /rooms/:id/link-group` `{"action":"link","chatId","expectedRevision","expectedDigest"}` | 仅房主。群须在白名单内；事务外即时读取群成员，失败返回 409 `group_unavailable`。事务内先取群锁再锁房间行（与群桥同序）：`origin` 非 `web` 返回 409 `closed`；`revision` 不符 `stale_revision`；目录不新鲜 `group_unavailable`；`digest` 不符 `stale_group`；房间鉴权不通过 `group_unavailable`；成员不在群返回 409 `members_not_in_group` 并附 `diff.missingInGroup`；群已有未结束房或唯一索引冲突返回 409 `group_has_room`。成功返回 `{code:"ok",roomId,origin:"feishu",chatId,linkStartSeq,revision}`，同事务写 `members_snapshot`、`link_start_seq` 与 `link_group` 审计；绑定前的事件从未有飞书行，之后的新事件才按飞书路径待发（只同步未来消息，不补发旧正文）。任何失败都保持网页房原状。 |
+| `POST /rooms/:id/link-group` `{"action":"unlink","expectedRevision"}` | 仅房主，且房间必须是网页发起后绑定的群房（原生群房返回 404 空体）。加群锁与房间锁；已结束 `closed`；`revision` 不符 `stale_revision`；仍有待发飞书行或未完成的群任务返回 409 `busy`。成功清空 `chat_id`、`members_snapshot` 与 `link_start_seq`，`origin` 回到 `web`、`revision` 加一，写 `unlink_group` 审计；已送达的飞书回执作为历史保留，不重发、不删除。 |
+
+- 网页界面：空态提供「发起网页房间」（功能未开放或失败时静默）；网页房隐藏同步策略、阶段总结与旧发言区，改挂「网页独立房间」面板，展示绑定状态、候选群差异与两步确认（绑定前提示只同步新消息，解绑前提示不再发到群）。绑定/解绑的业务冲突按 `code` 显示原因，`stale_revision`/`stale_group` 自动刷新后重试。
+- 验证与回退：隔离环境运行 `npm run typecheck` 与 `node node_modules/tsx/dist/cli.mjs tests/room-web-origin.ts`（迁移升级、开关、建房与隔离、无群全流程与零群 outbox、过期清理与撤权、绑群/只同步未来消息/解绑/重绑/并发），并回归 `tests/room-web.ts`、`tests/room-bridge.ts`、`tests/room-rpc.ts`、`tests/room-sync.ts`、`tests/room-topics.ts`、`tests/room-invitations.ts`、`tests/room-profiles.ts`、`tests/room-journey.ts`、`npm run test:postgres`，先 `npm run build` 再运行 `tests/rooms-ui.ts` 检查 1440/360 的网页房发起、绑群与解绑。回退只需关闭开关或回退服务与前端代码，保留 `room_web_origin.sql` 追加的 `origin`、`link_start_seq` 列与 `room_open_web_owner` 索引；已存在的网页房在开关关闭后只读，过期后由清理任务删除。
