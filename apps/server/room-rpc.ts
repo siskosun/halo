@@ -94,6 +94,16 @@ import {
   type RoomTaskDispatchResult,
   type RoomTaskTodo,
 } from "../../packages/domain/room-task.ts";
+import {
+  relayCodeStatus,
+  relayConfirm,
+  relayControl,
+  relayGet,
+  relayPropose,
+  relayResult,
+  type RoomRelayResult,
+} from "../../packages/domain/room-relay.ts";
+import { relayOpTx, type RelayCaller } from "../../packages/db/room-relay.ts";
 import type { Slot } from "../../packages/contracts/room.ts";
 import type { Device } from "./duet.ts";
 
@@ -235,6 +245,13 @@ export const roomCommand = z.discriminatedUnion("op", [
   taskHeartbeat,
   taskSubmit,
   taskRelease,
+  // D01 (#163): bounded relay ops. Same strict envelope as the T04 dispatch
+  // ops; relay payload rules are re-validated inside the relay transaction.
+  relayPropose,
+  relayConfirm,
+  relayResult,
+  relayControl,
+  relayGet,
   z.strictObject({
     ...v2,
     op: z.literal("room_agent_unbind"),
@@ -358,6 +375,36 @@ function dispatchReject(result: RoomTaskDispatchResult): never {
   need(false, message, taskDispatchStatus(code), code);
   throw new Error("unreachable");
 }
+
+// D01 (#163) relay rejections keep the same Problem convention as the T04
+// dispatch ops: the business code is carried as `error`, ok/replayed answer
+// 200, invalid 400, denied 403, not_found 404 and every other business
+// rejection 409. No relay payload, round or task text is echoed back.
+const relayMessages: Record<string, string> = {
+  invalid: "协议不匹配",
+  conflict: "请求冲突",
+  stale_revision: "版本已变更",
+  invalid_transition: "接力状态不允许",
+  denied: "未授权",
+  not_found: "未找到",
+  confirm_required: "授权范围已扩大，需重新确认",
+  reconfirm_required: "需重新确认授权范围",
+  acceptance_pending: "交付尚未验收",
+  version_mismatch: "成果版本不符",
+  blocked_reason: "接力已阻塞",
+  paused: "接力已暂停",
+  limit_reached: "已达修复上限",
+  expired: "已过期",
+  closed: "房间已暂停",
+};
+
+function relayReject(result: RoomRelayResult): never {
+  const code = result.code;
+  need(false, relayMessages[code] ?? "请求被拒绝", relayCodeStatus(code), code);
+  throw new Error("unreachable");
+}
+
+type RelayCommand = Extract<Command, { op: `task_relay_${string}` }>;
 
 export async function revokeBindings(
   tx: PoolClient,
@@ -506,6 +553,52 @@ export async function roomRpc(
     need(outcome, "未找到", 404);
     if (outcome.code === "ok" || outcome.code === "replayed") return outcome;
     return dispatchReject(outcome);
+  }
+  // D01 (#163): bounded relay state machine. A parallel branch with the same
+  // early-branch contract as the T04 dispatch ops above: device auth (401),
+  // the shared switch intersection + negotiation (400 协议不匹配), membership
+  // (404) and observer (403) run before the relay transaction; every write
+  // op then takes the room lock itself (advisory + room FOR UPDATE), re-checks
+  // the directory/roster chain and the idempotency ledger inside
+  // packages/db/room-relay.ts. task_relay_get is a pure read (no writes).
+  if (
+    b.op === "task_relay_propose" ||
+    b.op === "task_relay_confirm" ||
+    b.op === "task_relay_result" ||
+    b.op === "task_relay_control" ||
+    b.op === "task_relay_get"
+  ) {
+    need(
+      tasksEnabled() &&
+        negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
+        collabSchedulingEnabled(),
+      "协议不匹配",
+      400,
+    );
+    const caller = await authenticate();
+    const member = await tx.query<{ role: string }>(
+      `SELECT role FROM room_member
+       WHERE tenant=$1 AND room=$2 AND uid=$3 AND NOT withdrawn AND NOT invited`,
+      [t, b.roomId, caller.uid],
+    );
+    need(member.rowCount, "未找到", 404);
+    need(member.rows[0].role !== "observer", "未授权", 403);
+    const who: RelayCaller = {
+      uid: caller.uid,
+      epoch: caller.epoch,
+      deviceId: caller.id,
+    };
+    const outcome = await relayOpTx(
+      tx,
+      t,
+      b.roomId,
+      who,
+      b as RelayCommand,
+      roster,
+    );
+    need(outcome, "未找到", 404);
+    if (outcome.code === "ok" || outcome.code === "replayed") return outcome;
+    return relayReject(outcome);
   }
   // B06 (#155): invitation ops are gated by the shared switch intersection
   // before any member, roster or room work and before any write; off is an

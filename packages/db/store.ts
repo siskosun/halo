@@ -133,6 +133,7 @@ export class Store {
       "room_tasks.sql",
       "room_artifacts.sql",
       "room_dispatch.sql",
+      "room_relay.sql",
     ])
       await c.query(
         await readFile(
