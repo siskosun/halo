@@ -67,8 +67,12 @@ const fixture = JSON.parse(
     expected: unknown;
   };
 };
-assert.equal(fixture.version, 1);
-assert.equal(fixture.matrix.length, 80, "10 个动作 × 8 个状态 = 80 格");
+assert.equal(fixture.version, 2);
+assert.equal(
+  fixture.matrix.length,
+  88,
+  "11 个动作 × 8 个状态 = 88 格（T03 新增 revise）",
+);
 
 function relationOf(role: string): RoomTaskRelation {
   switch (role) {
@@ -231,6 +235,12 @@ for (const code of [
   "source_invalid",
   "reference_invalid",
   "dependency_cycle",
+  "artifact_invalid",
+  "artifact_not_found",
+  "attempt_mismatch",
+  "artifact_version_mismatch",
+  "dependency_blocked",
+  "reconfirm_required",
 ])
   assert.equal(taskCodeStatus(code), 409, code);
 console.log("投影确定性与状态码映射通过");
@@ -964,6 +974,56 @@ try {
         );
         return parsed.data;
       };
+      const artifactsPath = (rid: string, taskId: string) =>
+        "/rooms/" + rid + "/tasks/" + taskId + "/artifacts";
+      async function createArtifact(
+        rid: string,
+        taskId: string,
+        headers: Record<string, string>,
+        body: object,
+        status = 200,
+      ) {
+        const res = await call(
+          "POST",
+          artifactsPath(rid, taskId),
+          headers,
+          body,
+        );
+        assert.equal(res.statusCode, status, res.body);
+        return res.json();
+      }
+      const artifactBody = (
+        expectedVersion: number,
+        attemptId: string,
+        overrides: Record<string, unknown> = {},
+      ) => ({
+        requestId: newRequestId("artifact"),
+        expectedVersion,
+        attemptId,
+        kind: "text",
+        ref: "虚构成果说明：核对虚构示例并列出三项要点",
+        summary: "虚构摘要：交付虚构清单",
+        verify: "虚构验证：在隔离环境核对三项虚构条目",
+        limits: "虚构限制：仅适用于虚构样例",
+        ...overrides,
+      });
+      async function makeArtifact(
+        rid: string,
+        taskId: string,
+        headers: Record<string, string>,
+        expectedVersion: number,
+        attemptId: string,
+        overrides: Record<string, unknown> = {},
+      ) {
+        const res = await createArtifact(
+          rid,
+          taskId,
+          headers,
+          artifactBody(expectedVersion, attemptId, overrides),
+        );
+        assert.equal(res.code, "ok", JSON.stringify(res));
+        return res;
+      }
 
       // ---------- 3. 创建正例、历史不变与引用/来源反例 ----------
       const T1Body = baseTaskBody(roomId);
@@ -1512,7 +1572,7 @@ try {
         roomId,
         T0.taskId,
         qaH,
-        actionBody("submit", 2),
+        actionBody("submit", 2, { artifactId: randomUUID() }),
         409,
       );
       assert.equal(earlySubmit.code, "invalid_transition");
@@ -1520,7 +1580,7 @@ try {
         roomId,
         T0.taskId,
         opsH,
-        actionBody("approve", 2),
+        actionBody("approve", 2, { artifactVersion: 1 }),
         409,
       );
       assert.equal(earlyApprove.code, "invalid_transition");
@@ -1561,7 +1621,7 @@ try {
         roomId,
         T0.taskId,
         opsH,
-        actionBody("return", 3, { note: "虚构：尚未提交" }),
+        actionBody("return", 3, { note: "虚构：尚未提交", artifactVersion: 1 }),
         409,
       );
       assert.equal(earlyReturn.code, "invalid_transition");
@@ -1652,21 +1712,34 @@ try {
         assert.equal(replayAcceptAfterAdvance.code, "replayed");
         assert.equal(replayAcceptAfterAdvance.replayed, true);
         assert.deepEqual(replayAcceptAfterAdvance.task, v2.task);
+        const flowArt1 = await makeArtifact(
+          roomId,
+          flow.taskId,
+          qaH,
+          3,
+          attemptX,
+        );
+        assert.equal(flowArt1.artifact.version, 1);
         const v4 = await actTask(
           roomId,
           flow.taskId,
           qaH,
-          actionBody("submit", 3),
+          actionBody("submit", 3, { artifactId: flowArt1.artifactId }),
         );
         assert.equal(v4.task.version, 4);
         assert.equal(v4.task.state, "submitted");
+        assert.equal(v4.task.submittedArtifactId, flowArt1.artifactId);
         const returnNote = "虚构：请补充复现步骤";
         const v5 = await actTask(
           roomId,
           flow.taskId,
           opsH,
-          actionBody("return", 4, { note: returnNote }),
+          actionBody("return", 4, {
+            note: returnNote,
+            artifactVersion: flowArt1.artifact.version,
+          }),
         );
+        assert.equal(v5.task.submittedArtifactId, undefined);
         assert.equal(v5.task.version, 5);
         assert.equal(v5.task.state, "accepted");
         assert.equal(v5.task.attemptId, attemptX);
@@ -1683,22 +1756,52 @@ try {
         const attemptY = v6.task.attemptId;
         assert(attemptY);
         assert.notEqual(attemptY, attemptX, "重新执行必须生成新 attempt");
+        const flowArt2 = await makeArtifact(
+          roomId,
+          flow.taskId,
+          qaH,
+          6,
+          attemptY,
+        );
+        assert.equal(flowArt2.artifact.version, 2);
+        assert.notEqual(flowArt2.artifactId, flowArt1.artifactId);
+        // 旧 attempt 的成果不能提交，旧版本不能用验收
+        const oldSubmit = await actTask(
+          roomId,
+          flow.taskId,
+          qaH,
+          actionBody("submit", 6, { artifactId: flowArt1.artifactId }),
+          409,
+        );
+        assert.equal(oldSubmit.code, "attempt_mismatch");
         const v7 = await actTask(
           roomId,
           flow.taskId,
           qaH,
-          actionBody("submit", 6),
+          actionBody("submit", 6, { artifactId: flowArt2.artifactId }),
         );
         assert.equal(v7.task.version, 7);
         assert.equal(v7.task.state, "submitted");
+        assert.equal(v7.task.submittedArtifactId, flowArt2.artifactId);
+        const oldApprove = await actTask(
+          roomId,
+          flow.taskId,
+          opsH,
+          actionBody("approve", 7, { artifactVersion: 1 }),
+          409,
+        );
+        assert.equal(oldApprove.code, "artifact_version_mismatch");
         const v8 = await actTask(
           roomId,
           flow.taskId,
           opsH,
-          actionBody("approve", 7),
+          actionBody("approve", 7, {
+            artifactVersion: flowArt2.artifact.version,
+          }),
         );
         assert.equal(v8.task.version, 8);
         assert.equal(v8.task.state, "accepted_done");
+        assert.equal(v8.task.approvedArtifactId, flowArt2.artifactId);
         assert.equal(v8.task.attemptId, attemptY);
         assert.equal(v8.task.attemptNo, 2);
         const finalView = parseView(v8.task);
@@ -1764,8 +1867,8 @@ try {
         // 终态后任何动作都是 invalid_transition，零副作用
         const beforeTerminal = await taskCounts(roomId);
         for (const [h, body] of [
-          [qaH, actionBody("submit", 8)],
-          [opsH, actionBody("approve", 8)],
+          [qaH, actionBody("submit", 8, { artifactId: flowArt2.artifactId })],
+          [opsH, actionBody("approve", 8, { artifactVersion: 2 })],
           [devH, actionBody("cancel", 8)],
         ] as const) {
           const res = await actTask(roomId, flow.taskId, h, body, 409);
@@ -1777,11 +1880,52 @@ try {
         globalThis.fetch = realFetch;
       }
       assert.equal(fetchCalls, 0, "任务全流程不得发起 fetch/模型/工具调用");
-      assertSame(
-        "任务全流程不改房间历史",
-        beforeFlowOther,
-        await otherSnapshot(),
+      // T03: submit×2 + approve×1 写固定 status 通知（room_event/room_outbox 各 +3，
+      // room.revision/next_seq 递增）；其余房间表与任务无关表保持不变。
+      const afterFlowOther = await otherSnapshot();
+      for (const table of Object.keys(beforeFlowOther)) {
+        if (["room", "room_event", "room_outbox"].includes(table)) continue;
+        assert.deepEqual(
+          afterFlowOther[table],
+          beforeFlowOther[table],
+          "任务全流程不得改动 " + table,
+        );
+      }
+      assert.equal(
+        afterFlowOther.room_event.length,
+        beforeFlowOther.room_event.length + 3,
+        "submit×2 + approve×1 各写一条固定状态通知事件",
       );
+      assert.equal(
+        afterFlowOther.room_outbox.length,
+        beforeFlowOther.room_outbox.length + 3,
+        "状态通知各写一条 status outbox 行",
+      );
+      const flowAddedEvents = afterFlowOther.room_event
+        .filter((row) => !beforeFlowOther.room_event.includes(row))
+        .map((row) => JSON.parse(row));
+      assert.deepEqual(
+        flowAddedEvents.map((row) => row.text).sort(),
+        [
+          "任务交付已提交（第 1 版）",
+          "任务交付已验收（第 2 版）",
+          "任务交付已提交（第 2 版）",
+        ].sort(),
+        "状态通知只含动作与版本",
+      );
+      for (const row of flowAddedEvents) {
+        assert.equal(row.actor, "system");
+        assert.equal(row.kind, "status");
+      }
+      const flowAddedOutbox = afterFlowOther.room_outbox
+        .filter((row) => !beforeFlowOther.room_outbox.includes(row))
+        .map((row) => JSON.parse(row));
+      for (const row of flowAddedOutbox) {
+        assert.equal(row.category, "status");
+        assert.equal(row.channel, "feishu");
+        assert.equal(row.state, "pending");
+        assert(!/https?:|虚构：核对|虚构摘要|虚构验证|虚构限制/.test(row.text));
+      }
       const afterFlow = await taskCounts(roomId);
       assert.equal(afterFlow.room_task, beforeFlowCounts.room_task + 1);
       assert.equal(
@@ -1790,15 +1934,38 @@ try {
       );
       assert.equal(
         afterFlow.room_task_request,
-        beforeFlowCounts.room_task_request + 8,
+        beforeFlowCounts.room_task_request + 10,
+        "8 条动作 + 2 条成果创建各占一条幂等账本",
       );
+      const flowArtifacts = await sql(
+        "SELECT id::text AS id, version FROM room_artifact WHERE tenant=$1 AND room=$2 AND task=$3 ORDER BY version",
+        tenant,
+        roomId,
+        flow.taskId,
+      );
+      assert.deepEqual(
+        flowArtifacts.map((row: any) => Number(row.version)),
+        [1, 2],
+        "旧成果不被新版覆盖",
+      );
+      const flowArt1Id = flowArtifacts[0].id as string;
+      const flowArt2Id = flowArtifacts[1].id as string;
+      assert.notEqual(flowArt1Id, flowArt2Id);
       const flowActionRows = await sql(
-        "SELECT version,action,actor_uid,from_state,to_state,attempt_id::text AS attempt_id,attempt_no,note,reason FROM room_task_action WHERE tenant=$1 AND room=$2 AND task=$3 ORDER BY version",
+        "SELECT version,action,actor_uid,from_state,to_state,attempt_id::text AS attempt_id,attempt_no,note,reason,artifact_id::text AS artifact_id,artifact_version FROM room_task_action WHERE tenant=$1 AND room=$2 AND task=$3 ORDER BY version",
         tenant,
         roomId,
         flow.taskId,
       );
       assert.equal(flowActionRows.length, 8);
+      assert.equal(flowActionRows[3].artifact_id, flowArt1Id);
+      assert.equal(flowActionRows[3].artifact_version, 1);
+      assert.equal(flowActionRows[4].artifact_id, flowArt1Id);
+      assert.equal(flowActionRows[4].artifact_version, 1);
+      assert.equal(flowActionRows[6].artifact_id, flowArt2Id);
+      assert.equal(flowActionRows[6].artifact_version, 2);
+      assert.equal(flowActionRows[7].artifact_id, flowArt2Id);
+      assert.equal(flowActionRows[7].artifact_version, 2);
       assert.deepEqual(
         flowActionRows.map((row: any) => Number(row.version)),
         [1, 2, 3, 4, 5, 6, 7, 8],
@@ -1839,26 +2006,19 @@ try {
           .version,
         2,
       );
-      assert.equal(
-        (await actTask(roomId, roleId, qaH, actionBody("start", 2))).task
-          .version,
+      const roleStarted = await actTask(
+        roomId,
+        roleId,
+        qaH,
+        actionBody("start", 2),
+      );
+      assert.equal(roleStarted.task.version, 3);
+      const roleArt = await makeArtifact(
+        roomId,
+        roleId,
+        qaH,
         3,
-      );
-      assert.equal(
-        (await actTask(roomId, roleId, qaH, actionBody("submit", 3))).task
-          .version,
-        4,
-      );
-      const beforeRole = await taskCounts(roomId);
-      assert.equal(
-        (await actTask(roomId, roleId, qaH, actionBody("approve", 4), 409))
-          .code,
-        "denied",
-      );
-      assert.equal(
-        (await actTask(roomId, roleId, devH, actionBody("approve", 4), 409))
-          .code,
-        "denied",
+        roleStarted.task.attemptId,
       );
       assert.equal(
         (
@@ -1866,7 +2026,19 @@ try {
             roomId,
             roleId,
             qaH,
-            actionBody("return", 4, { note: "虚构" }),
+            actionBody("submit", 3, { artifactId: roleArt.artifactId }),
+          )
+        ).task.version,
+        4,
+      );
+      const beforeRole = await taskCounts(roomId);
+      assert.equal(
+        (
+          await actTask(
+            roomId,
+            roleId,
+            qaH,
+            actionBody("approve", 4, { artifactVersion: 1 }),
             409,
           )
         ).code,
@@ -1878,15 +2050,46 @@ try {
             roomId,
             roleId,
             devH,
-            actionBody("return", 4, { note: "虚构" }),
+            actionBody("approve", 4, { artifactVersion: 1 }),
             409,
           )
         ).code,
         "denied",
       );
       assert.equal(
-        (await actTask(roomId, roleId, leadH, actionBody("approve", 4), 409))
-          .code,
+        (
+          await actTask(
+            roomId,
+            roleId,
+            qaH,
+            actionBody("return", 4, { note: "虚构", artifactVersion: 1 }),
+            409,
+          )
+        ).code,
+        "denied",
+      );
+      assert.equal(
+        (
+          await actTask(
+            roomId,
+            roleId,
+            devH,
+            actionBody("return", 4, { note: "虚构", artifactVersion: 1 }),
+            409,
+          )
+        ).code,
+        "denied",
+      );
+      assert.equal(
+        (
+          await actTask(
+            roomId,
+            roleId,
+            leadH,
+            actionBody("approve", 4, { artifactVersion: 1 }),
+            409,
+          )
+        ).code,
         "denied",
       );
       assert.deepEqual(await taskCounts(roomId), beforeRole);
@@ -1896,24 +2099,34 @@ try {
           requestId: newRequestId("bad-return"),
           action: "return",
           expectedVersion: 4,
+          artifactVersion: 1,
         },
         {
           requestId: newRequestId("bad-return"),
           action: "return",
           expectedVersion: 4,
+          artifactVersion: 1,
           note: "",
         },
         {
           requestId: newRequestId("bad-return"),
           action: "return",
           expectedVersion: 4,
+          artifactVersion: 1,
           note: "  ",
         },
         {
           requestId: newRequestId("bad-return"),
           action: "return",
           expectedVersion: 4,
+          artifactVersion: 1,
           note: "字".repeat(201),
+        },
+        {
+          requestId: newRequestId("bad-return"),
+          action: "return",
+          expectedVersion: 4,
+          note: "缺少成果版本",
         },
       ]) {
         const res = await call(
@@ -1930,7 +2143,10 @@ try {
         roomId,
         roleId,
         opsH,
-        actionBody("return", 4, { note: "虚构：退回修改" }),
+        actionBody("return", 4, {
+          note: "虚构：退回修改",
+          artifactVersion: 1,
+        }),
       );
       assert.equal(returned.task.state, "accepted");
       assert.equal(returned.task.version, 5);
@@ -1939,7 +2155,7 @@ try {
         roomId,
         roleId,
         qaH,
-        actionBody("submit", 5),
+        actionBody("submit", 5, { artifactId: roleArt.artifactId }),
         409,
       );
       assert.equal(submitAfterReturn.code, "invalid_transition");
@@ -1947,7 +2163,7 @@ try {
         roomId,
         roleId,
         opsH,
-        actionBody("approve", 5),
+        actionBody("approve", 5, { artifactVersion: 1 }),
         409,
       );
       assert.equal(approveAfterReturn.code, "invalid_transition");
@@ -1986,14 +2202,29 @@ try {
           .version,
         2,
       );
-      assert.equal(
-        (await actTask(roomId, canS.taskId, qaH, actionBody("start", 2))).task
-          .version,
+      const canSStarted = await actTask(
+        roomId,
+        canS.taskId,
+        qaH,
+        actionBody("start", 2),
+      );
+      assert.equal(canSStarted.task.version, 3);
+      const canSArt = await makeArtifact(
+        roomId,
+        canS.taskId,
+        qaH,
         3,
+        canSStarted.task.attemptId,
       );
       assert.equal(
-        (await actTask(roomId, canS.taskId, qaH, actionBody("submit", 3))).task
-          .version,
+        (
+          await actTask(
+            roomId,
+            canS.taskId,
+            qaH,
+            actionBody("submit", 3, { artifactId: canSArt.artifactId }),
+          )
+        ).task.version,
         4,
       );
       const cancelByReviewer = await actTask(
@@ -2043,21 +2274,39 @@ try {
           .version,
         2,
       );
-      assert.equal(
-        (await actTask(roomId, D1.taskId, qaH, actionBody("start", 2))).task
-          .version,
+      const d1Started = await actTask(
+        roomId,
+        D1.taskId,
+        qaH,
+        actionBody("start", 2),
+      );
+      assert.equal(d1Started.task.version, 3);
+      const d1Art = await makeArtifact(
+        roomId,
+        D1.taskId,
+        qaH,
         3,
+        d1Started.task.attemptId,
       );
       assert.equal(
-        (await actTask(roomId, D1.taskId, qaH, actionBody("submit", 3))).task
-          .version,
+        (
+          await actTask(
+            roomId,
+            D1.taskId,
+            qaH,
+            actionBody("submit", 3, { artifactId: d1Art.artifactId }),
+          )
+        ).task.version,
         4,
       );
-      assert.equal(
-        (await actTask(roomId, D1.taskId, opsH, actionBody("approve", 4))).task
-          .state,
-        "accepted_done",
+      const d1Approved = await actTask(
+        roomId,
+        D1.taskId,
+        opsH,
+        actionBody("approve", 4, { artifactVersion: 1 }),
       );
+      assert.equal(d1Approved.task.state, "accepted_done");
+      assert.equal(d1Approved.task.approvedArtifactId, d1Art.artifactId);
       // 之前被拒的 requestId 可再次使用并成功（拒绝不入账）
       const startedD2 = await actTask(roomId, D2.taskId, qaH, d2StartReq);
       assert.equal(startedD2.task.state, "running");
@@ -2263,9 +2512,16 @@ try {
       assert.equal(r2Started.task.version, 3);
       const r2Attempt = r2Started.task.attemptId;
       assert(r2Attempt);
+      const r2Art = await makeArtifact(roomId, R2.taskId, opsH, 3, r2Attempt);
       assert.equal(
-        (await actTask(roomId, R2.taskId, opsH, actionBody("submit", 3))).task
-          .version,
+        (
+          await actTask(
+            roomId,
+            R2.taskId,
+            opsH,
+            actionBody("submit", 3, { artifactId: r2Art.artifactId }),
+          )
+        ).task.version,
         4,
       );
       // 房主移除 qa

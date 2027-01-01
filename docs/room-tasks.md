@@ -2,6 +2,8 @@
 
 本单为房间增加最小可用的「工作任务」模型：把一条已投递的公开事件转成任务（提议），由受派人本人接单、执行并提交，由验收人验收或退回。任务动作只改变任务自身的状态与历史，**不启动任何工具、不调用模型、不写公开时间线、outbox、job 或汇报表**；接单不等于开工调度，后续调度与成果归属由 T03/T04 承接。任务来源必须同房同话题，`taskId` 为 UUID 字符串，可作为 C01 汇报的可选 `taskId` 单向引用（C01 代码与文档不改，本单不读不写 `room_report*`）。
 
+> **T03 (#135) 更新**：自 T03 起，`submit`/`approve` 在成功时同事务写入一条固定模板 `status` 通知（`room_event`+`room_outbox`，见[不可变成果引用](room-artifacts.md) 与下文 T03 小节）；其余任务动作仍不写时间线或 outbox。本文件 T01 章节保留原有合同与 token。
+
 ## 合同与枚举
 
 - 状态 `RoomTaskState`：`proposed`、`accepted`、`running`、`submitted`、`accepted_done`、`declined`、`blocked`、`cancelled`。终态：`accepted_done`、`declined`、`cancelled`。
@@ -153,3 +155,18 @@ npm run test:postgres
 - `publicationRef` 的受众语义（如指向汇报范围）留产品确认，当前按不透明引用只存不解析。
 - 依赖仅存 `uuid[]`（`dependsOn` 不建外键、SQL 不校验跨房），直接绕过 `RoomTasks` 写库可能留下悬空引用；内容长度与非法字符由应用层校验，SQL 只保证长度与集合约束。
 - 真实设备端任务列表展示、真实飞书/生产租户验收与大规模任务量下的查询优化（当前依赖在房锁下读取本房全量任务建图）不在本单验证范围。
+
+## 不可变成果引用（T03 #135）
+
+完整合同、链接校验规则、原因码、下游固定/阻塞/重确认与同步策略见[不可变成果引用](room-artifacts.md)。本节仅列 T01 合同的增量：
+
+- 动作枚举 `RoomTaskAction` 增加 `revise`（`accepted_done→accepted`，仅 `proposerUid` 本人），客户端动作增加 `revise`；`taskTransitions` 现为 11 个动作 × 8 个状态（`tests/fixtures/room-task.json` 矩阵 88 格）。
+- `submit` 必填 `artifactId`（UUID，须属于本任务、当前 attempt 且为该任务最新版本）；`approve` 必填 `artifactVersion≥1`（须等于当前已提交成果版本）；`return` 必填 `artifactVersion≥1` 与 `note`；`resume` 可选 `dependencies:[{taskId, artifactVersion}]`（≤8 不重复，仅在存在 blocked 绑定或需重新确认时使用）。
+- 结果码 `RoomTaskCode` 增加 `artifact_invalid`、`artifact_not_found`、`attempt_mismatch`、`artifact_version_mismatch`、`dependency_blocked`、`reconfirm_required`；阻塞原因 `RoomTaskBlockedReason` 增加 `artifact_changed`、`permission_changed`。
+- `RoomTask`/`RoomTaskView`/`taskEventProjection` 增加可选字段 `submittedArtifactId`、`approvedArtifactId`、`dependencies[{taskId, artifactId, version, state, reason?}]`；动作记录与事件增加可选 `artifactId`、`artifactVersion`；缺省时省略，既有投影样例不变。`task_offers` 仍只输出 T01 白名单字段（不输出交接内容、ref、摘要或新字段）。
+- 动作前置新增：`start` 时依赖须已验收且有已批准成果，首次固定 `room_task_dependency`（`pinned`），不自动切到上游最新，上游已更新未重确认返回 `dependency_blocked`，已阻塞绑定返回 `reconfirm_required`；`resume` 先执行 T01 检查（`blocked_reason`），再由 `dependencies` 显式重确认全部 blocked 绑定（缺项/多项 `reconfirm_required`，版本不符 `artifact_version_mismatch`，上游无成果或作者失效 `dependency_blocked`）。
+- `submit`/`approve` 成功同事务写固定状态通知：`room_event(actor='system', kind='status', source='system', topic_id=任务话题)` 文本 `任务交付已提交（第 N 版）`/`任务交付已验收（第 N 版）`，`room_outbox(category='status')` 群房 `channel='feishu', state='pending'`、网页独立房 `channel='web', state='delivered', remote_id=NULL`，`room.revision`/`next_seq` 各 +1。T01 的“动作不写公开时间线/outbox”按此更新：仅 `submit`/`approve` 写固定 `status` 通知（不含链接、摘要或成员），`return/cancel/revise/block/start/accept/decline` 仍零写入。链接分享另走 `POST .../artifacts/:artifactId/share` 显式确认。
+- 惰性扫描：`sweepRevoked` 后追加 `sweepArtifactPermissions`（成果作者失效 → 绑定与在途下游 `blocked`，原因 `permission_changed`）；`task_offers` 保持纯读不扫描。
+- 迁移 `migrations/room_artifacts.sql` 追加 `room_artifact`、`room_task_dependency` 与 `room_task`/`room_task_action` 新列、索引，并扩展 `blocked_reason`/`reason`/`action` 允许值集合（按 `pg_constraint` 定位匿名 CHECK 后重建命名约束，空库/旧库/重复执行均幂等）。
+- 测试：`tests/room-artifact.ts` + `tests/fixtures/room-artifact.json`（version 1）覆盖成果合同、引用校验、迁移与 HTTP 全流程；`tests/room-task.ts` 与 `tests/fixtures/room-task.json`（version 2）适配新动作合同（矩阵 88 格，新增 `revise`）。`npm run typecheck`、`node node_modules/tsx/dist/cli.mjs tests/room-artifact.ts`、`tests/room-task.ts`、`npm run test:postgres` 为入口。
+- 回退：关闭 `WB_ROOM_COLLAB_V1`（三条 `tasks*` 与三条 `artifacts*` 路由 404 空体、`task_offers` 400），删除 `WB_ROOM_ARTIFACT_DOMAINS` 即停止接受 `link/repo` 成果；不写 down migration，保留 `room_artifacts.sql` 追加的表、列与历史。

@@ -131,6 +131,7 @@ export class Store {
       "room_web_origin.sql",
       "room_return.sql",
       "room_tasks.sql",
+      "room_artifacts.sql",
     ])
       await c.query(
         await readFile(

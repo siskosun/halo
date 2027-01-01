@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "matrix": [
     {
       "action": "create",
@@ -665,6 +665,79 @@
       }
     },
     {
+      "action": "revise",
+      "state": "proposed",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "running",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "submitted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "declined",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "blocked",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "cancelled",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
       "action": "resume",
       "state": "proposed",
       "role": "proposer",
@@ -1034,6 +1107,61 @@
       "expect": {
         "ok": false,
         "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "observer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "revise",
+      "state": "accepted_done",
+      "role": "system",
+      "expect": {
+        "ok": false,
+        "code": "denied"
       }
     },
     {
@@ -1873,18 +2001,21 @@
         {
           "action": "submit",
           "requestId": "a-4",
-          "expectedVersion": 3
+          "expectedVersion": 3,
+          "artifactId": "11111111-1111-4111-8111-111111111111"
         },
         {
           "action": "approve",
           "requestId": "a-5",
-          "expectedVersion": 4
+          "expectedVersion": 4,
+          "artifactVersion": 1
         },
         {
           "action": "return",
           "requestId": "a-6",
           "expectedVersion": 4,
-          "note": "虚构：请补充复现步骤"
+          "note": "虚构：请补充复现步骤",
+          "artifactVersion": 1
         },
         {
           "action": "cancel",
@@ -1895,6 +2026,22 @@
           "action": "resume",
           "requestId": "a-8",
           "expectedVersion": 5
+        },
+        {
+          "action": "revise",
+          "requestId": "a-9",
+          "expectedVersion": 5
+        },
+        {
+          "action": "resume",
+          "requestId": "a-10",
+          "expectedVersion": 5,
+          "dependencies": [
+            {
+              "taskId": "22222222-2222-4222-8222-222222222222",
+              "artifactVersion": 2
+            }
+          ]
         }
       ],
       "invalid": [
@@ -2110,6 +2257,198 @@
             "requestId": "a-14",
             "expectedVersion": 5,
             "note": "不应接受"
+          }
+        },
+        {
+          "note": "submit missing artifactId",
+          "payload": {
+            "action": "submit",
+            "requestId": "a-20",
+            "expectedVersion": 3
+          }
+        },
+        {
+          "note": "submit bad artifactId",
+          "payload": {
+            "action": "submit",
+            "requestId": "a-20",
+            "expectedVersion": 3,
+            "artifactId": "not-a-uuid"
+          }
+        },
+        {
+          "note": "submit with artifactVersion",
+          "payload": {
+            "action": "submit",
+            "requestId": "a-20",
+            "expectedVersion": 3,
+            "artifactId": "11111111-1111-4111-8111-111111111111",
+            "artifactVersion": 1
+          }
+        },
+        {
+          "note": "approve missing artifactVersion",
+          "payload": {
+            "action": "approve",
+            "requestId": "a-21",
+            "expectedVersion": 4
+          }
+        },
+        {
+          "note": "approve zero artifactVersion",
+          "payload": {
+            "action": "approve",
+            "requestId": "a-21",
+            "expectedVersion": 4,
+            "artifactVersion": 0
+          }
+        },
+        {
+          "note": "approve string artifactVersion",
+          "payload": {
+            "action": "approve",
+            "requestId": "a-21",
+            "expectedVersion": 4,
+            "artifactVersion": "1"
+          }
+        },
+        {
+          "note": "return missing artifactVersion",
+          "payload": {
+            "action": "return",
+            "requestId": "a-22",
+            "expectedVersion": 4,
+            "note": "虚构：退回"
+          }
+        },
+        {
+          "note": "return artifactVersion zero",
+          "payload": {
+            "action": "return",
+            "requestId": "a-22",
+            "expectedVersion": 4,
+            "artifactVersion": 0,
+            "note": "虚构：退回"
+          }
+        },
+        {
+          "note": "revise with artifactVersion",
+          "payload": {
+            "action": "revise",
+            "requestId": "a-23",
+            "expectedVersion": 5,
+            "artifactVersion": 1
+          }
+        },
+        {
+          "note": "revise with note",
+          "payload": {
+            "action": "revise",
+            "requestId": "a-23",
+            "expectedVersion": 5,
+            "note": "不应接受"
+          }
+        },
+        {
+          "note": "resume dependencies zero version",
+          "payload": {
+            "action": "resume",
+            "requestId": "a-24",
+            "expectedVersion": 5,
+            "dependencies": [
+              {
+                "taskId": "22222222-2222-4222-8222-222222222222",
+                "artifactVersion": 0
+              }
+            ]
+          }
+        },
+        {
+          "note": "resume dependencies duplicate",
+          "payload": {
+            "action": "resume",
+            "requestId": "a-24",
+            "expectedVersion": 5,
+            "dependencies": [
+              {
+                "taskId": "22222222-2222-4222-8222-222222222222",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-222222222222",
+                "artifactVersion": 2
+              }
+            ]
+          }
+        },
+        {
+          "note": "resume dependencies over 8",
+          "payload": {
+            "action": "resume",
+            "requestId": "a-24",
+            "expectedVersion": 5,
+            "dependencies": [
+              {
+                "taskId": "22222222-2222-4222-8222-000000000222",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000223",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000224",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000225",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000226",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000227",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000228",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000229",
+                "artifactVersion": 1
+              },
+              {
+                "taskId": "22222222-2222-4222-8222-000000000230",
+                "artifactVersion": 1
+              }
+            ]
+          }
+        },
+        {
+          "note": "resume dependencies extra key",
+          "payload": {
+            "action": "resume",
+            "requestId": "a-24",
+            "expectedVersion": 5,
+            "dependencies": [
+              {
+                "taskId": "22222222-2222-4222-8222-222222222222",
+                "artifactVersion": 1,
+                "artifactId": "11111111-1111-4111-8111-111111111111"
+              }
+            ]
+          }
+        },
+        {
+          "note": "resume dependencies not array",
+          "payload": {
+            "action": "resume",
+            "requestId": "a-24",
+            "expectedVersion": 5,
+            "dependencies": {}
           }
         }
       ]

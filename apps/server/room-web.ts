@@ -55,6 +55,13 @@ import {
   taskListQuery,
   tasksEnabled,
 } from "../../packages/db/room-task.ts";
+import {
+  artifactsEnabled,
+  artifactCodeStatus,
+  artifactCreate,
+  artifactListQuery,
+  artifactShare,
+} from "../../packages/db/room-artifact.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -392,6 +399,71 @@ export function registerRoomWeb(
         reply.code(taskCodeStatus(result.code));
       return result;
     }
+    // T03 (#135): immutable task artifacts and handoff notes. Same switch
+    // intersection as tasks; off, signed out, non-member, invited, stale
+    // roster or a missing room all answer an empty 404. Non-UUID taskId or
+    // artifactId is an empty 404; bad body/query is 400; accepted results are
+    // 200 and business rejections follow artifactCodeStatus (409).
+    if (path === "/rooms/:id/tasks/:taskId/artifacts") {
+      if (!artifactsEnabled()) return deny();
+      const { taskId } = r.params as { taskId?: string };
+      if (taskId === undefined || !z.uuid().safeParse(taskId).success)
+        return deny();
+      if (write) {
+        const parsed = artifactCreate.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await tasks.createArtifact(
+          user,
+          source.listMembers,
+          id,
+          taskId,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok" && result.code !== "replayed")
+          reply.code(artifactCodeStatus(result.code));
+        return result;
+      }
+      const parsed = artifactListQuery.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await tasks.listArtifacts(
+        user,
+        source.listMembers,
+        id,
+        taskId,
+        parsed.data,
+      );
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/tasks/:taskId/artifacts/:artifactId/share") {
+      if (!artifactsEnabled() || !write) return deny();
+      const { taskId, artifactId } = r.params as {
+        taskId?: string;
+        artifactId?: string;
+      };
+      if (
+        taskId === undefined ||
+        artifactId === undefined ||
+        !z.uuid().safeParse(taskId).success ||
+        !z.uuid().safeParse(artifactId).success
+      )
+        return deny();
+      const parsed = artifactShare.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await tasks.shareArtifact(
+        user,
+        source.listMembers,
+        id,
+        taskId,
+        artifactId,
+        parsed.data,
+      );
+      if (!result) return deny();
+      if (result.code !== "ok" && result.code !== "replayed")
+        reply.code(artifactCodeStatus(result.code));
+      return result;
+    }
     // B09 (#158): the web entry for a collab request. Same switch intersection
     // as /invitations; the frozen collabRequest minus roomId (taken from the
     // path, a body that carries roomId is a 400) is a strict object, so any
@@ -605,6 +677,9 @@ export function registerRoomWeb(
   app.get("/rooms/:id/tasks", route);
   app.post("/rooms/:id/tasks", route);
   app.post("/rooms/:id/tasks/:taskId/actions", route);
+  app.get("/rooms/:id/tasks/:taskId/artifacts", route);
+  app.post("/rooms/:id/tasks/:taskId/artifacts", route);
+  app.post("/rooms/:id/tasks/:taskId/artifacts/:artifactId/share", route);
   // B11 (#159): expired web-origin rooms have no group bridge to clean them
   // up. A single unref'd 60-second sweep reuses the shared, idempotent room
   // cleanup; concurrent ticks and the worker bridge are safe because every
