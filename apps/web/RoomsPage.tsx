@@ -34,6 +34,11 @@ import {
   type TopicView,
 } from "./roomTimeline.ts";
 import { RoomRequestPanel, type PickedEvent } from "./RoomRequestPanel.tsx";
+import {
+  RoomTasksPanel,
+  type RoomTaskView,
+  type TaskPick,
+} from "./RoomTasksPanel.tsx";
 import { RoomInbox, returnNotices, useInbox } from "./RoomInbox.tsx";
 import { RoomOriginPanel } from "./RoomOriginPanel.tsx";
 import { RoomReportPanel } from "./RoomReportPanel.tsx";
@@ -679,12 +684,25 @@ const delivery = {
   cancelled: "已取消",
   delivered: "已送达",
 };
+// T05 (#137): 转任务时把来源消息正文截断为 120 个 Unicode 码点作为引用摘要。
+const cutRoomText = (value: string, max: number) => {
+  const list = Array.from(value);
+  return list.length > max ? list.slice(0, max).join("") : value;
+};
 function Messages({
   events,
   onPick,
+  onTask,
+  taskReady,
+  taskCountOf,
+  onShowTasks,
 }: {
   events: RoomEvent[] | undefined;
   onPick?: (event: RoomEvent) => void;
+  onTask?: (event: RoomEvent) => void;
+  taskReady?: boolean;
+  taskCountOf?: (event: RoomEvent) => number;
+  onShowTasks?: (event: RoomEvent) => void;
 }) {
   const list = useRef<HTMLOListElement>(null);
   const bottom = useRef(true);
@@ -746,6 +764,34 @@ function Messages({
                   onClick={() => onPick(e)}
                 >
                   用这条提问
+                </button>
+              )}
+              {onTask && taskReady && (
+                <button
+                  type="button"
+                  className="rooms-pick rooms-task-pick"
+                  aria-label={"转任务 #" + e.seq}
+                  disabled={e.delivery !== "delivered"}
+                  title={
+                    e.delivery === "delivered"
+                      ? "把这条已投递消息转为任务草稿"
+                      : "投递未确认，暂不可转任务"
+                  }
+                  onClick={() => onTask(e)}
+                >
+                  转任务
+                </button>
+              )}
+              {onTask && taskReady && (taskCountOf?.(e) ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="rooms-pick rooms-task-jump"
+                  aria-label="查看该消息的任务"
+                  onClick={() => onShowTasks?.(e)}
+                >
+                  {(taskCountOf?.(e) ?? 0) > 1
+                    ? "查看任务 (" + taskCountOf?.(e) + ")"
+                    : "查看任务"}
                 </button>
               )}
             </div>
@@ -1156,6 +1202,15 @@ function Discussion({
   const [newTopic, setNewTopic] = useState(false);
   const [pick, setPick] = useState<PickedEvent>();
   const pickNonce = useRef(0);
+  // T05 (#137): 转任务来源引用与任务面板定位，和提问引用 pick 彼此独立。
+  const [taskPick, setTaskPick] = useState<TaskPick>();
+  const taskNonce = useRef(0);
+  const [tasks, setTasks] = useState<RoomTaskView[]>([]);
+  const [taskFocus, setTaskFocus] = useState<{
+    seq: number;
+    nonce: number;
+  }>();
+  const taskFocusNonce = useRef(0);
   const newTopicButton = useRef<HTMLButtonElement>(null);
   const listButton = useRef<HTMLButtonElement>(null);
   const previousNewTopic = useRef(false);
@@ -1502,6 +1557,19 @@ function Discussion({
     setView("form");
     setNewTopic(false);
   };
+  // T05 (#137): 把已投递消息交给任务面板成为创建草稿的来源引用。
+  const handleTask = (event: RoomEvent) => {
+    if (!topicId || !member || ended) return;
+    taskNonce.current += 1;
+    setTaskPick({
+      topicId,
+      sourceSeq: event.seq,
+      text: cutRoomText(event.text ?? "", 120),
+      nonce: taskNonce.current,
+    });
+  };
+  const taskEntry =
+    collab && member && !ended && !!topicId && view === "form" && !newTopic;
   const observer = role === "observer";
   const currentTopic = topics.find((item) => item.topicId === topicId);
   const waiting = inbox.inbox?.waiting ?? null;
@@ -1668,6 +1736,25 @@ function Discussion({
                 ? handlePick
                 : undefined
             }
+            onTask={taskEntry ? handleTask : undefined}
+            taskReady={taskEntry}
+            taskCountOf={(event) =>
+              tasks.filter(
+                (task) =>
+                  task.topicId === topicId && task.sourceSeq === event.seq,
+              ).length
+            }
+            onShowTasks={
+              taskEntry
+                ? (event) => {
+                    taskFocusNonce.current += 1;
+                    setTaskFocus({
+                      seq: event.seq,
+                      nonce: taskFocusNonce.current,
+                    });
+                  }
+                : undefined
+            }
           />
           {collab && (
             <RoomRequestPanel
@@ -1793,6 +1880,28 @@ function Discussion({
         </div>
       </div>
       <div className="rooms-panels">
+        {collab && (
+          <RoomTasksPanel
+            uid={uid}
+            room={room}
+            path={path}
+            topicId={topicId}
+            topics={topics}
+            topic={currentTopic}
+            events={events}
+            role={role}
+            member={member}
+            observer={observer}
+            ended={ended}
+            taskPick={taskPick}
+            onPickConsumed={() => setTaskPick(undefined)}
+            onSelectTopic={chooseTopic}
+            onChanged={collabChanged}
+            onRevoke={revoke}
+            focus={taskFocus}
+            onTasks={setTasks}
+          />
+        )}
         {originPanel && (
           <RoomOriginPanel
             room={room}

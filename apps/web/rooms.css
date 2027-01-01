@@ -684,3 +684,325 @@
     transform: none;
   }
 }
+
+/* T05 (#137): 工作任务面板。只新增 .rooms-tasks* 规则，不改任何既有选择器。 */
+.rooms-tasks {
+  gap: 10px;
+}
+.rooms-tasks-head {
+  justify-content: space-between;
+  align-items: baseline;
+}
+.rooms-tasks-head small,
+.rooms-tasks-static,
+.rooms-tasks-empty,
+.rooms-tasks-reason,
+.rooms-tasks-version-pending {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-create,
+.rooms-tasks-artifact-form,
+.rooms-tasks-artifact-editor,
+.rooms-tasks-return {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rooms-tasks-create,
+.rooms-tasks-artifact-form,
+.rooms-tasks-return {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-tasks-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-tasks-source small {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-source button {
+  margin-left: auto;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.rooms-tasks-quote {
+  flex: 1 1 100%;
+}
+.rooms-tasks-field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.rooms-tasks-field small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-field textarea,
+.rooms-tasks-field input,
+.rooms-tasks-field select,
+.rooms-tasks-return textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.rooms-tasks-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.rooms-tasks-deps-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+}
+.rooms-tasks-deps-pick legend {
+  padding: 0 4px;
+}
+.rooms-tasks-deps-pick label {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.rooms-tasks-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rooms-tasks-group-title {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-task {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-task-hit {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.rooms-tasks-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.rooms-tasks-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-state,
+.rooms-tasks-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-state[data-state="submitted"] {
+  color: var(--hc-amber-ink);
+  background: var(--hc-amber-bg);
+}
+.rooms-tasks-state[data-state="blocked"] {
+  color: var(--hc-red-ink);
+}
+.rooms-tasks-banner,
+.rooms-tasks-attempt,
+.rooms-tasks-blocked,
+.rooms-tasks-last-return,
+.rooms-tasks-notice,
+.rooms-tasks-error,
+.rooms-tasks-create-notice,
+.rooms-tasks-source-note {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-amber-bg);
+  color: var(--hc-amber-ink);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-error {
+  color: var(--hc-red-ink);
+}
+.rooms-tasks-notice,
+.rooms-tasks-create-notice {
+  color: var(--accent);
+}
+.rooms-tasks-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 13px;
+}
+.rooms-tasks-meta div {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.rooms-tasks-meta dt {
+  color: var(--muted);
+}
+.rooms-tasks-meta dd {
+  margin: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-text {
+  margin: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-text span,
+.rooms-tasks-handoff span {
+  color: var(--muted);
+}
+.rooms-tasks-deps {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.rooms-tasks-deps li {
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-dep-blocked {
+  color: var(--hc-red-ink);
+}
+.rooms-tasks-history {
+  min-width: 0;
+  font-size: 13px;
+}
+.rooms-tasks-history ol {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.rooms-tasks-history li {
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-artifacts {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rooms-tasks-artifact {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-artifact[data-approved="true"] {
+  border-color: var(--accent);
+}
+.rooms-tasks-verification {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-handoff {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.rooms-tasks-handoff p {
+  margin: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-handoff-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.rooms-tasks-handoff-link small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-tasks-handoff-text {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 13px;
+}
+.rooms-tasks-source-hit {
+  background: var(--hc-amber-bg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .rooms-tasks-field {
+    flex: 1 1 100%;
+  }
+  .rooms-tasks-grid {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rooms-tasks-meta {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rooms-tasks-source button {
+    margin-left: 0;
+  }
+  .rooms-tasks-actions button {
+    flex: 1 1 auto;
+  }
+}
