@@ -73,8 +73,27 @@ import {
   reportSummarySchema,
   reportTerminalBases,
 } from "../../packages/db/room-report-outbox.ts";
-import { taskOffersTx, tasksEnabled } from "../../packages/db/room-task.ts";
-import { taskOffersQuery } from "../../packages/domain/room-task.ts";
+import {
+  claimTx,
+  heartbeatTx,
+  releaseTx,
+  submitTx,
+  taskOffersTx,
+  tasksEnabled,
+  todoTx,
+  type TaskCaller,
+} from "../../packages/db/room-task.ts";
+import {
+  taskClaim,
+  taskDispatchStatus,
+  taskHeartbeat,
+  taskOffersQuery,
+  taskRelease,
+  taskSubmit,
+  taskTodoQuery,
+  type RoomTaskDispatchResult,
+  type RoomTaskTodo,
+} from "../../packages/domain/room-task.ts";
 import type { Slot } from "../../packages/contracts/room.ts";
 import type { Device } from "./duet.ts";
 
@@ -209,6 +228,13 @@ export const roomCommand = z.discriminatedUnion("op", [
   // literal agentsV2 + collabV1 negotiation bits are required and any extra
   // key is rejected with 400 before any query. Never writes, never claims.
   taskOffersQuery,
+  // T04 (#136): device task dispatch. Same strict envelope and switch
+  // intersection as task_offers; payloads are re-validated in roomRpc.
+  taskTodoQuery,
+  taskClaim,
+  taskHeartbeat,
+  taskSubmit,
+  taskRelease,
   z.strictObject({
     ...v2,
     op: z.literal("room_agent_unbind"),
@@ -294,6 +320,43 @@ async function bindingLock(tx: PoolClient, t: string, id: string) {
   await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
     JSON.stringify([t, id]),
   ]);
+}
+
+// T04 (#136) device dispatch rejections keep the C02 report_submit Problem
+// convention: the business code is carried as `error`, `ok/replayed` answer
+// 200, invalid 400, denied 403, task_not_found 404 and every other business
+// rejection 409. artifact_invalid keeps field/reason readable in the message.
+const taskDispatchMessages: Record<string, string> = {
+  invalid: "协议不匹配",
+  conflict: "请求冲突",
+  stale_revision: "版本已变更",
+  invalid_transition: "任务状态不允许",
+  denied: "未授权",
+  dependency_unmet: "依赖未满足",
+  dependency_blocked: "依赖已阻塞",
+  reconfirm_required: "依赖需重新确认",
+  task_not_found: "未找到",
+  expired: "已过期",
+  closed: "房间已暂停",
+  artifact_invalid: "成果引用不合法",
+  artifact_not_found: "成果未找到",
+  attempt_mismatch: "执行尝试已失效",
+  artifact_version_mismatch: "成果版本不符",
+  lease_expired: "租约已过期",
+  lease_held: "任务已有执行中租约",
+  agent_busy: "执行者正忙",
+  limit_reached: "同房并发已满",
+  device_mismatch: "设备与任务执行绑定不符",
+};
+
+function dispatchReject(result: RoomTaskDispatchResult): never {
+  const code = result.code;
+  const message =
+    code === "artifact_invalid" && result.field && result.reason
+      ? `成果引用不合法（${result.field}/${result.reason}）`
+      : (taskDispatchMessages[code] ?? "请求被拒绝");
+  need(false, message, taskDispatchStatus(code), code);
+  throw new Error("unreachable");
 }
 
 export async function revokeBindings(
@@ -385,6 +448,64 @@ export async function roomRpc(
     need(member.rowCount, "未找到", 404);
     need(member.rows[0].role !== "observer", "未授权", 403);
     return taskOffersTx(tx, t, b.roomId, caller.uid);
+  }
+  // T04 (#136): device task dispatch. Same early-branch contract as
+  // task_offers: only device auth (401), the shared switch intersection +
+  // negotiation (400 协议不匹配), membership (404) and observer (403) run
+  // before the dispatch transaction; every transaction takes the room lock
+  // itself (advisory + room FOR UPDATE), reuses the live roster computed by
+  // duet.ts and runs the same directory/roster/epoch authorization chain as
+  // the web task access (drift/stale directory pauses and rejects 404) before
+  // the idempotency ledger or any write.
+  if (
+    b.op === "task_todo" ||
+    b.op === "task_claim" ||
+    b.op === "task_heartbeat" ||
+    b.op === "task_submit" ||
+    b.op === "task_release"
+  ) {
+    need(
+      tasksEnabled() &&
+        negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
+        collabSchedulingEnabled(),
+      "协议不匹配",
+      400,
+    );
+    const caller = await authenticate();
+    const member = await tx.query<{ role: string }>(
+      `SELECT role FROM room_member
+       WHERE tenant=$1 AND room=$2 AND uid=$3 AND NOT withdrawn AND NOT invited`,
+      [t, b.roomId, caller.uid],
+    );
+    need(member.rowCount, "未找到", 404);
+    need(member.rows[0].role !== "observer", "未授权", 403);
+    const who: TaskCaller = {
+      uid: caller.uid,
+      epoch: caller.epoch,
+      deviceId: caller.id,
+    };
+    if (b.op === "task_todo") {
+      const todo: RoomTaskTodo | undefined = await todoTx(
+        tx,
+        t,
+        b.roomId,
+        who,
+        roster,
+      );
+      need(todo, "未找到", 404);
+      return todo;
+    }
+    const outcome: RoomTaskDispatchResult | undefined =
+      b.op === "task_claim"
+        ? await claimTx(tx, t, b.roomId, who, b, roster)
+        : b.op === "task_heartbeat"
+          ? await heartbeatTx(tx, t, b.roomId, who, b, roster)
+          : b.op === "task_submit"
+            ? await submitTx(tx, t, b.roomId, who, b, roster)
+            : await releaseTx(tx, t, b.roomId, who, b, roster);
+    need(outcome, "未找到", 404);
+    if (outcome.code === "ok" || outcome.code === "replayed") return outcome;
+    return dispatchReject(outcome);
   }
   // B06 (#155): invitation ops are gated by the shared switch intersection
   // before any member, roster or room work and before any write; off is an
@@ -833,6 +954,7 @@ export async function roomRpc(
  AND (state='pending' OR (state='claimed' AND deadline>clock_timestamp()))
  AND NOT EXISTS(SELECT 1 FROM room_outbox o JOIN room_event e USING(tenant,room,seq)
  WHERE o.tenant=$1 AND o.room=$2 AND e.source='web' AND o.state<>'delivered')
+ AND NOT EXISTS(SELECT 1 FROM room_task_lease l WHERE l.tenant=$1 AND l.room=$2 AND l.agent_id=$6 AND l.state='active')
  AND EXISTS(SELECT 1 FROM room WHERE tenant=$1 AND id=$2 AND state='active' AND expires>clock_timestamp())
  AND ($8::boolean OR request IS NULL)
  RETURNING room AS "roomId",id AS "jobId",revision,slot,events${v2Call ? ' ,agent_id AS "agentId",role_text AS "roleText"' : ""}`,

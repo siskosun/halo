@@ -14,6 +14,7 @@ import {
   type ArtifactCreate,
   type ArtifactKind,
   type ArtifactListQuery,
+  type ArtifactRefReason,
   type ArtifactShare,
   type RoomArtifactList,
   type RoomArtifactResult,
@@ -551,6 +552,83 @@ export async function verifyActionArtifactVersion(
 
 // ---------- Artifact create (POST .../artifacts) ----------------------------
 
+export type InsertArtifactInput = {
+  kind: ArtifactKind;
+  ref: string;
+  commitSha?: string;
+  summary: string;
+  verify: string;
+  limits: string;
+};
+
+export type InsertArtifactOutcome =
+  | { ok: true; row: ArtifactRow }
+  | {
+      ok: false;
+      code: "artifact_invalid";
+      field: "ref" | "commitSha";
+      reason: ArtifactRefReason;
+    };
+
+// Shared by the T03 web artifact route (createArtifactInTx) and the T04 device
+// task_submit path: validates the ref with the same rules and inserts the next
+// immutable version (max+1) for the task/attempt. Writes only room_artifact and
+// never emits a notice, action or ledger row by itself.
+export async function insertArtifactInTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  taskId: string,
+  attemptId: string,
+  authorUid: string,
+  input: InsertArtifactInput,
+  nowMs?: number,
+): Promise<InsertArtifactOutcome> {
+  const checked = validateArtifactRef({
+    kind: input.kind,
+    ref: input.ref,
+    ...(input.commitSha !== undefined ? { commitSha: input.commitSha } : {}),
+    allowedDomains: artifactDomains(process.env.WB_ROOM_ARTIFACT_DOMAINS),
+  });
+  if (!checked.ok)
+    return {
+      ok: false,
+      code: "artifact_invalid",
+      field: checked.field,
+      reason: checked.reason,
+    };
+  const {
+    rows: [{ next }],
+  } = await tx.query<{ next: number }>(
+    `SELECT (coalesce(max(version),0)+1)::int AS next FROM room_artifact
+     WHERE tenant=$1 AND room=$2 AND task=$3`,
+    [tenant, roomId, taskId],
+  );
+  const {
+    rows: [inserted],
+  } = await tx.query<ArtifactRow>(
+    `INSERT INTO room_artifact(tenant,room,task,attempt_id,version,kind,ref,commit_sha,summary,verify,limits,author_uid,created_at)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,coalesce(to_timestamp($13::float8/1000.0),clock_timestamp()))
+     RETURNING ${artifactColumns}`,
+    [
+      tenant,
+      roomId,
+      taskId,
+      attemptId,
+      next,
+      input.kind,
+      checked.ref,
+      checked.commitSha ?? null,
+      input.summary,
+      input.verify,
+      input.limits,
+      authorUid,
+      nowMs ?? null,
+    ],
+  );
+  return { ok: true, row: inserted };
+}
+
 function replayArtifact(stored: unknown): RoomArtifactResult {
   return {
     ...(stored as RoomArtifactResult),
@@ -619,50 +697,33 @@ export async function createArtifactInTx(
   if (task.attempt_id === null || request.attemptId !== task.attempt_id)
     return { code: "attempt_mismatch", taskId };
 
-  const checked = validateArtifactRef({
-    kind: request.kind,
-    ref: request.ref,
-    ...(request.commitSha !== undefined
-      ? { commitSha: request.commitSha }
-      : {}),
-    allowedDomains: artifactDomains(process.env.WB_ROOM_ARTIFACT_DOMAINS),
-  });
-  if (!checked.ok)
+  const insertedResult = await insertArtifactInTx(
+    tx,
+    tenant,
+    room.id,
+    taskId,
+    request.attemptId,
+    actorUid,
+    {
+      kind: request.kind,
+      ref: request.ref,
+      ...(request.commitSha !== undefined
+        ? { commitSha: request.commitSha }
+        : {}),
+      summary: request.summary,
+      verify: request.verify,
+      limits: request.limits,
+    },
+  );
+  if (!insertedResult.ok)
     return {
       code: "artifact_invalid",
       taskId,
-      field: checked.field,
-      reason: checked.reason,
+      field: insertedResult.field,
+      reason: insertedResult.reason,
     };
-
-  const {
-    rows: [{ next }],
-  } = await tx.query<{ next: number }>(
-    `SELECT (coalesce(max(version),0)+1)::int AS next FROM room_artifact
-     WHERE tenant=$1 AND room=$2 AND task=$3`,
-    [tenant, room.id, taskId],
-  );
-  const {
-    rows: [inserted],
-  } = await tx.query<ArtifactRow>(
-    `INSERT INTO room_artifact(tenant,room,task,attempt_id,version,kind,ref,commit_sha,summary,verify,limits,author_uid)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-     RETURNING ${artifactColumns}`,
-    [
-      tenant,
-      room.id,
-      taskId,
-      request.attemptId,
-      next,
-      request.kind,
-      checked.ref,
-      checked.commitSha ?? null,
-      request.summary,
-      request.verify,
-      request.limits,
-      actorUid,
-    ],
-  );
+  const inserted = insertedResult.row;
+  const next = Number(inserted.version);
   const context: TaskArtifactContext = {
     id: taskId,
     submitted_artifact_id: task.submitted_artifact_id,

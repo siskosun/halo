@@ -534,7 +534,7 @@ export function registerDuet(
     const op = (r.body as { op?: unknown } | null)?.op;
     if (
       typeof op === "string" &&
-      (op.startsWith("room_") || op === "task_offers")
+      (op.startsWith("room_") || op === "task_offers" || op.startsWith("task_"))
     ) {
       need(process.env.WB_ROOM_ENABLED === "true");
       const b = validate(roomCommand, r.body);

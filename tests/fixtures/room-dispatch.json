@@ -1,0 +1,749 @@
+{
+  "version": 1,
+  "lease": {
+    "seconds": 120,
+    "heartbeatSeconds": 30,
+    "concurrency": 3,
+    "deadlines": [
+      { "nowMs": 1700000000000, "expect": 1700000120000 },
+      { "nowMs": 0, "expect": 120000 }
+    ],
+    "expired": [
+      { "leaseUntilMs": 1700000120000, "nowMs": 1700000119999, "expect": false },
+      { "leaseUntilMs": 1700000120000, "nowMs": 1700000120000, "expect": true },
+      { "leaseUntilMs": 1700000120000, "nowMs": 1700000120001, "expect": true }
+    ],
+    "stopRequested": [
+      {
+        "note": "active lease, active room, no stop",
+        "lease": { "state": "active", "stopRequestedAtMs": null },
+        "roomActive": true,
+        "reopenRequired": false,
+        "expect": false
+      },
+      {
+        "note": "stop_requested_at already recorded",
+        "lease": { "state": "active", "stopRequestedAtMs": 1700000010000 },
+        "roomActive": true,
+        "reopenRequired": false,
+        "expect": true
+      },
+      {
+        "note": "room paused",
+        "lease": { "state": "active", "stopRequestedAtMs": null },
+        "roomActive": false,
+        "reopenRequired": false,
+        "expect": true
+      },
+      {
+        "note": "reopen required",
+        "lease": { "state": "active", "stopRequestedAtMs": null },
+        "roomActive": true,
+        "reopenRequired": true,
+        "expect": true
+      },
+      {
+        "note": "ended lease is never stop_requested",
+        "lease": { "state": "submitted", "stopRequestedAtMs": 1700000010000 },
+        "roomActive": false,
+        "reopenRequired": true,
+        "expect": false
+      }
+    ],
+    "phases": [
+      {
+        "lease": {
+          "state": "active",
+          "leaseUntilMs": 2000,
+          "stopRequestedAtMs": null,
+          "endedAtMs": null
+        },
+        "nowMs": 1000,
+        "roomActive": true,
+        "expect": "active"
+      },
+      {
+        "lease": {
+          "state": "active",
+          "leaseUntilMs": 2000,
+          "stopRequestedAtMs": null,
+          "endedAtMs": null
+        },
+        "nowMs": 2000,
+        "roomActive": true,
+        "expect": "expired"
+      },
+      {
+        "lease": {
+          "state": "active",
+          "leaseUntilMs": 2000,
+          "stopRequestedAtMs": 1500,
+          "endedAtMs": null
+        },
+        "nowMs": 1000,
+        "roomActive": true,
+        "expect": "stop_requested"
+      },
+      {
+        "lease": {
+          "state": "active",
+          "leaseUntilMs": 2000,
+          "stopRequestedAtMs": null,
+          "endedAtMs": null
+        },
+        "nowMs": 1000,
+        "roomActive": false,
+        "expect": "stop_requested"
+      },
+      {
+        "lease": {
+          "state": "stopped",
+          "leaseUntilMs": 2000,
+          "stopRequestedAtMs": 1500,
+          "endedAtMs": 1600
+        },
+        "nowMs": 1000,
+        "roomActive": true,
+        "expect": "ended"
+      },
+      {
+        "lease": {
+          "state": "active",
+          "leaseUntilMs": 2000,
+          "stopRequestedAtMs": null,
+          "endedAtMs": 1600
+        },
+        "nowMs": 1000,
+        "roomActive": true,
+        "expect": "ended"
+      }
+    ],
+    "dispatchKeys": [
+      {
+        "task": {
+          "agentId": "11111111-1111-4111-8111-111111111111",
+          "ownerUid": "dev"
+        },
+        "expect": "agent:11111111-1111-4111-8111-111111111111"
+      },
+      { "task": { "agentId": null, "ownerUid": "dev" }, "expect": "user:dev" },
+      { "task": { "ownerUid": "qa" }, "expect": "user:qa" }
+    ]
+  },
+  "codes": {
+    "ok": 200,
+    "replayed": 200,
+    "invalid": 400,
+    "denied": 403,
+    "task_not_found": 404,
+    "stale_revision": 409,
+    "invalid_transition": 409,
+    "attempt_mismatch": 409,
+    "lease_expired": 409,
+    "lease_held": 409,
+    "agent_busy": 409,
+    "limit_reached": 409,
+    "device_mismatch": 409,
+    "expired": 409,
+    "closed": 409,
+    "dependency_unmet": 409,
+    "dependency_blocked": 409,
+    "reconfirm_required": 409,
+    "artifact_invalid": 409,
+    "conflict": 409
+  },
+  "blockedReasons": [
+    "dependency",
+    "revoked",
+    "artifact_changed",
+    "permission_changed",
+    "lease_expired",
+    "device_disconnected",
+    "stopped"
+  ],
+  "leaseStates": [
+    "active",
+    "submitted",
+    "stopped",
+    "cancelled",
+    "expired",
+    "disconnected",
+    "blocked"
+  ],
+  "stopReasons": ["room_paused", "task_cancelled", "blocked"],
+  "offersForbiddenKeys": [
+    "submittedArtifactId",
+    "approvedArtifactId",
+    "dependencies",
+    "artifactId",
+    "artifactVersion",
+    "leaseUntil",
+    "inputs",
+    "stopRequested",
+    "claimable",
+    "reason",
+    "lease",
+    "leaseState",
+    "leaseUntilMs",
+    "heartbeatAt"
+  ],
+  "examples": {
+    "todo": {
+      "request": {
+        "op": "task_todo",
+        "roomId": "22222222-2222-4222-8222-222222222222",
+        "agentsV2": true,
+        "collabV1": true
+      },
+      "responseKeys": ["roomId", "todos"],
+      "itemKeys": ["task", "claimable"]
+    },
+    "claim": {
+      "request": {
+        "op": "task_claim",
+        "roomId": "22222222-2222-4222-8222-222222222222",
+        "agentsV2": true,
+        "collabV1": true,
+        "taskId": "33333333-3333-4333-8333-333333333333",
+        "requestId": "claim-1",
+        "expectedVersion": 2
+      },
+      "responseKeys": [
+        "code",
+        "taskId",
+        "attemptId",
+        "attemptNo",
+        "leaseUntil",
+        "inputs",
+        "task"
+      ]
+    },
+    "heartbeat": {
+      "request": {
+        "op": "task_heartbeat",
+        "roomId": "22222222-2222-4222-8222-222222222222",
+        "agentsV2": true,
+        "collabV1": true,
+        "taskId": "33333333-3333-4333-8333-333333333333",
+        "attemptId": "44444444-4444-4444-8444-444444444444",
+        "requestId": "heartbeat-1",
+        "expectedVersion": 3
+      },
+      "responseKeys": [
+        "code",
+        "taskId",
+        "attemptId",
+        "leaseUntil",
+        "stopRequested",
+        "task"
+      ]
+    },
+    "submit": {
+      "request": {
+        "op": "task_submit",
+        "roomId": "22222222-2222-4222-8222-222222222222",
+        "agentsV2": true,
+        "collabV1": true,
+        "taskId": "33333333-3333-4333-8333-333333333333",
+        "attemptId": "44444444-4444-4444-8444-444444444444",
+        "requestId": "submit-1",
+        "expectedVersion": 3,
+        "kind": "text",
+        "ref": "虚构纯文本交付：三项虚构核对已完成",
+        "summary": "虚构摘要：交付虚构清单与核对结果",
+        "verify": "虚构验证：隔离环境重跑虚构核对脚本",
+        "limits": "虚构限制：只适用于虚构样例，不外推到真实数据"
+      },
+      "responseKeys": [
+        "code",
+        "taskId",
+        "attemptId",
+        "artifactId",
+        "artifactVersion",
+        "task"
+      ]
+    },
+    "release": {
+      "request": {
+        "op": "task_release",
+        "roomId": "22222222-2222-4222-8222-222222222222",
+        "agentsV2": true,
+        "collabV1": true,
+        "taskId": "33333333-3333-4333-8333-333333333333",
+        "attemptId": "44444444-4444-4444-8444-444444444444",
+        "requestId": "release-1",
+        "expectedVersion": 4,
+        "reason": "stopped"
+      },
+      "responseKeys": ["code", "taskId", "attemptId", "task"]
+    }
+  },
+  "schemas": {
+    "todo": {
+      "valid": [
+        {
+          "op": "task_todo",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true
+        }
+      ],
+      "invalid": [
+        {
+          "note": "缺少 collabV1 协商字面量",
+          "payload": {
+            "op": "task_todo",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true
+          }
+        },
+        {
+          "note": "agentsV2 非字面 true",
+          "payload": {
+            "op": "task_todo",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": false,
+            "collabV1": true
+          }
+        },
+        {
+          "note": "roomId 非 UUID",
+          "payload": {
+            "op": "task_todo",
+            "roomId": "room-1",
+            "agentsV2": true,
+            "collabV1": true
+          }
+        },
+        {
+          "note": "携带未知键",
+          "payload": {
+            "op": "task_todo",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333"
+          }
+        }
+      ]
+    },
+    "claim": {
+      "valid": [
+        {
+          "op": "task_claim",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "requestId": "claim-1",
+          "expectedVersion": 2
+        },
+        {
+          "op": "task_claim",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "requestId": "A_b-9",
+          "expectedVersion": 2147483647
+        }
+      ],
+      "invalid": [
+        {
+          "note": "expectedVersion 为 0",
+          "payload": {
+            "op": "task_claim",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "claim-1",
+            "expectedVersion": 0
+          }
+        },
+        {
+          "note": "expectedVersion 非整数",
+          "payload": {
+            "op": "task_claim",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "claim-1",
+            "expectedVersion": 1.5
+          }
+        },
+        {
+          "note": "requestId 含空格",
+          "payload": {
+            "op": "task_claim",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "bad id",
+            "expectedVersion": 2
+          }
+        },
+        {
+          "note": "requestId 超长",
+          "payload": {
+            "op": "task_claim",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedVersion": 2
+          }
+        },
+        {
+          "note": "taskId 非 UUID",
+          "payload": {
+            "op": "task_claim",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "task-1",
+            "requestId": "claim-1",
+            "expectedVersion": 2
+          }
+        },
+        {
+          "note": "携带协议外字段",
+          "payload": {
+            "op": "task_claim",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "claim-1",
+            "expectedVersion": 2,
+            "leaseUntil": 1700000120000
+          }
+        }
+      ]
+    },
+    "heartbeat": {
+      "valid": [
+        {
+          "op": "task_heartbeat",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "attemptId": "44444444-4444-4444-8444-444444444444",
+          "requestId": "heartbeat-1",
+          "expectedVersion": 3
+        }
+      ],
+      "invalid": [
+        {
+          "note": "缺 attemptId",
+          "payload": {
+            "op": "task_heartbeat",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "heartbeat-1",
+            "expectedVersion": 3
+          }
+        },
+        {
+          "note": "attemptId 非 UUID",
+          "payload": {
+            "op": "task_heartbeat",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "attempt-1",
+            "requestId": "heartbeat-1",
+            "expectedVersion": 3
+          }
+        },
+        {
+          "note": "expectedVersion 缺失",
+          "payload": {
+            "op": "task_heartbeat",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "heartbeat-1"
+          }
+        },
+        {
+          "note": "携带 leaseUntil",
+          "payload": {
+            "op": "task_heartbeat",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "heartbeat-1",
+            "expectedVersion": 3,
+            "leaseUntil": 1700000120000
+          }
+        }
+      ]
+    },
+    "submit": {
+      "valid": [
+        {
+          "op": "task_submit",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "attemptId": "44444444-4444-4444-8444-444444444444",
+          "requestId": "submit-1",
+          "expectedVersion": 3,
+          "kind": "text",
+          "ref": "虚构纯文本交付：三项虚构核对已完成",
+          "summary": "虚构摘要：交付虚构清单与核对结果",
+          "verify": "虚构验证：隔离环境重跑虚构核对脚本",
+          "limits": "虚构限制：只适用于虚构样例，不外推到真实数据"
+        },
+        {
+          "op": "task_submit",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "attemptId": "44444444-4444-4444-8444-444444444444",
+          "requestId": "submit-2",
+          "expectedVersion": 3,
+          "kind": "repo",
+          "ref": "https://code.example.test/org/repo",
+          "commitSha": "0123456789abcdef0123456789abcdef01234567",
+          "summary": "虚构摘要：代码提交说明",
+          "verify": "虚构验证：隔离环境重跑虚构测试",
+          "limits": "虚构限制：仅限虚构仓库"
+        }
+      ],
+      "invalid": [
+        {
+          "note": "kind 非法",
+          "payload": {
+            "op": "task_submit",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "submit-1",
+            "expectedVersion": 3,
+            "kind": "file",
+            "ref": "虚构交付",
+            "summary": "虚构摘要",
+            "verify": "虚构验证",
+            "limits": "虚构限制"
+          }
+        },
+        {
+          "note": "ref 仅空白",
+          "payload": {
+            "op": "task_submit",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "submit-1",
+            "expectedVersion": 3,
+            "kind": "text",
+            "ref": "   ",
+            "summary": "虚构摘要",
+            "verify": "虚构验证",
+            "limits": "虚构限制"
+          }
+        },
+        {
+          "note": "ref 含 NUL",
+          "payload": {
+            "op": "task_submit",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "submit-1",
+            "expectedVersion": 3,
+            "kind": "text",
+            "ref": "a\u0000b",
+            "summary": "虚构摘要",
+            "verify": "虚构验证",
+            "limits": "虚构限制"
+          }
+        },
+        {
+          "note": "summary 为空",
+          "payload": {
+            "op": "task_submit",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "submit-1",
+            "expectedVersion": 3,
+            "kind": "text",
+            "ref": "虚构交付",
+            "summary": "",
+            "verify": "虚构验证",
+            "limits": "虚构限制"
+          }
+        },
+        {
+          "note": "缺 limits",
+          "payload": {
+            "op": "task_submit",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "submit-1",
+            "expectedVersion": 3,
+            "kind": "text",
+            "ref": "虚构交付",
+            "summary": "虚构摘要",
+            "verify": "虚构验证"
+          }
+        },
+        {
+          "note": "commitSha 为空",
+          "payload": {
+            "op": "task_submit",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "submit-1",
+            "expectedVersion": 3,
+            "kind": "repo",
+            "ref": "https://code.example.test/org/repo",
+            "commitSha": "",
+            "summary": "虚构摘要",
+            "verify": "虚构验证",
+            "limits": "虚构限制"
+          }
+        }
+      ]
+    },
+    "release": {
+      "valid": [
+        {
+          "op": "task_release",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "attemptId": "44444444-4444-4444-8444-444444444444",
+          "requestId": "release-1",
+          "expectedVersion": 4,
+          "reason": "stopped"
+        },
+        {
+          "op": "task_release",
+          "roomId": "22222222-2222-4222-8222-222222222222",
+          "agentsV2": true,
+          "collabV1": true,
+          "taskId": "33333333-3333-4333-8333-333333333333",
+          "attemptId": "44444444-4444-4444-8444-444444444444",
+          "requestId": "release-2",
+          "expectedVersion": 4,
+          "reason": "cancelled"
+        }
+      ],
+      "invalid": [
+        {
+          "note": "reason 不在枚举内",
+          "payload": {
+            "op": "task_release",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "release-1",
+            "expectedVersion": 4,
+            "reason": "expired"
+          }
+        },
+        {
+          "note": "缺 reason",
+          "payload": {
+            "op": "task_release",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "attemptId": "44444444-4444-4444-8444-444444444444",
+            "requestId": "release-1",
+            "expectedVersion": 4
+          }
+        },
+        {
+          "note": "缺 attemptId",
+          "payload": {
+            "op": "task_release",
+            "roomId": "22222222-2222-4222-8222-222222222222",
+            "agentsV2": true,
+            "collabV1": true,
+            "taskId": "33333333-3333-4333-8333-333333333333",
+            "requestId": "release-1",
+            "expectedVersion": 4,
+            "reason": "stopped"
+          }
+        }
+      ]
+    }
+  },
+  "docsTokens": [
+    "任务调度与设备协议（T04 #136）",
+    "task_todo",
+    "task_claim",
+    "task_heartbeat",
+    "task_submit",
+    "task_release",
+    "lease_expired",
+    "lease_held",
+    "agent_busy",
+    "limit_reached",
+    "device_mismatch",
+    "attempt_mismatch",
+    "reconfirm_required",
+    "artifact_invalid",
+    "TASK_LEASE_SECONDS",
+    "TASK_HEARTBEAT_SECONDS",
+    "ROOM_TASK_CONCURRENCY",
+    "120",
+    "30",
+    "3 路",
+    "room_task_lease",
+    "migrations/room_dispatch.sql",
+    "tests/room-dispatch.ts",
+    "tests/fixtures/room-dispatch.json",
+    "node node_modules/tsx/dist/cli.mjs tests/room-dispatch.ts",
+    "task_offers",
+    "WB_ROOM_COLLAB_V1",
+    "WB_ROOM_ENABLED",
+    "WB_ROOM_AGENTS_V2",
+    "stopRequested",
+    "leaseUntil",
+    "inputs",
+    "device_disconnected",
+    "stopped",
+    "协议不匹配",
+    "room_agent_poll",
+    "room-tasks:",
+    "leasePhase",
+    "taskDispatchKey"
+  ]
+}
