@@ -3,7 +3,9 @@ import {
   type CollabMode,
   type ControlAction,
 } from "../contracts/room-collab.ts";
-import { isLegacyRoomCommand } from "./room.ts";
+// C04 (#162)：C01 分类器经 ./room.ts 转出（本文件只允许依赖合同与 ./room.ts，
+// 见 tests/room-intent.ts 的源码约束），仍然是唯一事实源，不复制策略表。
+import { classifyReportInstruction, isLegacyRoomCommand } from "./room.ts";
 
 // 自然语言讨论意图解析器：纯函数、确定性、无副作用。
 // 只接收入口已完成鉴权的输入，不认证、不写授权、不读群历史、不发任何请求。
@@ -1604,4 +1606,135 @@ export function parseIntent(input: IntentInput): IntentResult {
   }
   // 指令门已覆盖全部 Directive 分支；此出口仅在类型扩展未同步时兜底（fail-closed）。
   return nonDirectiveResult();
+}
+
+// ---------- C04 (#162): 自然语言汇报切换（确定性、无 IO、不改输入） ----------
+// 整句锚定模板：只把整句话映射为 C01 既有的 stop / update / instruction 动作，
+// 真正的裁决仍全部交给 decideReport。有歧义只回缺项（不转发、不静默冻结），
+// 任何扩大只经 C01 产出 pending 方案，这里永远不产出 confirm。
+
+export type ReportSwitchSource = "member_mention" | "web_member";
+export type ReportSwitchMissing = "ambiguous_switch" | "text_too_long";
+
+export type ReportSwitchRequest =
+  | { type: "report"; action: "stop" }
+  | {
+      type: "report";
+      action: "update";
+      mode: "final" | "milestone";
+      trigger: "on_result" | "on_milestone";
+    }
+  | { type: "report"; action: "instruction"; text: string };
+
+export type ReportSwitchAction = ReportSwitchRequest;
+
+export type ReportSwitchParse =
+  | { kind: "none" }
+  | { kind: "request"; request: ReportSwitchRequest; normalized: string }
+  | { kind: "missing"; items: ReportSwitchMissing[]; utterance: string };
+
+// 飞书固定回执与网页面板提示共用同一文案常量（飞书侧只加【星环】前缀）。
+export const reportSwitchPrompts: Record<ReportSwitchMissing, string> = {
+  ambiguous_switch:
+    "请说清楚要切换成哪一种：先给我看 / 做完只发结果 / 今天同步进度 / 先别发了，继续做。",
+  text_too_long: "内容过长，请精简到一句话内再说一次。",
+};
+
+// 与 reportInstructionText 的上限一致（1–800 个 Unicode 码点）。
+const REPORT_SWITCH_TEXT_LIMIT = 800;
+const SWITCH_TRAILING = /[。！!～~.]+$/u;
+const SWITCH_POLITE_HEAD = /^(?:麻烦你|麻烦|请(?!问))\s*/u;
+// 致谢/回顾/疑问等叙述性开头或疑问收尾不是本人指令。
+const SWITCH_NOISE_HEAD =
+  /^(?:谢谢|感谢|辛苦|刚才|刚刚|昨天|上周|上次|之前|以前|已经|听说|据说|如果|要是|是否|能不能|可不可以|为什么|怎么)/u;
+const SWITCH_QUESTION_TAIL = /(?:吗|呢|么|[?？])$/u;
+const SWITCH_MATERIAL_MARK = /(?:^|\n)\s*(?:材料|引用|原文)\s*[:：]/u;
+
+function normalizeReportSwitch(raw: string): string {
+  let text = raw.replace(/\s+/gu, " ").trim();
+  text = text.replace(SWITCH_TRAILING, "").trim();
+  const polite = SWITCH_POLITE_HEAD.exec(text);
+  if (polite) text = text.slice(polite[0].length).trim();
+  return text.replace(SWITCH_TRAILING, "").trim();
+}
+
+// 停发/收紧到「先给我看」的全部整句模板（停止类）。句尾多出成分（如「到群」）
+// 一律不命中，交由 C01 归为含混并只回缺项，绝不猜测。
+const SWITCH_STOP =
+  /^(?:先|暂时|暂)?(?:别|不要|不用|不|停止|停)(?:再)?(?:自动)?(?:发|汇报|报告|同步|外发)(?:了|吧|啦)?(?:[，,、]?\s*(?:继续做|继续干|继续吧|继续|接着做|接着干))?$/u;
+// 最终结果（C01 未识别的两类目标之一）：整句只允许这些词。
+const SWITCH_FINAL =
+  /^(?:做完|完成后|结束)?(?:只|仅)(?:发|给我|同步|报|汇报)(?:最后|最终)?的?(?:结果|结论)(?:就行|就好)?$/u;
+// 阶段进度：时间词只作语义提示，绝不改写到期时间。
+const SWITCH_PROGRESS =
+  /^(?:今天|现在|之后|以后)?(?:同步|发|报|汇报)(?:一下|下)?(?:进度|阶段进度)(?:给我看)?$/u;
+
+export function parseReportSwitch(input: {
+  text: string;
+  source: ReportSwitchSource;
+}): ReportSwitchParse {
+  if (!input || typeof input !== "object") return { kind: "none" };
+  if (input.source !== "member_mention" && input.source !== "web_member")
+    return { kind: "none" };
+  const raw = typeof input.text === "string" ? input.text : "";
+  if (!raw.trim()) return { kind: "none" };
+  // 旧命令（暂停/继续/结束/补充/替换等）与含材料/引用的消息永不参与汇报切换。
+  if (isLegacyRoomCommand(raw.trim())) return { kind: "none" };
+  if (raw.includes("```") || SWITCH_MATERIAL_MARK.test(raw))
+    return { kind: "none" };
+  const { pasted } = splitMaterial(raw);
+  if (pasted !== undefined) return { kind: "none" };
+  const normalized = normalizeReportSwitch(raw);
+  const length = codePointCount(normalized);
+  if (length <= 0) return { kind: "none" };
+  if (length > REPORT_SWITCH_TEXT_LIMIT)
+    return { kind: "missing", items: ["text_too_long"], utterance: raw };
+  if (SWITCH_NOISE_HEAD.test(normalized)) return { kind: "none" };
+  if (SWITCH_QUESTION_TAIL.test(normalized)) return { kind: "none" };
+  // C01 是唯一事实源：widen/负向/收紧句式一律原样以 instruction 转发，由
+  // decideReport 的 classifyReportInstruction 再判一次，绝不复制第二份策略表。
+  const classified = classifyReportInstruction(normalized, "control");
+  if (
+    classified.kind === "widen" ||
+    classified.kind === "negate" ||
+    classified.kind === "require_review" ||
+    classified.kind === "replace_require_review"
+  )
+    return {
+      kind: "request",
+      request: { type: "report", action: "instruction", text: normalized },
+      normalized,
+    };
+  if (SWITCH_STOP.test(normalized))
+    return {
+      kind: "request",
+      request: { type: "report", action: "stop" },
+      normalized,
+    };
+  // 含汇报意图关键词但未命中任何整句模板：只回缺项，不转发、不冻结。
+  if (classified.kind === "ambiguous")
+    return { kind: "missing", items: ["ambiguous_switch"], utterance: raw };
+  if (SWITCH_FINAL.test(normalized))
+    return {
+      kind: "request",
+      request: {
+        type: "report",
+        action: "update",
+        mode: "final",
+        trigger: "on_result",
+      },
+      normalized,
+    };
+  if (SWITCH_PROGRESS.test(normalized))
+    return {
+      kind: "request",
+      request: {
+        type: "report",
+        action: "update",
+        mode: "milestone",
+        trigger: "on_milestone",
+      },
+      normalized,
+    };
+  return { kind: "none" };
 }

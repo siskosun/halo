@@ -522,6 +522,13 @@ async function mock(page: Page, uid: string) {
       }
       return r.fulfill({ json: receipt });
     }
+    // C04 (#162): 汇报面板自检 GET /reports 与 /reports/public；旧部署未开启时
+    // 与真实服务端一致返回 404（面板据此渲染 null，不改变本测试的既有断言）。
+    if (
+      url.pathname.endsWith("/reports") ||
+      url.pathname.endsWith("/reports/public")
+    )
+      return r.fulfill({ status: 404, body: "" });
     if (disconnected) return r.abort();
     const after = Number(url.searchParams.get("after"));
     seen.push(after);

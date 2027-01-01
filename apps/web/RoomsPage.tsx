@@ -36,6 +36,7 @@ import {
 import { RoomRequestPanel, type PickedEvent } from "./RoomRequestPanel.tsx";
 import { RoomInbox, returnNotices, useInbox } from "./RoomInbox.tsx";
 import { RoomOriginPanel } from "./RoomOriginPanel.tsx";
+import { RoomReportPanel } from "./RoomReportPanel.tsx";
 import {
   audiencePreview,
   policyText,
@@ -1798,6 +1799,16 @@ function Discussion({
             path={path}
             host={host}
             onChanged={changed}
+            onRevoke={revoke}
+          />
+        )}
+        {!webRoom && (
+          <RoomReportPanel
+            uid={uid}
+            room={room}
+            path={path}
+            topicId={topicId}
+            readOnly={readOnly}
             onRevoke={revoke}
           />
         )}

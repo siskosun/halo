@@ -747,6 +747,11 @@ export function RoomInbox({
       <p className="rooms-todo-note">
         <small>{returnNotices.privateNote}</small>
       </p>
+      <p className="rooms-todo-note">
+        <small>
+          私有待办只在这里列出；切换汇报只改本人的汇报约定，不影响本待办，也不读取私稿。
+        </small>
+      </p>
     </section>
   );
 }

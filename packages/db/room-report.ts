@@ -49,7 +49,7 @@ export { reportAct, reportCodeStatus, reportCreate, reportListQuery };
 // room, room_job, room_outbox, room_request, room_control or proposals.
 
 export type ReportUser = { uid: string; epoch: number; sessionHash: string };
-export type ReportEntry = "web" | "device";
+export type ReportEntry = "web" | "device" | "control";
 
 export type ReportRoom = {
   id: string;
@@ -171,6 +171,57 @@ export type ReportAuthoredView = {
 export type ReportsView = {
   reports: ReportOwnerView[];
   authored: ReportAuthoredView[];
+};
+
+export type ReportSnapshotPhase =
+  "started" | "progress" | "blocked" | "terminal";
+export type ReportSnapshotBasis = "result" | "not_reproduced" | "failed";
+
+// C04 (#162): read-only public snapshot for every room member (including
+// observers). Only the last confirmed snapshot row (written on delivery
+// confirmation) plus the matching delivered fixed-template text; never
+// pending/uncertain/cancelled rows, drafts, uids, devices or summary fields.
+export type PublicSnapshotView = {
+  reportId: string;
+  topicId: string;
+  audience: "room" | "group";
+  phase: ReportSnapshotPhase;
+  terminalBasis?: ReportSnapshotBasis;
+  round: number;
+  artifactVersion: number;
+  policyVersion: number;
+  occurredAtMs: number;
+  deliveredAtMs?: number;
+  text?: string;
+};
+
+export type PublicSnapshotsView = { snapshots: PublicSnapshotView[] };
+
+export type ReportDeliveryRowView = {
+  audience: "room" | "group";
+  kind: "progress" | "terminal";
+  phase: ReportSnapshotPhase;
+  terminalBasis?: ReportSnapshotBasis;
+  state: "pending" | "delivered" | "cancelled" | "uncertain" | "merged";
+  attempts: number;
+  needsCheck: boolean;
+  deliveredAtMs?: number;
+  updatedAtMs: number;
+};
+
+export type ReportDeliveryView = {
+  reportId: string;
+  publication: ReportPublication;
+  deliveries: ReportDeliveryRowView[];
+  snapshot?: {
+    audience: "room" | "group";
+    phase: ReportSnapshotPhase;
+    terminalBasis?: ReportSnapshotBasis;
+    round: number;
+    occurredAtMs: number;
+    artifactVersion: number;
+    policyVersion: number;
+  };
 };
 
 export type ReportActionResult = {
@@ -475,7 +526,10 @@ function directiveChangeSource(
   if (action === "instruction") return "instruction";
   if (action === "author_consent" || action === "author_revoke")
     return "author";
-  return entry;
+  // C04 (#162): the natural-language entry has no column of its own; its
+  // changes are recorded under the existing 'instruction' source so the
+  // room_report_change CHECK constraint stays untouched.
+  return entry === "control" ? "instruction" : entry;
 }
 
 function normalizationChangeSource(kind: ReportNormalization): ChangeSource {
@@ -968,6 +1022,80 @@ async function createInTx(
   return result;
 }
 
+// C04 (#162): natural-language switch entry. Runs inside the caller's locked
+// transaction (the chat advisory lock and room row are already held) and
+// applies the owner's own single valid convention through the existing
+// actInTx(entry:"control") -> decideReport path. Never accepts confirm: a
+// group text can only tighten or open a pending widening plan.
+export type ReportControlCommand =
+  | { action: "stop" }
+  | { action: "update"; mode: ReportMode; trigger?: ReportTrigger }
+  | { action: "instruction"; text: string };
+
+export async function controlReportActTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  actorUid: string,
+  requestId: string,
+  command: ReportControlCommand,
+): Promise<ReportActionResult> {
+  const room = await loadReportRoom(tx, tenant, roomId);
+  if (!room) return { code: "denied" };
+  const { rows } = await tx.query<{ id: string; policy_version: number }>(
+    `SELECT id,policy_version FROM room_report
+     WHERE tenant=$1 AND room=$2 AND owner_uid=$3
+       AND state IN ('active','frozen') AND expires>clock_timestamp()
+     ORDER BY created_at,id FOR UPDATE`,
+    [tenant, roomId, actorUid],
+  );
+  if (rows.length === 0) return { code: "no_report" };
+  if (rows.length > 1) return { code: "ambiguous_report" };
+  const current = rows[0];
+  // Replaying the same inbound message (same requestId) answers the stored
+  // C01 result from the shared idempotency table instead of re-deriving
+  // expectedVersion from the now-newer row (which would look like a
+  // conflicting payload under the same id). Zero side effects either way.
+  const {
+    rows: [prior],
+  } = await tx.query<{ result: ReportActionResult }>(
+    "SELECT result FROM room_report_request WHERE tenant=$1 AND room=$2 AND uid=$3 AND client_id=$4",
+    [tenant, roomId, actorUid, requestId],
+  );
+  if (prior && prior.result?.reportId === current.id) return prior.result;
+  const expectedVersion = current.policy_version;
+  const raw =
+    command.action === "stop"
+      ? { action: "stop", requestId, expectedVersion }
+      : command.action === "update"
+        ? {
+            action: "update",
+            requestId,
+            expectedVersion,
+            mode: command.mode,
+            ...(command.trigger !== undefined
+              ? { trigger: command.trigger }
+              : {}),
+          }
+        : {
+            action: "instruction",
+            requestId,
+            expectedVersion,
+            text: command.text,
+          };
+  const parsed = reportAct.safeParse(raw);
+  if (!parsed.success) return { code: "invalid" };
+  const result = await actInTx(tx, {
+    tenant,
+    room,
+    entry: "control",
+    actorUid,
+    reportId: current.id,
+    request: parsed.data,
+  });
+  return result ?? { code: "denied" };
+}
+
 function pendingView(
   pending: PendingRow,
   ownerVisible: boolean,
@@ -1457,5 +1585,173 @@ export class RoomReports {
         request,
       }),
     );
+  }
+
+  // C04 (#162): read-only public snapshot list. Reuses the exact same access
+  // chain (switch intersection, chat lock, room lock, directory/roster/session
+  // verification) as list/act; never writes room_report*, never evaluates or
+  // persists a decision. Every member (observers included) sees only the last
+  // confirmed snapshot rows and their delivered fixed-template text.
+  async publicSnapshots(
+    user: ReportUser,
+    listMembers: (chat: string) => Promise<string[]>,
+    roomId: string,
+    topicId?: string,
+  ): Promise<PublicSnapshotsView | undefined> {
+    const scope = topicId?.toLowerCase() ?? null;
+    return this.access(user, listMembers, roomId, async (tx, room) => {
+      const { rows } = await tx.query<{
+        report_id: string;
+        topic_id: string;
+        audience: "room" | "group";
+        phase: ReportSnapshotPhase;
+        terminal_basis: ReportSnapshotBasis | null;
+        round: number;
+        artifact_version: number;
+        policy_version: number;
+        occurred_ms: number;
+        delivered_ms: number;
+        text: string | null;
+      }>(
+        `SELECT p.report AS report_id,r.topic_id,p.audience,p.phase,p.terminal_basis,
+           p.round,p.artifact_version,p.policy_version,
+           floor(extract(epoch FROM p.occurred_at)*1000)::float8 AS occurred_ms,
+           floor(extract(epoch FROM p.delivered_at)*1000)::float8 AS delivered_ms,
+           o.text AS text
+         FROM room_report_public p
+         JOIN room_report r ON r.tenant=p.tenant AND r.room=p.room AND r.id=p.report
+         LEFT JOIN room_report_outbox o
+           ON o.tenant=p.tenant AND o.room=p.room AND o.report=p.report
+          AND o.audience=p.audience AND o.source_event_id=p.source_event_id
+          AND o.state='delivered'
+         WHERE p.tenant=$1 AND p.room=$2
+           AND ($3::uuid IS NULL OR r.topic_id=$3::uuid)
+         ORDER BY p.occurred_at DESC,p.delivered_at DESC,p.report ASC`,
+        [this.db.tenant, room.id, scope],
+      );
+      const seen = new Set<string>();
+      const snapshots: PublicSnapshotView[] = [];
+      for (const row of rows) {
+        if (seen.has(row.report_id)) continue;
+        seen.add(row.report_id);
+        snapshots.push({
+          reportId: row.report_id,
+          topicId: row.topic_id,
+          audience: row.audience,
+          phase: row.phase,
+          ...(row.terminal_basis ? { terminalBasis: row.terminal_basis } : {}),
+          round: Number(row.round),
+          artifactVersion: Number(row.artifact_version),
+          policyVersion: Number(row.policy_version),
+          occurredAtMs: Number(row.occurred_ms),
+          deliveredAtMs: Number(row.delivered_ms),
+          ...(typeof row.text === "string" ? { text: row.text } : {}),
+        });
+      }
+      return { snapshots };
+    });
+  }
+
+  // C04 (#162): read-only delivery status for the owner or an author of the
+  // report (everyone else, including other members and observers, gets 404).
+  // Reuses the same access chain and the list projection (buildStart /
+  // publicationOf) without persisting anything; outbox rows are projected to
+  // a strict whitelist (no text, summary, uuid, remoteId or device_id).
+  async delivery(
+    user: ReportUser,
+    listMembers: (chat: string) => Promise<string[]>,
+    roomId: string,
+    reportId: string,
+  ): Promise<ReportDeliveryView | undefined> {
+    return this.access(user, listMembers, roomId, async (tx, room) => {
+      const tenant = this.db.tenant;
+      const report = await loadReport(tx, tenant, room.id, reportId, false);
+      if (!report) return undefined;
+      const authors = await loadAuthors(tx, tenant, room.id, reportId);
+      const related =
+        report.owner_uid === user.uid ||
+        authors.some((author) => author.uid === user.uid);
+      if (!related) return undefined;
+      const pending = await loadPending(tx, tenant, room.id, reportId);
+      const nowMs = await dbNow(tx);
+      const start = await buildStart(
+        tx,
+        tenant,
+        room,
+        report,
+        authors,
+        pending,
+        nowMs,
+      );
+      const { rows } = await tx.query<{
+        audience: "room" | "group";
+        kind: "progress" | "terminal";
+        phase: ReportSnapshotPhase;
+        terminal_basis: ReportSnapshotBasis | null;
+        state: ReportDeliveryRowView["state"];
+        attempts: number;
+        needs_check: boolean;
+        delivered_ms: number | null;
+        updated_ms: number;
+      }>(
+        `SELECT audience,kind,phase,terminal_basis,state,attempts,needs_check,
+           floor(extract(epoch FROM delivered_at)*1000)::float8 AS delivered_ms,
+           floor(extract(epoch FROM updated_at)*1000)::float8 AS updated_ms
+         FROM room_report_outbox
+         WHERE tenant=$1 AND room=$2 AND report=$3
+         ORDER BY created_at DESC,id DESC`,
+        [tenant, room.id, reportId],
+      );
+      const {
+        rows: [snapshotRow],
+      } = await tx.query<{
+        audience: "room" | "group";
+        phase: ReportSnapshotPhase;
+        terminal_basis: ReportSnapshotBasis | null;
+        round: number;
+        artifact_version: number;
+        policy_version: number;
+        occurred_ms: number;
+      }>(
+        `SELECT audience,phase,terminal_basis,round,artifact_version,policy_version,
+           floor(extract(epoch FROM occurred_at)*1000)::float8 AS occurred_ms
+         FROM room_report_public
+         WHERE tenant=$1 AND room=$2 AND report=$3
+         ORDER BY delivered_at DESC,round DESC LIMIT 1`,
+        [tenant, room.id, reportId],
+      );
+      return {
+        reportId,
+        publication: publicationOf(start),
+        deliveries: rows.map((row) => ({
+          audience: row.audience,
+          kind: row.kind,
+          phase: row.phase,
+          ...(row.terminal_basis ? { terminalBasis: row.terminal_basis } : {}),
+          state: row.state,
+          attempts: Number(row.attempts),
+          needsCheck: row.needs_check,
+          ...(row.delivered_ms !== null
+            ? { deliveredAtMs: Number(row.delivered_ms) }
+            : {}),
+          updatedAtMs: Number(row.updated_ms),
+        })),
+        ...(snapshotRow
+          ? {
+              snapshot: {
+                audience: snapshotRow.audience,
+                phase: snapshotRow.phase,
+                ...(snapshotRow.terminal_basis
+                  ? { terminalBasis: snapshotRow.terminal_basis }
+                  : {}),
+                round: Number(snapshotRow.round),
+                occurredAtMs: Number(snapshotRow.occurred_ms),
+                artifactVersion: Number(snapshotRow.artifact_version),
+                policyVersion: Number(snapshotRow.policy_version),
+              },
+            }
+          : {}),
+      };
+    });
   }
 }

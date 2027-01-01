@@ -30,6 +30,8 @@ import {
 } from "./room-report-outbox.ts";
 import type { RoomInput } from "../contracts/room.ts";
 import { RoomFeishuError } from "../adapters/room-feishu.ts";
+import { reportsEnabled } from "./room-report.ts";
+import { applyReportSwitchTx } from "./room-report-switch.ts";
 
 export type EntryOutbox = {
   tenant: string;
@@ -879,6 +881,41 @@ export class BridgeQueue {
             [tenant, chat, input.messageId, input.createdAtMs],
           );
         return outcome.code;
+      }
+      // C04 (#162): natural-language report switch. Only a verified in-group
+      // mention that missed the group-entry syntax and hits an exact whole-
+      // sentence template reaches the report service; ordinary chat, bot
+      // echoes, materials/quotes and legacy commands return handled:false and
+      // fall through byte for byte to the legacy path below. Off unless the
+      // reports switch intersection is on.
+      if (
+        collabSchedulingEnabled() &&
+        reportsEnabled() &&
+        room &&
+        fresh &&
+        valid &&
+        epochs.has(input.senderId)
+      ) {
+        const outcome = await applyReportSwitchTx(tx, tenant, {
+          roomId: room.id,
+          actorUid: input.senderId,
+          text: input.text,
+          messageId: input.messageId,
+          verified: true,
+        });
+        if (outcome.handled) {
+          await tx.query(
+            `UPDATE room_inbox SET state='done',input=NULL,result=$4
+ WHERE tenant=$1 AND chat_id=$2 AND message_id=$3`,
+            [tenant, chat, input.messageId, { code: outcome.code }],
+          );
+          if (head.fresh)
+            await tx.query(
+              "UPDATE room_inbox SET command_ms=$4 WHERE tenant=$1 AND chat_id=$2 AND message_id=$3",
+              [tenant, chat, input.messageId, input.createdAtMs],
+            );
+          return outcome.code;
+        }
       }
       const result = await this.queue.apply(
         tx,
