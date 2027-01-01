@@ -47,6 +47,14 @@ import {
   returnEnabled,
   returnRefPattern,
 } from "../../packages/db/room-return.ts";
+import {
+  RoomTasks,
+  taskAction,
+  taskCodeStatus,
+  taskCreate,
+  taskListQuery,
+  tasksEnabled,
+} from "../../packages/db/room-task.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -148,6 +156,7 @@ export function registerRoomWeb(
   const invitations = new RoomInvitations(db);
   const origins = new RoomOrigins(db, source.tenantKey);
   const returns = new RoomReturns(db);
+  const tasks = new RoomTasks(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -330,6 +339,57 @@ export function registerRoomWeb(
         reportId,
       );
       if (!result) return deny();
+      return result;
+    }
+    // T01 (#134): room tasks (work items). Same switch intersection as
+    // topics/reports; off, signed out, non-member, invited, stale roster or a
+    // missing room all answer an empty 404. Bad body/query is 400; accepted
+    // results are 200; business rejections are 409 with a `code`. Creating or
+    // acting on a task never writes the public timeline or starts a tool.
+    if (path === "/rooms/:id/tasks") {
+      if (!tasksEnabled()) return deny();
+      if (write) {
+        const parsed = taskCreate.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await tasks.create(
+          user,
+          source.listMembers,
+          id,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok" && result.code !== "replayed")
+          reply.code(taskCodeStatus(result.code));
+        return result;
+      }
+      const parsed = taskListQuery.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await tasks.list(
+        user,
+        source.listMembers,
+        id,
+        parsed.data,
+      );
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/tasks/:taskId/actions") {
+      if (!tasksEnabled()) return deny();
+      const { taskId } = r.params as { taskId?: string };
+      if (!write || taskId === undefined || !z.uuid().safeParse(taskId).success)
+        return deny();
+      const parsed = taskAction.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await tasks.act(
+        user,
+        source.listMembers,
+        id,
+        taskId,
+        parsed.data,
+      );
+      if (!result) return deny();
+      if (result.code !== "ok" && result.code !== "replayed")
+        reply.code(taskCodeStatus(result.code));
       return result;
     }
     // B09 (#158): the web entry for a collab request. Same switch intersection
@@ -542,6 +602,9 @@ export function registerRoomWeb(
   app.get("/rooms/:id/invitations", route);
   app.post("/rooms/:id/invitations/:inviteId/actions", route);
   app.post("/rooms/:id/invitations/:inviteId/ref", route);
+  app.get("/rooms/:id/tasks", route);
+  app.post("/rooms/:id/tasks", route);
+  app.post("/rooms/:id/tasks/:taskId/actions", route);
   // B11 (#159): expired web-origin rooms have no group bridge to clean them
   // up. A single unref'd 60-second sweep reuses the shared, idempotent room
   // cleanup; concurrent ticks and the worker bridge are safe because every
