@@ -532,7 +532,10 @@ export function registerDuet(
   app.post("/duet/rpc", async (r) => {
     const digest = token(r);
     const op = (r.body as { op?: unknown } | null)?.op;
-    if (typeof op === "string" && op.startsWith("room_")) {
+    if (
+      typeof op === "string" &&
+      (op.startsWith("room_") || op === "task_offers")
+    ) {
       need(process.env.WB_ROOM_ENABLED === "true");
       const b = validate(roomCommand, r.body);
       // Fetch a live roster outside the transaction. The room lock fences

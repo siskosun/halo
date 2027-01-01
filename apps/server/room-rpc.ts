@@ -73,6 +73,8 @@ import {
   reportSummarySchema,
   reportTerminalBases,
 } from "../../packages/db/room-report-outbox.ts";
+import { taskOffersTx, tasksEnabled } from "../../packages/db/room-task.ts";
+import { taskOffersQuery } from "../../packages/domain/room-task.ts";
 import type { Slot } from "../../packages/contracts/room.ts";
 import type { Device } from "./duet.ts";
 
@@ -203,6 +205,10 @@ export const roomCommand = z.discriminatedUnion("op", [
     agentId: z.uuid(),
     collabV1: z.literal(true).optional(),
   }),
+  // T01 (#134): read-only own task offers for a device. Strict envelope: the
+  // literal agentsV2 + collabV1 negotiation bits are required and any extra
+  // key is rejected with 400 before any query. Never writes, never claims.
+  taskOffersQuery,
   z.strictObject({
     ...v2,
     op: z.literal("room_agent_unbind"),
@@ -358,6 +364,28 @@ export async function roomRpc(
     [t, digest],
   );
   need(device, "设备未授权", 401);
+  // T01 (#134): task_offers is a pure read of the caller's own non-terminal
+  // tasks. It runs before the generic room/member/refresh preamble so it never
+  // pauses, sweeps or writes anything and so observer/missing cases keep their
+  // distinct 403/404 answers. Switch intersection and negotiation must hold.
+  if (b.op === "task_offers") {
+    need(
+      tasksEnabled() &&
+        negotiate(process.env, { agentsV2: true, collabV1: true }).pushCollab &&
+        collabSchedulingEnabled(),
+      "协议不匹配",
+      400,
+    );
+    const caller = await authenticate();
+    const member = await tx.query<{ role: string }>(
+      `SELECT role FROM room_member
+       WHERE tenant=$1 AND room=$2 AND uid=$3 AND NOT withdrawn AND NOT invited`,
+      [t, b.roomId, caller.uid],
+    );
+    need(member.rowCount, "未找到", 404);
+    need(member.rows[0].role !== "observer", "未授权", 403);
+    return taskOffersTx(tx, t, b.roomId, caller.uid);
+  }
   // B06 (#155): invitation ops are gated by the shared switch intersection
   // before any member, roster or room work and before any write; off is an
   // empty 404. Legacy envelopes never reach this branch.

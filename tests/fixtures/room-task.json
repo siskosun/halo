@@ -1,0 +1,2400 @@
+{
+  "version": 1,
+  "matrix": [
+    {
+      "action": "create",
+      "state": "proposed",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "accepted",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "running",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "submitted",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "accepted_done",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "declined",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "blocked",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "create",
+      "state": "cancelled",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "running",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "submitted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "accepted_done",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "declined",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "blocked",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "cancelled",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "declined"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "running",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "submitted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "accepted_done",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "declined",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "blocked",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "cancelled",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "running"
+      }
+    },
+    {
+      "action": "start",
+      "state": "running",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "submitted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "accepted_done",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "declined",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "blocked",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "start",
+      "state": "cancelled",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "running",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "submitted"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "submitted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "accepted_done",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "declined",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "blocked",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "cancelled",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "proposed",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "accepted",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "running",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "submitted",
+      "role": "reviewer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted_done"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "accepted_done",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "declined",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "blocked",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "cancelled",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "proposed",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "accepted",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "running",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "submitted",
+      "role": "reviewer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "return",
+      "state": "accepted_done",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "declined",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "blocked",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "cancelled",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "proposed",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "accepted",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "running",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "submitted",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "accepted_done",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "declined",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "blocked",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "cancelled",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "block",
+      "state": "proposed",
+      "role": "system",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "blocked"
+      }
+    },
+    {
+      "action": "block",
+      "state": "accepted",
+      "role": "system",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "blocked"
+      }
+    },
+    {
+      "action": "block",
+      "state": "running",
+      "role": "system",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "blocked"
+      }
+    },
+    {
+      "action": "block",
+      "state": "submitted",
+      "role": "system",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "blocked"
+      }
+    },
+    {
+      "action": "block",
+      "state": "accepted_done",
+      "role": "system",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "block",
+      "state": "declined",
+      "role": "system",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "block",
+      "state": "blocked",
+      "role": "system",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "block",
+      "state": "cancelled",
+      "role": "system",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "proposed",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "accepted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "running",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "submitted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "accepted_done",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "declined",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "blocked",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "cancelled",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    }
+  ],
+  "roles": [
+    {
+      "action": "create",
+      "state": null,
+      "role": "member",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "proposed"
+      }
+    },
+    {
+      "action": "create",
+      "state": null,
+      "role": "observer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "proposed",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "proposed",
+      "role": "observer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "proposed",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "proposed",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "accept",
+      "state": "declined",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "declined"
+      }
+    },
+    {
+      "action": "decline",
+      "state": "proposed",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "start",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "running"
+      }
+    },
+    {
+      "action": "start",
+      "state": "accepted",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "start",
+      "state": "accepted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "start",
+      "state": "accepted",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "running",
+      "role": "owner",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "submitted"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "running",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "submit",
+      "state": "accepted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "submitted",
+      "role": "reviewer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted_done"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "submitted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "submitted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "submitted",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "approve",
+      "state": "running",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "return",
+      "state": "submitted",
+      "role": "reviewer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "return",
+      "state": "submitted",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "return",
+      "state": "submitted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "proposed",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "proposed",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "blocked",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "cancelled"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "submitted",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "cancel",
+      "state": "accepted_done",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "blocked",
+      "role": "proposer",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "accepted"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "blocked",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "blocked",
+      "role": "reviewer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "blocked",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "resume",
+      "state": "accepted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    },
+    {
+      "action": "block",
+      "state": "proposed",
+      "role": "system",
+      "expect": {
+        "ok": true,
+        "code": "ok",
+        "to": "blocked"
+      }
+    },
+    {
+      "action": "block",
+      "state": "proposed",
+      "role": "owner",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "block",
+      "state": "accepted",
+      "role": "member",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "block",
+      "state": "accepted",
+      "role": "proposer",
+      "expect": {
+        "ok": false,
+        "code": "denied"
+      }
+    },
+    {
+      "action": "block",
+      "state": "cancelled",
+      "role": "system",
+      "expect": {
+        "ok": false,
+        "code": "invalid_transition"
+      }
+    }
+  ],
+  "cycles": [
+    {
+      "name": "A depends on B and B depends on A is rejected",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": [
+            "22222222-2222-4222-8222-222222222222"
+          ]
+        }
+      ],
+      "candidate": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "dependsOn": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "three node cycle A->B->C->A",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": [
+            "22222222-2222-4222-8222-222222222222"
+          ]
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "dependsOn": [
+            "33333333-3333-4333-8333-333333333333"
+          ]
+        }
+      ],
+      "candidate": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "dependsOn": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "self dependency",
+      "existing": [],
+      "candidate": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "dependsOn": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "legal chain",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": []
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111"
+          ]
+        }
+      ],
+      "candidate": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "dependsOn": [
+          "22222222-2222-4222-8222-222222222222"
+        ]
+      },
+      "expect": false
+    },
+    {
+      "name": "diamond dependency is legal",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": []
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111"
+          ]
+        },
+        {
+          "id": "33333333-3333-4333-8333-333333333333",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111"
+          ]
+        }
+      ],
+      "candidate": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "dependsOn": [
+          "22222222-2222-4222-8222-222222222222",
+          "33333333-3333-4333-8333-333333333333"
+        ]
+      },
+      "expect": false
+    },
+    {
+      "name": "duplicate dependency edge is not a cycle",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": []
+        }
+      ],
+      "candidate": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "dependsOn": [
+          "11111111-1111-4111-8111-111111111111",
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "expect": false
+    },
+    {
+      "name": "existing cycle reachable from candidate",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": [
+            "22222222-2222-4222-8222-222222222222"
+          ]
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111"
+          ]
+        }
+      ],
+      "candidate": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "dependsOn": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "unrelated cycle not reachable from candidate",
+      "existing": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "dependsOn": [
+            "22222222-2222-4222-8222-222222222222"
+          ]
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111"
+          ]
+        },
+        {
+          "id": "44444444-4444-4444-8444-444444444444",
+          "dependsOn": []
+        }
+      ],
+      "candidate": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "dependsOn": [
+          "44444444-4444-4444-8444-444444444444"
+        ]
+      },
+      "expect": false
+    }
+  ],
+  "schemas": {
+    "create": {
+      "valid": [
+        {
+          "requestId": "req-create-1",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops"
+        },
+        {
+          "requestId": "req-create-2",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops",
+          "dependsOn": []
+        },
+        {
+          "requestId": "req-create-3",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111"
+          ]
+        },
+        {
+          "requestId": "req-create-4",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops",
+          "dependsOn": [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333",
+            "44444444-4444-4444-8444-444444444444",
+            "55555555-5555-4555-8555-555555555555",
+            "66666666-6666-4666-8666-666666666666",
+            "77777777-7777-4777-8777-777777777777",
+            "88888888-8888-4888-8888-888888888888"
+          ]
+        },
+        {
+          "requestId": "req-create-5",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops",
+          "agentId": "11111111-1111-4111-8111-111111111111",
+          "publicationRef": "report:example_1"
+        },
+        {
+          "requestId": "req-create-6",
+          "expectedVersion": 0,
+          "topicId": "0A0A0A0A-0A0A-4A0A-8A0A-0A0A0A0A0A0A",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops"
+        },
+        {
+          "requestId": "req-create-7",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+          "objective": "虚构目标：核对虚构示例并给出清单。",
+          "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+          "ownerUid": "qa",
+          "reviewerUid": "ops"
+        },
+        {
+          "requestId": "req-create-8",
+          "expectedVersion": 0,
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "sourceSeq": 2,
+          "title": "虚构任务：整理示例清单",
+          "objective": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "acceptance": "验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验验",
+          "ownerUid": "qa",
+          "reviewerUid": "ops"
+        }
+      ],
+      "invalid": [
+        {
+          "note": "missing requestId",
+          "payload": {
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "bad requestId characters",
+          "payload": {
+            "requestId": "bad id!",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "bad requestId empty",
+          "payload": {
+            "requestId": "",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "bad requestId too long",
+          "payload": {
+            "requestId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "negative expectedVersion",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": -1,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "string expectedVersion",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": "0",
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "fractional expectedVersion",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 1.5,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "topicId not uuid",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "not-a-uuid",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "sourceSeq zero",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 0,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "sourceSeq string",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": "2",
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "missing title",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "empty title",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "blank title",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "   ",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "title over 120 code points",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "title with NUL",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "标题\u0000",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "title with lone surrogate",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "标题\ud800",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "objective empty",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "objective over 2000 code points",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "acceptance over 2000 code points",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字",
+            "ownerUid": "qa",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "ownerUid empty",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "",
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "ownerUid equals reviewerUid",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "qa"
+          }
+        },
+        {
+          "note": "missing reviewerUid",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa"
+          }
+        },
+        {
+          "note": "agentId not uuid",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "agentId": "agent-1"
+          }
+        },
+        {
+          "note": "publicationRef over 128 code points",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "publicationRef": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+          }
+        },
+        {
+          "note": "dependsOn over 8",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "dependsOn": [
+              "11111111-1111-4111-8111-111111111111",
+              "22222222-2222-4222-8222-222222222222",
+              "33333333-3333-4333-8333-333333333333",
+              "44444444-4444-4444-8444-444444444444",
+              "55555555-5555-4555-8555-555555555555",
+              "66666666-6666-4666-8666-666666666666",
+              "77777777-7777-4777-8777-777777777777",
+              "88888888-8888-4888-8888-888888888888",
+              "99999999-9999-4999-8999-999999999999"
+            ]
+          }
+        },
+        {
+          "note": "dependsOn duplicate",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "dependsOn": [
+              "11111111-1111-4111-8111-111111111111",
+              "11111111-1111-4111-8111-111111111111"
+            ]
+          }
+        },
+        {
+          "note": "unknown key extraKey",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "extraKey": true
+          }
+        },
+        {
+          "note": "unknown key actorUid",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "actorUid": "qa"
+          }
+        },
+        {
+          "note": "unknown key proposerUid",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "proposerUid": "dev"
+          }
+        },
+        {
+          "note": "unknown key state",
+          "payload": {
+            "requestId": "req-create-1",
+            "expectedVersion": 0,
+            "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+            "sourceSeq": 2,
+            "title": "虚构任务：整理示例清单",
+            "objective": "虚构目标：核对虚构示例并给出清单。",
+            "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+            "ownerUid": "qa",
+            "reviewerUid": "ops",
+            "state": "proposed"
+          }
+        }
+      ]
+    },
+    "action": {
+      "valid": [
+        {
+          "action": "accept",
+          "requestId": "a-1",
+          "expectedVersion": 1
+        },
+        {
+          "action": "decline",
+          "requestId": "a-2",
+          "expectedVersion": 1
+        },
+        {
+          "action": "start",
+          "requestId": "a-3",
+          "expectedVersion": 2
+        },
+        {
+          "action": "submit",
+          "requestId": "a-4",
+          "expectedVersion": 3
+        },
+        {
+          "action": "approve",
+          "requestId": "a-5",
+          "expectedVersion": 4
+        },
+        {
+          "action": "return",
+          "requestId": "a-6",
+          "expectedVersion": 4,
+          "note": "虚构：请补充复现步骤"
+        },
+        {
+          "action": "cancel",
+          "requestId": "a-7",
+          "expectedVersion": 1
+        },
+        {
+          "action": "resume",
+          "requestId": "a-8",
+          "expectedVersion": 5
+        }
+      ],
+      "invalid": [
+        {
+          "note": "expectedVersion zero",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 0
+          }
+        },
+        {
+          "note": "string expectedVersion",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": "1"
+          }
+        },
+        {
+          "note": "missing requestId",
+          "payload": {
+            "action": "accept",
+            "expectedVersion": 1
+          }
+        },
+        {
+          "note": "bad requestId",
+          "payload": {
+            "action": "accept",
+            "requestId": "bad id",
+            "expectedVersion": 1
+          }
+        },
+        {
+          "note": "extra actorUid",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "actorUid": "qa"
+          }
+        },
+        {
+          "note": "extra proposerUid",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "proposerUid": "dev"
+          }
+        },
+        {
+          "note": "extra ownerUid",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "ownerUid": "qa"
+          }
+        },
+        {
+          "note": "extra reviewerUid",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "reviewerUid": "ops"
+          }
+        },
+        {
+          "note": "extra state",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "state": "accepted"
+          }
+        },
+        {
+          "note": "extra version",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "version": 2
+          }
+        },
+        {
+          "note": "extra attemptId",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "attemptId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "note": "extra roomId",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "roomId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "note": "extra taskId",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "taskId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "note": "accept with note",
+          "payload": {
+            "action": "accept",
+            "requestId": "a-1",
+            "expectedVersion": 1,
+            "note": "不应接受"
+          }
+        },
+        {
+          "note": "approve with note",
+          "payload": {
+            "action": "approve",
+            "requestId": "a-9",
+            "expectedVersion": 4,
+            "note": "不应接受"
+          }
+        },
+        {
+          "note": "return without note",
+          "payload": {
+            "action": "return",
+            "requestId": "a-6",
+            "expectedVersion": 4
+          }
+        },
+        {
+          "note": "return with empty note",
+          "payload": {
+            "action": "return",
+            "requestId": "a-6",
+            "expectedVersion": 4,
+            "note": ""
+          }
+        },
+        {
+          "note": "return with blank note",
+          "payload": {
+            "action": "return",
+            "requestId": "a-6",
+            "expectedVersion": 4,
+            "note": "  "
+          }
+        },
+        {
+          "note": "return with note over 200",
+          "payload": {
+            "action": "return",
+            "requestId": "a-6",
+            "expectedVersion": 4,
+            "note": "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字"
+          }
+        },
+        {
+          "note": "return with NUL note",
+          "payload": {
+            "action": "return",
+            "requestId": "a-6",
+            "expectedVersion": 4,
+            "note": "意见\u0000"
+          }
+        },
+        {
+          "note": "block is system only",
+          "payload": {
+            "action": "block",
+            "requestId": "a-10",
+            "expectedVersion": 1
+          }
+        },
+        {
+          "note": "create is not an action",
+          "payload": {
+            "action": "create",
+            "requestId": "a-11",
+            "expectedVersion": 1
+          }
+        },
+        {
+          "note": "unknown action",
+          "payload": {
+            "action": "execute",
+            "requestId": "a-12",
+            "expectedVersion": 1
+          }
+        },
+        {
+          "note": "missing action",
+          "payload": {
+            "requestId": "a-13",
+            "expectedVersion": 1
+          }
+        },
+        {
+          "note": "resume with note",
+          "payload": {
+            "action": "resume",
+            "requestId": "a-14",
+            "expectedVersion": 5,
+            "note": "不应接受"
+          }
+        }
+      ]
+    },
+    "listQuery": {
+      "valid": [
+        {},
+        {
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a"
+        }
+      ],
+      "invalid": [
+        {
+          "topicId": "bad"
+        },
+        {
+          "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+          "extra": 1
+        }
+      ]
+    },
+    "offersQuery": {
+      "valid": [
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true
+        }
+      ],
+      "invalid": [
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true
+        },
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "collabV1": true
+        },
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": false,
+          "collabV1": true
+        },
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": false
+        },
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "extra": 1
+        },
+        {
+          "op": "task_offers",
+          "roomId": "11111111-1111-4111-8111-111111111111"
+        },
+        {
+          "op": "room_list",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true
+        },
+        {
+          "op": "task_offers",
+          "roomId": "not-a-uuid",
+          "agentsV2": true,
+          "collabV1": true
+        }
+      ]
+    }
+  },
+  "projection": {
+    "task": {
+      "id": "abababab-abab-4bab-8bab-abababababab",
+      "roomId": "room-example",
+      "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+      "sourceSeq": 7,
+      "title": "虚构任务：整理示例清单",
+      "objective": "虚构目标：核对虚构示例并给出清单。",
+      "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+      "proposerUid": "dev",
+      "ownerUid": "qa",
+      "reviewerUid": "ops",
+      "agentId": "14141414-1414-4414-8414-141414141414",
+      "publicationRef": "report:example_1",
+      "dependsOn": [
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "version": 8,
+      "state": "accepted",
+      "attemptId": "13131313-1313-4313-8313-131313131313",
+      "attemptNo": 2,
+      "createdAtMs": 1700000000000,
+      "updatedAtMs": 1700000008000
+    },
+    "actions": [
+      {
+        "version": 1,
+        "action": "create",
+        "actorUid": "dev",
+        "fromState": null,
+        "toState": "proposed",
+        "atMs": 1700000000000
+      },
+      {
+        "version": 2,
+        "action": "accept",
+        "actorUid": "qa",
+        "fromState": "proposed",
+        "toState": "accepted",
+        "atMs": 1700000001000
+      },
+      {
+        "version": 3,
+        "action": "start",
+        "actorUid": "qa",
+        "fromState": "accepted",
+        "toState": "running",
+        "atMs": 1700000002000,
+        "attemptId": "12121212-1212-4212-8212-121212121212",
+        "attemptNo": 1
+      },
+      {
+        "version": 4,
+        "action": "submit",
+        "actorUid": "qa",
+        "fromState": "running",
+        "toState": "submitted",
+        "atMs": 1700000003000,
+        "attemptId": "12121212-1212-4212-8212-121212121212",
+        "attemptNo": 1
+      },
+      {
+        "version": 5,
+        "action": "return",
+        "actorUid": "ops",
+        "fromState": "submitted",
+        "toState": "accepted",
+        "atMs": 1700000004000,
+        "attemptId": "12121212-1212-4212-8212-121212121212",
+        "attemptNo": 1,
+        "note": "虚构：请补充复现步骤"
+      },
+      {
+        "version": 6,
+        "action": "start",
+        "actorUid": "qa",
+        "fromState": "accepted",
+        "toState": "running",
+        "atMs": 1700000005000,
+        "attemptId": "13131313-1313-4313-8313-131313131313",
+        "attemptNo": 2
+      },
+      {
+        "version": 7,
+        "action": "block",
+        "actorUid": "system",
+        "fromState": "running",
+        "toState": "blocked",
+        "atMs": 1700000006000,
+        "attemptId": "13131313-1313-4313-8313-131313131313",
+        "attemptNo": 2,
+        "reason": "dependency"
+      },
+      {
+        "version": 8,
+        "action": "resume",
+        "actorUid": "dev",
+        "fromState": "blocked",
+        "toState": "accepted",
+        "atMs": 1700000007000,
+        "attemptId": "13131313-1313-4313-8313-131313131313",
+        "attemptNo": 2
+      }
+    ],
+    "expected": {
+      "taskId": "abababab-abab-4bab-8bab-abababababab",
+      "roomId": "room-example",
+      "topicId": "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+      "sourceSeq": 7,
+      "title": "虚构任务：整理示例清单",
+      "objective": "虚构目标：核对虚构示例并给出清单。",
+      "acceptance": "虚构验收：清单覆盖三项虚构内容并注明来源。",
+      "proposerUid": "dev",
+      "ownerUid": "qa",
+      "reviewerUid": "ops",
+      "agentId": "14141414-1414-4414-8414-141414141414",
+      "publicationRef": "report:example_1",
+      "dependsOn": [
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "version": 8,
+      "state": "accepted",
+      "attemptId": "13131313-1313-4313-8313-131313131313",
+      "attemptNo": 2,
+      "createdAtMs": 1700000000000,
+      "updatedAtMs": 1700000008000,
+      "events": [
+        {
+          "version": 1,
+          "action": "create",
+          "actorUid": "dev",
+          "fromState": null,
+          "toState": "proposed",
+          "atMs": 1700000000000
+        },
+        {
+          "version": 2,
+          "action": "accept",
+          "actorUid": "qa",
+          "fromState": "proposed",
+          "toState": "accepted",
+          "atMs": 1700000001000
+        },
+        {
+          "version": 3,
+          "action": "start",
+          "actorUid": "qa",
+          "fromState": "accepted",
+          "toState": "running",
+          "atMs": 1700000002000,
+          "attemptId": "12121212-1212-4212-8212-121212121212",
+          "attemptNo": 1
+        },
+        {
+          "version": 4,
+          "action": "submit",
+          "actorUid": "qa",
+          "fromState": "running",
+          "toState": "submitted",
+          "atMs": 1700000003000,
+          "attemptId": "12121212-1212-4212-8212-121212121212",
+          "attemptNo": 1
+        },
+        {
+          "version": 5,
+          "action": "return",
+          "actorUid": "ops",
+          "fromState": "submitted",
+          "toState": "accepted",
+          "atMs": 1700000004000,
+          "attemptId": "12121212-1212-4212-8212-121212121212",
+          "attemptNo": 1,
+          "note": "虚构：请补充复现步骤"
+        },
+        {
+          "version": 6,
+          "action": "start",
+          "actorUid": "qa",
+          "fromState": "accepted",
+          "toState": "running",
+          "atMs": 1700000005000,
+          "attemptId": "13131313-1313-4313-8313-131313131313",
+          "attemptNo": 2
+        },
+        {
+          "version": 7,
+          "action": "block",
+          "actorUid": "system",
+          "fromState": "running",
+          "toState": "blocked",
+          "atMs": 1700000006000,
+          "attemptId": "13131313-1313-4313-8313-131313131313",
+          "attemptNo": 2,
+          "reason": "dependency"
+        },
+        {
+          "version": 8,
+          "action": "resume",
+          "actorUid": "dev",
+          "fromState": "blocked",
+          "toState": "accepted",
+          "atMs": 1700000007000,
+          "attemptId": "13131313-1313-4313-8313-131313131313",
+          "attemptNo": 2
+        }
+      ]
+    }
+  }
+}
