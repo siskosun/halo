@@ -51,6 +51,9 @@ export const roomTaskBlockedReasons = [
   "revoked",
   "artifact_changed",
   "permission_changed",
+  "lease_expired",
+  "device_disconnected",
+  "stopped",
 ] as const;
 export type RoomTaskBlockedReason = (typeof roomTaskBlockedReasons)[number];
 
@@ -76,8 +79,20 @@ export const roomTaskCodes = [
   "artifact_version_mismatch",
   "dependency_blocked",
   "reconfirm_required",
+  "lease_expired",
+  "lease_held",
+  "agent_busy",
+  "limit_reached",
+  "device_mismatch",
 ] as const;
 export type RoomTaskCode = (typeof roomTaskCodes)[number];
+
+// T04 (#136): device dispatch lease parameters. A claim grants a 120 s lease;
+// the executor renews it with a heartbeat every 30 s; at most 3 different
+// agents may hold active leases in the same room at once.
+export const TASK_LEASE_SECONDS = 120;
+export const TASK_HEARTBEAT_SECONDS = 30;
+export const ROOM_TASK_CONCURRENCY = 3;
 
 export type RoomTaskSourceReason =
   "source_not_delivered" | "source_topic_mismatch";
@@ -249,6 +264,166 @@ export const taskOffersQuery = z.strictObject({
   collabV1: z.literal(true),
 });
 export type TaskOffersQuery = z.infer<typeof taskOffersQuery>;
+
+// T04 (#136): device dispatch envelopes. Every op is a strict object: the
+// literal agentsV2 + collabV1 negotiation bits are required and any unknown
+// key is rejected with 400 before any transaction work.
+const taskDispatchBits = {
+  roomId: z.uuid(),
+  agentsV2: z.literal(true),
+  collabV1: z.literal(true),
+};
+const taskDispatchBase = {
+  ...taskDispatchBits,
+  taskId: taskUuid,
+  requestId: taskRequestId,
+  expectedVersion: z.int().min(1).max(maxInt),
+};
+const taskAttemptBase = {
+  ...taskDispatchBase,
+  attemptId: taskUuid,
+};
+const taskSubmitRef = z.string().refine((value) => boundedText(value, 4000), {
+  message: message("成果引用", 4000),
+});
+const taskSubmitCommitSha = z
+  .string()
+  .refine((value) => boundedText(value, 128), {
+    message: message("提交标识", 128),
+  });
+const taskSubmitParagraph = z
+  .string()
+  .refine((value) => boundedText(value, 2000), {
+    message: message("成果说明", 2000),
+  });
+
+export const taskTodoQuery = z.strictObject({
+  op: z.literal("task_todo"),
+  ...taskDispatchBits,
+});
+export type TaskTodoQuery = z.infer<typeof taskTodoQuery>;
+
+export const taskClaim = z.strictObject({
+  op: z.literal("task_claim"),
+  ...taskDispatchBase,
+});
+export type TaskClaim = z.infer<typeof taskClaim>;
+
+export const taskHeartbeat = z.strictObject({
+  op: z.literal("task_heartbeat"),
+  ...taskAttemptBase,
+});
+export type TaskHeartbeat = z.infer<typeof taskHeartbeat>;
+
+// Submit reuses the T03 artifact field rules (kind/ref/commitSha?/summary/
+// verify/limits). Link policy (scheme/domain/credentials/commit SHA) is
+// decided in the transaction by validateArtifactRef (409 artifact_invalid).
+export const taskSubmit = z.strictObject({
+  op: z.literal("task_submit"),
+  ...taskAttemptBase,
+  kind: z.enum(["text", "link", "repo"]),
+  ref: taskSubmitRef,
+  commitSha: taskSubmitCommitSha.optional(),
+  summary: taskSubmitParagraph,
+  verify: taskSubmitParagraph,
+  limits: taskSubmitParagraph,
+});
+export type TaskSubmit = z.infer<typeof taskSubmit>;
+
+export const taskRelease = z.strictObject({
+  op: z.literal("task_release"),
+  ...taskAttemptBase,
+  reason: z.enum(["stopped", "cancelled"]),
+});
+export type TaskRelease = z.infer<typeof taskRelease>;
+
+// Lease contract (storage lives in room_task_lease, never in the public task
+// projection). Timestamps are epoch milliseconds.
+export const roomTaskLeaseStates = [
+  "active",
+  "submitted",
+  "stopped",
+  "cancelled",
+  "expired",
+  "disconnected",
+  "blocked",
+] as const;
+export type RoomTaskLeaseState = (typeof roomTaskLeaseStates)[number];
+
+export const roomTaskLeaseStopReasons = [
+  "room_paused",
+  "task_cancelled",
+  "blocked",
+] as const;
+export type RoomTaskLeaseStopReason = (typeof roomTaskLeaseStopReasons)[number];
+
+export type RoomTaskLease = {
+  attemptId: string;
+  attemptNo: number;
+  agentId?: string;
+  uid: string;
+  deviceId: string;
+  state: RoomTaskLeaseState;
+  leaseUntilMs: number;
+  heartbeatAtMs: number | null;
+  stopRequestedAtMs: number | null;
+  stopReason?: RoomTaskLeaseStopReason;
+  endedAtMs: number | null;
+  endReason?: RoomTaskBlockedReason;
+};
+
+export type RoomTaskLeasePhase =
+  "active" | "stop_requested" | "expired" | "ended";
+
+export function taskLeaseDeadline(nowMs: number): number {
+  return nowMs + TASK_LEASE_SECONDS * 1000;
+}
+
+// Boundary equality counts as expired: at lease_until the executor no longer
+// holds the task and must not renew it.
+export function taskLeaseExpired(leaseUntilMs: number, nowMs: number): boolean {
+  return nowMs >= leaseUntilMs;
+}
+
+// A stop is requested when the server already marked the lease, or when the
+// room is paused / requires reopening. Requested is not stopped: only a
+// device task_release, an expiry or a disconnect ends the lease.
+export function taskStopRequested(input: {
+  lease: Pick<RoomTaskLease, "state" | "stopRequestedAtMs">;
+  roomActive: boolean;
+  reopenRequired: boolean;
+}): boolean {
+  if (input.lease.state !== "active") return false;
+  return (
+    input.lease.stopRequestedAtMs !== null ||
+    !input.roomActive ||
+    input.reopenRequired
+  );
+}
+
+// Serial key for dispatch: a task bound to an agent serializes on that agent
+// (tenant + agentId); a task without an agent falls back to its owner
+// (tenant + uid).
+export function taskDispatchKey(task: {
+  agentId?: string | null;
+  ownerUid: string;
+}): string {
+  return task.agentId ? "agent:" + task.agentId : "user:" + task.ownerUid;
+}
+
+export function leasePhase(
+  lease: Pick<
+    RoomTaskLease,
+    "state" | "leaseUntilMs" | "stopRequestedAtMs" | "endedAtMs"
+  >,
+  nowMs: number,
+  roomActive: boolean,
+): RoomTaskLeasePhase {
+  if (lease.state !== "active" || lease.endedAtMs !== null) return "ended";
+  if (taskLeaseExpired(lease.leaseUntilMs, nowMs)) return "expired";
+  if (lease.stopRequestedAtMs !== null || !roomActive) return "stop_requested";
+  return "active";
+}
 
 // ---------- State machine (single source of truth) --------------------------
 
@@ -606,10 +781,49 @@ export type RoomTaskResult = {
 export type RoomTaskList = { tasks: RoomTaskView[] };
 export type RoomTaskOffers = { roomId: string; offers: RoomTaskView[] };
 
+// T04 device dispatch results. `todos` only contain accepted tasks owned by
+// the caller whose dependencies are already satisfied (accepted_done with an
+// approved artifact); `claimable` tells whether a claim would succeed and
+// `reason` carries the business code when it would not. Entries stay visible
+// even when the caller has no execution grant, as read-only display.
+export type RoomTaskTodoItem = {
+  task: RoomTaskView;
+  claimable: boolean;
+  reason?: RoomTaskCode;
+};
+export type RoomTaskTodo = { roomId: string; todos: RoomTaskTodoItem[] };
+
+export type RoomTaskDispatchResult = {
+  code: RoomTaskCode;
+  replayed?: boolean;
+  taskId?: string;
+  task?: RoomTaskView;
+  attemptId?: string;
+  attemptNo?: number;
+  leaseUntil?: number;
+  inputs?: string[];
+  artifactId?: string;
+  artifactVersion?: number;
+  stopRequested?: boolean;
+  field?: string;
+  reason?: string;
+};
+
 // HTTP status for a business result code: accepted states answer 200, invalid
 // input 400, every business rejection or conflict 409.
 export function taskCodeStatus(code: string): 200 | 400 | 409 {
   if (code === "ok" || code === "replayed") return 200;
   if (code === "invalid") return 400;
+  return 409;
+}
+
+// Device dispatch HTTP status map (C02 Problem convention): ok/replayed 200,
+// invalid 400, denied 403, task_not_found 404 and every other business
+// rejection 409.
+export function taskDispatchStatus(code: string): 200 | 400 | 403 | 404 | 409 {
+  if (code === "ok" || code === "replayed") return 200;
+  if (code === "invalid") return 400;
+  if (code === "denied") return 403;
+  if (code === "task_not_found") return 404;
   return 409;
 }
