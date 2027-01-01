@@ -18,6 +18,8 @@ import {
   type RoomTaskActionRecord,
   type RoomTaskBlockedReason,
   type RoomTaskCode,
+  type RoomTaskDependencyState,
+  type RoomTaskDependencyReason,
   type RoomTaskEventView,
   type RoomTaskList,
   type RoomTaskOffers,
@@ -28,6 +30,27 @@ import {
   type TaskCreate,
   type TaskListQuery,
 } from "../domain/room-task.ts";
+import { taskNoticeText } from "../domain/room-artifact.ts";
+import type { RoomTaskDependency } from "../domain/room-task.ts";
+import {
+  blockDependentsOnArtifactChange,
+  confirmResumeDependencies,
+  createArtifactInTx,
+  emitStatusNotice,
+  listArtifactsInTx,
+  pinDependencies,
+  resolveSubmitArtifact,
+  shareArtifactInTx,
+  sweepArtifactPermissions,
+  verifyActionArtifactVersion,
+} from "./room-artifact.ts";
+import type {
+  ArtifactCreate,
+  ArtifactListQuery,
+  ArtifactShare,
+  RoomArtifactList,
+  RoomArtifactResult,
+} from "../domain/room-artifact.ts";
 import type { Store } from "./store.ts";
 import { topicsEnabled } from "./room-topics.ts";
 import {
@@ -65,12 +88,12 @@ export function tasksEnabled(
 
 export type TaskUser = { uid: string; epoch: number; sessionHash: string };
 
-type TaskRoom = Omit<OriginRoom, "members_snapshot"> & {
+export type TaskRoom = Omit<OriginRoom, "members_snapshot"> & {
   members_snapshot: string[];
   live: boolean;
 };
 
-type TaskRow = {
+export type TaskRow = {
   id: string;
   room_id: string;
   topic_id: string;
@@ -89,6 +112,8 @@ type TaskRow = {
   attempt_id: string | null;
   attempt_no: number;
   blocked_reason: RoomTaskBlockedReason | null;
+  submitted_artifact_id: string | null;
+  approved_artifact_id: string | null;
   created_ms: number;
   updated_ms: number;
 };
@@ -104,7 +129,18 @@ type ActionRow = {
   attempt_no: number | null;
   note: string | null;
   reason: RoomTaskBlockedReason | null;
+  artifact_id: string | null;
+  artifact_version: number | null;
   at_ms: number;
+};
+
+type DependencyRow = {
+  task_id: string;
+  depends_on: string;
+  artifact_id: string;
+  artifact_version: number;
+  state: RoomTaskDependencyState;
+  reason: RoomTaskDependencyReason | null;
 };
 
 type MemberRow = {
@@ -115,15 +151,18 @@ type MemberRow = {
   role: string;
 };
 
-const taskColumns = `id::text AS id, room AS room_id, topic_id::text AS topic_id, source_seq,
+export const taskColumns = `id::text AS id, room AS room_id, topic_id::text AS topic_id, source_seq,
   title, objective, acceptance, proposer_uid, owner_uid, reviewer_uid,
   agent_id::text AS agent_id, publication_ref, depends_on::text[] AS depends_on,
   state, version, attempt_id::text AS attempt_id, attempt_no, blocked_reason,
+  submitted_artifact_id::text AS submitted_artifact_id,
+  approved_artifact_id::text AS approved_artifact_id,
   floor(extract(epoch FROM created_at)*1000)::float8 AS created_ms,
   floor(extract(epoch FROM updated_at)*1000)::float8 AS updated_ms`;
 
 const actionColumns = `task::text AS task_id, version, action, actor_uid, from_state, to_state,
   attempt_id::text AS attempt_id, attempt_no, note, reason,
+  artifact_id::text AS artifact_id, artifact_version,
   floor(extract(epoch FROM created_at)*1000)::float8 AS at_ms`;
 
 function toTask(row: TaskRow): RoomTask {
@@ -150,6 +189,12 @@ function toTask(row: TaskRow): RoomTask {
     ...(row.blocked_reason !== null
       ? { blockedReason: row.blocked_reason }
       : {}),
+    ...(row.submitted_artifact_id !== null
+      ? { submittedArtifactId: row.submitted_artifact_id }
+      : {}),
+    ...(row.approved_artifact_id !== null
+      ? { approvedArtifactId: row.approved_artifact_id }
+      : {}),
     createdAtMs: Number(row.created_ms),
     updatedAtMs: Number(row.updated_ms),
   };
@@ -166,6 +211,10 @@ function toActionRecord(row: ActionRow): RoomTaskActionRecord {
     ...(row.attempt_no !== null ? { attemptNo: Number(row.attempt_no) } : {}),
     ...(row.note !== null ? { note: row.note } : {}),
     ...(row.reason !== null ? { reason: row.reason } : {}),
+    ...(row.artifact_id !== null ? { artifactId: row.artifact_id } : {}),
+    ...(row.artifact_version !== null
+      ? { artifactVersion: Number(row.artifact_version) }
+      : {}),
     atMs: Number(row.at_ms),
   };
 }
@@ -192,19 +241,52 @@ async function loadActionRecords(
   return map;
 }
 
+async function loadDependencies(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  taskIds: string[],
+): Promise<Map<string, RoomTaskDependency[]>> {
+  const map = new Map<string, RoomTaskDependency[]>();
+  if (!taskIds.length) return map;
+  const { rows } = await tx.query<DependencyRow>(
+    `SELECT task::text AS task_id, depends_on::text AS depends_on,
+       artifact_id::text AS artifact_id, artifact_version, state, reason
+     FROM room_task_dependency
+     WHERE tenant=$1 AND room=$2 AND task = ANY($3::uuid[])
+     ORDER BY task, depends_on`,
+    [tenant, roomId, taskIds],
+  );
+  for (const row of rows) {
+    const list = map.get(row.task_id) ?? [];
+    list.push({
+      taskId: row.depends_on,
+      artifactId: row.artifact_id,
+      version: Number(row.artifact_version),
+      state: row.state,
+      ...(row.reason !== null ? { reason: row.reason } : {}),
+    });
+    map.set(row.task_id, list);
+  }
+  return map;
+}
+
 async function viewsOf(
   tx: PoolClient,
   tenant: string,
   roomId: string,
   rows: TaskRow[],
 ): Promise<RoomTaskView[]> {
-  const actions = await loadActionRecords(
-    tx,
-    tenant,
-    roomId,
-    rows.map((row) => row.id),
+  const taskIds = rows.map((row) => row.id);
+  const actions = await loadActionRecords(tx, tenant, roomId, taskIds);
+  const dependencies = await loadDependencies(tx, tenant, roomId, taskIds);
+  return rows.map((row) =>
+    taskViewOf(
+      toTask(row),
+      actions.get(row.id) ?? [],
+      dependencies.get(row.id) ?? [],
+    ),
   );
-  return rows.map((row) => taskViewOf(toTask(row), actions.get(row.id) ?? []));
 }
 
 async function viewOfTask(
@@ -220,7 +302,7 @@ async function viewOfTask(
 // Members who are still eligible to own or review a task: present, not
 // withdrawn, not a pending invite, not an observer, active in the directory
 // with the same epoch (and a ready workspace).
-async function validTaskMembers(
+export async function validTaskMembers(
   tx: PoolClient,
   tenant: string,
   roomId: string,
@@ -307,7 +389,7 @@ async function dependenciesDone(
   return rows.every((row) => row.state === "accepted_done");
 }
 
-function roomGate(room: TaskRoom): RoomTaskCode | undefined {
+export function roomGate(room: TaskRoom): RoomTaskCode | undefined {
   if (!room.live || room.state === "ended") return "expired";
   if (room.state !== "active" || room.reopen_required) return "closed";
   return undefined;
@@ -315,7 +397,7 @@ function roomGate(room: TaskRoom): RoomTaskCode | undefined {
 
 // System block: writes the task and its immutable action row in the caller's
 // transaction. Never consumes a client requestId.
-async function blockTask(
+export async function blockTask(
   tx: PoolClient,
   tenant: string,
   roomId: string,
@@ -352,7 +434,7 @@ async function blockTask(
 // Lazy revocation sweep: every in-flight task whose owner or reviewer is no
 // longer an eligible member becomes blocked(revoked). Runs inside the room
 // lock on web reads and writes; the device task_offers query never calls it.
-async function sweepRevoked(
+export async function sweepRevoked(
   tx: PoolClient,
   tenant: string,
   roomId: string,
@@ -397,27 +479,27 @@ async function blockDependents(
     await blockTask(tx, tenant, roomId, row, "dependency");
 }
 
-async function readLedger(
+export async function readLedger<T = RoomTaskResult>(
   tx: PoolClient,
   tenant: string,
   roomId: string,
   actorUid: string,
   requestId: string,
-): Promise<{ digest: string; result: RoomTaskResult } | undefined> {
+): Promise<{ digest: string; result: T } | undefined> {
   const {
     rows: [row],
-  } = await tx.query<{ digest: string; result: RoomTaskResult }>(
+  } = await tx.query<{ digest: string; result: T }>(
     "SELECT digest,result FROM room_task_request WHERE tenant=$1 AND room=$2 AND actor_uid=$3 AND request_id=$4",
     [tenant, roomId, actorUid, requestId],
   );
   return row;
 }
 
-function replayResult(stored: RoomTaskResult): RoomTaskResult {
+export function replayResult(stored: RoomTaskResult): RoomTaskResult {
   return { ...stored, code: "replayed", replayed: true };
 }
 
-async function writeLedger(
+export async function writeLedger<T>(
   tx: PoolClient,
   tenant: string,
   roomId: string,
@@ -425,7 +507,7 @@ async function writeLedger(
   requestId: string,
   taskId: string,
   digest: string,
-  result: RoomTaskResult,
+  result: T,
 ): Promise<void> {
   await tx.query(
     `INSERT INTO room_task_request(tenant,room,actor_uid,request_id,task,digest,result)
@@ -631,6 +713,15 @@ async function actInTx(
       action: request.action,
       expectedVersion: request.expectedVersion,
       ...(request.action === "return" ? { note: request.note } : {}),
+      ...(request.action === "submit"
+        ? { artifactId: request.artifactId }
+        : {}),
+      ...(request.action === "approve" || request.action === "return"
+        ? { artifactVersion: request.artifactVersion }
+        : {}),
+      ...(request.action === "resume" && request.dependencies !== undefined
+        ? { dependencies: request.dependencies }
+        : {}),
     }),
   );
   // (2) Idempotency before any sweep, version or state check: a replay after
@@ -647,8 +738,9 @@ async function actInTx(
       ? replayResult(prior.result)
       : { code: "conflict", taskId };
 
-  // (3) Lazy revocation sweep inside the room lock.
+  // (3) Lazy revocation and artifact-permission sweeps inside the room lock.
   await sweepRevoked(tx, tenant, room.id);
+  await sweepArtifactPermissions(tx, tenant, room.id);
 
   // (4) Room gate.
   const gate = roomGate(room);
@@ -683,9 +775,11 @@ async function actInTx(
   const transition = taskTransition(request.action, row.state, relation);
   if (!transition.ok) return reject(transition.code);
   const action = request.action;
+  let actionArtifactId: string | null = null;
+  let actionArtifactVersion: number | null = null;
   if (action === "start") {
-    if (!(await dependenciesDone(tx, tenant, room.id, row.depends_on ?? [])))
-      return reject("dependency_unmet");
+    const pinned = await pinDependencies(tx, tenant, room.id, row);
+    if (pinned) return reject(pinned);
   }
   if (action === "resume") {
     const depsOk = await dependenciesDone(
@@ -711,9 +805,41 @@ async function actInTx(
             row.agent_id,
           );
     if (!depsOk || !membersOk || !agentOk) return reject("blocked_reason");
+    const reconfirmed = await confirmResumeDependencies(
+      tx,
+      tenant,
+      room.id,
+      row,
+      request.action === "resume" ? request.dependencies : undefined,
+    );
+    if (reconfirmed) return reject(reconfirmed);
   }
-  if (action === "submit" && row.attempt_id === null)
-    return reject("invalid_transition");
+  if (action === "submit") {
+    if (row.attempt_id === null) return reject("invalid_transition");
+    const resolved = await resolveSubmitArtifact(
+      tx,
+      tenant,
+      room.id,
+      taskId,
+      row.attempt_id,
+      request.artifactId,
+    );
+    if (!resolved.ok) return reject(resolved.code);
+    actionArtifactId = resolved.artifactId;
+    actionArtifactVersion = resolved.version;
+  }
+  if (action === "approve" || action === "return") {
+    const checked = await verifyActionArtifactVersion(
+      tx,
+      tenant,
+      room.id,
+      row,
+      request.artifactVersion,
+    );
+    if (!checked.ok) return reject(checked.code);
+    actionArtifactId = checked.artifactId;
+    actionArtifactVersion = checked.version;
+  }
 
   // (7) Apply the transition and append the immutable action row.
   const toState = transition.to;
@@ -724,21 +850,38 @@ async function actInTx(
     attemptNo += 1;
   }
   const keptAttemptId = attemptNo >= 1 ? attemptId : null;
+  let submittedArtifactId = row.submitted_artifact_id;
+  let approvedArtifactId = row.approved_artifact_id;
+  if (action === "submit") submittedArtifactId = actionArtifactId;
+  if (action === "return") submittedArtifactId = null;
+  if (action === "approve") approvedArtifactId = row.submitted_artifact_id;
+  if (action === "start") submittedArtifactId = null;
   const {
     rows: [updated],
   } = await tx.query<TaskRow>(
     `UPDATE room_task SET state=$4,blocked_reason=NULL,attempt_id=$5,attempt_no=$6,
+       submitted_artifact_id=$7,approved_artifact_id=$8,
        version=version+1,updated_at=clock_timestamp()
-     WHERE tenant=$1 AND room=$2 AND id=$3 AND version=$7
+     WHERE tenant=$1 AND room=$2 AND id=$3 AND version=$9
      RETURNING ${taskColumns}`,
-    [tenant, room.id, taskId, toState, keptAttemptId, attemptNo, row.version],
+    [
+      tenant,
+      room.id,
+      taskId,
+      toState,
+      keptAttemptId,
+      attemptNo,
+      submittedArtifactId,
+      approvedArtifactId,
+      row.version,
+    ],
   );
   if (!updated) throw new Error("room_task act version conflict");
   const hasAttempt = attemptNo >= 1;
   const note = request.action === "return" ? request.note : null;
   await tx.query(
-    `INSERT INTO room_task_action(tenant,room,task,version,action,actor_uid,from_state,to_state,attempt_id,attempt_no,note,reason)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL)`,
+    `INSERT INTO room_task_action(tenant,room,task,version,action,actor_uid,from_state,to_state,attempt_id,attempt_no,note,reason,artifact_id,artifact_version)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NULL,$12,$13)`,
     [
       tenant,
       room.id,
@@ -751,9 +894,39 @@ async function actInTx(
       hasAttempt ? attemptId : null,
       hasAttempt ? attemptNo : null,
       note,
+      actionArtifactId,
+      actionArtifactVersion,
     ],
   );
-  // (8) Dependency decline/cancel pauses in-flight dependents in the same
+  // (8) T03 side effects in the same transaction. Replacing an upstream
+  // approved artifact (only reachable after revise) blocks downstream pinned
+  // bindings; submit/approve write the fixed status notice only.
+  if (
+    action === "approve" &&
+    row.approved_artifact_id !== null &&
+    row.submitted_artifact_id !== null &&
+    row.approved_artifact_id !== row.submitted_artifact_id
+  )
+    await blockDependentsOnArtifactChange(
+      tx,
+      tenant,
+      room.id,
+      taskId,
+      row.submitted_artifact_id,
+    );
+  if (action === "submit" || action === "approve") {
+    await emitStatusNotice(
+      tx,
+      tenant,
+      room.id,
+      row.topic_id,
+      taskNoticeText(
+        action === "submit" ? "submit" : "approve",
+        Number(actionArtifactVersion),
+      ),
+    );
+  }
+  // (9) Dependency decline/cancel pauses in-flight dependents in the same
   // transaction. Each system block writes its own action row and no ledger.
   if (
     (action === "decline" && toState === "declined") ||
@@ -807,7 +980,28 @@ async function offersInTx(
      ORDER BY updated_at DESC, id`,
     [tenant, roomId, uid],
   );
-  return viewsOf(tx, tenant, roomId, rows);
+  const views = await viewsOf(tx, tenant, roomId, rows);
+  // T03: task_offers stays on the T01 whitelist. Artifact metadata and
+  // pinned dependency records (and any handoff note) never enter this payload.
+  return views.map((view) => {
+    const {
+      submittedArtifactId: _submitted,
+      approvedArtifactId: _approved,
+      dependencies: _dependencies,
+      ...rest
+    } = view;
+    return {
+      ...rest,
+      events: rest.events.map((event) => {
+        const {
+          artifactId: _artifactId,
+          artifactVersion: _version,
+          ...e
+        } = event;
+        return e;
+      }),
+    };
+  });
 }
 
 export async function taskOffersTx(
@@ -981,6 +1175,68 @@ export class RoomTasks {
         taskId: id,
         request,
       }),
+    );
+  }
+
+  async listArtifacts(
+    user: TaskUser,
+    listMembers: (chat: string) => Promise<string[]>,
+    roomId: string,
+    taskId: string,
+    query: ArtifactListQuery,
+  ): Promise<RoomArtifactList | undefined> {
+    return this.access(user, listMembers, roomId, (tx, room, me) =>
+      listArtifactsInTx(
+        tx,
+        this.db.tenant,
+        room,
+        me,
+        user.uid,
+        taskId.toLowerCase(),
+        query,
+      ),
+    );
+  }
+
+  async createArtifact(
+    user: TaskUser,
+    listMembers: (chat: string) => Promise<string[]>,
+    roomId: string,
+    taskId: string,
+    request: ArtifactCreate,
+  ): Promise<RoomArtifactResult | undefined> {
+    return this.access(user, listMembers, roomId, (tx, room, me) =>
+      createArtifactInTx(
+        tx,
+        this.db.tenant,
+        room,
+        me,
+        user.uid,
+        taskId.toLowerCase(),
+        request,
+      ),
+    );
+  }
+
+  async shareArtifact(
+    user: TaskUser,
+    listMembers: (chat: string) => Promise<string[]>,
+    roomId: string,
+    taskId: string,
+    artifactId: string,
+    request: ArtifactShare,
+  ): Promise<RoomArtifactResult | undefined> {
+    return this.access(user, listMembers, roomId, (tx, room, me) =>
+      shareArtifactInTx(
+        tx,
+        this.db.tenant,
+        room,
+        me,
+        user.uid,
+        taskId.toLowerCase(),
+        artifactId.toLowerCase(),
+        request,
+      ),
     );
   }
 }

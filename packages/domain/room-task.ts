@@ -26,6 +26,7 @@ export const roomTaskActions = [
   "return",
   "cancel",
   "block",
+  "revise",
   "resume",
 ] as const;
 export type RoomTaskAction = (typeof roomTaskActions)[number];
@@ -40,11 +41,17 @@ export const roomTaskClientActions = [
   "approve",
   "return",
   "cancel",
+  "revise",
   "resume",
 ] as const;
 export type RoomTaskClientAction = (typeof roomTaskClientActions)[number];
 
-export const roomTaskBlockedReasons = ["dependency", "revoked"] as const;
+export const roomTaskBlockedReasons = [
+  "dependency",
+  "revoked",
+  "artifact_changed",
+  "permission_changed",
+] as const;
 export type RoomTaskBlockedReason = (typeof roomTaskBlockedReasons)[number];
 
 export const roomTaskCodes = [
@@ -63,11 +70,42 @@ export const roomTaskCodes = [
   "reference_invalid",
   "dependency_cycle",
   "invalid",
+  "artifact_invalid",
+  "artifact_not_found",
+  "attempt_mismatch",
+  "artifact_version_mismatch",
+  "dependency_blocked",
+  "reconfirm_required",
 ] as const;
 export type RoomTaskCode = (typeof roomTaskCodes)[number];
 
 export type RoomTaskSourceReason =
   "source_not_delivered" | "source_topic_mismatch";
+
+// T03 (#135): dependency pin state and reason. `pinned` is the binding written
+// at the downstream start; `blocked` records that the upstream deliverable was
+// replaced or its author lost permission and needs an explicit proposer
+// reconfirmation; `confirmed` is the reconfirmed binding.
+export const roomTaskDependencyStates = [
+  "pinned",
+  "blocked",
+  "confirmed",
+] as const;
+export type RoomTaskDependencyState = (typeof roomTaskDependencyStates)[number];
+export const roomTaskDependencyReasons = [
+  "upstream_replaced",
+  "permission_changed",
+] as const;
+export type RoomTaskDependencyReason =
+  (typeof roomTaskDependencyReasons)[number];
+
+export type RoomTaskDependency = {
+  taskId: string;
+  artifactId: string;
+  version: number;
+  state: RoomTaskDependencyState;
+  reason?: RoomTaskDependencyReason;
+};
 
 // ---------- Text rules (Unicode code points, no NUL / lone surrogates) -------
 
@@ -154,19 +192,47 @@ const taskActionBase = {
   expectedVersion: z.int().min(1).max(maxInt),
 };
 
+const taskArtifactVersion = z.int().min(1).max(maxInt);
+const taskResumeDependency = z.strictObject({
+  taskId: taskUuid,
+  artifactVersion: taskArtifactVersion,
+});
+
 export const taskAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("accept"), ...taskActionBase }),
   z.strictObject({ action: z.literal("decline"), ...taskActionBase }),
   z.strictObject({ action: z.literal("start"), ...taskActionBase }),
-  z.strictObject({ action: z.literal("submit"), ...taskActionBase }),
-  z.strictObject({ action: z.literal("approve"), ...taskActionBase }),
+  z.strictObject({
+    action: z.literal("submit"),
+    ...taskActionBase,
+    artifactId: taskUuid,
+  }),
+  z.strictObject({
+    action: z.literal("approve"),
+    ...taskActionBase,
+    artifactVersion: taskArtifactVersion,
+  }),
   z.strictObject({
     action: z.literal("return"),
     ...taskActionBase,
+    artifactVersion: taskArtifactVersion,
     note: taskNote,
   }),
   z.strictObject({ action: z.literal("cancel"), ...taskActionBase }),
-  z.strictObject({ action: z.literal("resume"), ...taskActionBase }),
+  z.strictObject({ action: z.literal("revise"), ...taskActionBase }),
+  z.strictObject({
+    action: z.literal("resume"),
+    ...taskActionBase,
+    dependencies: z
+      .array(taskResumeDependency)
+      .max(8)
+      .refine(
+        (items) =>
+          new Set(items.map((item) => item.taskId)).size === items.length,
+        { message: "依赖重新确认项不得重复" },
+      )
+      .optional(),
+  }),
 ]);
 export type TaskAction = z.infer<typeof taskAction>;
 
@@ -211,6 +277,12 @@ export const taskTransitions: readonly RoomTaskTransition[] = [
     role: "reviewer",
   },
   { action: "return", from: ["submitted"], to: "accepted", role: "reviewer" },
+  {
+    action: "revise",
+    from: ["accepted_done"],
+    to: "accepted",
+    role: "proposer",
+  },
   {
     action: "cancel",
     from: ["proposed", "accepted", "running", "submitted", "blocked"],
@@ -339,6 +411,9 @@ export type RoomTask = {
   attemptId?: string;
   attemptNo: number;
   blockedReason?: RoomTaskBlockedReason;
+  submittedArtifactId?: string;
+  approvedArtifactId?: string;
+  dependencies?: RoomTaskDependency[];
   createdAtMs: number;
   updatedAtMs: number;
 };
@@ -353,6 +428,8 @@ export type RoomTaskActionRecord = {
   attemptNo?: number;
   note?: string;
   reason?: RoomTaskBlockedReason;
+  artifactId?: string;
+  artifactVersion?: number;
   atMs: number;
 };
 
@@ -377,6 +454,9 @@ export type RoomTaskView = {
   attemptId?: string;
   attemptNo: number;
   blockedReason?: RoomTaskBlockedReason;
+  submittedArtifactId?: string;
+  approvedArtifactId?: string;
+  dependencies?: RoomTaskDependency[];
   createdAtMs: number;
   updatedAtMs: number;
   events: RoomTaskEventView[];
@@ -406,6 +486,12 @@ export function taskEventsOf(
         : {}),
       ...(record.note !== undefined ? { note: record.note } : {}),
       ...(record.reason !== undefined ? { reason: record.reason } : {}),
+      ...(record.artifactId !== undefined
+        ? { artifactId: record.artifactId }
+        : {}),
+      ...(record.artifactVersion !== undefined
+        ? { artifactVersion: record.artifactVersion }
+        : {}),
       atMs: record.atMs,
     }));
 }
@@ -413,6 +499,7 @@ export function taskEventsOf(
 export function taskViewOf(
   task: RoomTask,
   records: readonly RoomTaskActionRecord[],
+  dependencies: readonly RoomTaskDependency[] | undefined = task.dependencies,
 ): RoomTaskView {
   return {
     taskId: task.id,
@@ -437,6 +524,15 @@ export function taskViewOf(
     ...(task.blockedReason !== undefined
       ? { blockedReason: task.blockedReason }
       : {}),
+    ...(task.submittedArtifactId !== undefined
+      ? { submittedArtifactId: task.submittedArtifactId }
+      : {}),
+    ...(task.approvedArtifactId !== undefined
+      ? { approvedArtifactId: task.approvedArtifactId }
+      : {}),
+    ...(dependencies !== undefined && dependencies.length > 0
+      ? { dependencies: dependencies.map((item) => ({ ...item })) }
+      : {}),
     createdAtMs: task.createdAtMs,
     updatedAtMs: task.updatedAtMs,
     events: taskEventsOf(records),
@@ -455,6 +551,8 @@ export const taskEventSchema = z.strictObject({
   attemptNo: z.int().min(1).optional(),
   note: z.string().optional(),
   reason: z.enum(roomTaskBlockedReasons).optional(),
+  artifactId: z.uuid().optional(),
+  artifactVersion: z.int().min(1).optional(),
   atMs: z.int().min(0),
 });
 
@@ -477,6 +575,20 @@ export const taskEventProjection = z.strictObject({
   attemptId: z.uuid().optional(),
   attemptNo: z.int().min(0),
   blockedReason: z.enum(roomTaskBlockedReasons).optional(),
+  submittedArtifactId: z.uuid().optional(),
+  approvedArtifactId: z.uuid().optional(),
+  dependencies: z
+    .array(
+      z.strictObject({
+        taskId: z.uuid(),
+        artifactId: z.uuid(),
+        version: z.int().min(1),
+        state: z.enum(roomTaskDependencyStates),
+        reason: z.enum(roomTaskDependencyReasons).optional(),
+      }),
+    )
+    .max(8)
+    .optional(),
   createdAtMs: z.int().min(0),
   updatedAtMs: z.int().min(0),
   events: z.array(taskEventSchema),
