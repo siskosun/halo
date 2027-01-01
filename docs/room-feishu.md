@@ -141,3 +141,34 @@ node node_modules/tsx/dist/cli.mjs ops/room-probe.ts --live-test --confirm-isola
 - 安装后重入路径：未安装 → 网页「安装桌面端」→ 安装并绑定本人设备 → 重新登录网页协作室 → 本人待办「回到原题」或继续用「用我的 AI」。
 - 回退：删除 `WB_ROOM_INSTALL_URL` 即不再展示链接（回到引导管理员）；关闭 `WB_ROOM_COLLAB_V1` 即三条 B12 路由 404 空体，既有待办与公开历史保留。
 - 离线边界：本单所有测试只用假客户端与合成材料，断言运行期无卡片、回调或引用正文读取调用；模拟测试不代表真实群的私有卡片可见性、回调身份或权限验收。
+
+
+## 群内自然语言切换汇报（C04 #162）
+
+群成员在群内明确 @机器人 并说出整句模板时，可在既有入站消费事务内切换**本人**的汇报约定（不新建、不替他人、不确认扩大）。沿用 B08 群入口同一开关交集（`WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且协商通过），默认关闭；不新增环境变量或迁移，`room_report_change.source` 约束不变（变更记录归入既有 `instruction`）。
+
+### 触发条件（全部满足才处理）
+
+- 适配器只接收白名单群内人类 @机器人 的文本（`sender_type:"user"`，已丢弃机器人消息与未提及消息，机器人回声不会进入 `room_inbox`）；
+- consume 中房间存在且未结束未过期、目录/名单新鲜（`fresh`、`valid`）且发送者 epoch 匹配；
+- 先判 B08 群入口（`parseGroupEntry`）：只有其结果为 `none` 时才尝试汇报切换；
+- `parseReportSwitch({text, source:"member_mention"})` 非 `none`（普通群发言、旧命令「暂停/继续/结束/补充」、含材料/引用/代码块的消息、致谢与疑问句均返回 `none`，零副作用，原样落入既有 legacy 路径，SQL 与返回值逐字不变）。
+
+### 固定群回执（`reportSwitchNotices`，不回显输入原文）
+
+- `stopped`：「【星环】已按你的指令暂停自动汇报；工作继续，原进度与已公开内容保留。」
+- `review_required`：「【星环】已按你的指令收紧为：自动外发前先由本人审核。」
+- `replace_review`：「【星环】已按你的指令收紧为：先由本人审核，且不自动发到群。」
+- `confirm_required`：「【星环】这次调整会扩大可见范围或自动外发强度，需要你本人核对确认；请在星环网页房间的「汇报」面板或本人绑定设备上确认，确认前不生效。」
+- `no_report`：「【星环】本群没有你本人的汇报约定；创建约定后才能在这里切换。」
+- `ambiguous_report`：「【星环】你本人在本群有多条汇报约定，请到星环网页房间的「汇报」面板选择具体工作后切换。」
+- 缺项（`ambiguous_switch` / `text_too_long`）：`reportSwitchPrompts` 文案加【星环】前缀（只问缺项，不转发、不冻结、不改版本）。
+- `ok`：「【星环】已是该设置，未做任何变更。」；其余结果（`denied`/`stale_revision`/`expired`/`frozen`/`conflict`/`invalid` 等）：「【星环】当前房间或汇报状态不允许这次切换；未做任何变更，请到星环网页房间查看。」
+
+### 执行与边界
+
+- 接线：`packages/db/room-report-switch.ts`（`applyReportSwitchTx`：解析 → `controlReportActTx` → 固定回执入既有 `room_entry_outbox`）与 `packages/db/room-bridge.ts`（`BridgeQueue.consume` 在群入口之后、legacy `apply` 之前只调用一次）；`packages/db/room-report.ts` 新增 `controlReportActTx`，在调用方已持锁事务内只取本人（`owner_uid=actorUid`）在本房的有效约定（`state IN (active,frozen)` 且未过期）：0 条 `no_report`、多条 `ambiguous_report`、唯一一条则用其当前 `policy_version` 组装既有 `reportAct` 后走 `actInTx(entry:"control")` → `decideReport`。
+- `requestId = "fs_" + hash(messageId)`：同一条入站消息重放返回原结果，不重复 +1 版本；命中后 `room_inbox` 同事务置 `state=done, input=NULL, result={code}` 并按既有规则推进 `command_ms`。
+- 群内永不确认扩大：解析器不产出 `confirm`，`controlReportActTx` 也不接受 `confirm`；`widen` 与变宽 `update` 只产生 `widen_auto` 待确认方案，回执只给指引。停发与收紧不暂停房间、不取消工作、不改 `room.revision`，`room_report_public` 只在 C02 送达确认时写入（关闭汇报后任务继续，原进度与最后公开内容保留）。
+- 开关关闭时 `consume` 不调用切换层，legacy 路径逐字一致；回退只需关闭 `WB_ROOM_COLLAB_V1` 或回退代码，既有约定、快照与待确认行保留。
+- 验证：`tests/room-report-ui.ts`（真实隔离 PostgreSQL + `BridgeQueue`/假适配器，不连真实飞书）覆盖：成员 @机器人「先给我看」→ `mode=review`、版本 +1、`change.source=instruction`、`room_entry_outbox` 新增 1 条固定文案且不含输入原文；「先别发了，继续做」→ `mode=off` 且房间/任务/已公开快照不变；「做完只发结果」在 review 下 → `confirm_required` + 待确认方案；「可以直接发群」只产生 pending、零外发；「群里先不发」只回缺项且不冻结；无本人约定 / 多条本人约定 → 固定提示且不改任何约定；他人约定不受影响；同 `messageId` 重放幂等；普通群发言与机器人回声不触发；开关关闭时 legacy 结果逐字一致。

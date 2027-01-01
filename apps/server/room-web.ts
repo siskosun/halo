@@ -301,6 +301,37 @@ export function registerRoomWeb(
       if (result.code !== "ok") reply.code(reportCodeStatus(result.code));
       return result;
     }
+    // C04 (#162): read-only report views. Same switch intersection as
+    // /reports; off, signed out, non-member, invited, cross-origin or a
+    // missing row is an empty 404. Bad query is a 400, never a 500.
+    if (path === "/rooms/:id/reports/public") {
+      if (!reportsEnabled() || write) return deny();
+      const parsed = reportListQuery.safeParse(r.query);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await reports.publicSnapshots(
+        user,
+        source.listMembers,
+        id,
+        parsed.data.topicId,
+      );
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/reports/:reportId/delivery") {
+      if (!reportsEnabled() || write) return deny();
+      const { reportId } = r.params as { reportId?: string };
+      if (reportId === undefined || !z.uuid().safeParse(reportId).success)
+        return deny();
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await reports.delivery(
+        user,
+        source.listMembers,
+        id,
+        reportId,
+      );
+      if (!result) return deny();
+      return result;
+    }
     // B09 (#158): the web entry for a collab request. Same switch intersection
     // as /invitations; the frozen collabRequest minus roomId (taken from the
     // path, a body that carries roomId is a 400) is a strict object, so any
@@ -506,6 +537,8 @@ export function registerRoomWeb(
   app.get("/rooms/:id/reports", route);
   app.post("/rooms/:id/reports", route);
   app.post("/rooms/:id/reports/:reportId", route);
+  app.get("/rooms/:id/reports/public", route);
+  app.get("/rooms/:id/reports/:reportId/delivery", route);
   app.get("/rooms/:id/invitations", route);
   app.post("/rooms/:id/invitations/:inviteId/actions", route);
   app.post("/rooms/:id/invitations/:inviteId/ref", route);

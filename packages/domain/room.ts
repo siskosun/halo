@@ -1,5 +1,10 @@
 import type { PublicEvent, Slot } from "../contracts/room.ts";
 
+// C04 (#162): parseReportSwitch（room-intent.ts）需直接复用 C01 的唯一分类器，
+// 而 room-intent.ts 的运行时依赖被约束为合同与本文件（tests/room-intent.ts）。
+// 这里只转出 C01 的分类入口，不复制任何句式或策略。
+export { classifyReportInstruction } from "./room-report.ts";
+
 export function parseRoom(text: string) {
   const command = text.trim();
   switch (command) {

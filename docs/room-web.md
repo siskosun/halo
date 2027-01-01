@@ -160,3 +160,18 @@ Agent 总结结果经 `room_result` 返回时只写私有草稿 `room_summary`�
 - 判定顺序：tenant（只查本库组织）→ uid（引用必须属于调用者本人）→ 本人邀请（`owner_uid` 为本人）→ 期限（引用、邀请、房间或来源请求已过期/已失败 → `expired`）→ 成员与目录（60 秒目录新鲜、workspace ready、people active 且 epoch 一致、成员未退出、快照一致、会话行有效；未同步时按既有语义暂停并返回 `stale`，撤权或代际变化返回 404）→ 尚未接受邀请（`accept`）→ 房间状态（已结束、需重新开房、非 live 或停用 V2 → `locked`）→ 返回当前房间 `revision`。动作仍须以当前 `expectedRevision` 提交，旧版本由既有 B06 409 `stale_revision` 拒绝。
 - 隐私边界：服务端只存 SHA-256 摘要（`room_todo_ref`），不存原引用、正文、草稿、设备、`profileId` 或任何可授权信息；引用不授予任何权限，转发、切账号、重放、撤权、邀请过期都不能借引用取得访问或替别人确认。解析除既有鉴权链的 `!synced` 暂停外不改变任何状态；404 只表示引用无效、非本人、无成员资格或功能未开放，不代表房间撤权，前端不得据此清屏。响应为字段白名单投影，不含 `chatId`、`ownerUid`、正文、事件文本、请求快照、设备、`profileId` 或其他邀请。群内不放任何引用或令牌。
 - 网页：本人待办卡片提供「回到原题」，就绪时定位房间→话题→公开事件序号，不离开协作室、不唤起桌面、不迁移本机草稿；未就绪只提示本人下一步。验证与回退：`node node_modules/tsx/dist/cli.mjs tests/room-return.ts`（离线断言、隔离 PostgreSQL 真实服务端、1440/360 浏览器走查），并回归 `tests/room-invitations.ts`、`tests/room-web.ts`、`tests/room-journey.ts`。回退只需关闭 `WB_ROOM_COLLAB_V1`（三条新路由 404 空体，既有待办与历史保留），保留 `room_todo_ref` 表与已签发但未过期的引用。
+
+
+## 汇报面板与公开快照（C04 #162）
+
+在 C01 的汇报约定之上新增两条只读路由与网页「汇报」面板。沿用报告同一开关交集（`WB_ROOM_COLLAB_V1==="true"`、`WB_ROOM_ENABLED==="true"`、`WB_ROOM_AGENTS_V2!=="false"` 且协商通过），默认关闭；不新增环境变量或迁移。
+
+| 路由 | 请求与校验 | 响应 |
+| --- | --- | --- |
+| `GET /rooms/:id/reports/public` | 严格 query `{}` 或 `{topicId?}`（topicId 须 UUID），多余键或非法值 400；开关关闭、未登录、非成员、邀请未接受、目录/名单不一致、网页房或不存在统一 404 空体。 | 200 `{snapshots:[{reportId, topicId, audience, phase, terminalBasis?, round, artifactVersion, policyVersion, occurredAtMs, deliveredAtMs?, text?}]}`。只读 `room_report_public`（仅送达确认后的最后快照）与同一 `source_event_id` 的 `state=delivered` 固定模板文本；按 report 去重取最新；不含 pending/uncertain/cancelled、summary、evidenceEventIds、workRef、taskId、ownerUid、设备或草稿。 |
+| `GET /rooms/:id/reports/:reportId/delivery` | 严格空 query（多余或非法 400）；`reportId` 非 UUID → 404；仅该约定的 owner 或作者可读，其余 404 不泄露存在性。 | 200 `{reportId, publication:{effectiveAudience, outbound}, deliveries:[{audience, kind, phase, terminalBasis?, state, attempts, needsCheck, deliveredAtMs?, updatedAtMs}], snapshot?:{audience, phase, terminalBasis?, round, occurredAtMs, artifactVersion, policyVersion}}`。`publication` 与列表同源（`buildStart`/`publicationOf`），`snapshot` 取 `room_report_public` 最新一行；`deliveries` 不含 text、summary、uuid、remoteId、device_id。 |
+
+- 两条路由只读：复用 `RoomReports.access` 鉴权链（开关交集、chat advisory lock、room FOR UPDATE、目录/名单/会话校验），不写 `room_report*` 或其他表，不调用模型；名单漂移时沿用既有 `pause` 语义。网页独立房间（`origin=web`，无 chat_id）自然 404。
+- 网页面板 `apps/web/RoomReportPanel.tsx`：仅群房挂载（`.rooms-panels` 中 `RoomOriginPanel` 之后、`SyncPanel` 之前），网页独立房间不挂载。三视角（本人 owner / 参与者 author / 旁观者含旁听）的数据源由服务端区分：本人见约定字段、待确认方案与投递状态（待审/已提交/回执不明/已送达/停止）；参与者只见受限 authored 字段与作者上限；旁观者只看「最近公开内容」（阶段、轮次、版本、时间，与飞书群发出的同一已送达快照同源）。「查看最近公开内容」只读展开固定模板文本，不发起任何模型或 Agent 请求。自然语言输入与四个快捷按钮「先给我看」「做完只发结果」「今天同步进度」「先别发了，继续做」共用同一解析与同一 `requestId` 幂等域；Esc 或「取消」不发请求；扩大需勾选「我已核对以上变化」后本人确认。`readOnly`（旁听/已结束）禁用输入与按钮但不隐藏公开内容。`/reports` 或 `/reports/public` 404 时面板不渲染，401/403/410 撤销房间视图。私有待办仍只在 `RoomInbox` 列出，其后追加一行静态说明，不新增按钮或请求。
+- 界面证据：`docs/rooms-report-1440.png` 与 `docs/rooms-report-375.png` 由 `tests/room-report-ui.ts` 在真实构建产物与真实服务端上离屏生成（playwright-core，`npm run build` 后运行 `node node_modules/tsx/dist/cli.mjs tests/room-report-ui.ts`，与 `tests/room-return.ts` 同一方式）。1440 位于右栏面板区、375 单列堆叠，均断言无横向溢出。
+- 回退：关闭 `WB_ROOM_COLLAB_V1` 即两条路由 404 空体、面板消失，既有 `/reports*` 与历史记录保留；已存快照与待确认行不删除。验证：`tests/room-report-ui.ts`、`tests/room-report-delivery.ts`、`tests/room-web-origin.ts`、`tests/rooms-ui.ts`。

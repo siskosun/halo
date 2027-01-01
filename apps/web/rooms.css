@@ -580,6 +580,105 @@
   overflow-wrap: anywhere;
 }
 
+/* C04 (#162): 汇报面板。只新增 .rooms-report* 规则，不改任何既有选择器。 */
+.rooms-report {
+  gap: 10px;
+}
+.rooms-report h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.rooms-report-item,
+.rooms-report-public,
+.rooms-report-switch {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rooms-report-item,
+.rooms-report-snapshot {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-report-item small,
+.rooms-report-snapshot small,
+.rooms-report-public small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-report-empty {
+  margin: 0;
+  color: var(--muted);
+}
+.rooms-report-status {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-report-status[data-state="review"],
+.rooms-report-status[data-state="submitted"],
+.rooms-report-status[data-state="uncertain"] {
+  color: var(--hc-amber-ink);
+  background: var(--hc-amber-bg);
+}
+.rooms-report-confirm {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+}
+.rooms-report-confirm p,
+.rooms-report-pending {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-report-target,
+.rooms-report-checklist {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+.rooms-report-checklist li[data-ok="false"] {
+  color: var(--hc-amber-ink);
+}
+.rooms-report-switch input[type="text"] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.rooms-report-text {
+  margin: 0;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 13px;
+}
+.rooms-report-snapshot {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .rooms-report-switch input[type="text"] {
+    flex: 1 1 100%;
+  }
+  .rooms-report-switch .rooms-tools button {
+    flex: 1 1 auto;
+  }
+  .rooms-report-status {
+    margin-left: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rooms button:active:enabled:not(:focus-visible) {
     transform: none;

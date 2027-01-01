@@ -160,3 +160,37 @@ node node_modules/tsx/dist/cli.mjs tests/duet.ts
 - 测试：`tests/room-report-delivery.ts`（fixture `tests/fixtures/room-report-delivery.json`）覆盖协议正反样例（schema 与 `roomCommand` 两层）、旧库升级与幂等重跑、约束/唯一键/级联、开关门控零行、鉴权 401/404、按键查询与首条确认、唯一键幂等与冲突、假时钟合并与阶段变化、room 受众、首条未发无假历史、重连复测、超时重启同 uuid、未知回执隔离与旁路、终态三值与触发×模式、手动批准按版本一次、事务内复核 stopped/frozen/expired/stale/invalid、live→final 旧 pending 作废、未发送即取消的终态键回收（live→final 带/不带 worker tick、设备撤销、stopChat/pause）与已送达终态唯一、设备撤销与 check 竞态零发送、停发竞态、关同步后普通桥继续且重开按原 uuid、成员名单变更/显式 pause 取消、未知键 400 与日志不含摘要正文、全局快照不变量。撤销/过期设备沿用既有 `identify` 门控返回 404 `unavailable`（而非 401）。
 - 验证命令：`node node_modules/tsx/dist/cli.mjs tests/room-report-delivery.ts`（另加 `tests/room-report.ts`、`tests/room-bridge.ts`、`tests/room-feishu.ts`）。
 - 仍属未覆盖：真实飞书群外发与消息编辑回执（离线仅有假适配器）；`uncertain` 行的人工对账工具与运维脚本；桌面/移动端回执展示 UI；`room-report.ts` / `room-feishu.ts` 的既有策略与适配代码未改动。
+
+
+## 自然语言切换与网页只读视图（C04 #162）
+
+飞书群内明确 @机器人 的整句话或星环网页房间的「汇报」面板，都可以按自然语言切换汇报强度与受众。两条入口共用同一个纯函数解析器 `parseReportSwitch`（`packages/domain/room-intent.ts`）与同一个单表裁决 `decideReport`：解析器只产出 C01 既有的 `stop` / `update` / `instruction` 动作，从不新增第二份策略表，也不新增环境变量或迁移（复用 `room_reports.sql` 与 `room_report_delivery.sql`，`room_report_change.source` 约束不变，自然语言入口的变更记录归入既有 `instruction`）。
+
+### 整句模板与决策矩阵
+
+预处理：折叠空白、去尾部标点（。！!～~）、去开头礼貌前缀（请 / 麻烦 / 麻烦你）；旧命令（暂停/继续/结束/补充/替换等）、含材料/引用标记或代码块、空串、致谢/回顾/疑问句、超过 800 码点（`text_too_long`）一律不参与切换（空串、旧命令与材料返回 `none` 零副作用）。
+
+| 自然语言（整句） | 解析 | 服务端动作 | C01 结果 |
+| --- | --- | --- | --- |
+| 先给我看 / 先给我确认 / 发群前先让我审核 / 发群前先审 | instruction | `{action:"instruction", expectedVersion, text}` | `require_review`（mode→review，version+1，200 `review_required`） |
+| 替换为：结果先给我确认，群里先不发 | instruction | 同上 | `replace_require_review`（mode→review 且 audience≤room，200 `replace_review`） |
+| 先别发了 / 先别发了，继续做 / 停止汇报 / 先不要自动发了 | stop，或 C01 负向命中时为 instruction | `{action:"stop"}` | mode→off、state→active、version+1、200 `stopped`；工作、房间与已公开快照不变 |
+| 做完只发结果 / 只发最后结果 | update(final, on_result) | `{action:"update", expectedVersion, mode:"final", trigger:"on_result"}` | 收紧立即生效；相对 review 属扩大 → 200 `confirm_required` + `widen_auto` 待确认方案 |
+| 今天同步进度 / 同步进度 | update(milestone, on_milestone) | `{action:"update", expectedVersion, mode:"milestone", trigger:"on_milestone"}` | 收紧立即生效；变宽 → 200 `confirm_required` + 核对清单 |
+| 可以直接发群 / 不用审核直接发 / 自动发到群 | instruction（C01 widen） | `{action:"instruction", expectedVersion, text}` | 200 `confirm_required` + `widen_auto`（任务/群/触发/到期/作者/策略清单），未确认零副作用 |
+| 群里先不发 / 先别发到群 / 把结果发到群里 | missing(`ambiguous_switch`) | 不发请求 | 无变化、不冻结，只回缺项提示 |
+| 今天进度不错 / 谢谢先给我看 / 给我先看 | none（或 missing） | 不发请求 | 零副作用 |
+
+歧义只问缺项：含 C01 汇报意图关键词（群/汇报/报告/审核/确认/自动/外发/同步到/飞书）但未命中任何整句模板的句子返回 `missing(ambiguous_switch)`，既不转发给 C01（不会误冻结），也不产生任何请求。扩大的确认只接受本人网页会话（`confirm` + `consent:true`）或本人绑定设备的 `room_report_decide`；飞书群内文本只能收紧或产出待确认方案，解析器永不产出 `confirm`。时间词（今天/现在）只作语义提示，绝不改写 `expiresAtMs`。缺项文案 `reportSwitchPrompts` 由网页面板与外发回执共用。同一条自然语言指令在网页（`intentId` 组合 `report:<reportId>/<action>/<载荷>`）与飞书（`fs_` + `hash(messageId)`）都落在 C01 既有 `requestId` 幂等域：重放返回原结果，不重复 +1 版本。
+
+### 网页只读路由（`apps/server/room-web.ts` + `RoomReports`）
+
+与既有 `/reports*` 同一开关交集（`reportsEnabled()`，默认关闭），关闭、未登录、非成员、邀请未接受、目录/名单不一致、跨源或不存在统一 404 空体；坏 query 400；网页独立房间（`origin=web, chat_id NULL`）自然 404，不为此改动锁键。两条路由只读：复用 `RoomReports.access` 鉴权链（chat advisory lock → room FOR UPDATE → 目录/名单/会话校验），不写 `room_report*`、不写任何其他表、不调用模型。
+
+- `GET /rooms/:id/reports/public`（严格 query `{}` 或 `{topicId?}`，topicId 须 UUID）→ `{snapshots:[{reportId, topicId, audience, phase, terminalBasis?, round, artifactVersion, policyVersion, occurredAtMs, deliveredAtMs?, text?}]}`。只读 `room_report_public`（仅送达确认后写入的最后快照）与同一送达行（`state=delivered` 且 `source_event_id` 相同）的固定模板文本；按 report 去重取最新；不含 pending/uncertain/cancelled 行、summary 结构化字段、evidenceEventIds、workRef、taskId、ownerUid、设备、remoteId 或草稿。房间有效成员（host/member/observer）均可读。
+- `GET /rooms/:id/reports/:reportId/delivery`（严格空 query；reportId 非 UUID → 404）→ `{reportId, publication:{effectiveAudience, outbound}, deliveries:[{audience, kind, phase, terminalBasis?, state, attempts, needsCheck, deliveredAtMs?, updatedAtMs}], snapshot?}`。仅该约定的 owner 本人或作者可读，其余（含其他成员与旁听）404 不泄露存在性；`publication` 由既有 `buildStart`/`publicationOf` 同源投影，`snapshot` 取自 `room_report_public` 最新一行；`deliveries` 只给簿记白名单，不含 text、summary、uuid、remoteId、device_id。
+- 面板投递状态映射（纯函数 `deliveryStatusOf`）：回执不明（任一行 `uncertain` 或 `needs_check`，优先展示）＞ 已提交（存在 `pending` 行）＞ 已送达（存在 `delivered` 行且当前不是 review/off/stopped）＞ 待审（`publication.outbound="review"` 或 `mode="review"`）＞ 停止（`outbound` 为 stopped/frozen/expired 或 `mode="off"`）。「待审/已提交」时显示固定指引「草稿只保存在绑定电脑，网页不显示草稿；请回到绑定电脑（本人待办）核对并发布。」；回执不明附「待人工核对，不会自动重发。」
+- 网页界面 `apps/web/RoomReportPanel.tsx`（`section.rooms-panel.rooms-report[aria-label="汇报"]`，仅群房挂载在 `.rooms-panels` 的 `RoomOriginPanel` 之后、`SyncPanel` 之前）：三视角由数据源天然分开——本人看到自己 owner 的约定（模式/受众/触发/状态/版本/到期/待确认方案）与投递状态；参与者只看到受限 `authored` 字段与自己的作者上限；旁观者（含旁听）只看「最近公开内容」块。自然语言输入、回车与四个快捷按钮「先给我看」「做完只发结果」「今天同步进度」「先别发了，继续做」共用同一份解析、同一载荷与同一 `requestId`；Esc 或「取消」只清空本机输入、关闭确认卡片，永不发请求、永不代表确认；扩大时展示目标字段与六项核对清单（false 项标注不可确认），须勾选「我已核对以上变化」才可确认。`readOnly`（旁听/已结束）禁用输入与按钮但不隐藏公开内容。`GET /reports` 或 `/reports/public` 返回 404 时面板渲染 null（旧部署零影响）；401/403/410 走 `onRevoke`。无本人约定且无 authored 时只提示「暂无可汇报的工作：请先选择本人的工作（在本人待办或绑定电脑上处理）后再设置汇报」，不提供创建表单，也不读取/合并 `/invitations` 私有待办。
+- 隐私与回退：飞书群内只回固定文案（`reportSwitchNotices`），不回显输入原文，不含工作、受众、版本、草稿或作者等私有细节。关闭 `WB_ROOM_COLLAB_V1`（或回退代码）即无两条新路由（404）、无面板（404→null）、无飞书切换（回走既有 legacy 路径）；已存约定、快照与待确认行保留，不写 down migration。
+- 验证：`node node_modules/tsx/dist/cli.mjs tests/room-report-ui.ts`（离线纯函数、隔离 PostgreSQL 真实服务端路由、真实 feishu consume/worker 假适配器、playwright-core 1440/375 走查与截图 `docs/rooms-report-1440.png` / `docs/rooms-report-375.png`），并回归 `tests/room-report-delivery.ts`、`tests/room-intent.ts`、`tests/room-web-origin.ts`、`tests/rooms-ui.ts`、`tests/room-journey.ts`。
+- 未覆盖项：真实飞书群外发与真实租户/设备、汇报约定的创建表单（属既有 `POST /rooms/:id/reports`）、C02 设备侧草稿展示、人工对账工具；离线浏览器与假适配器通过不代表真实群可见性验收。
