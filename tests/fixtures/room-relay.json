@@ -1,0 +1,1624 @@
+{
+  "version": 1,
+  "root": {
+    "roomId": "11111111-1111-4111-8111-111111111111",
+    "relayId": "22222222-2222-4222-8222-222222222222",
+    "topicId": "33333333-3333-4333-8333-333333333333",
+    "artifactId": "44444444-4444-4444-8444-444444444444",
+    "evidenceA": "55555555-5555-4555-8555-555555555555",
+    "evidenceB": "66666666-6666-4666-8666-666666666666"
+  },
+  "enums": {
+    "phases": [
+      "pending_consent",
+      "check",
+      "fix",
+      "retest",
+      "paused",
+      "blocked",
+      "passed",
+      "not_reproduced",
+      "limit_reached",
+      "stopped"
+    ],
+    "terminalPhases": ["passed", "not_reproduced", "limit_reached", "stopped"],
+    "activePhases": ["check", "fix", "retest"],
+    "blockReasons": [
+      "version_mismatch",
+      "environment_failed",
+      "disconnected",
+      "unauthorized"
+    ],
+    "roundKinds": ["check", "fix", "retest"],
+    "roundOutcomes": ["passed", "not_reproduced", "defect_confirmed", "failed"],
+    "deliveryStates": ["pending", "delivered", "version_mismatch"],
+    "partyRoles": ["proposer", "tester", "fixer", "acceptor"],
+    "partyStates": ["required", "confirmed"],
+    "events": [
+      "consent_complete",
+      "round_task_claimed",
+      "round_submitted",
+      "round_delivery_returned",
+      "round_delivery_approved",
+      "result_passed",
+      "result_not_reproduced",
+      "result_defect_confirmed",
+      "result_failed",
+      "limit_reached",
+      "blocked",
+      "resume_from_block",
+      "pause",
+      "resume",
+      "stop",
+      "expired"
+    ],
+    "reportPhases": ["started", "progress", "blocked", "terminal"],
+    "reportTerminalBases": ["result", "not_reproduced", "failed"],
+    "limits": { "min": 1, "default": 2, "max": 2 },
+    "codes": {
+      "ok": 200,
+      "replayed": 200,
+      "invalid": 400,
+      "denied": 403,
+      "not_found": 404,
+      "conflict": 409,
+      "stale_revision": 409,
+      "invalid_transition": 409,
+      "confirm_required": 409,
+      "reconfirm_required": 409,
+      "acceptance_pending": 409,
+      "version_mismatch": 409,
+      "blocked_reason": 409,
+      "paused": 409,
+      "limit_reached": 409,
+      "expired": 409,
+      "closed": 409
+    },
+    "roles": {
+      "proposer": "发起人",
+      "tester": "执行人",
+      "fixer": "执行人",
+      "acceptor": "验收人"
+    },
+    "roundNames": [
+      { "kind": "check", "attemptNo": 0, "expect": "首测（不计次数）" },
+      { "kind": "check", "attemptNo": 2, "expect": "首测（不计次数）" },
+      { "kind": "fix", "attemptNo": 1, "expect": "修订 第 1 轮" },
+      { "kind": "fix", "attemptNo": 2, "expect": "修订 第 2 轮" },
+      { "kind": "retest", "attemptNo": 1, "expect": "复核 第 1 轮" },
+      { "kind": "retest", "attemptNo": 2, "expect": "复核 第 2 轮" }
+    ],
+    "samples": ["software_fix", "material_tidy", "evidence_review"]
+  },
+  "commands": {
+    "valid": [
+      {
+        "op": "task_relay_propose",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "agentsV2": true,
+        "collabV1": true,
+        "requestId": "relay-propose-1",
+        "expectedVersion": 0,
+        "topicId": "33333333-3333-4333-8333-333333333333",
+        "sourceSeq": 1,
+        "goal": "虚构目标：修复虚构缺陷并复核同一虚构版本。",
+        "acceptance": "虚构验收：同一虚构版本复核通过并附虚构验证记录。",
+        "scope": {
+          "people": [
+            { "role": "proposer", "uid": "dev" },
+            { "role": "tester", "uid": "qa" },
+            { "role": "fixer", "uid": "qa" },
+            { "role": "acceptor", "uid": "ops" }
+          ],
+          "devices": [
+            { "role": "tester", "deviceId": "device-qa-1" },
+            { "role": "acceptor", "deviceId": "device-ops-1" }
+          ],
+          "deadlineMs": 1798790400000,
+          "steps": [
+            { "id": "check", "label": "首测复现", "ownerRole": "tester" },
+            {
+              "id": "fix",
+              "label": "修订提交",
+              "ownerRole": "fixer",
+              "artifactRef": "artifacts/relay-sample"
+            },
+            { "id": "retest", "label": "复核验证", "ownerRole": "tester" }
+          ]
+        },
+        "participants": {
+          "testerUid": "qa",
+          "fixerUid": "qa",
+          "acceptorUid": "ops"
+        },
+        "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+        "inputArtifactVersion": 1,
+        "limit": 2,
+        "reportId": "01J-relay-report-1"
+      },
+      {
+        "op": "task_relay_confirm",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "agentsV2": true,
+        "collabV1": true,
+        "requestId": "relay-confirm-1",
+        "expectedVersion": 1,
+        "relayId": "22222222-2222-4222-8222-222222222222",
+        "consent": true
+      },
+      {
+        "op": "task_relay_result",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "agentsV2": true,
+        "collabV1": true,
+        "requestId": "relay-result-1",
+        "expectedVersion": 3,
+        "relayId": "22222222-2222-4222-8222-222222222222",
+        "roundNo": 1,
+        "outcome": "passed",
+        "artifactId": "44444444-4444-4444-8444-444444444444",
+        "artifactVersion": 1,
+        "note": "虚构验证依据：隔离环境重跑虚构核对通过。"
+      },
+      {
+        "op": "task_relay_control",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "agentsV2": true,
+        "collabV1": true,
+        "requestId": "relay-control-1",
+        "expectedVersion": 4,
+        "relayId": "22222222-2222-4222-8222-222222222222",
+        "action": "pause"
+      },
+      {
+        "op": "task_relay_get",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "agentsV2": true,
+        "collabV1": true
+      },
+      {
+        "op": "task_relay_get",
+        "roomId": "11111111-1111-4111-8111-111111111111",
+        "agentsV2": true,
+        "collabV1": true,
+        "relayId": "22222222-2222-4222-8222-222222222222"
+      }
+    ],
+    "invalid": [
+      {
+        "label": "propose 缺少 agentsV2 字面量",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose 缺少 collabV1 字面量",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose 未知键",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1,
+          "proposerUid": "dev"
+        }
+      },
+      {
+        "label": "propose requestId 非法",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "bad id!",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose expectedVersion 为负",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": -1,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose limit=3 超过上限",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1,
+          "limit": 3
+        }
+      },
+      {
+        "label": "propose limit=0",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1,
+          "limit": 0
+        }
+      },
+      {
+        "label": "propose 人员范围不足四种角色",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose 步骤为空",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": []
+          },
+          "participants": {
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose 参与人含 proposerUid（应由会话决定）",
+        "payload": {
+          "op": "task_relay_propose",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-1",
+          "expectedVersion": 0,
+          "topicId": "33333333-3333-4333-8333-333333333333",
+          "sourceSeq": 1,
+          "goal": "虚构目标",
+          "acceptance": "虚构验收",
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "deadlineMs": 1798790400000,
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          },
+          "participants": {
+            "proposerUid": "ops",
+            "testerUid": "qa",
+            "fixerUid": "qa",
+            "acceptorUid": "ops"
+          },
+          "inputArtifactId": "44444444-4444-4444-8444-444444444444",
+          "inputArtifactVersion": 1
+        }
+      },
+      {
+        "label": "propose 未知 op",
+        "payload": {
+          "op": "task_relay_cancel",
+          "roomId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      {
+        "label": "confirm 未同意 consent=false",
+        "payload": {
+          "op": "task_relay_confirm",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-2",
+          "expectedVersion": 1,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "consent": false
+        }
+      },
+      {
+        "label": "confirm expectedVersion=0",
+        "payload": {
+          "op": "task_relay_confirm",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-2",
+          "expectedVersion": 0,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "consent": true
+        }
+      },
+      {
+        "label": "confirm 缺少 relayId",
+        "payload": {
+          "op": "task_relay_confirm",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-2",
+          "expectedVersion": 1,
+          "consent": true
+        }
+      },
+      {
+        "label": "confirm 未知键 actorUid",
+        "payload": {
+          "op": "task_relay_confirm",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-2",
+          "expectedVersion": 1,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "consent": true,
+          "actorUid": "ops"
+        }
+      },
+      {
+        "label": "confirm 变更范围缺 deadlineMs",
+        "payload": {
+          "op": "task_relay_confirm",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-2",
+          "expectedVersion": 1,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "consent": true,
+          "scope": {
+            "people": [
+              { "role": "proposer", "uid": "dev" },
+              { "role": "tester", "uid": "qa" },
+              { "role": "fixer", "uid": "qa" },
+              { "role": "acceptor", "uid": "ops" }
+            ],
+            "steps": [{ "id": "check", "label": "首测复现" }]
+          }
+        }
+      },
+      {
+        "label": "result outcome 未知",
+        "payload": {
+          "op": "task_relay_result",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-3",
+          "expectedVersion": 3,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "roundNo": 1,
+          "outcome": "abandoned",
+          "artifactId": "44444444-4444-4444-8444-444444444444",
+          "artifactVersion": 1
+        }
+      },
+      {
+        "label": "result 缺 artifactVersion",
+        "payload": {
+          "op": "task_relay_result",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-3",
+          "expectedVersion": 3,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "roundNo": 1,
+          "outcome": "passed",
+          "artifactId": "44444444-4444-4444-8444-444444444444"
+        }
+      },
+      {
+        "label": "result roundNo=0",
+        "payload": {
+          "op": "task_relay_result",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-3",
+          "expectedVersion": 3,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "roundNo": 0,
+          "outcome": "passed",
+          "artifactId": "44444444-4444-4444-8444-444444444444",
+          "artifactVersion": 1
+        }
+      },
+      {
+        "label": "result 未知键",
+        "payload": {
+          "op": "task_relay_result",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-3",
+          "expectedVersion": 3,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "roundNo": 1,
+          "outcome": "passed",
+          "artifactId": "44444444-4444-4444-8444-444444444444",
+          "artifactVersion": 1,
+          "actorUid": "ops"
+        }
+      },
+      {
+        "label": "control 未允许的动作 cancel",
+        "payload": {
+          "op": "task_relay_control",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-4",
+          "expectedVersion": 4,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "action": "cancel"
+        }
+      },
+      {
+        "label": "control expectedVersion=0",
+        "payload": {
+          "op": "task_relay_control",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "requestId": "r-4",
+          "expectedVersion": 0,
+          "relayId": "22222222-2222-4222-8222-222222222222",
+          "action": "stop"
+        }
+      },
+      {
+        "label": "get 未知键",
+        "payload": {
+          "op": "task_relay_get",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": true,
+          "write": true
+        }
+      },
+      {
+        "label": "get collabV1=false",
+        "payload": {
+          "op": "task_relay_get",
+          "roomId": "11111111-1111-4111-8111-111111111111",
+          "agentsV2": true,
+          "collabV1": false
+        }
+      }
+    ]
+  },
+  "matrix": [
+    {
+      "label": "同意完成（首测前）",
+      "phase": "pending_consent",
+      "roundCount": 0,
+      "event": "consent_complete",
+      "ok": true,
+      "to": "check",
+      "createRound": { "kind": "check", "attemptNo": 0 }
+    },
+    {
+      "label": "放宽后重新确认完成（回到原阶段，不新建轮次）",
+      "phase": "pending_consent",
+      "roundCount": 1,
+      "consentFrom": "fix",
+      "attempt": 1,
+      "event": "consent_complete",
+      "ok": true,
+      "to": "fix"
+    },
+    {
+      "label": "首测领取",
+      "phase": "check",
+      "event": "round_task_claimed",
+      "ok": true,
+      "to": "check"
+    },
+    {
+      "label": "首测提交",
+      "phase": "check",
+      "event": "round_submitted",
+      "ok": true,
+      "to": "check"
+    },
+    {
+      "label": "首测交付退回",
+      "phase": "check",
+      "event": "round_delivery_returned",
+      "ok": true,
+      "to": "check",
+      "delivery": "returned"
+    },
+    {
+      "label": "首测交付通过（交付检查）",
+      "phase": "check",
+      "event": "round_delivery_approved",
+      "ok": true,
+      "to": "check",
+      "delivery": "delivered"
+    },
+    {
+      "label": "首次通过（不计次数）",
+      "phase": "check",
+      "event": "result_passed",
+      "ok": true,
+      "to": "passed",
+      "outcome": "passed",
+      "closeRound": true
+    },
+    {
+      "label": "首测未复现直接结束",
+      "phase": "check",
+      "event": "result_not_reproduced",
+      "ok": true,
+      "to": "not_reproduced",
+      "outcome": "not_reproduced",
+      "closeRound": true
+    },
+    {
+      "label": "确认缺陷交第 1 轮修复（上限 2）",
+      "phase": "check",
+      "attempt": 0,
+      "limit": 2,
+      "event": "result_defect_confirmed",
+      "ok": true,
+      "to": "fix",
+      "attemptAfter": 1,
+      "outcome": "defect_confirmed",
+      "closeRound": true,
+      "createRound": { "kind": "fix", "attemptNo": 1 }
+    },
+    {
+      "label": "确认缺陷交第 1 轮修复（上限 1）",
+      "phase": "check",
+      "attempt": 0,
+      "limit": 1,
+      "event": "result_defect_confirmed",
+      "ok": true,
+      "to": "fix",
+      "attemptAfter": 1,
+      "outcome": "defect_confirmed",
+      "closeRound": true,
+      "createRound": { "kind": "fix", "attemptNo": 1 }
+    },
+    {
+      "label": "确认缺陷达到上限直接停止",
+      "phase": "check",
+      "attempt": 1,
+      "limit": 1,
+      "event": "result_defect_confirmed",
+      "ok": true,
+      "to": "limit_reached",
+      "attemptAfter": 1,
+      "outcome": "defect_confirmed",
+      "closeRound": true
+    },
+    {
+      "label": "首测不能给 failed",
+      "phase": "check",
+      "event": "result_failed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "首测不能从阻塞恢复",
+      "phase": "check",
+      "event": "resume_from_block",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "首测暂停",
+      "phase": "check",
+      "event": "pause",
+      "ok": true,
+      "to": "paused",
+      "pausedFrom": "check"
+    },
+    {
+      "label": "首测停止",
+      "phase": "check",
+      "event": "stop",
+      "ok": true,
+      "to": "stopped"
+    },
+    {
+      "label": "首测授权到期",
+      "phase": "check",
+      "event": "expired",
+      "ok": true,
+      "to": "stopped"
+    },
+    {
+      "label": "首测版本不符阻塞（不扣次数）",
+      "phase": "check",
+      "event": "blocked",
+      "eventReason": "version_mismatch",
+      "ok": true,
+      "to": "blocked",
+      "blockedFrom": "check",
+      "blockReason": "version_mismatch"
+    },
+    {
+      "label": "首测环境失败阻塞",
+      "phase": "check",
+      "event": "blocked",
+      "eventReason": "environment_failed",
+      "ok": true,
+      "to": "blocked",
+      "blockedFrom": "check",
+      "blockReason": "environment_failed"
+    },
+    {
+      "label": "首测失联阻塞",
+      "phase": "check",
+      "event": "blocked",
+      "eventReason": "disconnected",
+      "ok": true,
+      "to": "blocked",
+      "blockedFrom": "check",
+      "blockReason": "disconnected"
+    },
+    {
+      "label": "首测无授权阻塞",
+      "phase": "check",
+      "event": "blocked",
+      "eventReason": "unauthorized",
+      "ok": true,
+      "to": "blocked",
+      "blockedFrom": "check",
+      "blockReason": "unauthorized"
+    },
+    {
+      "label": "修复轮不能直接给通过",
+      "phase": "fix",
+      "attempt": 1,
+      "event": "result_passed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "修复轮交付退回",
+      "phase": "fix",
+      "attempt": 1,
+      "event": "round_delivery_returned",
+      "ok": true,
+      "to": "fix",
+      "delivery": "returned"
+    },
+    {
+      "label": "修复轮交付通过进入同版复核",
+      "phase": "fix",
+      "attempt": 1,
+      "event": "round_delivery_approved",
+      "ok": true,
+      "to": "retest",
+      "delivery": "delivered",
+      "createRound": { "kind": "retest", "attemptNo": 1 }
+    },
+    {
+      "label": "修复轮暂停",
+      "phase": "fix",
+      "attempt": 1,
+      "event": "pause",
+      "ok": true,
+      "to": "paused",
+      "pausedFrom": "fix"
+    },
+    {
+      "label": "修复轮阻塞",
+      "phase": "fix",
+      "attempt": 1,
+      "event": "blocked",
+      "eventReason": "disconnected",
+      "ok": true,
+      "to": "blocked",
+      "blockedFrom": "fix",
+      "blockReason": "disconnected"
+    },
+    {
+      "label": "修复轮交付通过不重复建复核轮",
+      "phase": "retest",
+      "attempt": 1,
+      "event": "round_delivery_approved",
+      "ok": true,
+      "to": "retest",
+      "delivery": "delivered"
+    },
+    {
+      "label": "复核通过",
+      "phase": "retest",
+      "attempt": 1,
+      "event": "result_passed",
+      "ok": true,
+      "to": "passed",
+      "outcome": "passed",
+      "closeRound": true
+    },
+    {
+      "label": "复核未通过转第 2 轮修复",
+      "phase": "retest",
+      "attempt": 1,
+      "limit": 2,
+      "event": "result_failed",
+      "ok": true,
+      "to": "fix",
+      "attemptAfter": 2,
+      "outcome": "failed",
+      "closeRound": true,
+      "createRound": { "kind": "fix", "attemptNo": 2 }
+    },
+    {
+      "label": "复核第二次失败达上限停止",
+      "phase": "retest",
+      "attempt": 2,
+      "limit": 2,
+      "event": "result_failed",
+      "ok": true,
+      "to": "limit_reached",
+      "attemptAfter": 2,
+      "outcome": "failed",
+      "closeRound": true
+    },
+    {
+      "label": "上限 1 时复核首次失败即停止",
+      "phase": "retest",
+      "attempt": 1,
+      "limit": 1,
+      "event": "result_failed",
+      "ok": true,
+      "to": "limit_reached",
+      "attemptAfter": 1,
+      "outcome": "failed",
+      "closeRound": true
+    },
+    {
+      "label": "复核未复现结束",
+      "phase": "retest",
+      "attempt": 1,
+      "event": "result_not_reproduced",
+      "ok": true,
+      "to": "not_reproduced",
+      "outcome": "not_reproduced",
+      "closeRound": true
+    },
+    {
+      "label": "复核不能给 defect_confirmed",
+      "phase": "retest",
+      "attempt": 1,
+      "event": "result_defect_confirmed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "复核失联阻塞（不扣次数）",
+      "phase": "retest",
+      "attempt": 1,
+      "event": "blocked",
+      "eventReason": "disconnected",
+      "ok": true,
+      "to": "blocked",
+      "blockedFrom": "retest",
+      "blockReason": "disconnected"
+    },
+    {
+      "label": "阻塞回到复核（同版）",
+      "phase": "blocked",
+      "attempt": 1,
+      "blockedFrom": "retest",
+      "blockReason": "disconnected",
+      "event": "resume_from_block",
+      "ok": true,
+      "to": "retest"
+    },
+    {
+      "label": "阻塞回到修复",
+      "phase": "blocked",
+      "attempt": 1,
+      "blockedFrom": "fix",
+      "blockReason": "environment_failed",
+      "event": "resume_from_block",
+      "ok": true,
+      "to": "fix"
+    },
+    {
+      "label": "阻塞回到首测",
+      "phase": "blocked",
+      "blockedFrom": "check",
+      "blockReason": "version_mismatch",
+      "event": "resume_from_block",
+      "ok": true,
+      "to": "check"
+    },
+    {
+      "label": "缺少阻塞来源不能恢复",
+      "phase": "blocked",
+      "event": "resume_from_block",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "阻塞可暂停",
+      "phase": "blocked",
+      "blockedFrom": "fix",
+      "blockReason": "disconnected",
+      "event": "pause",
+      "ok": true,
+      "to": "paused",
+      "pausedFrom": "blocked"
+    },
+    {
+      "label": "阻塞可停止",
+      "phase": "blocked",
+      "blockedFrom": "fix",
+      "blockReason": "disconnected",
+      "event": "stop",
+      "ok": true,
+      "to": "stopped"
+    },
+    {
+      "label": "阻塞不收领取事件",
+      "phase": "blocked",
+      "blockedFrom": "fix",
+      "blockReason": "disconnected",
+      "event": "round_task_claimed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "暂停恢复回到原阶段",
+      "phase": "paused",
+      "attempt": 1,
+      "pausedFrom": "fix",
+      "event": "resume",
+      "ok": true,
+      "to": "fix"
+    },
+    {
+      "label": "缺暂停来源不能恢复",
+      "phase": "paused",
+      "event": "resume",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "暂停不得重复暂停",
+      "phase": "paused",
+      "pausedFrom": "check",
+      "event": "pause",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "暂停后不给业务通过",
+      "phase": "paused",
+      "pausedFrom": "retest",
+      "event": "result_passed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "暂停可停止",
+      "phase": "paused",
+      "pausedFrom": "check",
+      "event": "stop",
+      "ok": true,
+      "to": "stopped"
+    },
+    {
+      "label": "暂停可到期",
+      "phase": "paused",
+      "pausedFrom": "check",
+      "event": "expired",
+      "ok": true,
+      "to": "stopped"
+    },
+    {
+      "label": "终态 passed 不可再动作",
+      "phase": "passed",
+      "event": "stop",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "终态 not_reproduced 不可再动作",
+      "phase": "not_reproduced",
+      "event": "result_failed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "终态 limit_reached 不可继续修复",
+      "phase": "limit_reached",
+      "attempt": 2,
+      "event": "result_failed",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "终态 stopped 不可同意完成",
+      "phase": "stopped",
+      "event": "consent_complete",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "待确认可暂停",
+      "phase": "pending_consent",
+      "event": "pause",
+      "ok": true,
+      "to": "paused",
+      "pausedFrom": "pending_consent"
+    },
+    {
+      "label": "待确认可停止",
+      "phase": "pending_consent",
+      "event": "stop",
+      "ok": true,
+      "to": "stopped"
+    },
+    {
+      "label": "待确认不可阻塞",
+      "phase": "pending_consent",
+      "event": "blocked",
+      "eventReason": "disconnected",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "待确认不可恢复暂停",
+      "phase": "pending_consent",
+      "event": "resume",
+      "ok": false,
+      "code": "invalid_transition"
+    },
+    {
+      "label": "进行中可显式 limit_reached",
+      "phase": "retest",
+      "attempt": 2,
+      "event": "limit_reached",
+      "ok": true,
+      "to": "limit_reached",
+      "closeRound": true
+    }
+  ],
+  "widening": {
+    "base": {
+      "scope": {
+        "people": [
+          { "role": "proposer", "uid": "p1" },
+          { "role": "tester", "uid": "t1" },
+          { "role": "fixer", "uid": "f1" },
+          { "role": "acceptor", "uid": "a1" }
+        ],
+        "devices": [
+          { "role": "tester", "deviceId": "device-t" },
+          { "role": "acceptor", "deviceId": "device-a" }
+        ],
+        "deadlineMs": 1000,
+        "steps": [
+          { "id": "s1", "label": "首测", "ownerRole": "tester" },
+          {
+            "id": "s2",
+            "label": "修订",
+            "ownerRole": "fixer",
+            "artifactRef": "refs/s2"
+          }
+        ]
+      },
+      "goal": "虚构目标一",
+      "acceptance": "虚构验收一",
+      "inputArtifactId": "artifact-a",
+      "inputArtifactVersion": 1
+    },
+    "cases": [
+      {
+        "label": "不变不收窄",
+        "patch": {},
+        "widened": false,
+        "reasons": [],
+        "affected": []
+      },
+      {
+        "label": "期限提前（收窄）",
+        "patch": { "scope.deadlineMs": 500 },
+        "widened": false,
+        "reasons": [],
+        "affected": []
+      },
+      {
+        "label": "删除步骤（收窄）",
+        "patch": {
+          "scope.steps": [
+            { "id": "s1", "label": "首测", "ownerRole": "tester" }
+          ]
+        },
+        "widened": false,
+        "reasons": [],
+        "affected": []
+      },
+      {
+        "label": "删除设备（收窄）",
+        "patch": {
+          "scope.devices": [{ "role": "tester", "deviceId": "device-t" }]
+        },
+        "widened": false,
+        "reasons": [],
+        "affected": []
+      },
+      {
+        "label": "期限后移",
+        "patch": { "scope.deadlineMs": 2000 },
+        "widened": true,
+        "reasons": ["deadline"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "新增步骤",
+        "patch": {
+          "scope.steps": [
+            { "id": "s1", "label": "首测", "ownerRole": "tester" },
+            {
+              "id": "s2",
+              "label": "修订",
+              "ownerRole": "fixer",
+              "artifactRef": "refs/s2"
+            },
+            { "id": "s3", "label": "复核", "ownerRole": "tester" }
+          ]
+        },
+        "widened": true,
+        "reasons": ["steps"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "步骤语义变化（label 变化）",
+        "patch": {
+          "scope.steps": [
+            { "id": "s1", "label": "首测", "ownerRole": "tester" },
+            {
+              "id": "s2",
+              "label": "修订并补充说明",
+              "ownerRole": "fixer",
+              "artifactRef": "refs/s2"
+            }
+          ]
+        },
+        "widened": true,
+        "reasons": ["steps"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "步骤语义变化（顺序调整）",
+        "patch": {
+          "scope.steps": [
+            {
+              "id": "s2",
+              "label": "修订",
+              "ownerRole": "fixer",
+              "artifactRef": "refs/s2"
+            },
+            { "id": "s1", "label": "首测", "ownerRole": "tester" }
+          ]
+        },
+        "widened": true,
+        "reasons": ["steps"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "新增设备只影响该角色",
+        "patch": {
+          "scope.devices": [
+            { "role": "tester", "deviceId": "device-t" },
+            { "role": "acceptor", "deviceId": "device-a" },
+            { "role": "fixer", "deviceId": "device-f" }
+          ]
+        },
+        "widened": true,
+        "reasons": ["devices"],
+        "affected": ["fixer"]
+      },
+      {
+        "label": "替换设备只影响该角色",
+        "patch": {
+          "scope.devices": [
+            { "role": "tester", "deviceId": "device-t2" },
+            { "role": "acceptor", "deviceId": "device-a" }
+          ]
+        },
+        "widened": true,
+        "reasons": ["devices"],
+        "affected": ["tester"]
+      },
+      {
+        "label": "新增参与人（人员变化影响全部）",
+        "patch": {
+          "scope.people": [
+            { "role": "proposer", "uid": "p1" },
+            { "role": "tester", "uid": "t2" },
+            { "role": "fixer", "uid": "f1" },
+            { "role": "acceptor", "uid": "a1" }
+          ]
+        },
+        "widened": true,
+        "reasons": ["people"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "目标变化",
+        "patch": { "goal": "虚构目标二" },
+        "widened": true,
+        "reasons": ["goal"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "验收变化",
+        "patch": { "acceptance": "虚构验收二" },
+        "widened": true,
+        "reasons": ["acceptance"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "输入版本变化",
+        "patch": { "inputArtifactVersion": 2 },
+        "widened": true,
+        "reasons": ["input"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      },
+      {
+        "label": "期限后移同时替换测试设备",
+        "patch": {
+          "scope.deadlineMs": 3000,
+          "scope.devices": [
+            { "role": "tester", "deviceId": "device-t9" },
+            { "role": "acceptor", "deviceId": "device-a" }
+          ]
+        },
+        "widened": true,
+        "reasons": ["devices", "deadline"],
+        "affected": ["proposer", "tester", "fixer", "acceptor"]
+      }
+    ]
+  },
+  "blockReasons": [
+    {
+      "label": "结论 environment_failed",
+      "source": { "result": "environment_failed" },
+      "expect": "environment_failed"
+    },
+    {
+      "label": "任务以 stopped 阻塞（设备释放）",
+      "source": { "taskBlockedReason": "stopped" },
+      "expect": "environment_failed"
+    },
+    {
+      "label": "租约过期",
+      "source": { "taskBlockedReason": "lease_expired" },
+      "expect": "disconnected"
+    },
+    {
+      "label": "设备失联",
+      "source": { "taskBlockedReason": "device_disconnected" },
+      "expect": "disconnected"
+    },
+    {
+      "label": "租约结束原因 disconnected",
+      "source": { "leaseEndReason": "disconnected" },
+      "expect": "disconnected"
+    },
+    {
+      "label": "成员撤销",
+      "source": { "taskBlockedReason": "revoked" },
+      "expect": "unauthorized"
+    },
+    {
+      "label": "权限变化",
+      "source": { "taskBlockedReason": "permission_changed" },
+      "expect": "unauthorized"
+    },
+    {
+      "label": "成果变化",
+      "source": { "taskBlockedReason": "artifact_changed" },
+      "expect": "version_mismatch"
+    },
+    {
+      "label": "依赖阻塞",
+      "source": { "taskBlockedReason": "dependency" },
+      "expect": "version_mismatch"
+    },
+    {
+      "label": "未知原因兜底",
+      "source": { "taskBlockedReason": "mystery" },
+      "expect": "disconnected"
+    },
+    { "label": "空来源兜底", "source": {}, "expect": "disconnected" }
+  ],
+  "summary": [
+    {
+      "label": "待确认进度",
+      "relay": { "phase": "pending_consent", "attempt": 0, "limit": 2 },
+      "rounds": [],
+      "phase": "progress",
+      "heading": "接力进展：待确认（已修复 0/2 次）"
+    },
+    {
+      "label": "首测进度",
+      "relay": { "phase": "check", "attempt": 0, "limit": 2 },
+      "rounds": [{ "roundNo": 1, "kind": "check", "attemptNo": 0 }],
+      "phase": "progress",
+      "heading": "接力进展：首测（已修复 0/2 次）"
+    },
+    {
+      "label": "修订进度",
+      "relay": { "phase": "fix", "attempt": 1, "limit": 2 },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "defect_confirmed"
+        },
+        { "roundNo": 2, "kind": "fix", "attemptNo": 1 }
+      ],
+      "phase": "progress",
+      "heading": "接力进展：修订（已修复 1/2 次）"
+    },
+    {
+      "label": "已阻塞",
+      "relay": {
+        "phase": "blocked",
+        "attempt": 1,
+        "limit": 2,
+        "blockReason": "version_mismatch"
+      },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "defect_confirmed"
+        },
+        { "roundNo": 2, "kind": "fix", "attemptNo": 1 },
+        { "roundNo": 3, "kind": "retest", "attemptNo": 1 }
+      ],
+      "phase": "blocked",
+      "heading": "接力进展：已阻塞（版本不符）"
+    },
+    {
+      "label": "已暂停",
+      "relay": { "phase": "paused", "attempt": 1, "limit": 2 },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "defect_confirmed"
+        },
+        { "roundNo": 2, "kind": "fix", "attemptNo": 1 }
+      ],
+      "phase": "progress",
+      "heading": "接力进展：已暂停（已修复 1/2 次）"
+    },
+    {
+      "label": "首次通过",
+      "relay": { "phase": "passed", "attempt": 0, "limit": 2 },
+      "rounds": [
+        { "roundNo": 1, "kind": "check", "attemptNo": 0, "outcome": "passed" }
+      ],
+      "phase": "terminal",
+      "terminalBasis": "result",
+      "heading": "接力结果：已通过（修复 0 次）"
+    },
+    {
+      "label": "修复后通过",
+      "relay": { "phase": "passed", "attempt": 1, "limit": 2 },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "defect_confirmed"
+        },
+        { "roundNo": 2, "kind": "fix", "attemptNo": 1 },
+        { "roundNo": 3, "kind": "retest", "attemptNo": 1, "outcome": "passed" }
+      ],
+      "phase": "terminal",
+      "terminalBasis": "result",
+      "heading": "接力结果：已通过（修复 1 次）"
+    },
+    {
+      "label": "未复现",
+      "relay": { "phase": "not_reproduced", "attempt": 0, "limit": 2 },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "not_reproduced"
+        }
+      ],
+      "phase": "terminal",
+      "terminalBasis": "not_reproduced",
+      "heading": "接力结论：未复现（修复 0 次）"
+    },
+    {
+      "label": "上限失败",
+      "relay": { "phase": "limit_reached", "attempt": 2, "limit": 2 },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "defect_confirmed"
+        },
+        { "roundNo": 2, "kind": "fix", "attemptNo": 1 },
+        { "roundNo": 3, "kind": "retest", "attemptNo": 1, "outcome": "failed" },
+        { "roundNo": 4, "kind": "fix", "attemptNo": 2 },
+        { "roundNo": 5, "kind": "retest", "attemptNo": 2, "outcome": "failed" }
+      ],
+      "phase": "terminal",
+      "terminalBasis": "failed",
+      "heading": "接力结论：已达修复上限（2/2 次）"
+    },
+    {
+      "label": "停止",
+      "relay": { "phase": "stopped", "attempt": 1, "limit": 1 },
+      "rounds": [
+        {
+          "roundNo": 1,
+          "kind": "check",
+          "attemptNo": 0,
+          "outcome": "defect_confirmed"
+        },
+        { "roundNo": 2, "kind": "fix", "attemptNo": 1 }
+      ],
+      "phase": "terminal",
+      "terminalBasis": "failed",
+      "heading": "接力结论：已停止（修复 1 次）"
+    }
+  ],
+  "summaryInvalid": [
+    {
+      "label": "标题超长",
+      "payload": {
+        "heading": "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"
+      }
+    },
+    {
+      "label": "条目超过 6 条",
+      "payload": {
+        "heading": "摘要",
+        "bullets": ["a", "b", "c", "d", "e", "f", "g"]
+      }
+    },
+    {
+      "label": "单条超过 280 码点",
+      "payload": {
+        "heading": "摘要",
+        "bullets": [
+          "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345"
+        ]
+      }
+    },
+    {
+      "label": "未知键",
+      "payload": { "heading": "摘要", "ref": "https://example.invalid/a" }
+    },
+    {
+      "label": "证据不是 uuid",
+      "payload": { "heading": "摘要", "evidenceEventIds": ["not-a-uuid"] }
+    },
+    { "label": "空标题", "payload": { "heading": "   " } }
+  ]
+}

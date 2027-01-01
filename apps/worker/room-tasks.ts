@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { Store } from "../../packages/db/store.ts";
-import { sweepDispatchTx } from "../../packages/db/room-task.ts";
+import { sweepDispatchTx, tasksEnabled } from "../../packages/db/room-task.ts";
+import { sweepRelayTx } from "../../packages/db/room-relay.ts";
 
 // T04 (#136): single-instance dispatch sweeper. Reuses the M06 lifetime
 // skeleton of apps/worker/room-bridge.ts (dedicated session holding
@@ -33,7 +34,74 @@ export function roomTasksEnabled(
   return env.WB_ROOM_ENABLED === "true" && env.WB_DUET_DISABLED !== "true";
 }
 
-export function roomTasksSweeper(db: Store) {
+// D01 (#163): relay consumer switch. Same intersection as tasks/artifacts/
+// reports (no new environment variable); off stops the relay consumer and the
+// five device ops answer 400 协议不匹配, while existing relay rows stay as-is.
+export function relayEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return tasksEnabled(env);
+}
+
+// One relay sweep pass: every room holding a non-terminal relay, each in its
+// own short transaction under the same lock order as the dispatch sweeper
+// (chat advisory lock -> room FOR UPDATE -> sweepRelayTx). Correctness never
+// depends on leadership: the room lock, the relay row lock, the event keys
+// and the unique round/task keys make repeated ticks idempotent.
+export async function relayTick(
+  db: Store,
+  nowMs: number = Date.now(),
+  env: Record<string, string | undefined> = process.env,
+): Promise<number> {
+  if (!relayEnabled(env)) return 0;
+  const tenant = db.tenant;
+  const { rows } = await db.pool.query<{ room: string }>(
+    `SELECT DISTINCT room FROM room_relay
+     WHERE tenant=$1 AND phase NOT IN ('passed','not_reproduced','limit_reached','stopped')
+     ORDER BY room LIMIT 50`,
+    [tenant],
+  );
+  let handled = 0;
+  for (const item of rows) {
+    const tx = await db.pool.connect();
+    try {
+      await tx.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+      const {
+        rows: [pre],
+      } = await tx.query<{ chat_id: string | null }>(
+        "SELECT chat_id FROM room WHERE tenant=$1 AND id=$2",
+        [tenant, item.room],
+      );
+      if (pre) {
+        await tx.query(
+          "SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))",
+          [tenant, pre.chat_id ?? "web:" + item.room],
+        );
+        const locked = await tx.query(
+          `SELECT 1 FROM room WHERE tenant=$1 AND id=$2
+             AND (($3::text IS NOT NULL AND chat_id=$3)
+               OR ($3::text IS NULL AND origin='web' AND chat_id IS NULL))
+           FOR UPDATE`,
+          [tenant, item.room, pre.chat_id],
+        );
+        if (locked.rowCount)
+          handled += await sweepRelayTx(tx, tenant, item.room, nowMs);
+      }
+      await tx.query("COMMIT");
+    } catch (error) {
+      await tx.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      tx.release();
+    }
+  }
+  return handled;
+}
+
+export function roomTasksSweeper(
+  db: Store,
+  env: Record<string, string | undefined> = process.env,
+) {
   const tenant = db.tenant;
   let leader: PoolClient | undefined,
     stopped = false,
@@ -136,6 +204,10 @@ export function roomTasksSweeper(db: Store) {
         tx.release();
       }
     }
+    // D01 (#163): the relay consumer runs only while the shared relay switch
+    // is on; it never shares the lease sweep transaction and never touches
+    // room_task_lease.
+    if (relayEnabled(env)) await relayTick(db, nowMs, env);
   }
   function tick(nowMs: number = Date.now()) {
     return (running ??= sweep(nowMs).finally(() => {
@@ -161,7 +233,7 @@ export function startRoomTasks(
   env: Record<string, string | undefined> = process.env,
 ) {
   if (!roomTasksEnabled(env)) return async () => {};
-  const sweeper = roomTasksSweeper(db);
+  const sweeper = roomTasksSweeper(db, env);
   const run = () =>
     void sweeper
       .tick()
