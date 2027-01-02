@@ -63,7 +63,7 @@ const todoStates: TodoState[] = [
 const inviteErrors: Record<string, string> = {
   stale_revision: "房间状态已变化，已刷新，请重试",
   closed: "房间或请求当前不可处理（已暂停、已结束或房间未就绪）",
-  expired: "房间或请求已过期，无法再处理",
+  expired: "邀请、房间或请求已过期，无法再处理",
   denied: "当前不可执行该动作，请刷新后核对",
   conflict: "请求编号冲突，请刷新后重试",
   uncertain: "回执不明，请先核对原回执",
