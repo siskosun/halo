@@ -42,6 +42,10 @@ import {
 // packages/contracts/room-collab.ts are not modified: the optional
 // privateTodo.profileId is deliberately not emitted (decision D-1) because a
 // real profile record id is "AG-<uuid>" rather than a UUID.
+// #185: the invitation's own `expires` now participates in both the read-time
+// derivation (GET /invitations, room_inbox) and the action boundary
+// (actInvitationTx): an expired invitation derives `expired` and every action
+// is rejected with code "expired" and zero side effects.
 
 export type InvitationUser = {
   uid: string;
@@ -118,15 +122,22 @@ export type TodoRoomFacts = {
 
 // Fixed read-time order. A paused room (including a CTRL collaboration pause
 // with reopen_required=false) never derives expired: actions decide "closed".
+// #185: the invitation's own `expires` takes part in the same read-time
+// derivation: once it has passed (invitationExpired=true) the todo derives
+// `expired` even while the room and the request are still live/active.
+// Stored terminal states (declined/withdrawn/done) and a completed request
+// stay as they are; nothing is written back to room_invitation.state.
 export function deriveTodoState(
   stored: TodoState,
   requestState: string,
   room: TodoRoomFacts,
+  invitationExpired: boolean,
 ): TodoState {
   if (stored === "declined" || stored === "withdrawn") return stored;
   if (stored === "done") return "done";
   if (requestState === "completed") return "done";
   if (
+    invitationExpired ||
     requestState === "cancelled" ||
     requestState === "failed" ||
     !room.live ||
@@ -149,6 +160,7 @@ export type InvitationRow = {
   public_seq: number | null;
   material_seq: number | null;
   expires_ms: number;
+  expired: boolean;
 };
 
 export type InvitationDtoInput = Pick<
@@ -278,9 +290,13 @@ const roomColumns = `managed,id,chat_id,origin,owner,state,revision,reopen_requi
   floor(extract(epoch FROM expires)*1000)::float8 AS expires_ms,
   expires>clock_timestamp() AS live`;
 
+// #185: `expired` is computed by the database at read time from the
+// invitation's own `expires`, so derivation and the action boundary share the
+// same clock as the room's `live` flag instead of trusting client time.
 const invitationColumns = `i.id::text AS id,i.room,i.request::text AS request,i.topic_id::text AS topic_id,
   i.owner_uid,i.request_id,i.state,i.revision,i.public_seq,i.material_seq,
-  floor(extract(epoch FROM i.expires)*1000)::float8 AS expires_ms`;
+  floor(extract(epoch FROM i.expires)*1000)::float8 AS expires_ms,
+  i.expires<=clock_timestamp() AS expired`;
 
 async function readRoom(
   tx: PoolClient,
@@ -420,7 +436,7 @@ export async function inboxTx(
   const invitations = rows.map((row) =>
     todoDtoOf(
       row,
-      deriveTodoState(row.state, row.request_state, room),
+      deriveTodoState(row.state, row.request_state, room, row.expired),
       room.revision,
     ),
   );
@@ -505,7 +521,12 @@ export async function actInvitationTx(
     if (!invitation) return undefined;
     const request = await loadRequest(tx, tenant, roomId, invitation.request);
     if (!request) return undefined;
-    const state = deriveTodoState(invitation.state, request.state, room);
+    const state = deriveTodoState(
+      invitation.state,
+      request.state,
+      room,
+      invitation.expired,
+    );
     if (stored.digest !== digest)
       return {
         result: collabResultOf(
@@ -539,7 +560,12 @@ export async function actInvitationTx(
     true,
   );
   if (!request) return undefined;
-  const state = deriveTodoState(invitation.state, request.state, room);
+  const state = deriveTodoState(
+    invitation.state,
+    request.state,
+    room,
+    invitation.expired,
+  );
   const reject = (code: ResultCode): InvitationOutcome => ({
     result: collabResultOf(
       action.requestId,
@@ -552,7 +578,15 @@ export async function actInvitationTx(
   });
   // (4) Boundaries: expired, closed, stale revision, then the state matrix.
   // Every rejection has zero side effects and is never written to the ledger.
-  if (!room.live || request.state === "cancelled" || request.state === "failed")
+  // #185: the invitation's own expires is part of the expired boundary: once
+  // it has passed the action is rejected as "expired" before closed, stale
+  // revision or denied, even while the room and the request are still usable.
+  if (
+    invitation.expired ||
+    !room.live ||
+    request.state === "cancelled" ||
+    request.state === "failed"
+  )
     return reject("expired");
   if (
     room.state !== "active" ||
@@ -776,7 +810,12 @@ export async function actInvitationTx(
     result,
     invitation: todoDtoOf(
       finalInvitation,
-      deriveTodoState(finalInvitation.state, finalRequest.state, finalRoom),
+      deriveTodoState(
+        finalInvitation.state,
+        finalRequest.state,
+        finalRoom,
+        finalInvitation.expired,
+      ),
       finalRoom.revision,
     ),
   };

@@ -1283,7 +1283,28 @@ try {
         !res.raw.includes(expTodo.invitation.id),
       "非 ok 码不得携带任何 id",
     );
-    // 房间与邀请期限同步到期（邀请期限取自房间期限）：动作返回 expired
+    // #185：仅邀请过期、房间仍 live：动作边界即返回 expired 且零副作用
+    const invExpiredAction = await raw(
+      "POST",
+      "/rooms/" +
+        expTodo.roomId +
+        "/invitations/" +
+        expTodo.invitation.id +
+        "/actions",
+      qa2,
+      {
+        requestId: "ret-inv-exp-" + randomBytes(4).toString("hex"),
+        expectedRevision: await rev(expTodo.roomId),
+        action: "reply",
+        text: REPLY_EXP,
+      },
+    );
+    assert.equal(invExpiredAction.status, 409, invExpiredAction.raw);
+    assert.equal(invExpiredAction.body.result.code, "expired");
+    assert.equal(invExpiredAction.body.invitation.state, "expired");
+    assert.deepEqual(invExpiredAction.body.invitation.actions, []);
+    assert.equal(await eventCount(expTodo.roomId, REPLY_EXP), 0);
+    // 房间与邀请期限同步到期（邀请期限取自房间期限）：动作仍返回 expired
     await sql(
       "UPDATE room SET expires=clock_timestamp()-interval '1 minute' WHERE tenant=$1 AND id=$2",
       tenant,

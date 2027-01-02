@@ -264,13 +264,15 @@ B06 在不修改上述冻结合同的前提下，为每名人工目标参与人�
 
 1. 动作幂等优先：按 `(tenant, room, 调用者, 动作 requestId)` 查 `room_invitation_action`。同载荷（载荷摘要含 `inviteId`、`requestId`、`expectedRevision`、`action` 及可选的 `text`/`agentId`）返回已存 `CollabResult` 原文（`result.code` 仍为首次值，不新增事件/任务/版本变化，不要求 `expectedRevision` 仍为当前值）并附当前重新推导的 `invitation` DTO；同 `requestId` 异载荷返回 `conflict` 且不写表。
 2. 邀请必须存在且 `ownerUid` 为调用者本人，否则统一 404 空体。
-3. 边界：房间已过期或请求 `cancelled`/`failed` → `expired`；房间非 `active`（暂停/结束）或锁定，或请求 `paused`/`completed`/`draft` → `closed`；`expectedRevision` 不等于当前房间 revision → `stale_revision`；动作不在当前状态的允许集合内 → `denied`。被拒一律无副作用、不写动作表。
+3. 边界：邀请自身 `expires` 已过、房间已过期或请求 `cancelled`/`failed` → `expired`（邀请过期优先于其后的 `closed`/`stale_revision`/`denied`）；房间非 `active`（暂停/结束）或锁定，或请求 `paused`/`completed`/`draft` → `closed`；`expectedRevision` 不等于当前房间 revision → `stale_revision`；动作不在当前状态的允许集合内 → `denied`。被拒一律无副作用、不写动作表。
 4. 执行动作并写入 `room_invitation_action`（仅载荷摘要与结果原文），返回 `{ result: CollabResult, invitation: PrivateTodo }`。
 5. HTTP 映射（网页）：`ok`/`replayed` 为 200；`invalid` 为 400；`stale_revision`/`conflict`/`denied`/`closed`/`expired`/`uncertain` 为 409 并仍返回 `{ result, invitation }`。设备 `room_decide` 恒为 HTTP 200，业务结果码在 `result.code`。结果码与重试策略完全沿用冻结 `retryByCode`，不新增结果码；重放语义与 CTRL `/controls` 一致（已存结果原文）。
 
 ### 状态推导与动作迁移
 
-读时按固定顺序推导：存储态为 `declined`/`withdrawn` 原样；存储态为 `done` → `done`；请求 `completed` → `done`；请求 `cancelled`/`failed`，或房间不 `live`、`ended`、`reopen_required` → `expired`；其余保持存储态（`pending`/`later`/`accepted`）。房间 `paused`（含 CTRL 协作暂停，`reopen_required=false`）不推导为 `expired`，在此期间动作在裁决阶段返回 `closed`。
+读时按固定顺序推导：存储态为 `declined`/`withdrawn` 原样；存储态为 `done` → `done`；请求 `completed` → `done`；邀请自身 `expires` 已过（`room_invitation.expires <= now`）、请求 `cancelled`/`failed`，或房间不 `live`、`ended`、`reopen_required` → `expired`；其余保持存储态（`pending`/`later`/`accepted`）。房间 `paused`（含 CTRL 协作暂停，`reopen_required=false`）不推导为 `expired`，在此期间动作在裁决阶段返回 `closed`；邀请已过期时无论房间或请求是否暂停均推导为 `expired`（存储终态与 `completed` 请求不变）。
+
+邀请期限（#185）：`room_invitation.expires` 是邀请过期的唯一依据，由服务端数据库时钟判定（与房间 `live` 同源的 `clock_timestamp()`，不信任客户端本地时间）。建邀请时取房间期限；房间续期或单独缩短邀请期限后二者可分离，此时即使房间仍 `live`、来源请求仍 `active`，`GET /invitations` 与 `room_inbox` 也把该待办派生为 `expired`（`actions=[]`），动作在边界步骤返回 `expired` 且零副作用、不写 `room_invitation_action`。派生只发生在读时，不回写 `room_invitation.state`；`expired` 邀请不再签发定位引用（见 B12）。
 
 | 动作 | 允许状态 | 效果 |
 | --- | --- | --- |

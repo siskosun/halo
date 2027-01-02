@@ -125,7 +125,14 @@ export class RoomReturns {
         );
         if (!found) return undefined;
         const { invitation, request } = found;
-        const state = deriveTodoState(invitation.state, request.state, room);
+        // #185: an expired invitation derives "expired" (invitation.expired)
+        // and therefore never gets a new reference.
+        const state = deriveTodoState(
+          invitation.state,
+          request.state,
+          room,
+          invitation.expired,
+        );
         if (state === "expired" || room.state === "ended" || !room.live)
           return undefined;
         const ref = "rr_" + randomBytes(24).toString("base64url");
@@ -218,7 +225,12 @@ export class RoomReturns {
         );
         if (!found) return undefined;
         const { invitation, request } = found;
-        const state = deriveTodoState(invitation.state, request.state, room);
+        const state = deriveTodoState(
+          invitation.state,
+          request.state,
+          room,
+          invitation.expired,
+        );
         // Expiry first: an expired reference only says "expired" and carries
         // no id (never reveals whether the room or another member exists).
         if (

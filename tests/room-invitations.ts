@@ -160,12 +160,18 @@ for (const state of todoStates) {
 }
 console.log("状态动作矩阵通过");
 
-// 状态推导
+// 状态推导（#185：邀请自身 expires 参与推导）
 for (const item of fixture.derive) {
+  assert.equal(
+    typeof item.expired,
+    "boolean",
+    "状态推导 fixture 须显式给出 expired: " + item.label,
+  );
   const got = deriveTodoState(
     item.stored as TodoState,
     item.request as string,
     item.room,
+    item.expired,
   );
   assert.equal(got, item.expect, "状态推导: " + item.label);
 }
@@ -1659,6 +1665,149 @@ try {
       assert.equal(laterReply.json().invitation.state, "done");
       assert.equal((await invitationRows(r3.roomId, "qa"))[0].state, "done");
       console.log("later 与重放通过");
+
+      // ========== 7b. 邀请过期（#185）：读时派生 expired、动作拒绝且零副作用 ==========
+      // 邀请期限可早于房间期限（房间续期或单独缩短邀请期限）：房间仍 live、
+      // 请求仍 active 时，服务端必须自行判定邀请过期，不依赖客户端本地时间。
+      const rExp = await openRoom("r-exp", { inviteLead: true });
+      const subExp = await submit(rExp.roomId, "dev", {
+        topicId: rExp.topicId,
+        requestId: "req-invite-expiry",
+        mode: "chain",
+        question: "邀请期限与动作边界",
+        targets: [{ uid: "qa" }, { uid: "lead" }],
+      });
+      assert.equal(subExp.result!.code, "ok", JSON.stringify(subExp));
+      const qaExpInv = (await inviteOf(
+        rExp.roomId,
+        "qa",
+        "req-invite-expiry",
+      ))!;
+      const leadExpInv = (await inviteOf(
+        rExp.roomId,
+        "lead",
+        "req-invite-expiry",
+      ))!;
+      assert(qaExpInv && leadExpInv, "链式两个目标各得一条邀请");
+      const expRev = await rev(rExp.roomId);
+      const expEvents = (await eventsOf(rExp.roomId)).length;
+      const expJobs = (await jobsOf(rExp.roomId)).length;
+      const expTurns = await sql(
+        useTurnsSql,
+        tenant,
+        rExp.roomId,
+        "req-invite-expiry",
+      );
+      // 仅提前邀请自身 expires：房间仍 live、请求仍 active
+      await sql(
+        "UPDATE room_invitation SET expires=clock_timestamp()-interval '1 minute' WHERE tenant=$1 AND room=$2 AND id=$3",
+        tenant,
+        rExp.roomId,
+        qaExpInv,
+      );
+      // 网页列表：过期邀请派生 expired（actions 为空），未过期邀请保持 pending
+      const expListRes = await getInv(rExp.roomId, qaH);
+      assert.equal(expListRes.statusCode, 200, expListRes.body);
+      const expList = expListRes.json().invitations as PrivateTodo[];
+      assert.equal(expList.length, 1, "只返回本人邀请");
+      assert.equal(expList[0].todoId, qaExpInv);
+      assert.equal(expList[0].state, "expired", "过期邀请派生为 expired");
+      assert.deepEqual(expList[0].actions, [], "expired 无允许动作");
+      assert(expList[0].expiresAtMs <= Date.now(), "expiresAtMs 已过期");
+      const leadListRes = await getInv(rExp.roomId, leadH);
+      assert.equal(leadListRes.statusCode, 200, leadListRes.body);
+      const leadTodo = (leadListRes.json().invitations as PrivateTodo[]).find(
+        (todo) => todo.todoId === leadExpInv,
+      )!;
+      assert.equal(leadTodo.state, "pending", "未过期邀请行为不变");
+      assert.deepEqual(leadTodo.actions, [...todoActionsByState.pending]);
+      // 设备 room_inbox 与网页同一派生
+      const expInbox = await inboxRpc(b, rExp.roomId);
+      assert.equal(expInbox.invitations[0].state, "expired");
+      assert.deepEqual(expInbox.invitations[0].actions, []);
+      // 派生只在读时发生，不回写存储态
+      assert.equal(
+        (await invitationRows(rExp.roomId, "qa"))[0].state,
+        "pending",
+      );
+      // 网页动作：五类动作一律 409 expired，响应邀请态为 expired、无允许动作
+      for (const denied of [
+        {
+          requestId: actId(),
+          expectedRevision: expRev,
+          action: "reply",
+          text: "过期邀请不回答",
+        },
+        { requestId: actId(), expectedRevision: expRev, action: "useAgent" },
+        { requestId: actId(), expectedRevision: expRev, action: "later" },
+        { requestId: actId(), expectedRevision: expRev, action: "decline" },
+        { requestId: actId(), expectedRevision: expRev, action: "withdraw" },
+      ]) {
+        const res = await postAct(rExp.roomId, qaExpInv, denied, qaH);
+        assert.equal(res.statusCode, 409, denied.action + ": " + res.body);
+        assert.equal(res.json().result.code, "expired", denied.action);
+        assert.equal(res.json().invitation.state, "expired", denied.action);
+        assert.deepEqual(res.json().invitation.actions, [], denied.action);
+      }
+      // 边界顺序：邀请过期优先于 stale_revision，旧版本同样回 expired
+      const expStale = await postAct(
+        rExp.roomId,
+        qaExpInv,
+        { requestId: actId(), expectedRevision: expRev + 99, action: "later" },
+        qaH,
+      );
+      assert.equal(expStale.statusCode, 409, expStale.body);
+      assert.equal(expStale.json().result.code, "expired");
+      // 设备 room_decide：HTTP 200，业务结果码 expired
+      const expDecide = await decideRpc(b, rExp.roomId, {
+        inviteId: qaExpInv,
+        requestId: actId(),
+        expectedRevision: expRev,
+        action: "reply",
+        text: "设备过期邀请不回答",
+      });
+      assert.equal(expDecide.result.code, "expired");
+      assert.equal(expDecide.invitation.state, "expired");
+      assert.deepEqual(expDecide.invitation.actions, []);
+      // 零副作用：无新事件/job/账本行/修订变化/轮次变化，存储态仍 pending
+      assert.equal(await rev(rExp.roomId), expRev, "过期拒绝不改房间版本");
+      assert.equal(
+        (await eventsOf(rExp.roomId)).length,
+        expEvents,
+        "过期拒绝不写事件",
+      );
+      assert.equal(
+        (await jobsOf(rExp.roomId)).length,
+        expJobs,
+        "过期拒绝不建 job",
+      );
+      assert.equal(
+        (await actionRows(rExp.roomId)).length,
+        0,
+        "过期拒绝不写动作账本",
+      );
+      assert.equal(
+        (await invitationRows(rExp.roomId, "qa"))[0].state,
+        "pending",
+        "过期拒绝不改存储态",
+      );
+      assert.deepEqual(
+        await sql(useTurnsSql, tenant, rExp.roomId, "req-invite-expiry"),
+        expTurns,
+        "过期拒绝不改轮次",
+      );
+      // 正例：同房未过期邀请动作不变（lead 稍后处理仍成功并写账本）
+      const leadLater = await postAct(
+        rExp.roomId,
+        leadExpInv,
+        { requestId: actId(), expectedRevision: expRev, action: "later" },
+        leadH,
+      );
+      assert.equal(leadLater.statusCode, 200, leadLater.body);
+      assert.equal(leadLater.json().result.code, "ok");
+      assert.equal(leadLater.json().invitation.state, "later");
+      assert.equal((await actionRows(rExp.roomId, "lead")).length, 1);
+      console.log("邀请过期派生与动作拒绝通过");
 
       // ========== 8. decline（游标内，chain）：暂停 + 固定文案 ==========
       const r4 = await openRoom("r4", { inviteLead: true });

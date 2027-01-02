@@ -223,6 +223,7 @@
       "label": "活跃房 pending 保持",
       "stored": "pending",
       "request": "active",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "pending"
     },
@@ -230,6 +231,7 @@
       "label": "活跃房 later 保持",
       "stored": "later",
       "request": "active",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "later"
     },
@@ -237,6 +239,7 @@
       "label": "活跃房 accepted 保持",
       "stored": "accepted",
       "request": "active",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "accepted"
     },
@@ -244,6 +247,7 @@
       "label": "房间暂停不推导过期",
       "stored": "pending",
       "request": "paused",
+      "expired": false,
       "room": { "live": true, "state": "paused", "reopen_required": false },
       "expect": "pending"
     },
@@ -251,6 +255,7 @@
       "label": "CTRL 协作暂停不推导过期",
       "stored": "accepted",
       "request": "paused",
+      "expired": false,
       "room": { "live": true, "state": "paused", "reopen_required": false },
       "expect": "accepted"
     },
@@ -258,6 +263,7 @@
       "label": "reopen_required 锁定即过期",
       "stored": "pending",
       "request": "active",
+      "expired": false,
       "room": { "live": true, "state": "paused", "reopen_required": true },
       "expect": "expired"
     },
@@ -265,6 +271,7 @@
       "label": "请求完成即 done",
       "stored": "pending",
       "request": "completed",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "done"
     },
@@ -272,6 +279,7 @@
       "label": "later 也随请求完成 done",
       "stored": "later",
       "request": "completed",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "done"
     },
@@ -279,6 +287,7 @@
       "label": "请求取消即过期",
       "stored": "pending",
       "request": "cancelled",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "expired"
     },
@@ -286,6 +295,7 @@
       "label": "请求失败即过期",
       "stored": "accepted",
       "request": "failed",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "expired"
     },
@@ -293,6 +303,7 @@
       "label": "草稿期保持存储态",
       "stored": "pending",
       "request": "draft",
+      "expired": false,
       "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "pending"
     },
@@ -300,6 +311,7 @@
       "label": "房间结束即过期",
       "stored": "pending",
       "request": "active",
+      "expired": false,
       "room": { "live": true, "state": "ended", "reopen_required": false },
       "expect": "expired"
     },
@@ -307,6 +319,7 @@
       "label": "房间过期即过期",
       "stored": "later",
       "request": "active",
+      "expired": false,
       "room": { "live": false, "state": "active", "reopen_required": false },
       "expect": "expired"
     },
@@ -314,6 +327,7 @@
       "label": "存储 done 恒为 done",
       "stored": "done",
       "request": "cancelled",
+      "expired": false,
       "room": { "live": false, "state": "ended", "reopen_required": true },
       "expect": "done"
     },
@@ -321,6 +335,7 @@
       "label": "存储 declined 恒原样",
       "stored": "declined",
       "request": "cancelled",
+      "expired": false,
       "room": { "live": false, "state": "ended", "reopen_required": true },
       "expect": "declined"
     },
@@ -328,7 +343,88 @@
       "label": "存储 withdrawn 恒原样",
       "stored": "withdrawn",
       "request": "failed",
+      "expired": false,
       "room": { "live": false, "state": "ended", "reopen_required": false },
+      "expect": "withdrawn"
+    },
+    {
+      "label": "邀请过期即 expired（活跃房）",
+      "stored": "pending",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "邀请过期 later 亦 expired",
+      "stored": "later",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "邀请过期 accepted 亦 expired",
+      "stored": "accepted",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "邀请过期先于请求暂停",
+      "stored": "pending",
+      "request": "paused",
+      "expired": true,
+      "room": { "live": true, "state": "paused", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "邀请过期先于草稿态",
+      "stored": "pending",
+      "request": "draft",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "expired"
+    },
+    {
+      "label": "邀请过期先于锁定",
+      "stored": "accepted",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "paused", "reopen_required": true },
+      "expect": "expired"
+    },
+    {
+      "label": "请求完成优先于邀请过期",
+      "stored": "pending",
+      "request": "completed",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "done"
+    },
+    {
+      "label": "存储 done 不因邀请过期改变",
+      "stored": "done",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "done"
+    },
+    {
+      "label": "存储 declined 不因邀请过期改变",
+      "stored": "declined",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
+      "expect": "declined"
+    },
+    {
+      "label": "存储 withdrawn 不因邀请过期改变",
+      "stored": "withdrawn",
+      "request": "active",
+      "expired": true,
+      "room": { "live": true, "state": "active", "reopen_required": false },
       "expect": "withdrawn"
     }
   ],
