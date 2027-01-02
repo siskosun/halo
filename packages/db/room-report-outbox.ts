@@ -470,12 +470,21 @@ async function resolveFinal(
   return current;
 }
 
+// Receipt contract (#184): the fields that answer "which submission is this
+// receipt for" (kind, phase, terminalBasis, artifactVersion, policyVersion)
+// always come from the row that carries this sourceEventId; the fields that
+// answer "how did the server finally handle it" (state, attempts, remoteId,
+// needsCheck, uuid, snapshot) come from the final target row after following
+// merged_into. On a merged receipt `submitted` is that submission row, so a
+// strict device check against its own payload holds; when `submitted` is
+// omitted (never merged, or row === submission) the receipt is unchanged.
 async function receiptFor(
   tx: PoolClient,
   tenant: string,
   row: ReportOutboxRow,
   sourceEventId: string | undefined,
   merged: boolean,
+  submitted?: ReportOutboxRow,
 ): Promise<ReportReceipt> {
   const snapshot = await confirmedSnapshot(
     tx,
@@ -484,16 +493,17 @@ async function receiptFor(
     row.report,
     row.audience,
   );
+  const who = merged && submitted ? submitted : row;
   return {
     reportId: row.report,
     sourceEventId: sourceEventId ?? row.source_event_id,
     audience: row.audience,
-    kind: row.kind,
+    kind: who.kind,
     state: row.state,
-    phase: row.phase,
-    ...(row.terminal_basis ? { terminalBasis: row.terminal_basis } : {}),
-    artifactVersion: row.artifact_version,
-    policyVersion: row.policy_version,
+    phase: who.phase,
+    ...(who.terminal_basis ? { terminalBasis: who.terminal_basis } : {}),
+    artifactVersion: who.artifact_version,
+    policyVersion: who.policy_version,
     attempts: row.attempts,
     remoteId: row.remote_id,
     needsCheck: row.needs_check,
@@ -859,6 +869,7 @@ export async function reportSubmitTx(
         finalRow,
         keyRow.source_event_id,
         finalRow.id !== keyRow.id,
+        keyRow,
       ),
     };
   }
@@ -890,6 +901,7 @@ export async function reportSubmitTx(
           finalRow,
           approved.source_event_id,
           finalRow.id !== approved.id,
+          approved,
         ),
       };
     }
@@ -1008,6 +1020,7 @@ export async function reportSubmitTx(
         mergedReceiptTarget,
         mergedRow.source_event_id,
         true,
+        mergedRow,
       ),
     };
   }
@@ -1121,6 +1134,7 @@ async function resolveUniqueConflict(
         finalRow,
         keyRow.source_event_id,
         finalRow.id !== keyRow.id,
+        keyRow,
       ),
     };
   }
@@ -1166,6 +1180,7 @@ async function resolveUniqueConflict(
         finalRow,
         manual.source_event_id,
         finalRow.id !== manual.id,
+        manual,
       ),
     };
   }
@@ -1234,14 +1249,14 @@ export async function reportReceiptQuery(
     reportId,
     sourceEventId,
     state: finalRow.state,
-    kind: finalRow.kind,
+    // Same split as receiptFor (#184): this sourceEventId's submission owns
+    // the identity fields, the final target row owns the delivery facts.
+    kind: chosen.kind,
     audience: finalRow.audience,
-    phase: finalRow.phase,
-    ...(finalRow.terminal_basis
-      ? { terminalBasis: finalRow.terminal_basis }
-      : {}),
-    artifactVersion: finalRow.artifact_version,
-    policyVersion: finalRow.policy_version,
+    phase: chosen.phase,
+    ...(chosen.terminal_basis ? { terminalBasis: chosen.terminal_basis } : {}),
+    artifactVersion: chosen.artifact_version,
+    policyVersion: chosen.policy_version,
     attempts: finalRow.attempts,
     remoteId: finalRow.remote_id,
     needsCheck: finalRow.needs_check,

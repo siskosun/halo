@@ -1131,10 +1131,19 @@ try {
       assert.equal(rb1Replay.receipt.merged, true);
       assert.equal(rb1Replay.receipt.uuid, rbPending[0].uuid);
       assert.equal(rb1Replay.receipt.state, "pending");
+      // #184：重放回执的身份字段=该提交（progress/artifactVersion 1），不取目标行。
+      assert.equal(rb1Replay.receipt.kind, "progress");
+      assert.equal(rb1Replay.receipt.phase, "progress");
+      assert.equal(rb1Replay.receipt.artifactVersion, 1);
+      assert.equal(rb1Replay.receipt.policyVersion, 1);
+      assert.equal(rb1Replay.receipt.terminalBasis, undefined);
       const rb1Query = await receiptQuery(devDevice, RB, "rb-1");
       assert.equal(rb1Query.merged, true);
       assert.equal(rb1Query.mergedInto, rbPending[0].id);
       assert.equal(rb1Query.uuid, rbPending[0].uuid);
+      assert.equal(rb1Query.artifactVersion, 1);
+      assert.equal(rb1Query.phase, "progress");
+      assert.equal(rb1Query.terminalBasis, undefined);
       await tick();
       assert.equal(reportMessages("RB ").length, 1, "飞书恰一条");
       assert(reportMessages("RB ")[0].text.includes("RB 进度三"));
@@ -1221,6 +1230,7 @@ try {
       assert.equal(re1.receipt.remoteId, null);
       const re2 = await submit(devDevice, RE, {
         sourceEventId: "re-2",
+        artifactVersion: 2,
         occurredAt: t0,
         summary: { heading: "RE 进度二" },
       });
@@ -1228,13 +1238,25 @@ try {
       assert.equal(re2.receipt.state, "delivered");
       assert.equal(re2.receipt.merged, true);
       assert.equal(re2.receipt.uuid, re1.receipt.uuid);
+      // #184：合并回执的版本/阶段字段描述本次提交，投递事实与快照仍属目标旧行。
+      assert.equal(re2.receipt.artifactVersion, 2);
+      assert.equal(re2.receipt.policyVersion, 1);
+      assert.equal(re2.receipt.phase, "progress");
+      assert.equal(re2.receipt.terminalBasis, undefined);
+      assert.equal(re2.receipt.snapshot.round, 1);
+      assert.equal(re2.receipt.snapshot.artifactVersion, 1);
       const re3 = await submit(devDevice, RE, {
         sourceEventId: "re-3",
+        artifactVersion: 3,
         occurredAt: t0,
         summary: { heading: "RE 进度三" },
       });
       assert.equal(re3.code, "ok");
       assert.equal(re3.receipt.uuid, re1.receipt.uuid);
+      assert.equal(re3.receipt.artifactVersion, 3);
+      assert.equal(re3.receipt.state, "delivered");
+      assert.equal(re3.receipt.snapshot.round, 1);
+      assert.equal(re3.receipt.snapshot.artifactVersion, 1);
       let reRows = await outboxRows(RE);
       assert.equal(
         reRows.filter((row) => row.state === "delivered").length,
@@ -1260,6 +1282,290 @@ try {
       assert.equal(reSnap!.occurredAtMs, t0 + 10000);
       assert.equal(reportMessages("RE ").length, 0, "room 受众不产生外发");
       console.log("room 受众合并与阶段变化即时生效通过");
+
+      // ---------- 7b. 合并窗口回执字段归属（#184：身份字段=本次提交，投递事实=最终目标行） ----------
+      const RMG = await createReport({ mode: "live", trigger: "on_progress" });
+      const rmg1 = await submit(devDevice, RMG, {
+        sourceEventId: "rmg-1",
+        occurredAt: t0,
+        summary: { heading: "RMG 进度一" },
+      });
+      assert.equal(rmg1.code, "ok");
+      assert.equal(rmg1.outcome, "accepted");
+      assert.equal(rmg1.receipt.state, "pending");
+      await tick();
+      const rmgRowsFirst = await outboxRows(RMG);
+      assert.equal(rmgRowsFirst.length, 1);
+      assert.equal(rmgRowsFirst[0].state, "delivered");
+      const rmgTarget = rmgRowsFirst[0];
+      const rmgMsgs = reportMessages("RMG ").length;
+      assert.equal(rmgMsgs, 1);
+      const rmgPublicFirst = await publicRows(RMG);
+      assert.equal(rmgPublicFirst.length, 1);
+      assert.equal(Number(rmgPublicFirst[0].round), 1);
+      // 1) 窗口内（t0+1000 < 60000）同阶段新版本：accepted + merged 回执，身份字段=本次提交。
+      const rmg2 = await submit(devDevice, RMG, {
+        sourceEventId: "rmg-2",
+        artifactVersion: 2,
+        occurredAt: t0 + 1000,
+        summary: { heading: "RMG 进度二" },
+      });
+      assert.equal(rmg2.code, "ok");
+      assert.equal(rmg2.outcome, "accepted");
+      const rmg2Receipt = rmg2.receipt;
+      assert.equal(rmg2Receipt.merged, true);
+      assert.equal(rmg2Receipt.state, "delivered");
+      assert.equal(rmg2Receipt.kind, "progress");
+      assert.equal(rmg2Receipt.phase, "progress");
+      assert.equal(rmg2Receipt.artifactVersion, 2, "回执版本=本次提交版本");
+      assert.equal(rmg2Receipt.policyVersion, 1);
+      assert.equal(rmg2Receipt.terminalBasis, undefined);
+      assert.equal("terminalBasis" in rmg2Receipt, false);
+      assert.equal(rmg2Receipt.uuid, rmgTarget.uuid);
+      assert.equal(rmg2Receipt.sourceEventId, "rmg-2");
+      assert.equal(rmg2Receipt.attempts, rmgTarget.attempts);
+      assert.equal(rmg2Receipt.remoteId, rmgTarget.remote_id);
+      assert.equal(rmg2Receipt.snapshot.round, 1, "公开快照仍为目标旧行");
+      assert.equal(rmg2Receipt.snapshot.artifactVersion, 1);
+      assert.equal(rmg2Receipt.snapshot.phase, "progress");
+      // 2) 按同 sourceEventId 查回执：身份字段仍=本次提交，mergedInto=最终目标行。
+      const rmg2Query = await receiptQuery(devDevice, RMG, "rmg-2");
+      assert.equal(rmg2Query.merged, true);
+      assert.equal(rmg2Query.mergedInto, rmgTarget.id);
+      assert.equal(rmg2Query.state, "delivered");
+      assert.equal(rmg2Query.kind, "progress");
+      assert.equal(rmg2Query.phase, "progress");
+      assert.equal(rmg2Query.artifactVersion, 2);
+      assert.equal(rmg2Query.policyVersion, 1);
+      assert.equal(rmg2Query.terminalBasis, undefined);
+      assert.equal(rmg2Query.uuid, rmgTarget.uuid);
+      assert.equal(rmg2Query.attempts, rmgTarget.attempts);
+      assert.equal(rmg2Query.remoteId, rmgTarget.remote_id);
+      assert.equal(rmg2Query.snapshot.round, 1);
+      assert.equal(rmg2Query.snapshot.artifactVersion, 1);
+      // 3) 目标行、公开快照与飞书消息均不变；outbox 只多一条 merged 行。
+      const rmgRowsMerged = await outboxRows(RMG);
+      assert.equal(rmgRowsMerged.length, rmgRowsFirst.length + 1);
+      assert.deepEqual(
+        rmgRowsMerged.find((row) => row.id === rmgTarget.id),
+        rmgTarget,
+        "已送达目标行逐字段不变",
+      );
+      const rmgMergedRow = rmgRowsMerged.find(
+        (row) => row.id !== rmgTarget.id,
+      )!;
+      assert.equal(rmgMergedRow.state, "merged");
+      assert.equal(rmgMergedRow.merged_into, rmgTarget.id);
+      assert.equal(rmgMergedRow.artifact_version, 2);
+      assert.equal(rmgMergedRow.source_event_id, "rmg-2");
+      assert.equal(rmgMergedRow.channel, "web");
+      assert.deepEqual(
+        await publicRows(RMG),
+        rmgPublicFirst,
+        "合并路径不写公开快照、不推进 round",
+      );
+      assert.equal(
+        reportMessages("RMG ").length,
+        rmgMsgs,
+        "合并路径不新增外发",
+      );
+      // 4) 同 key 重放该 merged 提交：replayed，仍 merged:true，身份=该提交、投递事实=目标行。
+      const rmg2Replay = await submit(devDevice, RMG, {
+        sourceEventId: "rmg-2",
+        artifactVersion: 2,
+        occurredAt: t0 + 1000,
+        summary: { heading: "RMG 进度二" },
+      });
+      assert.equal(rmg2Replay.code, "replayed");
+      assert.equal(rmg2Replay.outcome, "replayed");
+      assert.equal(rmg2Replay.receipt.merged, true);
+      assert.equal(rmg2Replay.receipt.artifactVersion, 2);
+      assert.equal(rmg2Replay.receipt.policyVersion, 1);
+      assert.equal(rmg2Replay.receipt.phase, "progress");
+      assert.equal(rmg2Replay.receipt.kind, "progress");
+      assert.equal(rmg2Replay.receipt.terminalBasis, undefined);
+      assert.equal(rmg2Replay.receipt.state, "delivered");
+      assert.equal(rmg2Replay.receipt.uuid, rmgTarget.uuid);
+      assert.equal(rmg2Replay.receipt.snapshot.round, 1);
+      assert.equal(rmg2Replay.receipt.snapshot.artifactVersion, 1);
+      assert.equal((await outboxRows(RMG)).length, rmgRowsMerged.length);
+      // 5) 窗口外（≥60000ms）同阶段提交不合并：回执描述本次新行并推进公开快照。
+      const rmg3 = await submit(devDevice, RMG, {
+        sourceEventId: "rmg-3",
+        artifactVersion: 3,
+        occurredAt: t0 + REPORT_MERGE_WINDOW_MS + 1000,
+        summary: { heading: "RMG 窗口外" },
+      });
+      assert.equal(rmg3.code, "ok");
+      assert.equal(rmg3.outcome, "delivered");
+      assert.equal(rmg3.receipt.merged, undefined);
+      assert.equal(rmg3.receipt.state, "delivered");
+      assert.equal(rmg3.receipt.kind, "progress");
+      assert.equal(rmg3.receipt.phase, "progress");
+      assert.equal(rmg3.receipt.artifactVersion, 3);
+      assert.notEqual(rmg3.receipt.uuid, rmgTarget.uuid);
+      assert.equal(rmg3.receipt.snapshot.round, 2);
+      assert.equal(rmg3.receipt.snapshot.artifactVersion, 3);
+      // 跨阶段（progress→blocked）不合并：回执描述本次提交本身，不回退目标行。
+      const rmg4 = await submit(devDevice, RMG, {
+        sourceEventId: "rmg-4",
+        artifactVersion: 4,
+        phase: "blocked",
+        occurredAt: t0 + REPORT_MERGE_WINDOW_MS + 2000,
+        summary: { heading: "RMG 跨阶段" },
+      });
+      assert.equal(rmg4.code, "ok");
+      assert.equal(rmg4.outcome, "delivered");
+      assert.equal(rmg4.receipt.merged, undefined);
+      assert.equal(rmg4.receipt.kind, "progress");
+      assert.equal(rmg4.receipt.phase, "blocked");
+      assert.equal(rmg4.receipt.artifactVersion, 4);
+      assert.equal(rmg4.receipt.snapshot.round, 3);
+      assert.equal(rmg4.receipt.snapshot.phase, "blocked");
+      assert.equal(rmg4.receipt.snapshot.artifactVersion, 4);
+      console.log(
+        "窗口内合并回执：身份=本次提交、投递事实=目标行，窗口外/跨阶段不合并通过",
+      );
+
+      // ---------- 7c. 合并回执指向尚未送达的 pending 目标（#184） ----------
+      const RMP = await createReport({ mode: "live", trigger: "on_progress" });
+      const rmp1 = await submit(devDevice, RMP, {
+        sourceEventId: "rmp-1",
+        artifactVersion: 1,
+        occurredAt: t0,
+        summary: { heading: "RMP 目标进度" },
+      });
+      assert.equal(rmp1.code, "ok");
+      assert.equal(rmp1.receipt.state, "pending");
+      // 更早 occurredAt 的提交折叠进未送达 pending 目标：回执 state=pending、身份=本次提交。
+      const rmp0 = await submit(devDevice, RMP, {
+        sourceEventId: "rmp-0",
+        artifactVersion: 2,
+        occurredAt: t0 - 5000,
+        summary: { heading: "RMP 更早进度" },
+      });
+      assert.equal(rmp0.code, "ok");
+      assert.equal(rmp0.outcome, "accepted");
+      assert.equal(rmp0.receipt.merged, true);
+      assert.equal(rmp0.receipt.state, "pending");
+      assert.equal(rmp0.receipt.kind, "progress");
+      assert.equal(rmp0.receipt.phase, "progress");
+      assert.equal(rmp0.receipt.artifactVersion, 2);
+      assert.equal(rmp0.receipt.policyVersion, 1);
+      assert.equal(rmp0.receipt.terminalBasis, undefined);
+      assert.equal(rmp0.receipt.uuid, rmp1.receipt.uuid);
+      assert.equal(rmp0.receipt.snapshot, undefined);
+      const rmpRows = await outboxRows(RMP);
+      assert.equal(rmpRows.length, 2);
+      const rmpTarget = rmpRows.find((row) => row.source_event_id === "rmp-1")!;
+      const rmpMerged = rmpRows.find((row) => row.source_event_id === "rmp-0")!;
+      assert.equal(rmpTarget.state, "pending");
+      assert.equal(rmpMerged.state, "merged");
+      assert.equal(rmpMerged.merged_into, rmpTarget.id);
+      const rmp0PendingQuery = await receiptQuery(devDevice, RMP, "rmp-0");
+      assert.equal(rmp0PendingQuery.merged, true);
+      assert.equal(rmp0PendingQuery.mergedInto, rmpTarget.id);
+      assert.equal(rmp0PendingQuery.state, "pending");
+      assert.equal(rmp0PendingQuery.artifactVersion, 2);
+      assert.equal(rmp0PendingQuery.phase, "progress");
+      assert.equal(rmp0PendingQuery.snapshot, undefined);
+      // 假飞书 worker 送达目标行后：GET 回执收敛 delivered，身份字段仍是本次提交。
+      await tick();
+      assert.equal(reportMessages("RMP ").length, 1);
+      assert(reportMessages("RMP ")[0].text.includes("RMP 目标进度"));
+      assert.equal(reportMessages("RMP 更早进度").length, 0);
+      const rmp0DoneQuery = await receiptQuery(devDevice, RMP, "rmp-0");
+      assert.equal(rmp0DoneQuery.state, "delivered");
+      assert.equal(rmp0DoneQuery.merged, true);
+      assert.equal(rmp0DoneQuery.mergedInto, rmpTarget.id);
+      assert.equal(rmp0DoneQuery.kind, "progress");
+      assert.equal(rmp0DoneQuery.phase, "progress");
+      assert.equal(rmp0DoneQuery.artifactVersion, 2);
+      assert.equal(rmp0DoneQuery.policyVersion, 1);
+      assert.equal(rmp0DoneQuery.terminalBasis, undefined);
+      assert.equal(rmp0DoneQuery.uuid, rmp1.receipt.uuid);
+      assert.equal(rmp0DoneQuery.snapshot.round, 1);
+      assert.equal(rmp0DoneQuery.snapshot.artifactVersion, 1);
+      assert.equal(rmp0DoneQuery.snapshot.phase, "progress");
+      console.log(
+        "pending 目标合并回执：state 随目标行收敛，身份字段保持本次提交通过",
+      );
+
+      // ---------- 7d. 被新提交取代的旧 pending 行按自身 sourceEventId 查回执（#184 附带修复） ----------
+      const RMS = await createReport({ mode: "live", trigger: "on_progress" });
+      const rms1 = await submit(devDevice, RMS, {
+        sourceEventId: "rms-1",
+        artifactVersion: 1,
+        occurredAt: t0,
+        summary: { heading: "RMS 旧进度" },
+      });
+      assert.equal(rms1.code, "ok");
+      assert.equal(rms1.receipt.state, "pending");
+      // 窗口内同阶段新版本：旧 pending 行降级 merged 指向新行，新行独自待发（自身回执不合并）。
+      const rms2 = await submit(devDevice, RMS, {
+        sourceEventId: "rms-2",
+        artifactVersion: 2,
+        occurredAt: t0 + 1000,
+        summary: { heading: "RMS 新进度" },
+      });
+      assert.equal(rms2.code, "ok");
+      assert.equal(rms2.outcome, "accepted");
+      assert.equal(rms2.receipt.merged, undefined);
+      assert.equal(rms2.receipt.state, "pending");
+      assert.equal(rms2.receipt.artifactVersion, 2);
+      assert.equal(rms2.receipt.phase, "progress");
+      const rmsRows = await outboxRows(RMS);
+      assert.equal(rmsRows.length, 2);
+      const rmsOld = rmsRows.find((row) => row.source_event_id === "rms-1")!;
+      const rmsNew = rmsRows.find((row) => row.source_event_id === "rms-2")!;
+      assert.equal(rmsOld.state, "merged");
+      assert.equal(rmsOld.merged_into, rmsNew.id);
+      assert.equal(rmsOld.channel, "web");
+      assert.equal(rmsNew.state, "pending");
+      // 旧行按自身 sourceEventId：身份字段=旧提交（artifactVersion 1，不再是新行版本），投递事实=新行。
+      const rmsOldPending = await receiptQuery(devDevice, RMS, "rms-1");
+      assert.equal(rmsOldPending.merged, true);
+      assert.equal(rmsOldPending.mergedInto, rmsNew.id);
+      assert.equal(rmsOldPending.state, "pending");
+      assert.equal(
+        rmsOldPending.artifactVersion,
+        1,
+        "旧行回执不得返回新行版本",
+      );
+      assert.equal(rmsOldPending.policyVersion, 1);
+      assert.equal(rmsOldPending.kind, "progress");
+      assert.equal(rmsOldPending.phase, "progress");
+      assert.equal(rmsOldPending.terminalBasis, undefined);
+      assert.equal(rmsOldPending.uuid, rms2.receipt.uuid);
+      await tick();
+      assert.equal(reportMessages("RMS ").length, 1);
+      assert(reportMessages("RMS ")[0].text.includes("RMS 新进度"));
+      assert.equal(reportMessages("RMS 旧进度").length, 0);
+      const rmsOldDone = await receiptQuery(devDevice, RMS, "rms-1");
+      assert.equal(rmsOldDone.state, "delivered");
+      assert.equal(rmsOldDone.merged, true);
+      assert.equal(rmsOldDone.mergedInto, rmsNew.id);
+      assert.equal(rmsOldDone.kind, "progress");
+      assert.equal(rmsOldDone.phase, "progress");
+      assert.equal(rmsOldDone.artifactVersion, 1);
+      assert.equal(rmsOldDone.terminalBasis, undefined);
+      assert.equal(rmsOldDone.uuid, rms2.receipt.uuid);
+      assert.equal(rmsOldDone.snapshot.round, 1);
+      assert.equal(rmsOldDone.snapshot.artifactVersion, 2);
+      assert.equal(rmsOldDone.snapshot.phase, "progress");
+      // 新行按自身 sourceEventId 查回执：非合并回执，逐字段与新提交一致。
+      const rmsNewDone = await receiptQuery(devDevice, RMS, "rms-2");
+      assert.equal(rmsNewDone.merged, undefined);
+      assert.equal(rmsNewDone.mergedInto, undefined);
+      assert.equal(rmsNewDone.state, "delivered");
+      assert.equal(rmsNewDone.kind, "progress");
+      assert.equal(rmsNewDone.phase, "progress");
+      assert.equal(rmsNewDone.artifactVersion, 2);
+      assert.equal(rmsNewDone.snapshot.round, 1);
+      assert.equal(rmsNewDone.snapshot.artifactVersion, 2);
+      console.log(
+        "被取代的旧 pending 行按自身 sourceEventId 返回自身身份字段、投递事实随最终行通过",
+      );
 
       // ---------- 8. 首条未发无假历史（RF） ----------
       const RF = await createReport({ mode: "live", trigger: "on_progress" });
