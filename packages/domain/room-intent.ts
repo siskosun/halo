@@ -1738,3 +1738,139 @@ export function parseReportSwitch(input: {
     };
   return { kind: "none" };
 }
+
+// D03 (#164): 自然语言指定接力临时分工。纯函数、无时钟、无 I/O、无新依赖：
+// 只把已鉴权的发言里「名字 + 角色词」的短句映射到候选成员，不猜未知名、
+// 不替他人同意，也不产生任何授权写入。目的与验收仍由发起人在表单里确认。
+export type RelayDraftRole = "tester" | "fixer" | "acceptor";
+export type RelayDraftCandidate = {
+  uid: string;
+  name: string;
+  aliases?: string[];
+};
+export type RelayDraftRoleParse = {
+  uid?: string;
+  ambiguous: boolean;
+  unknown: string[];
+};
+export type RelayInstructionResult =
+  | { kind: "none" }
+  | {
+      kind: "parsed";
+      assignments: Partial<Record<RelayDraftRole, string>>;
+      roles: Record<RelayDraftRole, RelayDraftRoleParse>;
+      goal: string;
+      ignored: string[];
+    };
+
+const RELAY_ROLE_WORDS: readonly [RelayDraftRole, RegExp][] = [
+  ["acceptor", /验收|核对|审核|把关/u],
+  ["fixer", /修订|修复|修改|整改|改正|修正/u],
+  ["tester", /首测|初测|测试|复现|复核|验证/u],
+];
+
+export function parseRelayInstruction(
+  text: string,
+  candidates: readonly RelayDraftCandidate[],
+): RelayInstructionResult {
+  if (typeof text !== "string") return { kind: "none" };
+  const raw = text.slice(0, 4000);
+  const named: { name: string; uid: string }[] = [];
+  for (const candidate of candidates ?? []) {
+    if (
+      !candidate ||
+      typeof candidate.uid !== "string" ||
+      !candidate.uid ||
+      typeof candidate.name !== "string"
+    )
+      continue;
+    for (const name of [candidate.name, ...(candidate.aliases ?? [])]) {
+      if (typeof name !== "string") continue;
+      const trimmed = name.trim();
+      if (trimmed) named.push({ name: trimmed, uid: candidate.uid });
+    }
+  }
+  named.sort((a, b) => b.name.length - a.name.length);
+  const emptyRole = (): RelayDraftRoleParse => ({
+    ambiguous: false,
+    unknown: [],
+  });
+  const roles: Record<RelayDraftRole, RelayDraftRoleParse> = {
+    tester: emptyRole(),
+    fixer: emptyRole(),
+    acceptor: emptyRole(),
+  };
+  const seenNames: Partial<Record<RelayDraftRole, Set<string>>> = {};
+  const clauses = raw
+    .split(/[，,、;；\n。.!！?？]+/u)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  let sawRoleClause = false;
+  const ignored: string[] = [];
+  const goalMatch = /目标[:：]\s*([^\n]{1,2000})/u.exec(raw);
+  const goal = goalMatch ? goalMatch[1].trim() : "";
+  for (const clause of clauses) {
+    let role: RelayDraftRole | undefined;
+    for (const [key, pattern] of RELAY_ROLE_WORDS) {
+      if (pattern.test(clause)) {
+        role = key;
+        break;
+      }
+    }
+    if (!role) {
+      if (clause !== goalMatch?.[0]) ignored.push(clause.slice(0, 120));
+      continue;
+    }
+    sawRoleClause = true;
+    const covered: { start: number; end: number }[] = [];
+    const uids = new Set<string>();
+    for (const item of named) {
+      let from = 0;
+      while (from <= clause.length) {
+        const index = clause.indexOf(item.name, from);
+        if (index < 0) break;
+        const end = index + item.name.length;
+        const overlaps = covered.some(
+          (span) => index < span.end && end > span.start,
+        );
+        if (!overlaps) {
+          covered.push({ start: index, end });
+          uids.add(item.uid);
+        }
+        from = index + 1;
+      }
+    }
+    const parse = roles[role];
+    if (!uids.size) {
+      parse.unknown.push(clause.slice(0, 120));
+      continue;
+    }
+    if (uids.size > 1) {
+      parse.ambiguous = true;
+      delete parse.uid;
+      delete seenNames[role];
+      continue;
+    }
+    const uid = [...uids][0];
+    if (parse.ambiguous) continue;
+    const seen = (seenNames[role] ??= new Set());
+    if (parse.uid !== undefined && parse.uid !== uid) {
+      parse.ambiguous = true;
+      delete parse.uid;
+      continue;
+    }
+    seen.add(uid);
+    parse.uid = uid;
+  }
+  if (!sawRoleClause) return { kind: "none" };
+  const assignments: Partial<Record<RelayDraftRole, string>> = {};
+  for (const role of ["tester", "fixer", "acceptor"] as const)
+    if (roles[role].uid !== undefined) assignments[role] = roles[role].uid;
+  return {
+    kind: "parsed",
+    assignments,
+    roles,
+    goal: goal.slice(0, 2000),
+    ignored,
+  };
+}

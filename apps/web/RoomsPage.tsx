@@ -42,6 +42,7 @@ import {
 import { RoomInbox, returnNotices, useInbox } from "./RoomInbox.tsx";
 import { RoomOriginPanel } from "./RoomOriginPanel.tsx";
 import { RoomReportPanel } from "./RoomReportPanel.tsx";
+import { RoomRelayPanel, type RelayPick } from "./RoomRelayPanel.tsx";
 import {
   audiencePreview,
   policyText,
@@ -696,6 +697,9 @@ function Messages({
   taskReady,
   taskCountOf,
   onShowTasks,
+  onRelay,
+  relayReady,
+  relayCreate,
 }: {
   events: RoomEvent[] | undefined;
   onPick?: (event: RoomEvent) => void;
@@ -703,6 +707,9 @@ function Messages({
   taskReady?: boolean;
   taskCountOf?: (event: RoomEvent) => number;
   onShowTasks?: (event: RoomEvent) => void;
+  onRelay?: (event: RoomEvent) => void;
+  relayReady?: boolean;
+  relayCreate?: boolean;
 }) {
   const list = useRef<HTMLOListElement>(null);
   const bottom = useRef(true);
@@ -792,6 +799,22 @@ function Messages({
                   {(taskCountOf?.(e) ?? 0) > 1
                     ? "查看任务 (" + taskCountOf?.(e) + ")"
                     : "查看任务"}
+                </button>
+              )}
+              {onRelay && relayReady && relayCreate && (
+                <button
+                  type="button"
+                  className="rooms-pick rooms-relay-pick"
+                  aria-label={"转接力 #" + e.seq}
+                  disabled={e.delivery !== "delivered"}
+                  title={
+                    e.delivery === "delivered"
+                      ? "从这条已投递消息发起接力草稿"
+                      : "投递未确认，暂不可发起接力"
+                  }
+                  onClick={() => onRelay(e)}
+                >
+                  转接力
                 </button>
               )}
             </div>
@@ -1205,6 +1228,10 @@ function Discussion({
   // T05 (#137): 转任务来源引用与任务面板定位，和提问引用 pick 彼此独立。
   const [taskPick, setTaskPick] = useState<TaskPick>();
   const taskNonce = useRef(0);
+  // D03 (#164): 转接力来源引用与能力（创建是否开启）。
+  const [relayPick, setRelayPick] = useState<RelayPick>();
+  const relayNonce = useRef(0);
+  const [relayCreate, setRelayCreate] = useState(false);
   const [tasks, setTasks] = useState<RoomTaskView[]>([]);
   const [taskFocus, setTaskFocus] = useState<{
     seq: number;
@@ -1568,6 +1595,17 @@ function Discussion({
       nonce: taskNonce.current,
     });
   };
+  // D03 (#164): 把已投递消息交给接力面板成为发起草稿的来源引用。
+  const handleRelay = (event: RoomEvent) => {
+    if (!topicId || !member || ended) return;
+    relayNonce.current += 1;
+    setRelayPick({
+      topicId,
+      sourceSeq: event.seq,
+      text: cutRoomText(event.text ?? "", 2000),
+      nonce: relayNonce.current,
+    });
+  };
   const taskEntry =
     collab && member && !ended && !!topicId && view === "form" && !newTopic;
   const observer = role === "observer";
@@ -1755,6 +1793,9 @@ function Discussion({
                   }
                 : undefined
             }
+            onRelay={taskEntry ? handleRelay : undefined}
+            relayReady={taskEntry}
+            relayCreate={relayCreate}
           />
           {collab && (
             <RoomRequestPanel
@@ -1900,6 +1941,26 @@ function Discussion({
             onRevoke={revoke}
             focus={taskFocus}
             onTasks={setTasks}
+          />
+        )}
+        {collab && (
+          <RoomRelayPanel
+            uid={uid}
+            room={room}
+            path={path}
+            topicId={topicId}
+            topics={topics}
+            events={events}
+            role={role}
+            member={member}
+            observer={observer}
+            ended={ended}
+            pick={relayPick}
+            onPickConsumed={() => setRelayPick(undefined)}
+            onSelectTopic={chooseTopic}
+            onChanged={collabChanged}
+            onRevoke={revoke}
+            onCapability={setRelayCreate}
           />
         )}
         {originPanel && (

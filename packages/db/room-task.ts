@@ -2482,3 +2482,7 @@ export class RoomTasks {
     );
   }
 }
+
+// D03 (#164): the relay web escalate-to-human entry reuses the T01 create
+// transaction unchanged (same validation, ledger and idempotency).
+export { createInTx as taskCreateInTx };

@@ -62,6 +62,13 @@ import {
   artifactListQuery,
   artifactShare,
 } from "../../packages/db/room-artifact.ts";
+import { RoomRelayWeb } from "../../packages/db/room-relay-web.ts";
+import { relayEnabled } from "../../packages/db/room-relay.ts";
+import {
+  relayCodeStatus,
+  relayWebAction,
+  relayWebPropose,
+} from "../../packages/domain/room-relay.ts";
 
 export type RoomSource = {
   tenantKey: string;
@@ -164,6 +171,7 @@ export function registerRoomWeb(
   const origins = new RoomOrigins(db, source.tenantKey);
   const returns = new RoomReturns(db);
   const tasks = new RoomTasks(db);
+  const relays = new RoomRelayWeb(db);
   async function route(r: FastifyRequest, reply: FastifyReply) {
     const write = r.method === "POST";
     const user = await session(r, reply, write).catch(() => undefined);
@@ -464,6 +472,50 @@ export function registerRoomWeb(
         reply.code(artifactCodeStatus(result.code));
       return result;
     }
+    // D03 (#164): bounded relay web entry. GET is read-only evidence while the
+    // shared relay switch is on; POST propose and actions are a new capability
+    // that defaults off (WB_ROOM_RELAY_CREATE === "true") and answers an empty
+    // 404 otherwise. Bad body is 400; business codes follow relayCodeStatus.
+    if (path === "/rooms/:id/relays") {
+      if (!relayEnabled()) return deny();
+      if (write) {
+        const parsed = relayWebPropose.safeParse(r.body);
+        if (!parsed.success) return reply.code(400).send();
+        const result = await relays.propose(
+          user,
+          source.listMembers,
+          id,
+          parsed.data,
+        );
+        if (!result) return deny();
+        if (result.code !== "ok" && result.code !== "replayed")
+          reply.code(relayCodeStatus(result.code));
+        return result;
+      }
+      if (!emptyQuery.safeParse(r.query).success) return reply.code(400).send();
+      const result = await relays.list(user, source.listMembers, id);
+      if (!result) return deny();
+      return result;
+    }
+    if (path === "/rooms/:id/relays/:relayId/actions") {
+      if (!relayEnabled() || !write) return deny();
+      const { relayId } = r.params as { relayId?: string };
+      if (relayId === undefined || !z.uuid().safeParse(relayId).success)
+        return deny();
+      const parsed = relayWebAction.safeParse(r.body);
+      if (!parsed.success) return reply.code(400).send();
+      const result = await relays.act(
+        user,
+        source.listMembers,
+        id,
+        relayId.toLowerCase(),
+        parsed.data,
+      );
+      if (!result) return deny();
+      if (result.code !== "ok" && result.code !== "replayed")
+        reply.code(relayCodeStatus(result.code));
+      return result;
+    }
     // B09 (#158): the web entry for a collab request. Same switch intersection
     // as /invitations; the frozen collabRequest minus roomId (taken from the
     // path, a body that carries roomId is a 400) is a strict object, so any
@@ -680,6 +732,9 @@ export function registerRoomWeb(
   app.get("/rooms/:id/tasks/:taskId/artifacts", route);
   app.post("/rooms/:id/tasks/:taskId/artifacts", route);
   app.post("/rooms/:id/tasks/:taskId/artifacts/:artifactId/share", route);
+  app.get("/rooms/:id/relays", route);
+  app.post("/rooms/:id/relays", route);
+  app.post("/rooms/:id/relays/:relayId/actions", route);
   // B11 (#159): expired web-origin rooms have no group bridge to clean them
   // up. A single unref'd 60-second sweep reuses the shared, idempotent room
   // cleanup; concurrent ticks and the worker bridge are safe because every
