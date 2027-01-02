@@ -1006,3 +1006,204 @@
     flex: 1 1 auto;
   }
 }
+
+/* D03 (#164): 接力面板。只新增 .rooms-relay* 规则，不改任何既有选择器。 */
+.rooms-relay {
+  gap: 10px;
+}
+.rooms-relay-note,
+.rooms-relay-empty,
+.rooms-relay-entry-hint,
+.rooms-relay-scope-preview,
+.rooms-relay-parse {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rooms-relay-draft,
+.rooms-relay-item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface-soft);
+  overflow-wrap: anywhere;
+}
+.rooms-relay-draft h3,
+.rooms-relay-item h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.rooms-relay-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.rooms-relay-fields label,
+.rooms-relay-draft > label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.rooms-relay-draft textarea,
+.rooms-relay-draft input,
+.rooms-relay-draft select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  font-size: 13px;
+}
+.rooms-relay-head {
+  align-items: baseline;
+}
+.rooms-relay-status {
+  padding: 2px 6px;
+  border-radius: var(--hc-radius-sm);
+  background: var(--hc-surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.rooms-relay-status[data-status="failed"],
+.rooms-relay-status[data-status="not_reproduced"],
+.rooms-relay-status[data-status="blocked"] {
+  background: var(--hc-amber-bg);
+  color: var(--hc-amber-ink);
+}
+.rooms-relay-status[data-status="passed"] {
+  background: var(--hc-amber-bg);
+}
+.rooms-relay-source {
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.rooms-relay-source button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.rooms-relay-source-text {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rooms-relay-goal p,
+.rooms-relay-pending p,
+.rooms-relay-limit p,
+.rooms-relay-rounds-wrap p,
+.rooms-relay-item > p {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rooms-relay-goal,
+.rooms-relay-scope,
+.rooms-relay-pending,
+.rooms-relay-limit,
+.rooms-relay-rounds-wrap,
+.rooms-relay-attempts {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.rooms-relay-item small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rooms-relay-consent[data-state="confirmed"] {
+  color: var(--muted);
+}
+.rooms-relay-rounds,
+.rooms-relay-rounds ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.rooms-relay-round {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-left: 3px solid var(--border);
+  background: var(--hc-surface);
+  overflow-wrap: anywhere;
+}
+.rooms-relay-round[data-delivery="version_mismatch"] {
+  border-left-color: var(--hc-amber-ink);
+}
+.rooms-relay-chip {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--hc-radius-sm);
+  font-size: 12px;
+}
+.rooms-relay-basis {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rooms-relay-attempt {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--hc-radius-sm);
+  overflow-wrap: anywhere;
+}
+.rooms-relay-attempt-row {
+  display: block;
+}
+.rooms-relay-limit {
+  padding: 8px 10px;
+  border-left: 3px solid var(--hc-amber-ink);
+  background: var(--hc-amber-bg);
+  color: var(--hc-amber-ink);
+  border-radius: var(--hc-radius-sm);
+}
+.rooms-relay-actions {
+  flex-wrap: wrap;
+}
+.rooms-relay-actions button {
+  flex: 1 1 auto;
+}
+.rooms-relay-hit,
+.rooms-relay-source-hit {
+  background: var(--hc-amber-bg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rooms-relay-notice,
+.rooms-relay-error,
+.rooms-relay-draft-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .rooms-relay-fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rooms-relay-fields label,
+  .rooms-relay-draft > label {
+    flex: 1 1 100%;
+  }
+  .rooms-relay-source button {
+    margin-left: 0;
+  }
+  .rooms-relay-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

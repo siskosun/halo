@@ -445,6 +445,71 @@ export const relayGet = z.strictObject({
 });
 export type RelayGet = z.infer<typeof relayGet>;
 
+// D03 (#164): web entry contract. Same fields as the device envelopes without
+// the device-only bits (op/agentsV2/collabV1/roomId from the path). Strict:
+// any unknown key is a 400 and never reaches storage.
+export const relayWebPropose = z
+  .strictObject({
+    requestId: relayRequestId,
+    topicId: relayUuid,
+    sourceSeq: z.int().min(1).max(maxInt),
+    goal: relayGoal,
+    acceptance: relayAcceptance,
+    scope: relayScopeSchema,
+    participants: relayParticipantsSchema,
+    inputArtifactId: relayUuid,
+    inputArtifactVersion: z.int().min(1).max(maxInt),
+    limit: z.int().min(RELAY_MIN_LIMIT).max(RELAY_MAX_LIMIT).optional(),
+    reportId: relayReportId.optional(),
+  })
+  .refine(
+    (data) =>
+      data.scope.people.every((item) => {
+        if (item.role === "tester")
+          return item.uid === data.participants.testerUid;
+        if (item.role === "fixer")
+          return item.uid === data.participants.fixerUid;
+        if (item.role === "acceptor")
+          return item.uid === data.participants.acceptorUid;
+        return true;
+      }),
+    { message: "授权范围人员须与参与人一致" },
+  );
+export type RelayWebPropose = z.infer<typeof relayWebPropose>;
+
+// Web actions: own consent (optionally a proposer scope change), own reject,
+// proposer revoke / resume / escalate-to-human. No pause/result/stop here:
+// those stay device ops or are derived by the deterministic consumer.
+export const relayWebAction = z.discriminatedUnion("action", [
+  z.strictObject({
+    requestId: relayRequestId,
+    expectedVersion: z.int().min(1).max(maxInt),
+    action: z.literal("consent"),
+    scope: relayScopeSchema.optional(),
+  }),
+  z.strictObject({
+    requestId: relayRequestId,
+    expectedVersion: z.int().min(1).max(maxInt),
+    action: z.literal("reject"),
+  }),
+  z.strictObject({
+    requestId: relayRequestId,
+    expectedVersion: z.int().min(1).max(maxInt),
+    action: z.literal("revoke"),
+  }),
+  z.strictObject({
+    requestId: relayRequestId,
+    expectedVersion: z.int().min(1).max(maxInt),
+    action: z.literal("resume"),
+  }),
+  z.strictObject({
+    requestId: relayRequestId,
+    expectedVersion: z.int().min(1).max(maxInt),
+    action: z.literal("escalate"),
+  }),
+]);
+export type RelayWebAction = z.infer<typeof relayWebAction>;
+
 export type RelayCommand =
   RelayPropose | RelayConfirm | RelayResult | RelayControl | RelayGet;
 
@@ -1271,6 +1336,8 @@ export type RoomRelayResult = {
   affected?: RelayPartyRole[];
   field?: string;
   reason?: string;
+  // D03: manual task created by escalate-to-human (never a third relay round).
+  taskId?: string;
 };
 
 // Strict view schema used by tests and fixtures: optional keys are omitted

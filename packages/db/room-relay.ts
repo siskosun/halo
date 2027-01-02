@@ -37,12 +37,14 @@ import {
   type RelayState,
   type RelayView,
   type RelayWidenInput,
+  type RelayWebAction,
   type RoomRelayCode,
   type RoomRelayResult,
 } from "../domain/room-relay.ts";
-import { dependencyCycle } from "../domain/room-task.ts";
+import { dependencyCycle, taskCreate } from "../domain/room-task.ts";
 import { verifyOriginRoom, type OriginRoom } from "./room-origin.ts";
 import {
+  taskCreateInTx,
   roomGate,
   sweepRevoked,
   tasksEnabled,
@@ -1774,6 +1776,595 @@ async function controlTx(
 
 function next_phase(next: RelayNext): RelayPhase {
   return next.phase;
+}
+
+// ---------- D03 (#164): web actions and read-only evidence model ----------
+
+// New server capability defaults off: the web creation / action routes require
+// the shared relay switch AND an explicit WB_ROOM_RELAY_CREATE=true. Read-only
+// evidence (relayWebListTx) keeps working whenever relayEnabled() is on, so a
+// rollback only turns creation and automatic continuation off.
+export function relayCreateEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return relayEnabled(env) && env.WB_ROOM_RELAY_CREATE === "true";
+}
+
+export type RelayWebEvent = { eventKey: string; atMs: number };
+export type RelayWebRelayView = RelayView & {
+  events: RelayWebEvent[];
+  escalation?: { taskId: string; atMs: number };
+};
+export type RelayWebInput = {
+  artifactId: string;
+  version: number;
+  taskId: string;
+  title: string;
+  atMs: number;
+};
+export type RelayWebList = {
+  relays: RelayWebRelayView[];
+  inputs: RelayWebInput[];
+};
+
+const cpSlice = (value: string, max: number) => {
+  const list = Array.from(value);
+  return list.length > max ? list.slice(0, max).join("") : value;
+};
+
+// Read-only evidence projection for the web panel. A whitelist: relay fields
+// plus event keys/timestamps and the manual escalation task id. No artifact
+// ref/summary/handoff text, no personal draft and no material ever enters it.
+export async function relayWebListTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+): Promise<RelayWebList> {
+  const { rows } = await tx.query<RelayRow>(
+    `SELECT ${relayColumns} FROM room_relay
+     WHERE tenant=$1 AND room=$2 ORDER BY created_at, id LIMIT 50`,
+    [tenant, roomId],
+  );
+  const relays: RelayWebRelayView[] = [];
+  for (const row of rows) {
+    const view = await buildView(tx, tenant, roomId, row);
+    const { rows: events } = await tx.query<{
+      event_key: string;
+      at_ms: number;
+      result: Record<string, unknown> | null;
+    }>(
+      `SELECT event_key, floor(extract(epoch FROM created_at)*1000)::float8 AS at_ms, result
+       FROM room_relay_event
+       WHERE tenant=$1 AND room=$2 AND relay=$3
+       ORDER BY created_at, event_key`,
+      [tenant, roomId, row.id],
+    );
+    let escalation: { taskId: string; atMs: number } | undefined;
+    const list = events.map((item) => {
+      if (
+        item.event_key === "escalated" &&
+        item.result &&
+        typeof item.result.taskId === "string"
+      )
+        escalation = { taskId: item.result.taskId, atMs: Number(item.at_ms) };
+      return { eventKey: item.event_key, atMs: Number(item.at_ms) };
+    });
+    relays.push({
+      ...view,
+      events: list,
+      ...(escalation !== undefined ? { escalation } : {}),
+    });
+  }
+  const { rows: inputs } = await tx.query<{
+    artifact_id: string;
+    version: number;
+    task_id: string;
+    title: string;
+    at_ms: number;
+  }>(
+    `SELECT a.id::text AS artifact_id, a.version, t.id::text AS task_id, t.title,
+       floor(extract(epoch FROM a.created_at)*1000)::float8 AS at_ms
+     FROM room_task t
+     JOIN room_artifact a ON a.tenant=t.tenant AND a.room=t.room AND a.id=t.approved_artifact_id
+     WHERE t.tenant=$1 AND t.room=$2 AND t.state='accepted_done'
+     ORDER BY t.updated_at DESC, a.version DESC LIMIT 50`,
+    [tenant, roomId],
+  );
+  return {
+    relays,
+    inputs: inputs.map((item) => ({
+      artifactId: item.artifact_id,
+      version: Number(item.version),
+      taskId: item.task_id,
+      title: item.title,
+      atMs: Number(item.at_ms),
+    })),
+  };
+}
+
+type WebActCommon = {
+  requestId: string;
+  expectedVersion: number;
+};
+
+async function rejectTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  room: TaskRoom,
+  caller: RelayCaller,
+  relayId: string,
+  request: WebActCommon,
+  nowMs: number,
+): Promise<RoomRelayResult> {
+  const digest = hash(
+    payloadDigest({
+      kind: "relay:reject",
+      relayId,
+      expectedVersion: request.expectedVersion,
+    }),
+  );
+  const prior = await readRelayLedger(
+    tx,
+    tenant,
+    roomId,
+    caller.uid,
+    request.requestId,
+  );
+  if (prior)
+    return prior.digest === digest
+      ? replayRelay(prior.result)
+      : { code: "conflict", relayId };
+  const gate = roomGate(room);
+  if (gate) return { code: gate as RoomRelayCode, relayId };
+  const validCaller = await validTaskMembers(tx, tenant, roomId, [caller.uid]);
+  if (!validCaller.has(caller.uid)) return { code: "denied", relayId };
+  await sweepRevoked(tx, tenant, roomId);
+  await sweepArtifactPermissions(tx, tenant, roomId);
+
+  let row = await lockRelay(tx, tenant, roomId, relayId);
+  if (!row) return { code: "not_found" };
+  if (Number(request.expectedVersion) !== Number(row.version))
+    return { code: "stale_revision", relayId: row.id };
+  const relay = toRelay(row);
+  if (isTerminal(relay.phase))
+    return {
+      code:
+        relay.phase === "limit_reached"
+          ? "limit_reached"
+          : "invalid_transition",
+      relayId: row.id,
+    };
+  if (relay.phase !== "pending_consent")
+    return {
+      code: "invalid_transition",
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+    };
+  const expiry = await relayExpiryMs(
+    tx,
+    tenant,
+    relay,
+    await roomExpiryMs(tx, tenant, roomId),
+  );
+  if (nowMs >= expiry) {
+    row = await writeRelay(tx, tenant, roomId, row, {
+      phase: "stopped",
+      blockReason: null,
+      blockedFrom: null,
+      pausedFrom: null,
+      consentFrom: null,
+    });
+    return {
+      code: "expired",
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+    };
+  }
+  // Only a party's own row may be rejected, never on another member's behalf,
+  // and never the proposer's own proposal (the proposer revokes instead).
+  const parties = await loadParties(tx, tenant, roomId, row.id);
+  const own = parties.filter(
+    (party) => party.uid === caller.uid && party.role !== "proposer",
+  );
+  if (!own.length) return { code: "denied", relayId: row.id };
+  if (own.some((party) => party.state === "confirmed"))
+    return {
+      code: "invalid_transition",
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+    };
+  const advance = relayAdvance(relayStateOf(row, 0), { type: "stop" });
+  if (!advance.ok || !advance.next)
+    return { code: "invalid_transition", relayId: row.id };
+  const roles = own.map((party) => party.role).sort();
+  const eventKey = "rejected:" + roles.join(",");
+  const event = await claimRelayEvent(tx, tenant, roomId, row.id, eventKey);
+  if (!event.fresh)
+    return {
+      code: "replayed",
+      replayed: true,
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+    };
+  await tx.query(
+    `UPDATE room_relay_event SET result=$5::jsonb
+     WHERE tenant=$1 AND room=$2 AND relay=$3 AND event_key=$4`,
+    [
+      tenant,
+      roomId,
+      row.id,
+      eventKey,
+      JSON.stringify({ rejectedBy: caller.uid, roles }),
+    ],
+  );
+  row = await writeRelay(tx, tenant, roomId, row, {
+    phase: next_phase(advance.next),
+    blockReason: null,
+    blockedFrom: null,
+    pausedFrom: null,
+    consentFrom: null,
+  });
+  const result: RoomRelayResult = {
+    code: "ok",
+    relayId: row.id,
+    relay: await buildView(tx, tenant, roomId, row),
+  };
+  await writeRelayLedger(
+    tx,
+    tenant,
+    roomId,
+    caller.uid,
+    request.requestId,
+    "relay:reject",
+    digest,
+    result,
+  );
+  return result;
+}
+
+async function revokeTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  room: TaskRoom,
+  caller: RelayCaller,
+  relayId: string,
+  request: WebActCommon,
+): Promise<RoomRelayResult> {
+  const digest = hash(
+    payloadDigest({
+      kind: "relay:revoke",
+      relayId,
+      expectedVersion: request.expectedVersion,
+    }),
+  );
+  const prior = await readRelayLedger(
+    tx,
+    tenant,
+    roomId,
+    caller.uid,
+    request.requestId,
+  );
+  if (prior)
+    return prior.digest === digest
+      ? replayRelay(prior.result)
+      : { code: "conflict", relayId };
+  const gate = roomGate(room);
+  if (gate === "expired") return { code: "expired", relayId };
+  if (gate === "closed") return { code: "closed", relayId };
+  const validCaller = await validTaskMembers(tx, tenant, roomId, [caller.uid]);
+  if (!validCaller.has(caller.uid)) return { code: "denied", relayId };
+  let row = await lockRelay(tx, tenant, roomId, relayId);
+  if (!row) return { code: "not_found" };
+  if (Number(request.expectedVersion) !== Number(row.version))
+    return { code: "stale_revision", relayId: row.id };
+  const relay = toRelay(row);
+  if (caller.uid !== relay.participants.proposerUid)
+    return { code: "denied", relayId: row.id };
+  if (isTerminal(relay.phase))
+    return {
+      code:
+        relay.phase === "limit_reached"
+          ? "limit_reached"
+          : "invalid_transition",
+      relayId: row.id,
+    };
+  const rounds = await loadRounds(tx, tenant, roomId, row.id);
+  const advance = relayAdvance(relayStateOf(row, rounds.length), {
+    type: "stop",
+  });
+  if (!advance.ok || !advance.next)
+    return { code: "invalid_transition", relayId: row.id };
+  const event = await claimRelayEvent(tx, tenant, roomId, row.id, "revoked");
+  if (!event.fresh)
+    return {
+      code: "replayed",
+      replayed: true,
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+    };
+  await tx.query(
+    `UPDATE room_relay_event SET result=$5::jsonb
+     WHERE tenant=$1 AND room=$2 AND relay=$3 AND event_key=$4`,
+    [
+      tenant,
+      roomId,
+      row.id,
+      "revoked",
+      JSON.stringify({ revokedBy: caller.uid }),
+    ],
+  );
+  row = await writeRelay(tx, tenant, roomId, row, {
+    phase: next_phase(advance.next),
+    blockReason: null,
+    blockedFrom: null,
+    pausedFrom: null,
+    consentFrom: null,
+  });
+  const result: RoomRelayResult = {
+    code: "ok",
+    relayId: row.id,
+    relay: await buildView(tx, tenant, roomId, row),
+  };
+  await writeRelayLedger(
+    tx,
+    tenant,
+    roomId,
+    caller.uid,
+    request.requestId,
+    "relay:revoke",
+    digest,
+    result,
+  );
+  return result;
+}
+
+// Escalate a relay that reached the repair limit to a manual task. The relay
+// stays terminal exactly as it is (no third round, no new relay row, old
+// authorisation untouched); the manual task is an ordinary T01 task created
+// through the same create transaction, owned by the proposer and reviewed by
+// the acceptor (or tester when the proposer is the acceptor).
+async function escalateTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  room: TaskRoom,
+  caller: RelayCaller,
+  relayId: string,
+  request: WebActCommon,
+  memberRole: string,
+): Promise<RoomRelayResult> {
+  const digest = hash(
+    payloadDigest({
+      kind: "relay:escalate",
+      relayId,
+      expectedVersion: request.expectedVersion,
+    }),
+  );
+  const prior = await readRelayLedger(
+    tx,
+    tenant,
+    roomId,
+    caller.uid,
+    request.requestId,
+  );
+  if (prior)
+    return prior.digest === digest
+      ? replayRelay(prior.result)
+      : { code: "conflict", relayId };
+  const gate = roomGate(room);
+  if (gate) return { code: gate as RoomRelayCode, relayId };
+  const validCaller = await validTaskMembers(tx, tenant, roomId, [caller.uid]);
+  if (!validCaller.has(caller.uid)) return { code: "denied", relayId };
+  await sweepRevoked(tx, tenant, roomId);
+  await sweepArtifactPermissions(tx, tenant, roomId);
+
+  const row = await lockRelay(tx, tenant, roomId, relayId);
+  if (!row) return { code: "not_found" };
+  if (Number(request.expectedVersion) !== Number(row.version))
+    return { code: "stale_revision", relayId: row.id };
+  const relay = toRelay(row);
+  if (relay.phase !== "limit_reached")
+    return {
+      code: "invalid_transition",
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+    };
+  if (caller.uid !== relay.participants.proposerUid)
+    return { code: "denied", relayId: row.id };
+  const existing = await tx.query<{ result: { taskId?: string } | null }>(
+    `SELECT result FROM room_relay_event
+     WHERE tenant=$1 AND room=$2 AND relay=$3 AND event_key='escalated'`,
+    [tenant, roomId, row.id],
+  );
+  if (existing.rowCount) {
+    const taskId = existing.rows[0].result?.taskId;
+    return {
+      code: "replayed",
+      replayed: true,
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+      ...(typeof taskId === "string" ? { taskId } : {}),
+    };
+  }
+  const ownerUid = relay.participants.proposerUid;
+  const reviewerUid =
+    relay.participants.acceptorUid !== ownerUid
+      ? relay.participants.acceptorUid
+      : relay.participants.testerUid;
+  const taskRequest = taskCreate.parse({
+    requestId: ("esc-" + request.requestId).slice(0, 128),
+    expectedVersion: 0,
+    topicId: relay.topicId,
+    sourceSeq: relay.sourceSeq,
+    title: cpSlice("转人工：" + relay.goal, 120),
+    objective: cpSlice(
+      "接力 " +
+        row.id +
+        " 达到修复上限（" +
+        relay.attempt +
+        "/" +
+        relay.limit +
+        "）后转人工，不新增第三轮。原目标：" +
+        relay.goal,
+      2000,
+    ),
+    acceptance: cpSlice(relay.acceptance, 2000),
+    ownerUid,
+    reviewerUid,
+  });
+  const event = await claimRelayEvent(tx, tenant, roomId, row.id, "escalated");
+  if (!event.fresh) {
+    const again = await tx.query<{ result: { taskId?: string } | null }>(
+      `SELECT result FROM room_relay_event
+       WHERE tenant=$1 AND room=$2 AND relay=$3 AND event_key='escalated'`,
+      [tenant, roomId, row.id],
+    );
+    const taskId = again.rows[0]?.result?.taskId;
+    return {
+      code: "replayed",
+      replayed: true,
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+      ...(typeof taskId === "string" ? { taskId } : {}),
+    };
+  }
+  const created = await taskCreateInTx(
+    tx,
+    tenant,
+    room,
+    {
+      uid: caller.uid,
+      epoch: caller.epoch,
+      withdrawn: false,
+      invited: false,
+      role: memberRole,
+    },
+    caller.uid,
+    taskRequest,
+  );
+  if (
+    (created.code !== "ok" && created.code !== "replayed") ||
+    !created.taskId
+  ) {
+    await tx.query(
+      "DELETE FROM room_relay_event WHERE tenant=$1 AND room=$2 AND relay=$3 AND event_key='escalated'",
+      [tenant, roomId, row.id],
+    );
+    return {
+      code:
+        created.code === "reference_invalid" ? "invalid" : "invalid_transition",
+      relayId: row.id,
+      relay: await buildView(tx, tenant, roomId, row),
+      ...(created.field ? { field: created.field } : {}),
+    };
+  }
+  await tx.query(
+    `UPDATE room_relay_event SET result=$4::jsonb
+     WHERE tenant=$1 AND room=$2 AND relay=$3 AND event_key='escalated'`,
+    [tenant, roomId, row.id, JSON.stringify({ taskId: created.taskId })],
+  );
+  const result: RoomRelayResult = {
+    code: "ok",
+    relayId: row.id,
+    relay: await buildView(tx, tenant, roomId, row),
+    taskId: created.taskId,
+  };
+  await writeRelayLedger(
+    tx,
+    tenant,
+    roomId,
+    caller.uid,
+    request.requestId,
+    "relay:escalate",
+    digest,
+    result,
+  );
+  return result;
+}
+
+// Single entry for the web action route: consent / reject / revoke / resume /
+// escalate. The room lock and directory/roster authorization were already
+// taken by the web access chain; the delegated device ops repeat them inside
+// the same transaction, which is safe (re-entrant advisory lock, same row).
+export async function relayWebActTx(
+  tx: PoolClient,
+  tenant: string,
+  roomId: string,
+  room: TaskRoom,
+  caller: RelayCaller,
+  relayId: string,
+  action: RelayWebAction,
+  roster: string[] | undefined,
+  memberRole: string,
+  nowMs: number = Date.now(),
+): Promise<RoomRelayResult> {
+  if (action.action === "consent") {
+    const envelope: RelayConfirm = {
+      op: "task_relay_confirm",
+      roomId,
+      agentsV2: true,
+      collabV1: true,
+      requestId: action.requestId,
+      expectedVersion: action.expectedVersion,
+      relayId,
+      consent: true,
+      ...(action.scope !== undefined ? { scope: action.scope } : {}),
+    };
+    return (
+      (await relayOpTx(
+        tx,
+        tenant,
+        roomId,
+        caller,
+        envelope,
+        roster,
+        nowMs,
+      )) ?? { code: "not_found" }
+    );
+  }
+  if (action.action === "resume") {
+    const envelope: RelayControl = {
+      op: "task_relay_control",
+      roomId,
+      agentsV2: true,
+      collabV1: true,
+      requestId: action.requestId,
+      expectedVersion: action.expectedVersion,
+      relayId,
+      action: "resume",
+    };
+    return (
+      (await relayOpTx(
+        tx,
+        tenant,
+        roomId,
+        caller,
+        envelope,
+        roster,
+        nowMs,
+      )) ?? { code: "not_found" }
+    );
+  }
+  const common: WebActCommon = {
+    requestId: action.requestId,
+    expectedVersion: action.expectedVersion,
+  };
+  if (action.action === "reject")
+    return rejectTx(tx, tenant, roomId, room, caller, relayId, common, nowMs);
+  if (action.action === "revoke")
+    return revokeTx(tx, tenant, roomId, room, caller, relayId, common);
+  return escalateTx(
+    tx,
+    tenant,
+    roomId,
+    room,
+    caller,
+    relayId,
+    common,
+    memberRole,
+  );
 }
 
 // ---------- Public entry points ----------
